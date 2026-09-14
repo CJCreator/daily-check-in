@@ -96,6 +96,8 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
+
   const rolesByUser = useMemo(() => {
     const map = new Map<string, Role[]>();
     for (const row of roleRows) {
