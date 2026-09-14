@@ -19,6 +19,8 @@ export type AttendanceEntry = {
   date: string;
   code_id: string;
   note: string | null;
+  approval_state: "applied" | "approved" | "rejected" | "withdrawn";
+  leave_request_id: string | null;
 };
 
 export type Category =

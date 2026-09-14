@@ -1,10 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
+import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
+import { submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, monthStart, shiftMonth } from "@/lib/month";
 import { cn } from "@/lib/utils";
@@ -51,34 +55,57 @@ function MarkPage() {
     enabled: !!employeeId,
   });
 
+  const apply = useServerFn(submitLeaveRequest);
+
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries]);
   const activeCodes = codes.filter((c) => !c.archived);
   const today = isoDate(new Date());
 
+  /** Only approved days count towards the month-to-date totals. */
   const summary = useMemo(
     () =>
       summarize(
-        entries.map((e) => codeById.get(e.code_id)?.short_code).filter((c): c is string => !!c),
+        entries
+          .filter((e) => (e.approval_state ?? "approved") === "approved")
+          .map((e) => codeById.get(e.code_id)?.short_code)
+          .filter((c): c is string => !!c),
       ),
     [entries, codeById],
   );
 
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["entries"] });
+    queryClient.invalidateQueries({ queryKey: ["requests"] });
+  };
+
   const save = useMutation({
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
-      
       if (!employeeId) throw new Error("No employee record linked to your account");
+      const code = codeById.get(codeId);
+      if (code?.requires_approval) {
+        await apply({ data: { date, codeId, note: note.trim() || null } });
+        return "applied" as const;
+      }
       const { error } = await supabase.from("attendance_entries").upsert(
-        { employee_id: employeeId, date, code_id: codeId, note: note.trim() || null },
+        {
+          employee_id: employeeId,
+          date,
+          code_id: codeId,
+          note: note.trim() || null,
+          approval_state: "approved",
+          leave_request_id: null,
+        },
         { onConflict: "employee_id,date" },
       );
       if (error) throw error;
+      return "approved" as const;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
+    onSuccess: (result) => {
+      refresh();
       setSelectedDay(null);
       setNote("");
-      toast.success("Attendance saved");
+      toast.success(result === "applied" ? "Request sent for approval" : "Attendance saved");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -86,6 +113,10 @@ function MarkPage() {
   const clear = useMutation({
     mutationFn: async (date: string) => {
       if (!employeeId) throw new Error("No employee record linked to your account");
+      const entry = entryByDate.get(date);
+      if (entry?.leave_request_id) {
+        throw new Error("This day is part of a request — withdraw it from My Requests.");
+      }
       const { error } = await supabase
         .from("attendance_entries")
         .delete()
@@ -94,7 +125,7 @@ function MarkPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      refresh();
       setSelectedDay(null);
       setNote("");
       toast.success("Entry cleared");
@@ -112,6 +143,7 @@ function MarkPage() {
   }
 
   const selectedEntry = selectedDay ? entryByDate.get(selectedDay) : undefined;
+  const selectedState = (selectedEntry?.approval_state ?? null) as VisibleStatus | null;
 
   return (
     <AppShell
@@ -153,6 +185,7 @@ function MarkPage() {
             const date = isoDate(day);
             const entry = entryByDate.get(date);
             const code = entry ? codeById.get(entry.code_id) : undefined;
+            const state = (entry?.approval_state ?? null) as VisibleStatus | null;
             const future = date > today;
             return (
               <button
@@ -160,12 +193,11 @@ function MarkPage() {
                 type="button"
                 disabled={future}
                 onClick={() => openDay(date)}
-                style={
-                  code ? { backgroundColor: code.color, color: contrastText(code.color) } : undefined
-                }
+                style={code ? cellStyle(state, code.color, contrastText) : undefined}
                 className={cn(
                   "flex aspect-square flex-col items-center justify-center rounded-md border text-xs transition-colors",
                   !code && "bg-background hover:bg-accent",
+                  code && neutralCellClass(state),
                   future && "opacity-35",
                   date === today && !code && "border-foreground/40",
                 )}
@@ -192,14 +224,25 @@ function MarkPage() {
           <span key={c.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <span className="size-3 rounded-sm" style={{ backgroundColor: c.color }} />
             {c.short_code} · {c.label}
+            {c.requires_approval && " (needs approval)"}
           </span>
         ))}
       </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        Days awaiting approval stay grey until a manager or HR / Admin signs off —{" "}
+        <Link to="/requests" className="underline">
+          see My Requests
+        </Link>
+        .
+      </p>
 
       <Dialog open={!!selectedDay} onOpenChange={(open) => !open && setSelectedDay(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{selectedDay}</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              {selectedDay}
+              {selectedState && <StatusChip status={selectedState} />}
+            </DialogTitle>
             <DialogDescription>Pick a status for this day.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-3 gap-2">
@@ -209,8 +252,13 @@ function MarkPage() {
                 <button
                   key={c.id}
                   type="button"
+                  disabled={save.isPending}
                   onClick={() => selectedDay && save.mutate({ date: selectedDay, codeId: c.id })}
-                  style={{ borderColor: c.color, backgroundColor: active ? c.color : undefined, color: active ? contrastText(c.color) : undefined }}
+                  style={{
+                    borderColor: c.color,
+                    backgroundColor: active && selectedState === "approved" ? c.color : undefined,
+                    color: active && selectedState === "approved" ? contrastText(c.color) : undefined,
+                  }}
                   className="rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent"
                 >
                   <div className="font-semibold">{c.short_code}</div>
@@ -229,14 +277,20 @@ function MarkPage() {
               placeholder="Short note"
             />
           </div>
-          {selectedEntry && (
-            <Button
-              variant="outline"
-              onClick={() => selectedDay && clear.mutate(selectedDay)}
-              disabled={clear.isPending}
-            >
-              Clear entry
-            </Button>
+          {selectedEntry?.leave_request_id ? (
+            <Link to="/requests" className="text-xs underline">
+              Manage this request in My Requests
+            </Link>
+          ) : (
+            selectedEntry && (
+              <Button
+                variant="outline"
+                onClick={() => selectedDay && clear.mutate(selectedDay)}
+                disabled={clear.isPending}
+              >
+                Clear entry
+              </Button>
+            )
           )}
         </DialogContent>
       </Dialog>

@@ -6,7 +6,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { canManage, canSeeReport, meQuery, ROLE_LABEL } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
-type NavPath = "/mark" | "/report" | "/codes" | "/employees" | "/onboard";
+type NavPath =
+  | "/mark"
+  | "/requests"
+  | "/approvals"
+  | "/report"
+  | "/codes"
+  | "/chains"
+  | "/employees"
+  | "/onboard";
 
 function NavLink({ to, label }: { to: NavPath; label: string }) {
   return (
@@ -50,8 +58,11 @@ export function AppShell({
           <span className="mr-2 text-sm font-semibold tracking-tight">Attendance</span>
           <nav className="flex items-center gap-0.5">
             <NavLink to="/mark" label="Mark" />
+            <NavLink to="/requests" label="My Requests" />
+            {canSeeReport(roles) && <NavLink to="/approvals" label="Approvals" />}
             {canSeeReport(roles) && <NavLink to="/report" label="Report" />}
             {canManage(roles) && <NavLink to="/codes" label="Codes" />}
+            {canManage(roles) && <NavLink to="/chains" label="Chains" />}
             {canManage(roles) && <NavLink to="/employees" label="Employees" />}
             {canManage(roles) && <NavLink to="/onboard" label="Onboard" />}
           </nav>
