@@ -57,6 +57,13 @@
       "when": 1789388679437,
       "tag": "0007_scoped_admin_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1789388916399,
+      "tag": "0008_approval_timeout_cron",
+      "breakpoints": true
     }
   ]
 }
