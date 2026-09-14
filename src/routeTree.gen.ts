@@ -18,9 +18,11 @@ import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
+import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authenticated/my-payslips'
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
+import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -66,6 +68,11 @@ const AuthenticatedMarkRoute = AuthenticatedMarkRouteImport.update({
   path: '/mark',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMyPayslipsRoute = AuthenticatedMyPayslipsRouteImport.update({
+  id: '/my-payslips',
+  path: '/my-payslips',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedOnboardRoute = AuthenticatedOnboardRouteImport.update({
   id: '/onboard',
   path: '/onboard',
@@ -81,6 +88,12 @@ const AuthenticatedRequestsRoute = AuthenticatedRequestsRouteImport.update({
   path: '/requests',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSalaryRulesRoute =
+  AuthenticatedSalaryRulesRouteImport.update({
+    id: '/salary-rules',
+    path: '/salary-rules',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -91,9 +104,11 @@ export interface FileRoutesByFullPath {
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
+  '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
+  '/salary-rules': typeof AuthenticatedSalaryRulesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -104,9 +119,11 @@ export interface FileRoutesByTo {
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
+  '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
+  '/salary-rules': typeof AuthenticatedSalaryRulesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -119,9 +136,11 @@ export interface FileRoutesById {
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
+  '/_authenticated/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
+  '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -134,9 +153,11 @@ export interface FileRouteTypes {
     | '/codes'
     | '/employees'
     | '/mark'
+    | '/my-payslips'
     | '/onboard'
     | '/report'
     | '/requests'
+    | '/salary-rules'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -147,9 +168,11 @@ export interface FileRouteTypes {
     | '/codes'
     | '/employees'
     | '/mark'
+    | '/my-payslips'
     | '/onboard'
     | '/report'
     | '/requests'
+    | '/salary-rules'
   id:
     | '__root__'
     | '/'
@@ -161,9 +184,11 @@ export interface FileRouteTypes {
     | '/_authenticated/codes'
     | '/_authenticated/employees'
     | '/_authenticated/mark'
+    | '/_authenticated/my-payslips'
     | '/_authenticated/onboard'
     | '/_authenticated/report'
     | '/_authenticated/requests'
+    | '/_authenticated/salary-rules'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -238,6 +263,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMarkRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/my-payslips': {
+      id: '/_authenticated/my-payslips'
+      path: '/my-payslips'
+      fullPath: '/my-payslips'
+      preLoaderRoute: typeof AuthenticatedMyPayslipsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/onboard': {
       id: '/_authenticated/onboard'
       path: '/onboard'
@@ -259,6 +291,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRequestsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/salary-rules': {
+      id: '/_authenticated/salary-rules'
+      path: '/salary-rules'
+      fullPath: '/salary-rules'
+      preLoaderRoute: typeof AuthenticatedSalaryRulesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -268,9 +307,11 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
+  AuthenticatedMyPayslipsRoute: typeof AuthenticatedMyPayslipsRoute
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
+  AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -279,9 +320,11 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
+  AuthenticatedMyPayslipsRoute: AuthenticatedMyPayslipsRoute,
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
+  AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
