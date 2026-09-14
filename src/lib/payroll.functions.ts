@@ -79,18 +79,10 @@ export const setBaseSalary = createServerFn({ method: "POST" })
 /* ------------------------------------------------------------- scoping */
 
 async function scopeEmployees(db: AdminClient, teamId: string | null) {
-  let q = db.from("employees").select("id, name, team_id, join_date, active, base_salary").eq("active", true);
-  if (teamId) q = q.eq("team_id", teamId);
-  const { data } = await q.order("name");
-  return (data ?? []) as {
-    id: string;
-    name: string;
-    team_id: string | null;
-    join_date: string;
-    active: boolean;
-    base_salary: number | null;
-  }[];
+  const mod = await import("@/lib/blockers.server");
+  return mod.scopeEmployees(db, teamId);
 }
+
 
 async function loadRun(db: AdminClient, runId: string) {
   const { data } = await db.from("payroll_runs").select("*").eq("id", runId).maybeSingle();
@@ -99,35 +91,10 @@ async function loadRun(db: AdminClient, runId: string) {
 }
 
 async function blockersFor(db: AdminClient, run: any) {
-  const employees = await scopeEmployees(db, run.team_id);
-  const ids = employees.map((e) => e.id);
-  if (ids.length === 0) return [];
-
-  const { data: requests } = await db
-    .from("leave_requests")
-    .select("id, employee_id, date, code_id, visible_status, status")
-    .in("employee_id", ids)
-    .eq("visible_status", "applied")
-    .gte("date", run.period_start)
-    .lte("date", run.period_end);
-
-  const { data: overrides } = await db
-    .from("payroll_run_overrides")
-    .select("leave_request_id")
-    .eq("payroll_run_id", run.id);
-  const overridden = new Set((overrides ?? []).map((o: any) => o.leave_request_id as string));
-
-  const nameById = new Map(employees.map((e) => [e.id, e.name]));
-  return ((requests ?? []) as any[])
-    .filter((r) => !overridden.has(r.id))
-    .map((r) => ({
-      id: r.id as string,
-      employee_id: r.employee_id as string,
-      employee_name: nameById.get(r.employee_id) ?? "—",
-      date: r.date as string,
-      code_id: r.code_id as string,
-    }));
+  const mod = await import("@/lib/blockers.server");
+  return mod.runBlockers(db, run);
 }
+
 
 /* -------------------------------------------------------- payroll runs */
 
