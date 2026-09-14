@@ -67,7 +67,7 @@ export const meQuery = queryOptions({
       await supabase.rpc("mark_first_login");
       const refreshed = await supabase
         .from("employees")
-        .select("*")
+        .select(EMPLOYEE_COLUMNS)
         .eq("user_id", user.id)
         .maybeSingle();
       employee = refreshed.data ?? employee;
