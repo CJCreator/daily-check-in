@@ -298,6 +298,17 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
         const due = enteredAt + stage.timeout_days * 86_400_000;
         if (due > Date.now()) break;
 
+        // Claim the stage first so two concurrent sweeps can't both record it.
+        const claim = await db
+          .from("leave_requests")
+          .update({ stage_entered_at: new Date().toISOString() })
+          .eq("id", request.id)
+          .eq("status", "pending")
+          .eq("current_stage", stage.stage_order)
+          .eq("stage_entered_at", new Date(enteredAt).toISOString())
+          .select("id");
+        if (!claim.data || claim.data.length === 0) break;
+
         await db.from("leave_request_events").insert({
           request_id: request.id,
           stage_order: stage.stage_order,
