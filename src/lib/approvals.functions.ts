@@ -217,7 +217,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: request } = await db
       .from("leave_requests")
-      .select("id, employee_id, chain_id, current_stage, status")
+      .select("id, employee_id, date, chain_id, current_stage, status")
       .eq("id", data.requestId)
       .maybeSingle();
     if (!request) throw new Error("Request not found.");
@@ -240,8 +240,23 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
       comment: data.comment,
     });
 
+    const { notify, notifyRunsReady, stageApproverUserIds, employeeUserId } = await import(
+      "@/lib/notify.server"
+    );
+    const ownerUserId = await employeeUserId(db, request.employee_id);
+
     if (data.action === "reject") {
       const visible = await syncRequest(db, request.id, "rejected");
+      await notify(db, [
+        {
+          userId: ownerUserId,
+          type: "request_rejected",
+          entityType: "leave_request",
+          entityId: request.id as string,
+          message: `Your leave request for ${request.date} was rejected.`,
+        },
+      ]);
+      await notifyRunsReady(db, request as { employee_id: string; date: string });
       return { ok: true as const, visible_status: visible };
     }
 
@@ -252,11 +267,42 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         .update({ current_stage: next.stage_order, stage_entered_at: new Date().toISOString() })
         .eq("id", request.id);
       const visible = await syncRequest(db, request.id, "pending");
+      await notify(db, [
+        {
+          userId: ownerUserId,
+          type: "request_stage",
+          entityType: "leave_request",
+          entityId: request.id as string,
+          message: `Your leave request for ${request.date} passed stage ${stage.stage_order} and is now with the next approver.`,
+        },
+      ]);
+      const nextApprovers = await stageApproverUserIds(db, next, request.employee_id);
+      await notify(
+        db,
+        nextApprovers.map((uid) => ({
+          userId: uid,
+          type: "approval_waiting",
+          entityType: "leave_request",
+          entityId: request.id as string,
+          message: `A leave request for ${request.date} is waiting for your decision.`,
+        })),
+      );
       return { ok: true as const, visible_status: visible };
     }
 
     const visible = await syncRequest(db, request.id, "approved");
+    await notify(db, [
+      {
+        userId: ownerUserId,
+        type: "request_approved",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: `Your leave request for ${request.date} was approved.`,
+      },
+    ]);
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
     return { ok: true as const, visible_status: visible };
+
   });
 
 /* -------------------------------------------------------------- withdraw */
