@@ -14,6 +14,70 @@ export type Database = {
   }
   public: {
     Tables: {
+      approval_chain_stages: {
+        Row: {
+          approver_role: Database["public"]["Enums"]["app_role"]
+          chain_id: string
+          created_at: string
+          id: string
+          stage_order: number
+          timeout_days: number | null
+        }
+        Insert: {
+          approver_role: Database["public"]["Enums"]["app_role"]
+          chain_id: string
+          created_at?: string
+          id?: string
+          stage_order: number
+          timeout_days?: number | null
+        }
+        Update: {
+          approver_role?: Database["public"]["Enums"]["app_role"]
+          chain_id?: string
+          created_at?: string
+          id?: string
+          stage_order?: number
+          timeout_days?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "approval_chain_stages_chain_id_fkey"
+            columns: ["chain_id"]
+            isOneToOne: false
+            referencedRelation: "approval_chains"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      approval_chains: {
+        Row: {
+          code_id: string
+          created_at: string
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          code_id: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+        }
+        Update: {
+          code_id?: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "approval_chains_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: true
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       attendance_codes: {
         Row: {
           archived: boolean
@@ -49,32 +113,38 @@ export type Database = {
       }
       attendance_entries: {
         Row: {
+          approval_state: string
           code_id: string
           created_at: string
           created_by: string | null
           date: string
           employee_id: string
           id: string
+          leave_request_id: string | null
           note: string | null
           updated_at: string
         }
         Insert: {
+          approval_state?: string
           code_id: string
           created_at?: string
           created_by?: string | null
           date: string
           employee_id: string
           id?: string
+          leave_request_id?: string | null
           note?: string | null
           updated_at?: string
         }
         Update: {
+          approval_state?: string
           code_id?: string
           created_at?: string
           created_by?: string | null
           date?: string
           employee_id?: string
           id?: string
+          leave_request_id?: string | null
           note?: string | null
           updated_at?: string
         }
@@ -91,6 +161,13 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_entries_leave_request_id_fkey"
+            columns: ["leave_request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
             referencedColumns: ["id"]
           },
         ]
@@ -138,6 +215,121 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leave_request_events: {
+        Row: {
+          action: string
+          actor_employee_id: string | null
+          actor_role: Database["public"]["Enums"]["app_role"] | null
+          comment: string | null
+          created_at: string
+          id: string
+          request_id: string
+          stage_order: number | null
+        }
+        Insert: {
+          action: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          comment?: string | null
+          created_at?: string
+          id?: string
+          request_id: string
+          stage_order?: number | null
+        }
+        Update: {
+          action?: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          comment?: string | null
+          created_at?: string
+          id?: string
+          request_id?: string
+          stage_order?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leave_request_events_actor_employee_id_fkey"
+            columns: ["actor_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leave_request_events_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leave_requests: {
+        Row: {
+          chain_id: string | null
+          code_id: string
+          created_at: string
+          current_stage: number
+          date: string
+          employee_id: string
+          id: string
+          note: string | null
+          stage_entered_at: string
+          status: string
+          updated_at: string
+          visible_status: string
+        }
+        Insert: {
+          chain_id?: string | null
+          code_id: string
+          created_at?: string
+          current_stage?: number
+          date: string
+          employee_id: string
+          id?: string
+          note?: string | null
+          stage_entered_at?: string
+          status?: string
+          updated_at?: string
+          visible_status?: string
+        }
+        Update: {
+          chain_id?: string | null
+          code_id?: string
+          created_at?: string
+          current_stage?: number
+          date?: string
+          employee_id?: string
+          id?: string
+          note?: string | null
+          stage_entered_at?: string
+          status?: string
+          updated_at?: string
+          visible_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leave_requests_chain_id_fkey"
+            columns: ["chain_id"]
+            isOneToOne: false
+            referencedRelation: "approval_chains"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leave_requests_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leave_requests_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
             referencedColumns: ["id"]
           },
         ]
@@ -231,6 +423,7 @@ export type Database = {
         Args: { _target_employee_id: string }
         Returns: boolean
       }
+      can_view_request: { Args: { _request_id: string }; Returns: boolean }
       current_employee_id: { Args: never; Returns: string }
       has_role: {
         Args: {

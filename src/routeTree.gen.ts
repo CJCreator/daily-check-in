@@ -13,11 +13,14 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
+import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
+import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
+import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -37,6 +40,16 @@ const SetPasswordRoute = SetPasswordRouteImport.update({
   id: '/set-password',
   path: '/set-password',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedApprovalsRoute = AuthenticatedApprovalsRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedChainsRoute = AuthenticatedChainsRouteImport.update({
+  id: '/chains',
+  path: '/chains',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
   id: '/codes',
@@ -63,26 +76,37 @@ const AuthenticatedReportRoute = AuthenticatedReportRouteImport.update({
   path: '/report',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRequestsRoute = AuthenticatedRequestsRouteImport.update({
+  id: '/requests',
+  path: '/requests',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
+  '/approvals': typeof AuthenticatedApprovalsRoute
+  '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
+  '/requests': typeof AuthenticatedRequestsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
+  '/approvals': typeof AuthenticatedApprovalsRoute
+  '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
+  '/requests': typeof AuthenticatedRequestsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -90,11 +114,14 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/set-password': typeof SetPasswordRoute
+  '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
+  '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
+  '/_authenticated/requests': typeof AuthenticatedRequestsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -102,32 +129,41 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/set-password'
+    | '/approvals'
+    | '/chains'
     | '/codes'
     | '/employees'
     | '/mark'
     | '/onboard'
     | '/report'
+    | '/requests'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
     | '/set-password'
+    | '/approvals'
+    | '/chains'
     | '/codes'
     | '/employees'
     | '/mark'
     | '/onboard'
     | '/report'
+    | '/requests'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
     | '/set-password'
+    | '/_authenticated/approvals'
+    | '/_authenticated/chains'
     | '/_authenticated/codes'
     | '/_authenticated/employees'
     | '/_authenticated/mark'
     | '/_authenticated/onboard'
     | '/_authenticated/report'
+    | '/_authenticated/requests'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -167,6 +203,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/approvals': {
+      id: '/_authenticated/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof AuthenticatedApprovalsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/chains': {
+      id: '/_authenticated/chains'
+      path: '/chains'
+      fullPath: '/chains'
+      preLoaderRoute: typeof AuthenticatedChainsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/codes': {
       id: '/_authenticated/codes'
       path: '/codes'
@@ -202,23 +252,36 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedReportRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/requests': {
+      id: '/_authenticated/requests'
+      path: '/requests'
+      fullPath: '/requests'
+      preLoaderRoute: typeof AuthenticatedRequestsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedApprovalsRoute: typeof AuthenticatedApprovalsRoute
+  AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
+  AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedApprovalsRoute: AuthenticatedApprovalsRoute,
+  AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
+  AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

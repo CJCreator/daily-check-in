@@ -1,0 +1,123 @@
+/**
+ * Single source of truth for approval-chain rules and the visible status of a
+ * leave request / attendance entry. Mark Attendance, Report, My Requests and
+ * the Approvals inbox all read from here.
+ */
+
+import type { Role } from "@/lib/roles";
+
+export type RequestStatus = "pending" | "approved" | "rejected" | "withdrawn";
+export type VisibleStatus = "applied" | "approved" | "rejected" | "withdrawn";
+
+export type ChainStage = {
+  id?: string;
+  stage_order: number;
+  approver_role: Role;
+  timeout_days: number | null;
+};
+
+export type RequestEvent = {
+  id: string;
+  request_id: string;
+  stage_order: number | null;
+  action: string;
+  actor_employee_id: string | null;
+  actor_role: Role | null;
+  comment: string | null;
+  created_at: string;
+};
+
+export type LeaveRequest = {
+  id: string;
+  employee_id: string;
+  code_id: string;
+  date: string;
+  note: string | null;
+  chain_id: string | null;
+  current_stage: number;
+  status: RequestStatus;
+  visible_status: VisibleStatus;
+  stage_entered_at: string;
+  created_at: string;
+};
+
+/** Only these roles can finalize an approval so the entry turns "approved". */
+export const FINALIZING_ROLES: Role[] = ["manager", "hr_admin"];
+
+export function isFinalizingRole(role: Role | null | undefined): boolean {
+  return !!role && FINALIZING_ROLES.includes(role);
+}
+
+/**
+ * A chain must resolve to a finalizing stage held by a manager or HR / Admin.
+ * A chain of team-lead stages alone can never produce an approved entry.
+ */
+export function validateChain(stages: ChainStage[]): { ok: boolean; message?: string } {
+  if (stages.length === 0) {
+    return { ok: false, message: "Add at least one approval stage." };
+  }
+  const ordered = [...stages].sort((a, b) => a.stage_order - b.stage_order);
+  const last = ordered[ordered.length - 1]!;
+  if (!isFinalizingRole(last.approver_role)) {
+    return {
+      ok: false,
+      message:
+        "The last stage must be a Manager or HR / Admin stage — a chain of team-lead stages alone can never approve a request.",
+    };
+  }
+  if (ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))) {
+    return { ok: false, message: "Auto-approve timeouts must be between 1 and 365 days." };
+  }
+  return { ok: true };
+}
+
+const APPROVING_ACTIONS = new Set(["approved", "auto_approved"]);
+
+/**
+ * Applied until an approving event (manual or by timeout) is recorded whose
+ * actor role at the time of the action was manager or hr_admin.
+ */
+export function resolveVisibleStatus(
+  status: RequestStatus,
+  events: Pick<RequestEvent, "action" | "actor_role">[],
+): VisibleStatus {
+  if (status === "rejected") return "rejected";
+  if (status === "withdrawn") return "withdrawn";
+  const finalized = events.some(
+    (e) => APPROVING_ACTIONS.has(e.action) && isFinalizingRole(e.actor_role),
+  );
+  return finalized ? "approved" : "applied";
+}
+
+export const VISIBLE_STATUS_LABEL: Record<VisibleStatus, string> = {
+  applied: "Applied",
+  approved: "Approved",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+export const EVENT_ACTION_LABEL: Record<string, string> = {
+  submitted: "Submitted",
+  approved: "Approved",
+  auto_approved: "Auto-approved (timeout)",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+/** Neutral treatment used for every non-approved state — never the code colour. */
+export function cellStyle(
+  visible: VisibleStatus | null | undefined,
+  color: string,
+  contrast: (hex: string) => string,
+): React.CSSProperties | undefined {
+  if (!visible || visible === "approved") {
+    return { backgroundColor: color, color: contrast(color) };
+  }
+  return undefined;
+}
+
+export function neutralCellClass(visible: VisibleStatus | null | undefined): string {
+  if (!visible || visible === "approved") return "";
+  if (visible === "applied") return "bg-muted text-muted-foreground border border-dashed";
+  return "bg-background text-muted-foreground line-through";
+}

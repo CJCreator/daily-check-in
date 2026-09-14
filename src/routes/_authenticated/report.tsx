@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
+import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { codesQuery, employeesQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { cn } from "@/lib/utils";
@@ -53,11 +54,16 @@ function ReportPage() {
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const days = daysInMonth(month);
 
+  type Cell = { codeId: string; state: VisibleStatus };
+
   const grid = useMemo(() => {
-    const map = new Map<string, Map<string, string>>(); // employeeId -> date -> codeId
+    const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
     for (const e of entries) {
       if (!map.has(e.employee_id)) map.set(e.employee_id, new Map());
-      map.get(e.employee_id)!.set(e.date, e.code_id);
+      map.get(e.employee_id)!.set(e.date, {
+        codeId: e.code_id,
+        state: (e.approval_state ?? "approved") as VisibleStatus,
+      });
     }
     return map;
   }, [entries]);
@@ -68,10 +74,12 @@ function ReportPage() {
       .filter((e) => (team === "all" ? true : e.team_id === team))
       .filter((e) => (term ? e.name.toLowerCase().includes(term) || e.email.toLowerCase().includes(term) : true))
       .map((employee) => {
-        const byDate = grid.get(employee.id) ?? new Map<string, string>();
+        const byDate = grid.get(employee.id) ?? new Map<string, Cell>();
+        // Only approved days count towards the totals.
         const shortCodes = days
           .map((d) => byDate.get(isoDate(d)))
-          .map((id) => (id ? codeById.get(id)?.short_code : undefined))
+          .filter((c): c is Cell => !!c && c.state === "approved")
+          .map((c) => codeById.get(c.codeId)?.short_code)
           .filter((c): c is string => !!c);
         return { employee, byDate, summary: summarize(shortCodes) };
       });
@@ -90,7 +98,10 @@ function ReportPage() {
       }
       const { error } = await supabase
         .from("attendance_entries")
-        .upsert({ employee_id: employeeId, date, code_id: codeId }, { onConflict: "employee_id,date" });
+        .upsert(
+          { employee_id: employeeId, date, code_id: codeId, approval_state: "approved", leave_request_id: null },
+          { onConflict: "employee_id,date" },
+        );
       if (error) throw error;
     },
     onSuccess: () => {
@@ -111,8 +122,10 @@ function ReportPage() {
       row.employee.name,
       row.employee.team_id ? (teamById.get(row.employee.team_id) ?? "") : "",
       ...days.map((d) => {
-        const id = row.byDate.get(isoDate(d));
-        return id ? (codeById.get(id)?.short_code ?? "") : "";
+        const cellValue = row.byDate.get(isoDate(d));
+        if (!cellValue) return "";
+        const short = codeById.get(cellValue.codeId)?.short_code ?? "";
+        return cellValue.state === "approved" ? short : `${short} (${cellValue.state})`;
       }),
       ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
     ]);
@@ -205,18 +218,19 @@ function ReportPage() {
                 </td>
                 {days.map((d) => {
                   const date = isoDate(d);
-                  const codeId = byDate.get(date);
-                  const code = codeId ? codeById.get(codeId) : undefined;
+                  const cellValue = byDate.get(date);
+                  const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
+                  const state = cellValue?.state ?? null;
                   return (
                     <td key={date} className="border-r p-0">
                       <button
                         type="button"
+                        title={state && state !== "approved" ? state : undefined}
                         onClick={() => setCell({ employeeId: employee.id, date, name: employee.name })}
-                        style={
-                          code ? { backgroundColor: code.color, color: contrastText(code.color) } : undefined
-                        }
+                        style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
                           "flex h-7 w-8 items-center justify-center text-[10px] font-semibold hover:opacity-80",
+                          code && neutralCellClass(state),
                           !code && date > today && "bg-muted/40",
                         )}
                       >

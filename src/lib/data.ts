@@ -4,7 +4,11 @@ import { supabase } from "@/integrations/supabase/client";
 import type { AttendanceCode, AttendanceEntry } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
 
-export type Role = "employee" | "team_lead" | "manager" | "hr_admin";
+import type { Role } from "@/lib/roles";
+import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
+
+export type { Role } from "@/lib/roles";
+export { ROLE_LABEL } from "@/lib/roles";
 
 export type Employee = {
   id: string;
@@ -27,12 +31,6 @@ export type Me = {
   roles: Role[];
 };
 
-export const ROLE_LABEL: Record<Role, string> = {
-  employee: "Employee",
-  team_lead: "Team Lead",
-  manager: "Manager",
-  hr_admin: "HR / Admin",
-};
 
 export function canSeeReport(roles: Role[]) {
   return roles.some((r) => r !== "employee");
@@ -129,7 +127,7 @@ export function monthEntriesQuery(month: string, employeeId?: string) {
     queryFn: async (): Promise<AttendanceEntry[]> => {
       let q = supabase
         .from("attendance_entries")
-        .select("id, employee_id, date, code_id, note")
+        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id")
         .gte("date", from)
         .lte("date", to);
       if (employeeId) q = q.eq("employee_id", employeeId);
@@ -150,5 +148,71 @@ export const codeUsageQuery = queryOptions({
       counts[row.code_id] = (counts[row.code_id] ?? 0) + 1;
     }
     return counts;
+  },
+});
+
+/* ----------------------------------------------------- approval workflow */
+
+export type ChainWithStages = {
+  id: string;
+  code_id: string;
+  stages: ChainStage[];
+};
+
+export const chainsQuery = queryOptions({
+  queryKey: ["chains"],
+  queryFn: async (): Promise<ChainWithStages[]> => {
+    const { data, error } = await supabase
+      .from("approval_chains")
+      .select("id, code_id, approval_chain_stages(id, stage_order, approver_role, timeout_days)");
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((row) => ({
+      id: row.id as string,
+      code_id: row.code_id as string,
+      stages: ((row.approval_chain_stages ?? []) as ChainStage[])
+        .slice()
+        .sort((a, b) => a.stage_order - b.stage_order),
+    }));
+  },
+});
+
+export type RequestWithEvents = LeaveRequest & { events: RequestEvent[] };
+
+function mapRequests(rows: any[]): RequestWithEvents[] {
+  return rows
+    .map((row) => ({
+      ...(row as LeaveRequest),
+      events: ((row.leave_request_events ?? []) as RequestEvent[])
+        .slice()
+        .sort((a, b) => a.created_at.localeCompare(b.created_at)),
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+const REQUEST_SELECT =
+  "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
+
+export function myRequestsQuery(employeeId?: string) {
+  return queryOptions({
+    queryKey: ["requests", "mine", employeeId ?? "none"],
+    queryFn: async (): Promise<RequestWithEvents[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select(REQUEST_SELECT)
+        .eq("employee_id", employeeId);
+      if (error) throw error;
+      return mapRequests((data ?? []) as any[]);
+    },
+  });
+}
+
+/** Every request visible to me (RLS already scopes this to my team / org). */
+export const scopedRequestsQuery = queryOptions({
+  queryKey: ["requests", "scope"],
+  queryFn: async (): Promise<RequestWithEvents[]> => {
+    const { data, error } = await supabase.from("leave_requests").select(REQUEST_SELECT);
+    if (error) throw error;
+    return mapRequests((data ?? []) as any[]);
   },
 });
