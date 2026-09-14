@@ -190,15 +190,15 @@ function ReportPage() {
       <div className="overflow-auto rounded-lg border bg-card">
         <table className="w-max border-collapse text-xs">
           <thead>
-            <tr className="bg-muted/60">
-              <th className="sticky left-0 z-20 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
+          <tr className="bg-muted/60">
+              <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
                 Employee
               </th>
               {days.map((d) => (
                 <th
                   key={isoDate(d)}
                   className={cn(
-                    "w-8 border-r px-0 py-2 text-center font-medium",
+                    "sticky top-0 z-20 w-8 border-r bg-muted/95 px-0 py-2 text-center font-medium",
                     [0, 6].includes(d.getDay()) && "bg-muted",
                   )}
                 >
@@ -206,7 +206,10 @@ function ReportPage() {
                 </th>
               ))}
               {SUMMARY_COLUMNS.map((c) => (
-                <th key={c.key} className="min-w-20 border-r px-2 py-2 text-center font-medium">
+                <th
+                  key={c.key}
+                  className="sticky top-0 z-20 min-w-20 border-r bg-muted/95 px-2 py-2 text-center font-medium"
+                >
                   {c.label}
                 </th>
               ))}
