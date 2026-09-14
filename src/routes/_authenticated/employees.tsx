@@ -539,6 +539,12 @@ function EmployeesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <NotifyDialog
+        open={notifyOpen}
+        onOpenChange={setNotifyOpen}
+        employees={employees.filter((e) => selected.includes(e.id)).map((e) => ({ id: e.id, name: e.name }))}
+      />
     </AppShell>
+
   );
 }
