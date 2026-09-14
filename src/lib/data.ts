@@ -22,6 +22,10 @@ export type Employee = {
   first_login_at?: string | null;
 };
 
+/** base_salary is deliberately excluded — it is not readable over the data API. */
+export const EMPLOYEE_COLUMNS =
+  "id, user_id, name, email, team_id, join_date, active, status, first_login_at";
+
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 
 export type Me = {
@@ -48,7 +52,7 @@ export const meQuery = queryOptions({
     if (!user) return null;
 
     let [{ data: employee }, { data: roleRows }] = await Promise.all([
-      supabase.from("employees").select("*").eq("user_id", user.id).maybeSingle(),
+      supabase.from("employees").select(EMPLOYEE_COLUMNS).eq("user_id", user.id).maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
 
@@ -105,7 +109,7 @@ export const teamsQuery = queryOptions({
 export const employeesQuery = queryOptions({
   queryKey: ["employees"],
   queryFn: async (): Promise<Employee[]> => {
-    const { data, error } = await supabase.from("employees").select("*").order("name");
+    const { data, error } = await supabase.from("employees").select(EMPLOYEE_COLUMNS).order("name");
     if (error) throw error;
     return (data ?? []) as Employee[];
   },
