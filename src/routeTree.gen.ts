@@ -26,6 +26,7 @@ import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
+import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -114,6 +115,12 @@ const AuthenticatedEmployeesBulkUploadRoute =
     path: '/employees/bulk-upload',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicCronApprovalTimeoutsRoute =
+  ApiPublicCronApprovalTimeoutsRouteImport.update({
+    id: '/api/public/cron/approval-timeouts',
+    path: '/api/public/cron/approval-timeouts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -132,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -150,6 +158,7 @@ export interface FileRoutesByTo {
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -170,6 +179,7 @@ export interface FileRoutesById {
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/requests'
     | '/salary-rules'
     | '/employees/bulk-upload'
+    | '/api/public/cron/approval-timeouts'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/requests'
     | '/salary-rules'
     | '/employees/bulk-upload'
+    | '/api/public/cron/approval-timeouts'
   id:
     | '__root__'
     | '/'
@@ -227,6 +239,7 @@ export interface FileRouteTypes {
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
     | '/_authenticated/employees_/bulk-upload'
+    | '/api/public/cron/approval-timeouts'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -234,6 +247,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   SetPasswordRoute: typeof SetPasswordRoute
+  ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -357,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEmployeesBulkUploadRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/cron/approval-timeouts': {
+      id: '/api/public/cron/approval-timeouts'
+      path: '/api/public/cron/approval-timeouts'
+      fullPath: '/api/public/cron/approval-timeouts'
+      preLoaderRoute: typeof ApiPublicCronApprovalTimeoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -400,6 +421,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   SetPasswordRoute: SetPasswordRoute,
+  ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

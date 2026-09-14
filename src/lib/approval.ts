@@ -71,7 +71,7 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
   return { ok: true };
 }
 
-const APPROVING_ACTIONS = new Set(["approved", "auto_approved"]);
+const APPROVING_ACTIONS = new Set(["approved", "auto_approved", "skipped"]);
 
 /**
  * Applied until an approving event (manual or by timeout) is recorded whose
@@ -100,6 +100,7 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   submitted: "Submitted",
   approved: "Approved",
   auto_approved: "Auto-approved (timeout)",
+  skipped: "Skipped (no active approver)",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
 };
