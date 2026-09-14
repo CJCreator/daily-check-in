@@ -14,16 +14,229 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      attendance_codes: {
+        Row: {
+          archived: boolean
+          color: string
+          created_at: string
+          id: string
+          label: string
+          requires_approval: boolean
+          short_code: string
+          sort_order: number
+        }
+        Insert: {
+          archived?: boolean
+          color?: string
+          created_at?: string
+          id?: string
+          label: string
+          requires_approval?: boolean
+          short_code: string
+          sort_order?: number
+        }
+        Update: {
+          archived?: boolean
+          color?: string
+          created_at?: string
+          id?: string
+          label?: string
+          requires_approval?: boolean
+          short_code?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      attendance_entries: {
+        Row: {
+          code_id: string
+          created_at: string
+          created_by: string | null
+          date: string
+          employee_id: string
+          id: string
+          note: string | null
+          updated_at: string
+        }
+        Insert: {
+          code_id: string
+          created_at?: string
+          created_by?: string | null
+          date: string
+          employee_id: string
+          id?: string
+          note?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code_id?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          employee_id?: string
+          id?: string
+          note?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_entries_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_entries_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      employees: {
+        Row: {
+          active: boolean
+          created_at: string
+          email: string
+          id: string
+          join_date: string
+          name: string
+          team_id: string | null
+          user_id: string | null
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          email: string
+          id?: string
+          join_date?: string
+          name: string
+          team_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          email?: string
+          id?: string
+          join_date?: string
+          name?: string
+          team_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employees_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      manager_teams: {
+        Row: {
+          id: string
+          manager_employee_id: string
+          team_id: string
+        }
+        Insert: {
+          id?: string
+          manager_employee_id: string
+          team_id: string
+        }
+        Update: {
+          id?: string
+          manager_employee_id?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "manager_teams_manager_employee_id_fkey"
+            columns: ["manager_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manager_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      teams: {
+        Row: {
+          created_at: string
+          id: string
+          lead_employee_id: string | null
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          lead_employee_id?: string | null
+          name: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lead_employee_id?: string | null
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "teams_lead_employee_fk"
+            columns: ["lead_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_roles: {
+        Row: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      can_view_employee: {
+        Args: { _target_employee_id: string }
+        Returns: boolean
+      }
+      current_employee_id: { Args: never; Returns: string }
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      is_admin: { Args: never; Returns: boolean }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "employee" | "team_lead" | "manager" | "hr_admin"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +363,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["employee", "team_lead", "manager", "hr_admin"],
+    },
   },
 } as const
