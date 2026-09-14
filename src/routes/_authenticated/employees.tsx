@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus } from "lucide-react";
+import { Mail, Plus, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { NotifyDialog } from "@/components/NotifyDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/data";
 import { formatMoney } from "@/lib/payroll";
 import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
+
 
 export const Route = createFileRoute("/_authenticated/employees")({
   head: () => ({
