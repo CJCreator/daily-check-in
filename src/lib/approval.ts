@@ -42,7 +42,7 @@ export type LeaveRequest = {
 };
 
 /** Only these roles can finalize an approval so the entry turns "approved". */
-export const FINALIZING_ROLES: Role[] = ["manager", "hr_admin"];
+export const FINALIZING_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
 
 export function isFinalizingRole(role: Role | null | undefined): boolean {
   return !!role && FINALIZING_ROLES.includes(role);
