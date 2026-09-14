@@ -1,12 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  resolveVisibleStatus,
-  validateChain,
-  type ChainStage,
-  type RequestStatus,
-} from "@/lib/approval";
+import { validateChain, type ChainStage } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<
@@ -18,31 +13,8 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-async function loadStages(db: AdminClient, chainId: string): Promise<ChainStage[]> {
-  const { data } = await db
-    .from("approval_chain_stages")
-    .select("id, stage_order, approver_role, timeout_days")
-    .eq("chain_id", chainId)
-    .order("stage_order");
-  return ((data ?? []) as ChainStage[]).slice().sort((a, b) => a.stage_order - b.stage_order);
-}
-
-/** Recompute status + visible_status from the full event log and sync the entry. */
-async function syncRequest(db: AdminClient, requestId: string, status: RequestStatus) {
-  const { data: events } = await db
-    .from("leave_request_events")
-    .select("action, actor_role")
-    .eq("request_id", requestId);
-  const visible = resolveVisibleStatus(
-    status,
-    (events ?? []) as { action: string; actor_role: Role | null }[],
-  );
-  await db.from("leave_requests").update({ visible_status: visible, status }).eq("id", requestId);
-  await db
-    .from("attendance_entries")
-    .update({ approval_state: visible })
-    .eq("leave_request_id", requestId);
-  return visible;
+async function flow() {
+  return import("@/lib/chain-flow.server");
 }
 
 async function myContext(supabase: any, userId: string) {
@@ -73,6 +45,8 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
     if (!employee) throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
+    const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
+      await flow();
 
     const { data: code } = await db
       .from("attendance_codes")
@@ -102,6 +76,15 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       .maybeSingle();
     if (active) throw new Error("There is already a request for that day.");
 
+    // Skip any leading stage nobody can act on rather than stalling the request.
+    const { stage: first, skipped } = await findActionableStage(
+      db,
+      stages,
+      stages[0]!.stage_order,
+      employee.id,
+    );
+    const landing = first ?? stages[stages.length - 1]!;
+
     const { data: request, error } = await db
       .from("leave_requests")
       .insert({
@@ -110,7 +93,7 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
         date: data.date,
         note: data.note,
         chain_id: chain.id,
-        current_stage: stages[0]!.stage_order,
+        current_stage: landing.stage_order,
         status: "pending",
         visible_status: "applied",
         stage_entered_at: new Date().toISOString(),
@@ -126,6 +109,7 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       actor_employee_id: employee.id,
       comment: data.note,
     });
+    await recordSkips(db, request.id, skipped);
 
     await db.from("attendance_entries").upsert(
       {
@@ -139,17 +123,25 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       { onConflict: "employee_id,date" },
     );
 
-    const { notify, stageApproverUserIds } = await import("@/lib/notify.server");
+    const { notify, notifyRunsReady } = await import("@/lib/notify.server");
     const { data: self } = await db
       .from("employees")
       .select("name")
       .eq("id", employee.id)
       .maybeSingle();
-    const approvers = await stageApproverUserIds(db, stages[0]!, employee.id);
+
+    if (!first) {
+      // Every stage was skipped — nothing is left to approve.
+      await syncRequest(db, request.id, "approved");
+      await notifyRunsReady(db, { employee_id: employee.id, date: data.date });
+      return { ok: true as const, requestId: request.id };
+    }
+
+    const approvers = await activeApproverUserIds(db, first, employee.id);
     await notify(
       db,
-      approvers.map((userId) => ({
-        userId,
+      approvers.map((uid) => ({
+        userId: uid,
         type: "approval_waiting",
         entityType: "leave_request",
         entityId: request.id as string,
@@ -159,7 +151,6 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
 
     return { ok: true as const, requestId: request.id };
   });
-
 
 /* ---------------------------------------------------------------- decide */
 
@@ -215,6 +206,9 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
     if (!employee) throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
+    const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
+      await flow();
+
     const { data: request } = await db
       .from("leave_requests")
       .select("id, employee_id, date, chain_id, current_stage, status")
@@ -240,9 +234,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
       comment: data.comment,
     });
 
-    const { notify, notifyRunsReady, stageApproverUserIds, employeeUserId } = await import(
-      "@/lib/notify.server"
-    );
+    const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
     const ownerUserId = await employeeUserId(db, request.employee_id);
 
     if (data.action === "reject") {
@@ -260,7 +252,14 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
       return { ok: true as const, visible_status: visible };
     }
 
-    const next = stages.find((s) => s.stage_order > stage.stage_order);
+    const { stage: next, skipped } = await findActionableStage(
+      db,
+      stages,
+      stage.stage_order + 1,
+      request.employee_id,
+    );
+    await recordSkips(db, request.id, skipped);
+
     if (next) {
       await db
         .from("leave_requests")
@@ -276,7 +275,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
           message: `Your leave request for ${request.date} passed stage ${stage.stage_order} and is now with the next approver.`,
         },
       ]);
-      const nextApprovers = await stageApproverUserIds(db, next, request.employee_id);
+      const nextApprovers = await activeApproverUserIds(db, next, request.employee_id);
       await notify(
         db,
         nextApprovers.map((uid) => ({
@@ -302,7 +301,6 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
     ]);
     await notifyRunsReady(db, request as { employee_id: string; date: string });
     return { ok: true as const, visible_status: visible };
-
   });
 
 /* -------------------------------------------------------------- withdraw */
@@ -319,6 +317,7 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
     if (!employee) throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
+    const { syncRequest } = await flow();
     const { data: request } = await db
       .from("leave_requests")
       .select("id, employee_id, date, status")
@@ -336,120 +335,16 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
     const { notifyRunsReady } = await import("@/lib/notify.server");
     await notifyRunsReady(db, request as { employee_id: string; date: string });
     return { ok: true as const };
-
   });
 
 /* --------------------------------------------------------------- timeout */
 
-/**
- * Auto-advance stages past their timeout. An auto-approval only makes the
- * entry "approved" when the timed-out stage was a manager / HR stage.
- */
+/** Manual sweep; the same routine also runs on a daily schedule. */
 export const runApprovalTimeouts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const db = await admin();
-    const { data: pending } = await db
-      .from("leave_requests")
-      .select("id, employee_id, date, chain_id, current_stage, stage_entered_at")
-      .eq("status", "pending");
-
-    let advanced = 0;
-    for (const request of pending ?? []) {
-      if (!request.chain_id) continue;
-      const stages = await loadStages(db, request.chain_id);
-      let stage = stages.find((s) => s.stage_order === request.current_stage);
-      let enteredAt = new Date(request.stage_entered_at).getTime();
-      let guard = 0;
-
-      while (stage && stage.timeout_days !== null && guard++ < 20) {
-        const due = enteredAt + stage.timeout_days * 86_400_000;
-        if (due > Date.now()) break;
-
-        // Claim the stage first so two concurrent sweeps can't both record it.
-        const claim = await db
-          .from("leave_requests")
-          .update({ stage_entered_at: new Date().toISOString() })
-          .eq("id", request.id)
-          .eq("status", "pending")
-          .eq("current_stage", stage.stage_order)
-          .lte("stage_entered_at", new Date(due).toISOString())
-          .select("id");
-        if (!claim.data || claim.data.length === 0) break;
-
-        await db.from("leave_request_events").insert({
-          request_id: request.id,
-          stage_order: stage.stage_order,
-          action: "auto_approved",
-          actor_role: stage.approver_role,
-          comment: `No decision within ${stage.timeout_days} day(s).`,
-        });
-        advanced += 1;
-
-        const { notify, notifyRunsReady, stageApproverUserIds, employeeUserId } = await import(
-          "@/lib/notify.server"
-        );
-        const skipped = await stageApproverUserIds(db, stage, request.employee_id);
-        await notify(
-          db,
-          skipped.map((uid) => ({
-            userId: uid,
-            type: "approval_escalated",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `A leave request for ${request.date} was auto-approved past your stage after ${stage!.timeout_days} day(s).`,
-          })),
-        );
-        const ownerUserId = await employeeUserId(db, request.employee_id);
-
-        const next: ChainStage | undefined = stages.find((s) => s.stage_order > stage!.stage_order);
-        if (!next) {
-          await syncRequest(db, request.id, "approved");
-          await notify(db, [
-            {
-              userId: ownerUserId,
-              type: "request_approved",
-              entityType: "leave_request",
-              entityId: request.id as string,
-              message: `Your leave request for ${request.date} was auto-approved.`,
-            },
-          ]);
-          await notifyRunsReady(db, request as { employee_id: string; date: string });
-          stage = undefined;
-          break;
-        }
-        const now = new Date().toISOString();
-        await db
-          .from("leave_requests")
-          .update({ current_stage: next.stage_order, stage_entered_at: now })
-          .eq("id", request.id);
-        await syncRequest(db, request.id, "pending");
-        await notify(db, [
-          {
-            userId: ownerUserId,
-            type: "request_stage",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `Your leave request for ${request.date} moved on to the next approver.`,
-          },
-        ]);
-        const nextApprovers = await stageApproverUserIds(db, next, request.employee_id);
-        await notify(
-          db,
-          nextApprovers.map((uid) => ({
-            userId: uid,
-            type: "approval_waiting",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `A leave request for ${request.date} is waiting for your decision.`,
-          })),
-        );
-        stage = next;
-        enteredAt = Date.now();
-      }
-    }
-
-
-
+    const { sweepApprovalTimeouts } = await flow();
+    const advanced = await sweepApprovalTimeouts(db);
     return { ok: true as const, advanced };
   });
