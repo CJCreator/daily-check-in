@@ -52,6 +52,11 @@ type Draft = {
   email: string;
   team_id: string;
   join_date: string;
+  phone_number: string;
+  employee_code: string;
+  reporting_manager_id: string;
+  skip_level_manager_id: string;
+  hr_contact_id: string;
 };
 
 const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
@@ -65,6 +70,9 @@ function EmployeesPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [salaryDraft, setSalaryDraft] = useState<{ id: string; name: string; amount: string } | null>(null);
   const [teamName, setTeamName] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const loadSalaries = useServerFn(listBaseSalaries);
