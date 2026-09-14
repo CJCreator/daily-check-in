@@ -56,11 +56,16 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
     if (!code || code.archived) throw new Error("That status code isn't available.");
     if (!code.requires_approval) throw new Error("That status code doesn't need approval.");
 
-    const { data: chain } = await db
+    // The team's own route for this code wins; otherwise the org-wide one.
+    const { data: chainRows } = await db
       .from("approval_chains")
-      .select("id")
-      .eq("code_id", code.id)
-      .maybeSingle();
+      .select("id, code_id, team_id")
+      .eq("code_id", code.id);
+    const chain = pickChain(
+      (chainRows ?? []) as { id: string; code_id: string; team_id: string | null }[],
+      code.id,
+      employee.team_id,
+    );
     if (!chain) throw new Error("No approval route is configured for this status yet.");
 
     const stages = await loadStages(db, chain.id);
