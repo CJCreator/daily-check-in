@@ -305,7 +305,7 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
           .eq("id", request.id)
           .eq("status", "pending")
           .eq("current_stage", stage.stage_order)
-          .eq("stage_entered_at", new Date(enteredAt).toISOString())
+          .lte("stage_entered_at", new Date(due).toISOString())
           .select("id");
         if (!claim.data || claim.data.length === 0) break;
 
