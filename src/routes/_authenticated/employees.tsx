@@ -185,12 +185,23 @@ function EmployeesPage() {
       wide
       title="Employees"
       actions={
-        <Button size="sm" asChild>
-          <Link to="/onboard">
-            <Plus className="mr-1.5 size-4" /> Onboard user
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={selected.length === 0} onClick={() => setNotifyOpen(true)}>
+            <Mail className="mr-1.5 size-4" /> Notify{selected.length ? ` (${selected.length})` : ""}
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/employees/bulk-upload">
+              <Upload className="mr-1.5 size-4" /> Bulk upload
+            </Link>
+          </Button>
+          <Button size="sm" asChild>
+            <Link to="/onboard">
+              <Plus className="mr-1.5 size-4" /> Onboard user
+            </Link>
+          </Button>
+        </div>
       }
+
     >
       <div className="overflow-hidden rounded-lg border bg-card">
         <table className="w-full text-sm">
