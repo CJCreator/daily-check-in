@@ -142,12 +142,11 @@ export const createPayrollRun = createServerFn({ method: "POST" })
     const db = await admin();
     const { from, to } = monthRange(data.month);
 
-    const { data: existing } = await db
-      .from("payroll_runs")
-      .select("id")
-      .eq("period_start", from)
-      .eq("team_id", data.teamId as any)
-      .maybeSingle();
+    let existingQuery = db.from("payroll_runs").select("id").eq("period_start", from);
+    existingQuery = data.teamId
+      ? existingQuery.eq("team_id", data.teamId)
+      : existingQuery.is("team_id", null);
+    const { data: existing } = await existingQuery.maybeSingle();
     if (existing) throw new Error("A run already exists for that period and team.");
 
     const { data: rules } = await db.from("salary_rules").select("*");
