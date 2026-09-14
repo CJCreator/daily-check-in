@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
+import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 
@@ -29,6 +31,16 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
+  id: '/codes',
+  path: '/codes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedEmployeesRoute = AuthenticatedEmployeesRouteImport.update({
+  id: '/employees',
+  path: '/employees',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMarkRoute = AuthenticatedMarkRouteImport.update({
   id: '/mark',
   path: '/mark',
@@ -43,12 +55,16 @@ const AuthenticatedReportRoute = AuthenticatedReportRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/codes': typeof AuthenticatedCodesRoute
+  '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/report': typeof AuthenticatedReportRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/codes': typeof AuthenticatedCodesRoute
+  '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/report': typeof AuthenticatedReportRoute
 }
@@ -57,19 +73,23 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/codes': typeof AuthenticatedCodesRoute
+  '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/mark' | '/report'
+  fullPaths: '/' | '/auth' | '/codes' | '/employees' | '/mark' | '/report'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/mark' | '/report'
+  to: '/' | '/auth' | '/codes' | '/employees' | '/mark' | '/report'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/codes'
+    | '/_authenticated/employees'
     | '/_authenticated/mark'
     | '/_authenticated/report'
   fileRoutesById: FileRoutesById
@@ -103,6 +123,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/codes': {
+      id: '/_authenticated/codes'
+      path: '/codes'
+      fullPath: '/codes'
+      preLoaderRoute: typeof AuthenticatedCodesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/employees': {
+      id: '/_authenticated/employees'
+      path: '/employees'
+      fullPath: '/employees'
+      preLoaderRoute: typeof AuthenticatedEmployeesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/mark': {
       id: '/_authenticated/mark'
       path: '/mark'
@@ -121,11 +155,15 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
+  AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedCodesRoute: AuthenticatedCodesRoute,
+  AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
 }

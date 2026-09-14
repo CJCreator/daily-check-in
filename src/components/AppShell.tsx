@@ -6,7 +6,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { canManage, canSeeReport, meQuery, ROLE_LABEL } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
-function NavLink({ to, label }: { to: string; label: string }) {
+type NavPath = "/mark" | "/report" | "/codes" | "/employees";
+
+function NavLink({ to, label }: { to: NavPath; label: string }) {
   return (
     <Link
       to={to}
