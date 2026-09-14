@@ -66,7 +66,7 @@ function MarkPage() {
 
   const save = useMutation({
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
-      console.log("DEBUG save", { employeeId, me });
+      
       if (!employeeId) throw new Error("No employee record linked to your account");
       const { error } = await supabase.from("attendance_entries").upsert(
         { employee_id: employeeId, date, code_id: codeId, note: note.trim() || null },
