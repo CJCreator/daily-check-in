@@ -172,16 +172,96 @@ export type Database = {
           },
         ]
       }
+      bulk_upload_batches: {
+        Row: {
+          created_at: string
+          filename: string
+          id: string
+          kind: string
+          status: string
+          uploaded_by: string
+        }
+        Insert: {
+          created_at?: string
+          filename: string
+          id?: string
+          kind?: string
+          status?: string
+          uploaded_by: string
+        }
+        Update: {
+          created_at?: string
+          filename?: string
+          id?: string
+          kind?: string
+          status?: string
+          uploaded_by?: string
+        }
+        Relationships: []
+      }
+      bulk_upload_rows: {
+        Row: {
+          batch_id: string
+          committed_employee_id: string | null
+          created_at: string
+          id: string
+          raw_data: Json
+          row_number: number
+          validation_errors: string | null
+          validation_status: string
+        }
+        Insert: {
+          batch_id: string
+          committed_employee_id?: string | null
+          created_at?: string
+          id?: string
+          raw_data: Json
+          row_number: number
+          validation_errors?: string | null
+          validation_status: string
+        }
+        Update: {
+          batch_id?: string
+          committed_employee_id?: string | null
+          created_at?: string
+          id?: string
+          raw_data?: Json
+          row_number?: number
+          validation_errors?: string | null
+          validation_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_upload_rows_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_upload_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_upload_rows_committed_employee_id_fkey"
+            columns: ["committed_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       employees: {
         Row: {
           active: boolean
           base_salary: number | null
           created_at: string
           email: string
+          employee_code: string | null
           first_login_at: string | null
+          hr_contact_id: string | null
           id: string
           join_date: string
           name: string
+          phone_number: string | null
+          reporting_manager_id: string | null
+          skip_level_manager_id: string | null
           status: string
           team_id: string | null
           user_id: string | null
@@ -191,10 +271,15 @@ export type Database = {
           base_salary?: number | null
           created_at?: string
           email: string
+          employee_code?: string | null
           first_login_at?: string | null
+          hr_contact_id?: string | null
           id?: string
           join_date?: string
           name: string
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
           user_id?: string | null
@@ -204,15 +289,41 @@ export type Database = {
           base_salary?: number | null
           created_at?: string
           email?: string
+          employee_code?: string | null
           first_login_at?: string | null
+          hr_contact_id?: string | null
           id?: string
           join_date?: string
           name?: string
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "employees_hr_contact_id_fkey"
+            columns: ["hr_contact_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_reporting_manager_id_fkey"
+            columns: ["reporting_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_skip_level_manager_id_fkey"
+            columns: ["skip_level_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "employees_team_id_fkey"
             columns: ["team_id"]
@@ -366,6 +477,47 @@ export type Database = {
             columns: ["team_id"]
             isOneToOne: false
             referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_emails_sent: {
+        Row: {
+          employee_id: string
+          error: string | null
+          id: string
+          sent_at: string
+          sent_by: string
+          status: string
+          subject: string
+          template: string
+        }
+        Insert: {
+          employee_id: string
+          error?: string | null
+          id?: string
+          sent_at?: string
+          sent_by: string
+          status?: string
+          subject: string
+          template: string
+        }
+        Update: {
+          employee_id?: string
+          error?: string | null
+          id?: string
+          sent_at?: string
+          sent_by?: string
+          status?: string
+          subject?: string
+          template?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_emails_sent_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
             referencedColumns: ["id"]
           },
         ]
