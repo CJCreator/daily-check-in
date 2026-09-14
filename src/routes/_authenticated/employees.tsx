@@ -446,8 +446,55 @@ function EmployeesPage() {
                   onChange={(e) => setDraft({ ...draft, join_date: e.target.value })}
                 />
               </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ephone">Phone number</Label>
+                  <Input
+                    id="ephone"
+                    value={draft.phone_number}
+                    maxLength={40}
+                    onChange={(e) => setDraft({ ...draft, phone_number: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ecode">Employee ID</Label>
+                  <Input
+                    id="ecode"
+                    value={draft.employee_code}
+                    maxLength={40}
+                    onChange={(e) => setDraft({ ...draft, employee_code: e.target.value })}
+                  />
+                </div>
+              </div>
+              {(
+                [
+                  { id: "erm", label: "Reports to", key: "reporting_manager_id" },
+                  { id: "eskip", label: "Skip-level manager", key: "skip_level_manager_id" },
+                  { id: "ehr", label: "HR contact", key: "hr_contact_id" },
+                ] as const
+              ).map((field) => (
+                <div key={field.id} className="space-y-1.5">
+                  <Label htmlFor={field.id}>{field.label}</Label>
+                  <select
+                    id={field.id}
+                    value={draft[field.key]}
+                    onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  >
+                    <option value="">Not set</option>
+                    {employees
+                      .filter((e) => e.id !== draft.id)
+                      .map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              ))}
             </div>
           )}
+
           <DialogFooter>
             <Button variant="outline" onClick={() => setDraft(null)}>
               Cancel
