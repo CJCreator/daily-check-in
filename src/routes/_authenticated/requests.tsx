@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
@@ -75,8 +75,8 @@ function RequestsPage() {
               const visible = resolveVisibleStatus(request.status, request.events);
               const expanded = open === request.id;
               return (
-                <>
-                  <tr key={request.id} className="border-t">
+                <Fragment key={request.id}>
+                  <tr className="border-t">
                     <td className="px-3 py-2 tabular-nums">{request.date}</td>
                     <td className="px-3 py-2">
                       {code && (
@@ -115,7 +115,7 @@ function RequestsPage() {
                     </td>
                   </tr>
                   {expanded && (
-                    <tr key={`${request.id}-history`} className="border-t bg-muted/30">
+                    <tr className="border-t bg-muted/30">
                       <td colSpan={4} className="px-3 py-3">
                         <RequestHistory
                           events={request.events}
@@ -124,7 +124,7 @@ function RequestsPage() {
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               );
             })}
             {requests.length === 0 && (
