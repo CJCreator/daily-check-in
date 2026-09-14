@@ -187,7 +187,7 @@ function ReportPage() {
         </div>
       }
     >
-      <div className="overflow-auto rounded-lg border bg-card">
+      <div className="max-h-[70vh] overflow-auto rounded-lg border bg-card">
         <table className="w-max border-collapse text-xs">
           <thead>
           <tr className="bg-muted/60">
@@ -229,21 +229,23 @@ function ReportPage() {
                   const cellValue = byDate.get(date);
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
+                  const future = date > today;
+                  const canEditCell = editable && !future;
                   return (
                     <td key={date} className="border-r p-0">
                       <button
                         type="button"
                         title={state && state !== "approved" ? state : undefined}
-                        disabled={!editable}
+                        disabled={!canEditCell}
                         onClick={() =>
-                          editable && setCell({ employeeId: employee.id, date, name: employee.name })
+                          canEditCell && setCell({ employeeId: employee.id, date, name: employee.name })
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
                           "flex h-7 w-8 items-center justify-center text-[10px] font-semibold",
-                          editable ? "hover:opacity-80" : "cursor-default",
+                          canEditCell ? "hover:opacity-80" : "cursor-default",
                           code && neutralCellClass(state),
-                          !code && date > today && "bg-muted/40",
+                          !code && future && "bg-muted/40",
                         )}
 
                       >
