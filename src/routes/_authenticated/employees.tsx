@@ -207,10 +207,20 @@ function EmployeesPage() {
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
+              <th className="px-3 py-2 text-left font-medium">
+                <input
+                  type="checkbox"
+                  aria-label="Select everyone"
+                  checked={selected.length > 0 && selected.length === employees.length}
+                  onChange={(e) => setSelected(e.target.checked ? employees.map((x) => x.id) : [])}
+                />
+              </th>
               <th className="px-3 py-2 text-left font-medium">Name</th>
               <th className="px-3 py-2 text-left font-medium">Email</th>
+              <th className="px-3 py-2 text-left font-medium">Employee ID</th>
               <th className="px-3 py-2 text-left font-medium">Team</th>
               <th className="px-3 py-2 text-left font-medium">Role</th>
+              <th className="px-3 py-2 text-left font-medium">Reports to</th>
               <th className="px-3 py-2 text-left font-medium">Account</th>
               {isHr && <th className="px-3 py-2 text-right font-medium">Base salary</th>}
               <th className="px-3 py-2 text-left font-medium">Joined</th>
@@ -222,11 +232,25 @@ function EmployeesPage() {
               const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
               return (
                 <tr key={employee.id} className="border-t">
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${employee.name}`}
+                      checked={selected.includes(employee.id)}
+                      onChange={(e) =>
+                        setSelected((prev) =>
+                          e.target.checked ? [...prev, employee.id] : prev.filter((id) => id !== employee.id),
+                        )
+                      }
+                    />
+                  </td>
                   <td className="px-3 py-2 font-medium">{employee.name}</td>
                   <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
+                  <td className="px-3 py-2 text-muted-foreground">{employee.employee_code ?? "—"}</td>
                   <td className="px-3 py-2 text-muted-foreground">
                     {employee.team_id ? teamById.get(employee.team_id) : "—"}
                   </td>
+
                   <td className="px-3 py-2">
                     {isHr && employee.user_id ? (
                       <select
