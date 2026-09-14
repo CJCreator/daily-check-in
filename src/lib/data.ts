@@ -6,6 +6,7 @@ import { monthRange } from "@/lib/month";
 
 import type { Role } from "@/lib/roles";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
+import type { PayrollRun, Payslip, SalaryRule } from "@/lib/payroll";
 
 export type { Role } from "@/lib/roles";
 export { ROLE_LABEL } from "@/lib/roles";
@@ -21,6 +22,10 @@ export type Employee = {
   status: string;
   first_login_at?: string | null;
 };
+
+/** base_salary is deliberately excluded — it is not readable over the data API. */
+export const EMPLOYEE_COLUMNS =
+  "id, user_id, name, email, team_id, join_date, active, status, first_login_at";
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 
@@ -48,7 +53,7 @@ export const meQuery = queryOptions({
     if (!user) return null;
 
     let [{ data: employee }, { data: roleRows }] = await Promise.all([
-      supabase.from("employees").select("*").eq("user_id", user.id).maybeSingle(),
+      supabase.from("employees").select(EMPLOYEE_COLUMNS).eq("user_id", user.id).maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
 
@@ -105,7 +110,7 @@ export const teamsQuery = queryOptions({
 export const employeesQuery = queryOptions({
   queryKey: ["employees"],
   queryFn: async (): Promise<Employee[]> => {
-    const { data, error } = await supabase.from("employees").select("*").order("name");
+    const { data, error } = await supabase.from("employees").select(EMPLOYEE_COLUMNS).order("name");
     if (error) throw error;
     return (data ?? []) as Employee[];
   },
@@ -216,3 +221,87 @@ export const scopedRequestsQuery = queryOptions({
     return mapRequests((data ?? []) as any[]);
   },
 });
+
+/* ---------------------------------------------------------------- payroll */
+
+export function isHrAdmin(roles: Role[]) {
+  return roles.includes("hr_admin");
+}
+
+export const salaryRulesQuery = queryOptions({
+  queryKey: ["salary-rules"],
+  queryFn: async (): Promise<SalaryRule[]> => {
+    const { data, error } = await supabase.from("salary_rules").select("*");
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((r) => ({
+      id: r.id as string,
+      team_id: (r.team_id as string | null) ?? null,
+      standard_days_per_period: Number(r.standard_days_per_period),
+      cl_monthly_allowance: Number(r.cl_monthly_allowance),
+      late_arrivals_per_lop: Number(r.late_arrivals_per_lop),
+    }));
+  },
+});
+
+export const payrollRunsQuery = queryOptions({
+  queryKey: ["payroll-runs"],
+  queryFn: async (): Promise<PayrollRun[]> => {
+    const { data, error } = await supabase
+      .from("payroll_runs")
+      .select("*")
+      .order("period_start", { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as unknown as PayrollRun[];
+  },
+});
+
+function mapPayslips(rows: any[]): Payslip[] {
+  return rows.map((row) => ({
+    ...(row as Payslip),
+    present_days: Number(row.present_days),
+    paid_holidays: Number(row.paid_holidays),
+    week_offs: Number(row.week_offs),
+    on_duty_wfh_days: Number(row.on_duty_wfh_days),
+    comp_off_days: Number(row.comp_off_days),
+    casual_leave_days: Number(row.casual_leave_days),
+    late_arrivals: Number(row.late_arrivals),
+    loss_of_pay_days: Number(row.loss_of_pay_days),
+    payable_days: Number(row.payable_days),
+    base_salary: Number(row.base_salary),
+    gross_pay: Number(row.gross_pay),
+    deductions: Number(row.deductions),
+    net_pay: Number(row.net_pay),
+  }));
+}
+
+export function runPayslipsQuery(runId: string | null) {
+  return queryOptions({
+    queryKey: ["payslips", "run", runId ?? "none"],
+    queryFn: async (): Promise<Payslip[]> => {
+      if (!runId) return [];
+      const { data, error } = await supabase
+        .from("payslips")
+        .select("*")
+        .eq("payroll_run_id", runId)
+        .order("employee_name");
+      if (error) throw error;
+      return mapPayslips((data ?? []) as any[]);
+    },
+  });
+}
+
+export function myPayslipsQuery(employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["payslips", "mine", employeeId ?? "none"],
+    queryFn: async (): Promise<Payslip[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("payslips")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .order("period_start", { ascending: false });
+      if (error) throw error;
+      return mapPayslips((data ?? []) as any[]);
+    },
+  });
+}

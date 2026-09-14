@@ -14,7 +14,10 @@ type NavPath =
   | "/codes"
   | "/chains"
   | "/employees"
-  | "/onboard";
+  | "/onboard"
+  | "/my-payslips"
+  | "/payroll-runs"
+  | "/salary-rules";
 
 function NavLink({ to, label }: { to: NavPath; label: string }) {
   return (
@@ -65,6 +68,9 @@ export function AppShell({
             {canManage(roles) && <NavLink to="/chains" label="Chains" />}
             {canManage(roles) && <NavLink to="/employees" label="Employees" />}
             {canManage(roles) && <NavLink to="/onboard" label="Onboard" />}
+            <NavLink to="/my-payslips" label="My Payslips" />
+            {roles.includes("hr_admin") && <NavLink to="/payroll-runs" label="Payroll" />}
+            {roles.includes("hr_admin") && <NavLink to="/salary-rules" label="Salary Rules" />}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">

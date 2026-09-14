@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -26,6 +27,8 @@ import {
   type Employee,
   type Role,
 } from "@/lib/data";
+import { formatMoney } from "@/lib/payroll";
+import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
 
 export const Route = createFileRoute("/_authenticated/employees")({
   head: () => ({
@@ -58,9 +61,30 @@ function EmployeesPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: roleRows = [] } = useQuery(rolesQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [salaryDraft, setSalaryDraft] = useState<{ id: string; name: string; amount: string } | null>(null);
   const [teamName, setTeamName] = useState("");
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
+  const loadSalaries = useServerFn(listBaseSalaries);
+  const saveSalaryFn = useServerFn(setBaseSalary);
+  const { data: salaries = {} } = useQuery({
+    queryKey: ["base-salaries"],
+    enabled: isHr,
+    queryFn: async () => loadSalaries({}),
+  });
+
+  const saveSalary = useMutation({
+    mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
+      const trimmed = amount.trim();
+      return saveSalaryFn({ data: { employeeId: id, amount: trimmed === "" ? null : Number(trimmed) } });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["base-salaries"] });
+      setSalaryDraft(null);
+      toast.success("Base salary saved");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const rolesByUser = useMemo(() => {
     const map = new Map<string, Role[]>();
@@ -161,6 +185,7 @@ function EmployeesPage() {
               <th className="px-3 py-2 text-left font-medium">Team</th>
               <th className="px-3 py-2 text-left font-medium">Role</th>
               <th className="px-3 py-2 text-left font-medium">Account</th>
+              {isHr && <th className="px-3 py-2 text-right font-medium">Base salary</th>}
               <th className="px-3 py-2 text-left font-medium">Joined</th>
               <th className="px-3 py-2 text-right font-medium">Actions</th>
             </tr>
@@ -205,6 +230,26 @@ function EmployeesPage() {
                       {employee.status === "pending" ? "Pending first login" : "Active"}
                     </span>
                   </td>
+                  {isHr && (
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      <button
+                        className="rounded-md px-2 py-0.5 hover:bg-accent"
+                        onClick={() =>
+                          setSalaryDraft({
+                            id: employee.id,
+                            name: employee.name,
+                            amount: salaries[employee.id] === null || salaries[employee.id] === undefined
+                              ? ""
+                              : String(salaries[employee.id]),
+                          })
+                        }
+                      >
+                        {salaries[employee.id] === null || salaries[employee.id] === undefined
+                          ? "Set"
+                          : formatMoney(Number(salaries[employee.id]))}
+                      </button>
+                    </td>
+                  )}
                   <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
                   <td className="px-3 py-2 text-right">
                     <Button
@@ -338,6 +383,40 @@ function EmployeesPage() {
               Cancel
             </Button>
             <Button onClick={() => draft && saveEmployee.mutate(draft)} disabled={saveEmployee.isPending}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!salaryDraft} onOpenChange={(open) => !open && setSalaryDraft(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Base salary</DialogTitle>
+            <DialogDescription>
+              {salaryDraft?.name} — used to derive per-day pay in payroll runs. Only HR / Admin can see this.
+            </DialogDescription>
+          </DialogHeader>
+          {salaryDraft && (
+            <div className="space-y-1.5">
+              <Label htmlFor="salary">Amount per period</Label>
+              <Input
+                id="salary"
+                type="number"
+                min={0}
+                step="0.01"
+                value={salaryDraft.amount}
+                onChange={(e) => setSalaryDraft({ ...salaryDraft, amount: e.target.value })}
+              />
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSalaryDraft(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => salaryDraft && saveSalary.mutate({ id: salaryDraft.id, amount: salaryDraft.amount })}
+              disabled={saveSalary.isPending}
+            >
               Save
             </Button>
           </DialogFooter>

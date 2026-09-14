@@ -175,6 +175,7 @@ export type Database = {
       employees: {
         Row: {
           active: boolean
+          base_salary: number | null
           created_at: string
           email: string
           first_login_at: string | null
@@ -187,6 +188,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          base_salary?: number | null
           created_at?: string
           email: string
           first_login_at?: string | null
@@ -199,6 +201,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          base_salary?: number | null
           created_at?: string
           email?: string
           first_login_at?: string | null
@@ -367,6 +370,234 @@ export type Database = {
           },
         ]
       }
+      payroll_run_overrides: {
+        Row: {
+          created_at: string
+          id: string
+          leave_request_id: string
+          note: string | null
+          overridden_by: string | null
+          payroll_run_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          leave_request_id: string
+          note?: string | null
+          overridden_by?: string | null
+          payroll_run_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          leave_request_id?: string
+          note?: string | null
+          overridden_by?: string | null
+          payroll_run_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_run_overrides_leave_request_id_fkey"
+            columns: ["leave_request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_run_overrides_overridden_by_fkey"
+            columns: ["overridden_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_run_overrides_payroll_run_id_fkey"
+            columns: ["payroll_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payroll_runs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          finalized_at: string | null
+          id: string
+          period_end: string
+          period_start: string
+          published_at: string | null
+          rule_snapshot: Json
+          status: string
+          team_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          period_end: string
+          period_start: string
+          published_at?: string | null
+          rule_snapshot?: Json
+          status?: string
+          team_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          period_end?: string
+          period_start?: string
+          published_at?: string | null
+          rule_snapshot?: Json
+          status?: string
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_runs_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_runs_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payslips: {
+        Row: {
+          base_salary: number
+          casual_leave_days: number
+          comp_off_days: number
+          created_at: string
+          deductions: number
+          employee_id: string
+          employee_name: string
+          gross_pay: number
+          id: string
+          late_arrivals: number
+          loss_of_pay_days: number
+          net_pay: number
+          on_duty_wfh_days: number
+          paid_holidays: number
+          payable_days: number
+          payroll_run_id: string
+          pdf_url: string | null
+          period_end: string
+          period_start: string
+          present_days: number
+          week_offs: number
+        }
+        Insert: {
+          base_salary?: number
+          casual_leave_days?: number
+          comp_off_days?: number
+          created_at?: string
+          deductions?: number
+          employee_id: string
+          employee_name?: string
+          gross_pay?: number
+          id?: string
+          late_arrivals?: number
+          loss_of_pay_days?: number
+          net_pay?: number
+          on_duty_wfh_days?: number
+          paid_holidays?: number
+          payable_days?: number
+          payroll_run_id: string
+          pdf_url?: string | null
+          period_end: string
+          period_start: string
+          present_days?: number
+          week_offs?: number
+        }
+        Update: {
+          base_salary?: number
+          casual_leave_days?: number
+          comp_off_days?: number
+          created_at?: string
+          deductions?: number
+          employee_id?: string
+          employee_name?: string
+          gross_pay?: number
+          id?: string
+          late_arrivals?: number
+          loss_of_pay_days?: number
+          net_pay?: number
+          on_duty_wfh_days?: number
+          paid_holidays?: number
+          payable_days?: number
+          payroll_run_id?: string
+          pdf_url?: string | null
+          period_end?: string
+          period_start?: string
+          present_days?: number
+          week_offs?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payslips_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payslips_payroll_run_id_fkey"
+            columns: ["payroll_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salary_rules: {
+        Row: {
+          cl_monthly_allowance: number
+          created_at: string
+          id: string
+          late_arrivals_per_lop: number
+          standard_days_per_period: number
+          team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          cl_monthly_allowance?: number
+          created_at?: string
+          id?: string
+          late_arrivals_per_lop?: number
+          standard_days_per_period?: number
+          team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          cl_monthly_allowance?: number
+          created_at?: string
+          id?: string
+          late_arrivals_per_lop?: number
+          standard_days_per_period?: number
+          team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salary_rules_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       teams: {
         Row: {
           created_at: string
@@ -434,6 +665,7 @@ export type Database = {
       }
       is_admin: { Args: never; Returns: boolean }
       mark_first_login: { Args: never; Returns: undefined }
+      run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
     }
     Enums: {
