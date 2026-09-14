@@ -132,7 +132,7 @@ function MarkPage() {
         </div>
       }
     >
-      {!employeeId && (
+      {me && !employeeId && (
         <p className="mb-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
           Your account isn't linked to an employee record yet. Ask HR to add you.
         </p>
