@@ -1,0 +1,213 @@
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { Download, Upload } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  downloadTemplate,
+  dropExampleRow,
+  parseWorkbook,
+  type BulkRowResult,
+  type BulkSpec,
+} from "@/lib/bulk-upload";
+import { cn } from "@/lib/utils";
+
+type Props = {
+  spec: BulkSpec;
+  notes?: string[];
+  /** Server-side validation; returns the batch id and a result per row. */
+  onValidate: (args: {
+    filename: string;
+    batchId: string | null;
+    rows: Record<string, string>[];
+  }) => Promise<{ batchId: string; rows: BulkRowResult[] }>;
+  /** Commits the chosen rows; returns what was created and what failed. */
+  onCommit: (args: { batchId: string; rowNumbers: number[] }) => Promise<{
+    created: { row_number: number; employeeId: string; name: string }[];
+    failed: { row_number: number; error: string }[];
+  }>;
+  onCommitted?: (created: { employeeId: string; name: string }[]) => void;
+  /** Optional per-row fix-it control, e.g. "create this team". */
+  renderRowAction?: (row: BulkRowResult) => React.ReactNode;
+};
+
+export function BulkUploadFlow({ spec, notes = [], onValidate, onCommit, onCommitted, renderRowAction }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [filename, setFilename] = useState("");
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [rows, setRows] = useState<BulkRowResult[]>([]);
+  const [committed, setCommitted] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const validCount = rows.filter((r) => r.status === "valid" && !committed.has(r.row_number)).length;
+  const invalidCount = rows.filter((r) => r.status === "invalid").length;
+
+  async function runValidate(next: Record<string, string>[], name: string, existingBatch: string | null) {
+    setBusy(true);
+    try {
+      const result = await onValidate({ filename: name, batchId: existingBatch, rows: next });
+      setBatchId(result.batchId);
+      setRows(result.rows);
+      setDirty(false);
+      const bad = result.rows.filter((r) => r.status === "invalid").length;
+      toast.success(
+        bad ? `${result.rows.length - bad} rows ready, ${bad} need fixing` : `All ${result.rows.length} rows look good`,
+      );
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onFile(file: File) {
+    try {
+      const parsed = dropExampleRow(spec, await parseWorkbook(file, spec));
+      setFilename(file.name);
+      setCommitted(new Set());
+      await runValidate(parsed, file.name, null);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  function patch(rowNumber: number, key: string, value: string) {
+    setRows((prev) =>
+      prev.map((r) => (r.row_number === rowNumber ? { ...r, data: { ...r.data, [key]: value } } : r)),
+    );
+    setDirty(true);
+  }
+
+  async function commit() {
+    if (!batchId) return;
+    setBusy(true);
+    try {
+      const rowNumbers = rows
+        .filter((r) => r.status === "valid" && !committed.has(r.row_number))
+        .map((r) => r.row_number);
+      const result = await onCommit({ batchId, rowNumbers });
+      setCommitted((prev) => new Set([...prev, ...result.created.map((c) => c.row_number)]));
+      if (result.created.length) toast.success(`${result.created.length} accounts created`);
+      result.failed.forEach((f) => toast.error(`Row ${f.row_number}: ${f.error}`));
+      onCommitted?.(result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-4">
+        <Button variant="outline" onClick={() => downloadTemplate(spec, notes)}>
+          <Download className="mr-1.5 size-4" /> Download template
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.xls"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void onFile(file);
+            e.target.value = "";
+          }}
+        />
+        <Button onClick={() => fileRef.current?.click()} disabled={busy}>
+          <Upload className="mr-1.5 size-4" /> Upload filled file
+        </Button>
+        {filename && <span className="text-sm text-muted-foreground">{filename}</span>}
+      </div>
+
+      {notes.length > 0 && rows.length === 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+
+      {rows.length > 0 && (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-muted-foreground">
+              {validCount} ready · {invalidCount} need fixing · {committed.size} added
+            </span>
+            <div className="ml-auto flex gap-2">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => runValidate(rows.map((r) => r.data), filename, batchId)}
+              >
+                Re-check rows
+              </Button>
+              <Button onClick={commit} disabled={busy || dirty || validCount === 0}>
+                {dirty ? "Re-check first" : `Add ${validCount} ${validCount === 1 ? "person" : "people"}`}
+              </Button>
+            </div>
+          </div>
+
+          <div className="overflow-auto rounded-lg border bg-card">
+            <table className="w-full border-separate border-spacing-0 text-xs">
+              <thead className="bg-muted/60">
+                <tr>
+                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2 py-2 text-left font-medium">#</th>
+                  {spec.columns.map((column) => (
+                    <th key={column.key} className="whitespace-nowrap border-b px-2 py-2 text-left font-medium">
+                      {column.label}
+                      {column.required && <span className="text-destructive"> *</span>}
+                    </th>
+                  ))}
+                  <th className="border-b px-2 py-2 text-left font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const done = committed.has(row.row_number);
+                  return (
+                    <tr key={row.row_number} className={cn(done && "opacity-60")}>
+                      <td className="sticky left-0 z-10 border-b bg-card px-2 py-1 text-muted-foreground">
+                        {row.row_number}
+                      </td>
+                      {spec.columns.map((column) => {
+                        const error = row.errors[column.key];
+                        return (
+                          <td key={column.key} className="border-b p-0 align-top">
+                            <input
+                              value={row.data[column.key] ?? ""}
+                              disabled={done}
+                              onChange={(e) => patch(row.row_number, column.key, e.target.value)}
+                              title={error ?? undefined}
+                              className={cn(
+                                "h-8 w-full min-w-28 bg-transparent px-2 outline-none focus:bg-accent/40",
+                                error && "bg-destructive/10 text-destructive",
+                              )}
+                            />
+                            {error && <div className="px-2 pb-1 text-[11px] text-destructive">{error}</div>}
+                          </td>
+                        );
+                      })}
+                      <td className="whitespace-nowrap border-b px-2 py-1">
+                        {done ? (
+                          <span className="text-muted-foreground">Added</span>
+                        ) : row.status === "valid" ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">Ready</span>
+                        ) : (
+                          <span className="flex items-center gap-2 text-destructive">
+                            Needs fixing {renderRowAction?.(row)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
