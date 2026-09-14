@@ -139,8 +139,27 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       { onConflict: "employee_id,date" },
     );
 
+    const { notify, stageApproverUserIds } = await import("@/lib/notify.server");
+    const { data: self } = await db
+      .from("employees")
+      .select("name")
+      .eq("id", employee.id)
+      .maybeSingle();
+    const approvers = await stageApproverUserIds(db, stages[0]!, employee.id);
+    await notify(
+      db,
+      approvers.map((userId) => ({
+        userId,
+        type: "approval_waiting",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: `${self?.name ?? "An employee"} applied for leave on ${data.date} — waiting for your decision.`,
+      })),
+    );
+
     return { ok: true as const, requestId: request.id };
   });
+
 
 /* ---------------------------------------------------------------- decide */
 
