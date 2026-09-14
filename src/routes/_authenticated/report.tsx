@@ -17,9 +17,11 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
-import { codesQuery, employeesQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
+import { canEditReport } from "@/lib/nav";
 import { cn } from "@/lib/utils";
+
 
 export const Route = createFileRoute("/_authenticated/report")({
   head: () => ({

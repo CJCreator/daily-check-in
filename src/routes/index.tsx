@@ -20,7 +20,8 @@ export const Route = createFileRoute("/")({
     ],
   }),
   beforeLoad: () => {
-    throw redirect({ to: "/mark" });
+    throw redirect({ to: "/home" });
   },
+
   component: () => null,
 });

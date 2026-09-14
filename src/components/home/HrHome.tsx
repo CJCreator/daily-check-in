@@ -43,11 +43,7 @@ export function HrHome() {
             <li key={run.id} className="flex items-center justify-between gap-2 py-1.5 first:pt-0">
               <span>{monthLabel(run.period_start.slice(0, 7))}</span>
               <span className="text-muted-foreground">{RUN_STATUS_LABEL[run.status]}</span>
-              <Link
-                to="/payroll-runs"
-                search={{ run: run.id } as never}
-                className="text-xs underline-offset-2 hover:underline"
-              >
+              <Link to="/payroll-runs" className="text-xs underline-offset-2 hover:underline">
                 Resume
               </Link>
             </li>
