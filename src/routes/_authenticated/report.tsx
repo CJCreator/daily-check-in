@@ -51,6 +51,9 @@ function ReportPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: entries = [] } = useQuery(monthEntriesQuery(month));
+  const { data: me } = useQuery(meQuery);
+  const editable = canEditReport(me?.roles ?? []);
+
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -228,13 +231,18 @@ function ReportPage() {
                       <button
                         type="button"
                         title={state && state !== "approved" ? state : undefined}
-                        onClick={() => setCell({ employeeId: employee.id, date, name: employee.name })}
+                        disabled={!editable}
+                        onClick={() =>
+                          editable && setCell({ employeeId: employee.id, date, name: employee.name })
+                        }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
-                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold hover:opacity-80",
+                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold",
+                          editable ? "hover:opacity-80" : "cursor-default",
                           code && neutralCellClass(state),
                           !code && date > today && "bg-muted/40",
                         )}
+
                       >
                         {code?.short_code ?? ""}
                       </button>
