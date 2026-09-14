@@ -270,7 +270,18 @@ function EmployeesPage() {
                       </span>
                     )}
                   </td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    <span
+                      title={[
+                        `Skip level: ${nameById.get(employee.skip_level_manager_id ?? "") ?? "—"}`,
+                        `HR contact: ${nameById.get(employee.hr_contact_id ?? "") ?? "—"}`,
+                      ].join("\n")}
+                    >
+                      {nameById.get(employee.reporting_manager_id ?? "") ?? "—"}
+                    </span>
+                  </td>
                   <td className="px-3 py-2">
+
                     <span
                       className={
                         employee.status === "pending"
