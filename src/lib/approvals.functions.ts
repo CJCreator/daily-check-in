@@ -351,7 +351,7 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: pending } = await db
       .from("leave_requests")
-      .select("id, chain_id, current_stage, stage_entered_at")
+      .select("id, employee_id, date, chain_id, current_stage, stage_entered_at")
       .eq("status", "pending");
 
     let advanced = 0;
@@ -386,9 +386,35 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
         });
         advanced += 1;
 
+        const { notify, notifyRunsReady, stageApproverUserIds, employeeUserId } = await import(
+          "@/lib/notify.server"
+        );
+        const skipped = await stageApproverUserIds(db, stage, request.employee_id);
+        await notify(
+          db,
+          skipped.map((uid) => ({
+            userId: uid,
+            type: "approval_escalated",
+            entityType: "leave_request",
+            entityId: request.id as string,
+            message: `A leave request for ${request.date} was auto-approved past your stage after ${stage!.timeout_days} day(s).`,
+          })),
+        );
+        const ownerUserId = await employeeUserId(db, request.employee_id);
+
         const next: ChainStage | undefined = stages.find((s) => s.stage_order > stage!.stage_order);
         if (!next) {
           await syncRequest(db, request.id, "approved");
+          await notify(db, [
+            {
+              userId: ownerUserId,
+              type: "request_approved",
+              entityType: "leave_request",
+              entityId: request.id as string,
+              message: `Your leave request for ${request.date} was auto-approved.`,
+            },
+          ]);
+          await notifyRunsReady(db, request as { employee_id: string; date: string });
           stage = undefined;
           break;
         }
@@ -398,10 +424,32 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
           .update({ current_stage: next.stage_order, stage_entered_at: now })
           .eq("id", request.id);
         await syncRequest(db, request.id, "pending");
+        await notify(db, [
+          {
+            userId: ownerUserId,
+            type: "request_stage",
+            entityType: "leave_request",
+            entityId: request.id as string,
+            message: `Your leave request for ${request.date} moved on to the next approver.`,
+          },
+        ]);
+        const nextApprovers = await stageApproverUserIds(db, next, request.employee_id);
+        await notify(
+          db,
+          nextApprovers.map((uid) => ({
+            userId: uid,
+            type: "approval_waiting",
+            entityType: "leave_request",
+            entityId: request.id as string,
+            message: `A leave request for ${request.date} is waiting for your decision.`,
+          })),
+        );
         stage = next;
         enteredAt = Date.now();
       }
     }
+
+
 
     return { ok: true as const, advanced };
   });
