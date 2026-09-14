@@ -62,7 +62,7 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
     return {
       ok: false,
       message:
-        "The last stage must be a Manager or HR / Admin stage — a chain of team-lead stages alone can never approve a request.",
+        "The last stage must be a Team Lead, Manager or HR / Admin stage — nobody else can sign a request off.",
     };
   }
   if (ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))) {
