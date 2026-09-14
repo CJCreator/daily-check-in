@@ -29,6 +29,13 @@
       "when": 1789382068808,
       "tag": "0003_leave_approval_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1789385564748,
+      "tag": "0004_payroll_and_payslips",
+      "breakpoints": true
     }
   ]
 }
