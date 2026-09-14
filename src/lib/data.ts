@@ -21,11 +21,17 @@ export type Employee = {
   active: boolean;
   status: string;
   first_login_at?: string | null;
+  phone_number: string | null;
+  employee_code: string | null;
+  reporting_manager_id: string | null;
+  skip_level_manager_id: string | null;
+  hr_contact_id: string | null;
 };
 
 /** base_salary is deliberately excluded — it is not readable over the data API. */
 export const EMPLOYEE_COLUMNS =
-  "id, user_id, name, email, team_id, join_date, active, status, first_login_at";
+  "id, user_id, name, email, team_id, join_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id";
+
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 
