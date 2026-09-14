@@ -111,6 +111,11 @@ function EmployeesPage() {
         email: d.email.trim(),
         team_id: d.team_id || null,
         join_date: d.join_date,
+        phone_number: d.phone_number.trim() || null,
+        employee_code: d.employee_code.trim() || null,
+        reporting_manager_id: d.reporting_manager_id || null,
+        skip_level_manager_id: d.skip_level_manager_id || null,
+        hr_contact_id: d.hr_contact_id || null,
       };
       if (!payload.name || !payload.email) throw new Error("Name and email are required");
       const { error } = d.id
@@ -118,6 +123,7 @@ function EmployeesPage() {
         : await supabase.from("employees").insert(payload);
       if (error) throw error;
     },
+
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       setDraft(null);
@@ -272,7 +278,13 @@ function EmployeesPage() {
                           email: employee.email,
                           team_id: employee.team_id ?? "",
                           join_date: employee.join_date,
+                          phone_number: employee.phone_number ?? "",
+                          employee_code: employee.employee_code ?? "",
+                          reporting_manager_id: employee.reporting_manager_id ?? "",
+                          skip_level_manager_id: employee.skip_level_manager_id ?? "",
+                          hr_contact_id: employee.hr_contact_id ?? "",
                         })
+
                       }
                     >
                       Edit
