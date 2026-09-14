@@ -154,3 +154,17 @@ export function requestsAwaiting<T extends AwaitableRequest>(
   return result;
 }
 
+
+/**
+ * The approval route that applies to one person: the route set up for their
+ * team and this leave type, otherwise the organisation-wide one for the type.
+ */
+export function pickChain<T extends { code_id: string; team_id: string | null }>(
+  chains: T[],
+  codeId: string,
+  teamId: string | null | undefined,
+): T | null {
+  const forCode = chains.filter((c) => c.code_id === codeId);
+  const scoped = teamId ? forCode.find((c) => c.team_id === teamId) : undefined;
+  return scoped ?? forCode.find((c) => c.team_id === null) ?? null;
+}
