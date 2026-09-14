@@ -36,6 +36,13 @@
       "when": 1789385564748,
       "tag": "0004_payroll_and_payslips",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1789386330740,
+      "tag": "0005_notifications",
+      "breakpoints": true
     }
   ]
 }
