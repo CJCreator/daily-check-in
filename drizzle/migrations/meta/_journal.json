@@ -64,6 +64,13 @@
       "when": 1789388916399,
       "tag": "0008_approval_timeout_cron",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1789393742995,
+      "tag": "0009_approval_chains_per_team",
+      "breakpoints": true
     }
   ]
 }

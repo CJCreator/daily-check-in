@@ -54,26 +54,36 @@ export type Database = {
           code_id: string
           created_at: string
           id: string
+          team_id: string | null
           updated_at: string
         }
         Insert: {
           code_id: string
           created_at?: string
           id?: string
+          team_id?: string | null
           updated_at?: string
         }
         Update: {
           code_id?: string
           created_at?: string
           id?: string
+          team_id?: string | null
           updated_at?: string
         }
         Relationships: [
           {
             foreignKeyName: "approval_chains_code_id_fkey"
             columns: ["code_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "approval_chains_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
             referencedColumns: ["id"]
           },
         ]
