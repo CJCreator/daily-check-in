@@ -321,7 +321,7 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: request } = await db
       .from("leave_requests")
-      .select("id, employee_id, status")
+      .select("id, employee_id, date, status")
       .eq("id", data.requestId)
       .maybeSingle();
     if (!request || request.employee_id !== employee.id) throw new Error("Request not found.");
@@ -333,7 +333,10 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
       actor_employee_id: employee.id,
     });
     await syncRequest(db, request.id, "withdrawn");
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
     return { ok: true as const };
+
   });
 
 /* --------------------------------------------------------------- timeout */
