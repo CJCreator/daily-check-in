@@ -61,6 +61,11 @@ function OnboardPage() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("employee");
   const [teamId, setTeamId] = useState("");
+  const [phone, setPhone] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
+  const [reportingManagerId, setReportingManagerId] = useState("");
+  const [skipLevelManagerId, setSkipLevelManagerId] = useState("");
+  const [hrContactId, setHrContactId] = useState("");
 
   const pending = employees.filter((e) => e.status === "pending");
 
@@ -72,6 +77,11 @@ function OnboardPage() {
           email,
           role,
           teamId: teamId || null,
+          phoneNumber: phone || null,
+          employeeCode: employeeCode || null,
+          reportingManagerId: reportingManagerId || null,
+          skipLevelManagerId: skipLevelManagerId || null,
+          hrContactId: hrContactId || null,
           redirectTo: `${window.location.origin}/set-password`,
         },
       }),
@@ -82,10 +92,16 @@ function OnboardPage() {
       setEmail("");
       setTeamId("");
       setRole("employee");
+      setPhone("");
+      setEmployeeCode("");
+      setReportingManagerId("");
+      setSkipLevelManagerId("");
+      setHrContactId("");
       toast.success("Invitation sent. They'll set their own password from the email.");
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
 
   if (!isHr && !isManager) {
     return (
@@ -156,7 +172,43 @@ function OnboardPage() {
               ))}
             </select>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-phone">Phone number</Label>
+            <Input id="on-phone" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-code">Employee ID</Label>
+            <Input
+              id="on-code"
+              value={employeeCode}
+              maxLength={40}
+              onChange={(e) => setEmployeeCode(e.target.value)}
+            />
+          </div>
+          {[
+            { id: "on-rm", label: "Reports to", value: reportingManagerId, set: setReportingManagerId },
+            { id: "on-skip", label: "Skip-level manager", value: skipLevelManagerId, set: setSkipLevelManagerId },
+            { id: "on-hr", label: "HR contact", value: hrContactId, set: setHrContactId },
+          ].map((field) => (
+            <div key={field.id} className="space-y-1.5">
+              <Label htmlFor={field.id}>{field.label}</Label>
+              <select
+                id={field.id}
+                value={field.value}
+                onChange={(e) => field.set(e.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">Not set</option>
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
           <div className="sm:col-span-2">
+
             <Button type="submit" disabled={submit.isPending}>
               {submit.isPending ? "Sending…" : "Create account & send invite"}
             </Button>

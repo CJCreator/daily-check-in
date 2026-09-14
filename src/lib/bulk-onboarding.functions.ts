@@ -1,0 +1,346 @@
+import { createServerFn } from "@tanstack/react-start";
+
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { EMPLOYEE_BULK_SPEC } from "@/lib/bulk-employees";
+import type { BulkRowResult } from "@/lib/bulk-upload";
+import type { Role } from "@/lib/roles";
+
+const ROLE_VALUES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
+
+type ValidateInput = {
+  filename: string;
+  batchId: string | null;
+  rows: Record<string, string>[];
+};
+
+function validateInput(input: ValidateInput): ValidateInput {
+  const rows = Array.isArray(input?.rows) ? input.rows : [];
+  if (!rows.length) throw new Error("There are no rows to check.");
+  if (rows.length > 500) throw new Error("Please upload at most 500 rows at a time.");
+  const clean = rows.map((row) => {
+    const out: Record<string, string> = {};
+    for (const column of EMPLOYEE_BULK_SPEC.columns) {
+      out[column.key] = String(row?.[column.key] ?? "").trim().slice(0, 255);
+    }
+    return out;
+  });
+  return {
+    filename: String(input?.filename ?? "upload.xlsx").slice(0, 200),
+    batchId: input?.batchId ? String(input.batchId) : null,
+    rows: clean,
+  };
+}
+
+type Existing = {
+  byEmail: Map<string, { id: string; name: string }>;
+  byCode: Set<string>;
+  teamsByName: Map<string, string>;
+  hrEmails: Set<string>;
+  hrEmployeeIds: string[];
+};
+
+async function loadExisting(admin: any): Promise<Existing> {
+  const [{ data: employees }, { data: teams }, { data: roles }] = await Promise.all([
+    admin.from("employees").select("id, name, email, employee_code, user_id"),
+    admin.from("teams").select("id, name"),
+    admin.from("user_roles").select("user_id, role").eq("role", "hr_admin"),
+  ]);
+
+  const hrUserIds = new Set(((roles ?? []) as { user_id: string }[]).map((r) => r.user_id));
+  const byEmail = new Map<string, { id: string; name: string }>();
+  const byCode = new Set<string>();
+  const hrEmails = new Set<string>();
+  const hrEmployeeIds: string[] = [];
+
+  for (const e of (employees ?? []) as any[]) {
+    byEmail.set(String(e.email).toLowerCase(), { id: e.id, name: e.name });
+    if (e.employee_code) byCode.add(String(e.employee_code).toLowerCase());
+    if (e.user_id && hrUserIds.has(e.user_id)) {
+      hrEmails.add(String(e.email).toLowerCase());
+      hrEmployeeIds.push(e.id);
+    }
+  }
+
+  const teamsByName = new Map<string, string>();
+  for (const t of (teams ?? []) as any[]) teamsByName.set(String(t.name).toLowerCase(), t.id);
+
+  return { byEmail, byCode, teamsByName, hrEmails, hrEmployeeIds };
+}
+
+export type ResolvedRow = {
+  name: string;
+  email: string;
+  role: Role;
+  teamId: string | null;
+  phoneNumber: string | null;
+  employeeCode: string | null;
+  baseSalary: number | null;
+  joinDate: string | null;
+  reportingManagerId: string | null;
+  skipLevelManagerId: string | null;
+  hrContactId: string | null;
+};
+
+function checkRow(
+  row: Record<string, string>,
+  existing: Existing,
+  scope: { isHr: boolean; managedTeamIds: string[] },
+  seen: { emails: Set<string>; codes: Set<string> },
+): { errors: Record<string, string>; resolved: ResolvedRow | null } {
+  const errors: Record<string, string> = {};
+
+  const name = row['name'] ?? "";
+  if (!name) errors['name'] = "Name is required";
+
+  const email = (row['email'] ?? "").toLowerCase();
+  if (!email) errors['email'] = "Email is required";
+  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors['email'] = "Not a valid email";
+  else if (existing.byEmail.has(email)) errors['email'] = "Someone already has this email";
+  else if (seen.emails.has(email)) errors['email'] = "Duplicated in this file";
+  seen.emails.add(email);
+
+  const code = (row['employee_code'] ?? "").toLowerCase();
+  if (!code) errors['employee_code'] = "Employee ID is required";
+  else if (existing.byCode.has(code)) errors['employee_code'] = "Employee ID already used";
+  else if (seen.codes.has(code)) errors['employee_code'] = "Duplicated in this file";
+  seen.codes.add(code);
+
+  const roleRaw = (row['role'] ?? "").toLowerCase().replace(/[\s-]/g, "_") || "employee";
+  const role = ROLE_VALUES.includes(roleRaw as Role) ? (roleRaw as Role) : null;
+  if (!role) errors['role'] = "Use employee, team_lead, manager or hr_admin";
+  else if (!scope.isHr && role !== "employee" && role !== "team_lead") {
+    errors['role'] = "You can only add employees and team leads";
+  }
+
+  const teamName = (row['team'] ?? "").toLowerCase();
+  let teamId: string | null = null;
+  if (teamName) {
+    teamId = existing.teamsByName.get(teamName) ?? null;
+    if (!teamId) errors['team'] = "No team with this name yet";
+    else if (!scope.isHr && !scope.managedTeamIds.includes(teamId)) {
+      errors['team'] = "Not a team you manage";
+    }
+  } else if (!scope.isHr) {
+    errors['team'] = "Team is required";
+  }
+
+  let baseSalary: number | null = null;
+  const salaryRaw = (row['base_salary'] ?? "").replace(/[, ]/g, "");
+  if (salaryRaw) {
+    if (!scope.isHr) errors['base_salary'] = "Only HR / Admin can set base salary";
+    else if (!/^\d+(\.\d{1,2})?$/.test(salaryRaw)) errors['base_salary'] = "Use a number like 60000";
+    else baseSalary = Number(salaryRaw);
+  }
+
+  function resolvePerson(key: string, label: string): string | null {
+    const value = (row[key] ?? "").toLowerCase();
+    if (!value) return null;
+    const match = existing.byEmail.get(value);
+    if (!match) {
+      errors[key] = `${label} has no account yet`;
+      return null;
+    }
+    return match.id;
+  }
+
+  const reportingManagerId = resolvePerson("reporting_manager_email", "This manager");
+  const skipLevelManagerId = resolvePerson("skip_level_manager_email", "This person");
+
+  let hrContactId: string | null = null;
+  const hrEmail = (row['hr_contact_email'] ?? "").toLowerCase();
+  if (hrEmail) {
+    if (!existing.hrEmails.has(hrEmail)) errors['hr_contact_email'] = "Not an HR / Admin account";
+    else hrContactId = existing.byEmail.get(hrEmail)!.id;
+  } else if (existing.hrEmployeeIds.length === 1) {
+    hrContactId = existing.hrEmployeeIds[0]!;
+  }
+
+  let joinDate: string | null = null;
+  const joinRaw = row['join_date'] ?? "";
+  if (joinRaw) {
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(joinRaw) ? joinRaw : toIsoDate(joinRaw);
+    if (!parsed) errors['join_date'] = "Use the format YYYY-MM-DD";
+    else joinDate = parsed;
+  }
+
+  if (Object.keys(errors).length) return { errors, resolved: null };
+
+  return {
+    errors,
+    resolved: {
+      name,
+      email,
+      role: role!,
+      teamId,
+      phoneNumber: row['phone_number'] || null,
+      employeeCode: row['employee_code'] || null,
+      baseSalary,
+      joinDate,
+      reportingManagerId,
+      skipLevelManagerId,
+      hrContactId,
+    },
+  };
+}
+
+function toIsoDate(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+async function runValidation(
+  admin: any,
+  scope: { isHr: boolean; managedTeamIds: string[] },
+  rows: Record<string, string>[],
+) {
+  const existing = await loadExisting(admin);
+  const seen = { emails: new Set<string>(), codes: new Set<string>() };
+  return rows.map((row, index) => {
+    const { errors } = checkRow(row, existing, scope, seen);
+    const result: BulkRowResult = {
+      row_number: index + 1,
+      data: row,
+      status: Object.keys(errors).length ? "invalid" : "valid",
+      errors,
+    };
+    return result;
+  });
+}
+
+export const validateEmployeeBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(validateInput)
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { loadScope } = await import("@/lib/onboarding.server");
+    const scope = await loadScope(supabase, userId);
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const results = await runValidation(supabaseAdmin, scope, data.rows);
+
+    let batchId = data.batchId;
+    if (batchId) {
+      const { data: batch } = await supabaseAdmin
+        .from("bulk_upload_batches")
+        .select("id, uploaded_by, status")
+        .eq("id", batchId)
+        .maybeSingle();
+      if (!batch || (batch.uploaded_by !== userId && !scope.isHr)) batchId = null;
+      else await supabaseAdmin.from("bulk_upload_rows").delete().eq("batch_id", batchId).is("committed_employee_id", null);
+    }
+
+    if (!batchId) {
+      const { data: created, error } = await supabaseAdmin
+        .from("bulk_upload_batches")
+        .insert({ uploaded_by: userId, filename: data.filename, kind: "employees", status: "validated" })
+        .select("id")
+        .single();
+      if (error) throw new Error(error.message);
+      batchId = created.id as string;
+    }
+
+    const { error: rowError } = await supabaseAdmin.from("bulk_upload_rows").insert(
+      results.map((r) => ({
+        batch_id: batchId,
+        row_number: r.row_number,
+        raw_data: r.data,
+        validation_status: r.status,
+        validation_errors: Object.keys(r.errors).length
+          ? Object.entries(r.errors).map(([field, message]) => `${field}: ${message}`).join("; ")
+          : null,
+      })),
+    );
+    if (rowError) throw new Error(rowError.message);
+
+    return { batchId: batchId!, rows: results };
+  });
+
+type CommitInput = { batchId: string; rowNumbers: number[]; redirectTo: string };
+
+export const commitEmployeeBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: CommitInput): CommitInput => {
+    if (!input?.batchId) throw new Error("Upload a file first.");
+    if (!/^https?:\/\//.test(String(input?.redirectTo ?? ""))) throw new Error("Invalid redirect.");
+    return {
+      batchId: String(input.batchId),
+      rowNumbers: Array.isArray(input.rowNumbers) ? input.rowNumbers.map(Number) : [],
+      redirectTo: String(input.redirectTo),
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { loadScope, assertAllowed, createPendingAccount } = await import("@/lib/onboarding.server");
+    const scope = await loadScope(supabase, userId);
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: batch } = await supabaseAdmin
+      .from("bulk_upload_batches")
+      .select("id, uploaded_by")
+      .eq("id", data.batchId)
+      .maybeSingle();
+    if (!batch) throw new Error("That upload no longer exists.");
+    if (batch.uploaded_by !== userId && !scope.isHr) throw new Error("That upload isn't yours.");
+
+    let query = supabaseAdmin
+      .from("bulk_upload_rows")
+      .select("id, row_number, raw_data")
+      .eq("batch_id", data.batchId)
+      .eq("validation_status", "valid")
+      .is("committed_employee_id", null);
+    if (data.rowNumbers.length) query = query.in("row_number", data.rowNumbers);
+
+    const { data: rows, error } = await query.order("row_number");
+    if (error) throw new Error(error.message);
+    if (!rows?.length) throw new Error("There is nothing left to add.");
+
+    // Re-check against the live database right before creating anything.
+    const existing = await loadExisting(supabaseAdmin);
+    const seen = { emails: new Set<string>(), codes: new Set<string>() };
+
+    const created: { row_number: number; employeeId: string; name: string }[] = [];
+    const failed: { row_number: number; error: string }[] = [];
+
+    for (const row of rows as any[]) {
+      const raw = row.raw_data as Record<string, string>;
+      const { errors, resolved } = checkRow(raw, existing, scope, seen);
+      if (!resolved) {
+        failed.push({
+          row_number: row.row_number,
+          error: Object.values(errors).join("; "),
+        });
+        continue;
+      }
+      try {
+        assertAllowed(scope, resolved.role, resolved.teamId);
+        const employeeId = await createPendingAccount(supabaseAdmin, {
+          ...resolved,
+          redirectTo: data.redirectTo,
+        });
+        await supabaseAdmin
+          .from("bulk_upload_rows")
+          .update({ committed_employee_id: employeeId })
+          .eq("id", row.id);
+        existing.byEmail.set(resolved.email, { id: employeeId, name: resolved.name });
+        if (resolved.employeeCode) existing.byCode.add(resolved.employeeCode.toLowerCase());
+        created.push({ row_number: row.row_number, employeeId, name: resolved.name });
+      } catch (e) {
+        failed.push({ row_number: row.row_number, error: (e as Error).message });
+      }
+    }
+
+    const { count: remaining } = await supabaseAdmin
+      .from("bulk_upload_rows")
+      .select("id", { count: "exact", head: true })
+      .eq("batch_id", data.batchId)
+      .is("committed_employee_id", null);
+
+    await supabaseAdmin
+      .from("bulk_upload_batches")
+      .update({ status: remaining && remaining > 0 ? "partially_committed" : "committed" })
+      .eq("id", data.batchId);
+
+    return { created, failed };
+  });

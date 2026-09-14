@@ -1,0 +1,115 @@
+import { useServerFn } from "@tanstack/react-start";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { EMAIL_TEMPLATES, type EmailTemplateKey } from "@/lib/email-templates";
+import { sendNotificationEmails } from "@/lib/notify-email.functions";
+
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  employees: { id: string; name: string }[];
+};
+
+export function NotifyDialog({ open, onOpenChange, employees }: Props) {
+  const send = useServerFn(sendNotificationEmails);
+  const [template, setTemplate] = useState<EmailTemplateKey>("welcome");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const redirectTo = useMemo(
+    () => (typeof window === "undefined" ? "" : `${window.location.origin}/set-password`),
+    [],
+  );
+
+  async function submit() {
+    setBusy(true);
+    try {
+      const result = await send({
+        data: { employeeIds: employees.map((e) => e.id), template, subject, body, redirectTo },
+      });
+      if (result.sent.length) toast.success(`Email sent to ${result.sent.length} people`);
+      result.skipped.slice(0, 4).forEach((s) => toast.error(`${s.name}: ${s.reason}`));
+      if (result.sent.length) onOpenChange(false);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Notify {employees.length} {employees.length === 1 ? "person" : "people"}</DialogTitle>
+          <DialogDescription>Emails only go out when you send them — nothing is automatic.</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="template">Email</Label>
+            <select
+              id="template"
+              value={template}
+              onChange={(e) => setTemplate(e.target.value as EmailTemplateKey)}
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            >
+              {Object.entries(EMAIL_TEMPLATES).map(([key, t]) => (
+                <option key={key} value={key}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">{EMAIL_TEMPLATES[template].description}</p>
+          </div>
+
+          {EMAIL_TEMPLATES[template].freeText && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="subject">Subject</Label>
+                <Input id="subject" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="body">Message</Label>
+                <textarea
+                  id="body"
+                  value={body}
+                  maxLength={4000}
+                  rows={6}
+                  onChange={(e) => setBody(e.target.value)}
+                  className="w-full rounded-md border bg-background p-2 text-sm"
+                />
+              </div>
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+                Free-text emails need a verified sending address for this app before they can go out. Set-up emails
+                for pending accounts work already.
+              </p>
+            </>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={busy || employees.length === 0}>
+            Send
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,0 +1,31 @@
+/** Column definition for the employee bulk-onboarding template. */
+
+import type { BulkSpec } from "@/lib/bulk-upload";
+
+export const EMPLOYEE_BULK_SPEC: BulkSpec = {
+  key: "employees",
+  title: "Bulk employee onboarding",
+  fileName: "employee-onboarding-template.xlsx",
+  sheetName: "Employees",
+  columns: [
+    { key: "name", label: "Name", required: true, example: "Priya Sharma" },
+    { key: "email", label: "Email", required: true, example: "priya.sharma@example.com" },
+    { key: "phone_number", label: "Phone Number", example: "+91 98765 43210" },
+    { key: "employee_code", label: "Employee ID", required: true, example: "EMP-1042" },
+    { key: "team", label: "Team", example: "General" },
+    { key: "role", label: "Role", example: "employee", hint: "employee / team_lead / manager / hr_admin" },
+    { key: "base_salary", label: "Base Salary", example: "60000" },
+    { key: "reporting_manager_email", label: "Reporting Manager Email", example: "manager@example.com" },
+    { key: "skip_level_manager_email", label: "Skip-Level Manager Email", example: "" },
+    { key: "hr_contact_email", label: "HR Contact Email", example: "" },
+    { key: "join_date", label: "Join Date", example: "2026-09-01", hint: "YYYY-MM-DD" },
+  ],
+};
+
+export const TEMPLATE_NOTES = [
+  "Name, Email and Employee ID are required. Email and Employee ID must be unique.",
+  "Team must match an existing team name exactly — you can create missing teams on the review screen.",
+  "Role must be one of: employee, team_lead, manager, hr_admin.",
+  "Manager / skip-level / HR contact emails must belong to people who already have an account.",
+  "Delete the example row and the hint row before uploading.",
+];

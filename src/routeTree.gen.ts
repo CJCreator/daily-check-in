@@ -25,6 +25,7 @@ import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
+import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -107,6 +108,12 @@ const AuthenticatedSalaryRulesRoute =
     path: '/salary-rules',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedEmployeesBulkUploadRoute =
+  AuthenticatedEmployeesBulkUploadRouteImport.update({
+    id: '/employees_/bulk-upload',
+    path: '/employees/bulk-upload',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -124,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -141,6 +149,7 @@ export interface FileRoutesByTo {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -160,6 +169,7 @@ export interface FileRoutesById {
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/employees/bulk-upload'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/employees/bulk-upload'
   id:
     | '__root__'
     | '/'
@@ -214,6 +226,7 @@ export interface FileRouteTypes {
     | '/_authenticated/report'
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
+    | '/_authenticated/employees_/bulk-upload'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -337,6 +350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalaryRulesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/employees_/bulk-upload': {
+      id: '/_authenticated/employees_/bulk-upload'
+      path: '/employees/bulk-upload'
+      fullPath: '/employees/bulk-upload'
+      preLoaderRoute: typeof AuthenticatedEmployeesBulkUploadRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -353,6 +373,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
   AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
+  AuthenticatedEmployeesBulkUploadRoute: typeof AuthenticatedEmployeesBulkUploadRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -368,6 +389,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
   AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,
+  AuthenticatedEmployeesBulkUploadRoute: AuthenticatedEmployeesBulkUploadRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
