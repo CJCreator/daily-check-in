@@ -409,7 +409,24 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
       .eq("id", run.id)
       .eq("status", "finalized");
     if (error) throw new Error(error.message);
-    return { ok: true as const, count: uploaded.length, period: monthLabel(run.period_start.slice(0, 7)) };
+
+    const period = monthLabel(run.period_start.slice(0, 7));
+    const { notify, employeeUserId } = await import("@/lib/notify.server");
+    for (const payslip of payslips as any[]) {
+      const userId = await employeeUserId(db, payslip.employee_id);
+      await notify(db, [
+        {
+          userId,
+          type: "payslip_published",
+          entityType: "payslip",
+          entityId: payslip.id as string,
+          message: `Your payslip for ${period} has been published.`,
+        },
+      ]);
+    }
+
+    return { ok: true as const, count: uploaded.length, period };
+
   });
 
 /* ------------------------------------------------------------ download */
