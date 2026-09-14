@@ -282,7 +282,7 @@ function EmployeesPage() {
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit employee" : "New employee"}</DialogTitle>
             <DialogDescription>
-              Records added here link to a login automatically when that person signs up with the same email.
+              Update details for an existing person. New accounts are created from the Onboard screen.
             </DialogDescription>
           </DialogHeader>
           {draft && (
