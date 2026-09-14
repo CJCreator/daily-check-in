@@ -1,0 +1,129 @@
+/**
+ * Server-side notification inserts. Called from the same place each triggering
+ * event already happens — never from a polling job.
+ */
+
+import type { ChainStage } from "@/lib/approval";
+import type { Role } from "@/lib/roles";
+
+type Db = any;
+
+export type NotifyRow = {
+  userId: string | null | undefined;
+  type: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  message: string;
+};
+
+export async function notify(db: Db, rows: NotifyRow[]) {
+  const payload = rows
+    .filter((r) => !!r.userId)
+    .map((r) => ({
+      user_id: r.userId as string,
+      type: r.type,
+      related_entity_type: r.entityType ?? null,
+      related_entity_id: r.entityId ?? null,
+      message: r.message,
+    }));
+  if (payload.length === 0) return;
+  await db.from("notifications").insert(payload);
+}
+
+export async function userIdsForEmployees(db: Db, employeeIds: string[]): Promise<string[]> {
+  if (employeeIds.length === 0) return [];
+  const { data } = await db.from("employees").select("user_id").in("id", employeeIds);
+  return ((data ?? []) as { user_id: string | null }[])
+    .map((r) => r.user_id)
+    .filter((id): id is string => !!id);
+}
+
+export async function employeeUserId(db: Db, employeeId: string): Promise<string | null> {
+  const { data } = await db.from("employees").select("user_id").eq("id", employeeId).maybeSingle();
+  return (data?.user_id as string | null) ?? null;
+}
+
+export async function usersWithRole(db: Db, role: Role): Promise<string[]> {
+  const { data } = await db.from("user_roles").select("user_id").eq("role", role);
+  return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id);
+}
+
+/** The people who can act on one stage for one employee — same scoping as canActOnStage. */
+export async function stageApproverUserIds(
+  db: Db,
+  stage: ChainStage,
+  targetEmployeeId: string,
+): Promise<string[]> {
+  if (stage.approver_role === "hr_admin") return usersWithRole(db, "hr_admin");
+
+  const { data: target } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", targetEmployeeId)
+    .maybeSingle();
+  if (!target?.team_id) return [];
+
+  if (stage.approver_role === "team_lead") {
+    const { data: team } = await db
+      .from("teams")
+      .select("lead_employee_id")
+      .eq("id", target.team_id)
+      .maybeSingle();
+    return team?.lead_employee_id ? userIdsForEmployees(db, [team.lead_employee_id]) : [];
+  }
+
+  const { data: links } = await db
+    .from("manager_teams")
+    .select("manager_employee_id")
+    .eq("team_id", target.team_id);
+  return userIdsForEmployees(
+    db,
+    ((links ?? []) as { manager_employee_id: string }[]).map((l) => l.manager_employee_id),
+  );
+}
+
+/**
+ * After a leave request resolves, tell HR about any draft payroll run whose
+ * blocking "applied" leaves are now all cleared.
+ */
+export async function notifyRunsReady(db: Db, request: { employee_id: string; date: string }) {
+  const { data: employee } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", request.employee_id)
+    .maybeSingle();
+
+  const { data: runs } = await db
+    .from("payroll_runs")
+    .select("*")
+    .eq("status", "draft")
+    .lte("period_start", request.date)
+    .gte("period_end", request.date);
+
+  const { runBlockers } = await import("@/lib/blockers.server");
+  const { monthLabel } = await import("@/lib/month");
+  const hr = await usersWithRole(db, "hr_admin");
+
+  for (const run of (runs ?? []) as any[]) {
+    if (run.team_id && run.team_id !== employee?.team_id) continue;
+    const blockers = await runBlockers(db, run);
+    if (blockers.length > 0) continue;
+    const { data: existing } = await db
+      .from("notifications")
+      .select("id")
+      .eq("type", "payroll_ready")
+      .eq("related_entity_id", run.id)
+      .limit(1);
+    if (existing && existing.length > 0) continue;
+    await notify(
+      db,
+      hr.map((userId) => ({
+        userId,
+        type: "payroll_ready",
+        entityType: "payroll_run",
+        entityId: run.id as string,
+        message: `Payroll for ${monthLabel(String(run.period_start).slice(0, 7))} has no pending leaves left — ready to calculate.`,
+      })),
+    );
+  }
+}

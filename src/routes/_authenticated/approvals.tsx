@@ -10,7 +10,7 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { contrastText } from "@/lib/attendance";
-import { isFinalizingRole, resolveVisibleStatus } from "@/lib/approval";
+import { isFinalizingRole, requestsAwaiting, resolveVisibleStatus } from "@/lib/approval";
 import { decideLeaveRequest, runApprovalTimeouts } from "@/lib/approvals.functions";
 import { chainsQuery, codesQuery, employeesQuery, meQuery, scopedRequestsQuery } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -49,21 +49,12 @@ function ApprovalsPage() {
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
-  const chainById = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
   const roles = me?.roles ?? [];
   const myEmployeeId = me?.employee?.id;
 
   const waiting = useMemo(
-    () =>
-      requests
-        .filter((r) => r.status === "pending" && r.employee_id !== myEmployeeId)
-        .map((r) => {
-          const chain = r.chain_id ? chainById.get(r.chain_id) : undefined;
-          const stage = chain?.stages.find((s) => s.stage_order === r.current_stage);
-          return { request: r, stage };
-        })
-        .filter(({ stage }) => !!stage && roles.includes(stage.approver_role)),
-    [requests, chainById, roles, myEmployeeId],
+    () => requestsAwaiting(requests, chains, roles, myEmployeeId),
+    [requests, chains, roles, myEmployeeId],
   );
 
   const act = useMutation({
@@ -72,6 +63,7 @@ function ApprovalsPage() {
     onSuccess: (result: any) => {
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setComment("");
       toast.success(
         result?.visible_status === "approved"
@@ -94,7 +86,7 @@ function ApprovalsPage() {
           const code = codeById.get(request.code_id);
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
-          const finalizing = isFinalizingRole(stage!.approver_role);
+          const finalizing = isFinalizingRole(stage.approver_role);
           return (
             <div key={request.id} className="rounded-lg border bg-card p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -110,7 +102,7 @@ function ApprovalsPage() {
                 )}
                 <StatusChip status={visible} />
                 <span className="text-xs text-muted-foreground">
-                  Stage {stage!.stage_order} · {ROLE_LABEL[stage!.approver_role]}
+                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]}
                   {finalizing ? " · finalizing" : " · passes it on"}
                 </span>
                 <div className="ml-auto flex gap-1.5">
