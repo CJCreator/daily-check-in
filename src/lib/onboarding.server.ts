@@ -1,0 +1,137 @@
+/**
+ * Shared account-creation core. Both the one-by-one Onboard Users form and the
+ * bulk upload go through these helpers so the rules never drift apart.
+ */
+
+import type { Role } from "@/lib/roles";
+
+export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
+
+export type OnboardScope = {
+  isHr: boolean;
+  isManager: boolean;
+  employeeId: string | null;
+  managedTeamIds: string[];
+};
+
+export type NewAccount = {
+  name: string;
+  email: string;
+  role: Role;
+  teamId: string | null;
+  redirectTo: string;
+  phoneNumber?: string | null;
+  employeeCode?: string | null;
+  baseSalary?: number | null;
+  joinDate?: string | null;
+  reportingManagerId?: string | null;
+  skipLevelManagerId?: string | null;
+  hrContactId?: string | null;
+};
+
+/** Reads the caller's roles and managed teams with their own (RLS-scoped) client. */
+export async function loadScope(supabase: any, userId: string): Promise<OnboardScope> {
+  const { data: roleRows, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+  if (error) throw new Error(error.message);
+
+  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+  const isHr = roles.includes("hr_admin");
+  const isManager = roles.includes("manager");
+  if (!isHr && !isManager) throw new Error("You are not allowed to onboard people.");
+
+  let employeeId: string | null = null;
+  let managedTeamIds: string[] = [];
+
+  if (!isHr) {
+    const { data: self } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!self) throw new Error("Your own employee record is missing.");
+    employeeId = self.id as string;
+
+    const { data: links } = await supabase
+      .from("manager_teams")
+      .select("team_id")
+      .eq("manager_employee_id", employeeId);
+    managedTeamIds = ((links ?? []) as { team_id: string }[]).map((l) => l.team_id);
+  }
+
+  return { isHr, isManager, employeeId, managedTeamIds };
+}
+
+/** Throws a user-facing message when a row falls outside the caller's scope. */
+export function assertAllowed(scope: OnboardScope, role: Role, teamId: string | null) {
+  if (scope.isHr) return;
+  if (role !== "employee" && role !== "team_lead") {
+    throw new Error("Managers can onboard employees and team leads only.");
+  }
+  if (!teamId) throw new Error("Pick one of your teams.");
+  if (!scope.managedTeamIds.includes(teamId)) {
+    throw new Error("You can only onboard into teams you manage.");
+  }
+}
+
+/**
+ * Creates the pending employee row, sends the first-login invitation and
+ * assigns the role. Rolls the employee row back if the invite fails.
+ */
+export async function createPendingAccount(admin: any, input: NewAccount): Promise<string> {
+  const { data: existing } = await admin
+    .from("employees")
+    .select("id")
+    .ilike("email", input.email)
+    .maybeSingle();
+  if (existing) throw new Error("Someone with that email already exists.");
+
+  if (input.employeeCode) {
+    const { data: dupCode } = await admin
+      .from("employees")
+      .select("id")
+      .ilike("employee_code", input.employeeCode)
+      .maybeSingle();
+    if (dupCode) throw new Error("That employee ID is already used.");
+  }
+
+  const row: Record<string, unknown> = {
+    name: input.name,
+    email: input.email,
+    team_id: input.teamId,
+    status: "pending",
+    phone_number: input.phoneNumber ?? null,
+    employee_code: input.employeeCode ?? null,
+    reporting_manager_id: input.reportingManagerId ?? null,
+    skip_level_manager_id: input.skipLevelManagerId ?? null,
+    hr_contact_id: input.hrContactId ?? null,
+  };
+  if (input.joinDate) row['join_date'] = input.joinDate;
+  if (input.baseSalary !== null && input.baseSalary !== undefined) row['base_salary'] = input.baseSalary;
+
+  const { data: created, error: insertError } = await admin
+    .from("employees")
+    .insert(row)
+    .select("id")
+    .single();
+  if (insertError) throw new Error(insertError.message);
+
+  const invite = await admin.auth.admin.inviteUserByEmail(input.email, {
+    data: { name: input.name },
+    redirectTo: input.redirectTo,
+  });
+
+  if (invite.error || !invite.data?.user) {
+    await admin.from("employees").delete().eq("id", created.id);
+    throw new Error(invite.error?.message ?? "Could not send the invitation.");
+  }
+
+  const { error: roleInsertError } = await admin
+    .from("user_roles")
+    .insert({ user_id: invite.data.user.id, role: input.role });
+  if (roleInsertError) throw new Error(roleInsertError.message);
+
+  return created.id as string;
+}
