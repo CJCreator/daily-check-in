@@ -143,6 +143,38 @@ export function monthEntriesQuery(month: string, employeeId?: string) {
   });
 }
 
+/** Every visible entry for one day — used by the role home screens. */
+export function dayEntriesQuery(date: string) {
+  return queryOptions({
+    queryKey: ["entries", "day", date],
+    queryFn: async (): Promise<AttendanceEntry[]> => {
+      const { data, error } = await supabase
+        .from("attendance_entries")
+        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id")
+        .eq("date", date);
+      if (error) throw error;
+      return (data ?? []) as AttendanceEntry[];
+    },
+  });
+}
+
+/** Teams one manager covers. */
+export function managedTeamsQuery(employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["managed-teams", employeeId ?? "none"],
+    queryFn: async (): Promise<string[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("manager_teams")
+        .select("team_id")
+        .eq("manager_employee_id", employeeId);
+      if (error) throw error;
+      return ((data ?? []) as { team_id: string }[]).map((r) => r.team_id);
+    },
+  });
+}
+
+
 export const codeUsageQuery = queryOptions({
   queryKey: ["code-usage"],
   queryFn: async (): Promise<Record<string, number>> => {

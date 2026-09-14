@@ -121,3 +121,35 @@ export function neutralCellClass(visible: VisibleStatus | null | undefined): str
   if (visible === "applied") return "bg-muted text-muted-foreground border border-dashed";
   return "bg-background text-muted-foreground line-through";
 }
+
+type AwaitableRequest = {
+  id: string;
+  employee_id: string;
+  status: RequestStatus;
+  chain_id: string | null;
+  current_stage: number;
+};
+
+/**
+ * Requests sitting at a stage this viewer can act on. Visibility itself is
+ * already scoped by RLS — this only matches the stage role.
+ */
+export function requestsAwaiting<T extends AwaitableRequest>(
+  requests: T[],
+  chains: { id: string; stages: ChainStage[] }[],
+  roles: Role[],
+  myEmployeeId?: string | null,
+): { request: T; stage: ChainStage }[] {
+  const chainById = new Map(chains.map((c) => [c.id, c]));
+  const result: { request: T; stage: ChainStage }[] = [];
+  for (const request of requests) {
+    if (request.status !== "pending") continue;
+    if (myEmployeeId && request.employee_id === myEmployeeId) continue;
+    const chain = request.chain_id ? chainById.get(request.chain_id) : undefined;
+    const stage = chain?.stages.find((s) => s.stage_order === request.current_stage);
+    if (!stage || !roles.includes(stage.approver_role)) continue;
+    result.push({ request, stage });
+  }
+  return result;
+}
+
