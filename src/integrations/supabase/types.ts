@@ -100,9 +100,11 @@ export type Database = {
           active: boolean
           created_at: string
           email: string
+          first_login_at: string | null
           id: string
           join_date: string
           name: string
+          status: string
           team_id: string | null
           user_id: string | null
         }
@@ -110,9 +112,11 @@ export type Database = {
           active?: boolean
           created_at?: string
           email: string
+          first_login_at?: string | null
           id?: string
           join_date?: string
           name: string
+          status?: string
           team_id?: string | null
           user_id?: string | null
         }
@@ -120,9 +124,11 @@ export type Database = {
           active?: boolean
           created_at?: string
           email?: string
+          first_login_at?: string | null
           id?: string
           join_date?: string
           name?: string
+          status?: string
           team_id?: string | null
           user_id?: string | null
         }
@@ -234,6 +240,8 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: never; Returns: boolean }
+      mark_first_login: { Args: never; Returns: undefined }
+      signup_open: { Args: never; Returns: boolean }
     }
     Enums: {
       app_role: "employee" | "team_lead" | "manager" | "hr_admin"

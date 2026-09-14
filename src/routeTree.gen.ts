@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
+import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +31,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetPasswordRoute = SetPasswordRouteImport.update({
+  id: '/set-password',
+  path: '/set-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
@@ -46,6 +53,11 @@ const AuthenticatedMarkRoute = AuthenticatedMarkRouteImport.update({
   path: '/mark',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedOnboardRoute = AuthenticatedOnboardRouteImport.update({
+  id: '/onboard',
+  path: '/onboard',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedReportRoute = AuthenticatedReportRouteImport.update({
   id: '/report',
   path: '/report',
@@ -55,17 +67,21 @@ const AuthenticatedReportRoute = AuthenticatedReportRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/set-password': typeof SetPasswordRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
+  '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/set-password': typeof SetPasswordRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
   '/mark': typeof AuthenticatedMarkRoute
+  '/onboard': typeof AuthenticatedOnboardRoute
   '/report': typeof AuthenticatedReportRoute
 }
 export interface FileRoutesById {
@@ -73,24 +89,44 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/set-password': typeof SetPasswordRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
+  '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/codes' | '/employees' | '/mark' | '/report'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/set-password'
+    | '/codes'
+    | '/employees'
+    | '/mark'
+    | '/onboard'
+    | '/report'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/codes' | '/employees' | '/mark' | '/report'
+  to:
+    | '/'
+    | '/auth'
+    | '/set-password'
+    | '/codes'
+    | '/employees'
+    | '/mark'
+    | '/onboard'
+    | '/report'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/set-password'
     | '/_authenticated/codes'
     | '/_authenticated/employees'
     | '/_authenticated/mark'
+    | '/_authenticated/onboard'
     | '/_authenticated/report'
   fileRoutesById: FileRoutesById
 }
@@ -98,6 +134,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  SetPasswordRoute: typeof SetPasswordRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -123,6 +160,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/set-password': {
+      id: '/set-password'
+      path: '/set-password'
+      fullPath: '/set-password'
+      preLoaderRoute: typeof SetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/codes': {
       id: '/_authenticated/codes'
       path: '/codes'
@@ -144,6 +188,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMarkRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/onboard': {
+      id: '/_authenticated/onboard'
+      path: '/onboard'
+      fullPath: '/onboard'
+      preLoaderRoute: typeof AuthenticatedOnboardRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/report': {
       id: '/_authenticated/report'
       path: '/report'
@@ -158,6 +209,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
+  AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
 }
 
@@ -165,6 +217,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
+  AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
 }
 
@@ -175,6 +228,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  SetPasswordRoute: SetPasswordRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

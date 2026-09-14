@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { canManage, canSeeReport, meQuery, ROLE_LABEL } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
-type NavPath = "/mark" | "/report" | "/codes" | "/employees";
+type NavPath = "/mark" | "/report" | "/codes" | "/employees" | "/onboard";
 
 function NavLink({ to, label }: { to: NavPath; label: string }) {
   return (
@@ -53,6 +53,7 @@ export function AppShell({
             {canSeeReport(roles) && <NavLink to="/report" label="Report" />}
             {canManage(roles) && <NavLink to="/codes" label="Codes" />}
             {canManage(roles) && <NavLink to="/employees" label="Employees" />}
+            {canManage(roles) && <NavLink to="/onboard" label="Onboard" />}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">

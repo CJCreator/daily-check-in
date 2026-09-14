@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+
+import { signupOpenQuery } from "@/lib/data";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +32,12 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const { data: signupOpen = false } = useQuery(signupOpenQuery);
+
+  useEffect(() => {
+    if (!signupOpen && mode === "signup") setMode("signin");
+  }, [signupOpen, mode]);
+
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,7 +76,9 @@ function AuthPage() {
       <div className="w-full max-w-sm rounded-lg border bg-card p-6 shadow-sm">
         <h1 className="text-base font-semibold tracking-tight">Attendance</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {mode === "signin" ? "Sign in to continue." : "Create your account."}
+          {mode === "signin"
+            ? "Sign in to continue."
+            : "Create the first account — it becomes the HR / Admin account."}
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 space-y-3">
@@ -105,13 +116,19 @@ function AuthPage() {
           </Button>
         </form>
 
-        <button
-          type="button"
-          onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-          className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
-        >
-          {mode === "signin" ? "No account? Create one" : "Already have an account? Sign in"}
-        </button>
+        {signupOpen ? (
+          <button
+            type="button"
+            onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+          >
+            {mode === "signin" ? "First time here? Create the admin account" : "Already have an account? Sign in"}
+          </button>
+        ) : (
+          <p className="mt-4 text-center text-xs text-muted-foreground">
+            Accounts are created by your administrator. Check your email for an invitation.
+          </p>
+        )}
       </div>
     </div>
   );

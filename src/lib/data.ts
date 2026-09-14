@@ -14,6 +14,8 @@ export type Employee = {
   team_id: string | null;
   join_date: string;
   active: boolean;
+  status: string;
+  first_login_at?: string | null;
 };
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
@@ -47,10 +49,21 @@ export const meQuery = queryOptions({
     const user = userData.user;
     if (!user) return null;
 
-    const [{ data: employee }, { data: roleRows }] = await Promise.all([
+    let [{ data: employee }, { data: roleRows }] = await Promise.all([
       supabase.from("employees").select("*").eq("user_id", user.id).maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
+
+    if (employee && (employee as Employee).status === "pending") {
+      await supabase.rpc("mark_first_login");
+      const refreshed = await supabase
+        .from("employees")
+        .select("*")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      employee = refreshed.data ?? employee;
+    }
+
 
     return {
       userId: user.id,
@@ -58,6 +71,15 @@ export const meQuery = queryOptions({
       employee: (employee as Employee | null) ?? null,
       roles: ((roleRows ?? []) as { role: Role }[]).map((r) => r.role),
     };
+  },
+});
+
+export const signupOpenQuery = queryOptions({
+  queryKey: ["signup-open"],
+  queryFn: async (): Promise<boolean> => {
+    const { data, error } = await supabase.rpc("signup_open");
+    if (error) throw error;
+    return data === true;
   },
 });
 

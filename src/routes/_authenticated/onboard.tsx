@@ -1,0 +1,195 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
+import { employeesQuery, meQuery, ROLE_LABEL, teamsQuery, type Role } from "@/lib/data";
+import { onboardUser } from "@/lib/onboarding.functions";
+
+export const Route = createFileRoute("/_authenticated/onboard")({
+  head: () => ({
+    meta: [
+      { title: "Onboard users — Attendance Tracker" },
+      { name: "description", content: "Create accounts for new joiners and invite them to set a password." },
+      { property: "og:title", content: "Onboard users" },
+      { property: "og:description", content: "Create accounts for new joiners and send an invitation." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: OnboardPage,
+});
+
+function OnboardPage() {
+  const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const { data: teams = [] } = useQuery(teamsQuery);
+  const { data: employees = [] } = useQuery(employeesQuery);
+  const onboard = useServerFn(onboardUser);
+
+  const isHr = me?.roles.includes("hr_admin") ?? false;
+  const isManager = me?.roles.includes("manager") ?? false;
+
+  const { data: myTeamIds = [] } = useQuery({
+    queryKey: ["my-managed-teams", me?.employee?.id],
+    enabled: !!me?.employee?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("manager_teams")
+        .select("team_id")
+        .eq("manager_employee_id", me!.employee!.id);
+      if (error) throw error;
+      return (data ?? []).map((r) => r.team_id as string);
+    },
+  });
+
+  const availableTeams = useMemo(
+    () => (isHr ? teams : teams.filter((t) => myTeamIds.includes(t.id))),
+    [isHr, teams, myTeamIds],
+  );
+  const availableRoles: Role[] = isHr
+    ? ["employee", "team_lead", "manager", "hr_admin"]
+    : ["employee", "team_lead"];
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("employee");
+  const [teamId, setTeamId] = useState("");
+
+  const pending = employees.filter((e) => e.status === "pending");
+
+  const submit = useMutation({
+    mutationFn: async () =>
+      onboard({
+        data: {
+          name,
+          email,
+          role,
+          teamId: teamId || null,
+          redirectTo: `${window.location.origin}/set-password`,
+        },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["all-roles"] });
+      setName("");
+      setEmail("");
+      setTeamId("");
+      setRole("employee");
+      toast.success("Invitation sent. They'll set their own password from the email.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (!isHr && !isManager) {
+    return (
+      <AppShell title="Onboard users">
+        <p className="text-sm text-muted-foreground">You do not have access to onboarding.</p>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell title="Onboard users">
+      <div className="rounded-lg border bg-card p-5">
+        <p className="text-sm text-muted-foreground">
+          Create an account for a new joiner. They receive an email invitation and choose their own
+          password on first login.
+        </p>
+        <form
+          className="mt-4 grid gap-3 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit.mutate();
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="on-name">Full name</Label>
+            <Input id="on-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-email">Email</Label>
+            <Input
+              id="on-email"
+              type="email"
+              value={email}
+              maxLength={255}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-role">Role</Label>
+            <select
+              id="on-role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            >
+              {availableRoles.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-team">Team</Label>
+            <select
+              id="on-team"
+              value={teamId}
+              onChange={(e) => setTeamId(e.target.value)}
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              required={!isHr}
+            >
+              <option value="">{isHr ? "No team" : "Select a team"}</option>
+              {availableTeams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="submit" disabled={submit.isPending}>
+              {submit.isPending ? "Sending…" : "Create account & send invite"}
+            </Button>
+          </div>
+        </form>
+      </div>
+
+      <h2 className="mt-8 text-base font-semibold tracking-tight">Pending first login</h2>
+      <div className="mt-3 overflow-hidden rounded-lg border bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/60 text-xs">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">Name</th>
+              <th className="px-3 py-2 text-left font-medium">Email</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pending.length === 0 && (
+              <tr>
+                <td colSpan={2} className="px-3 py-4 text-muted-foreground">
+                  Everyone invited has signed in.
+                </td>
+              </tr>
+            )}
+            {pending.map((e) => (
+              <tr key={e.id} className="border-t">
+                <td className="px-3 py-2 font-medium">{e.name}</td>
+                <td className="px-3 py-2 text-muted-foreground">{e.email}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </AppShell>
+  );
+}

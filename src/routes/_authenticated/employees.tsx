@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -145,18 +145,10 @@ function EmployeesPage() {
       wide
       title="Employees"
       actions={
-        <Button
-          size="sm"
-          onClick={() =>
-            setDraft({
-              name: "",
-              email: "",
-              team_id: "",
-              join_date: new Date().toISOString().slice(0, 10),
-            })
-          }
-        >
-          <Plus className="mr-1.5 size-4" /> New employee
+        <Button size="sm" asChild>
+          <Link to="/onboard">
+            <Plus className="mr-1.5 size-4" /> Onboard user
+          </Link>
         </Button>
       }
     >
@@ -168,6 +160,7 @@ function EmployeesPage() {
               <th className="px-3 py-2 text-left font-medium">Email</th>
               <th className="px-3 py-2 text-left font-medium">Team</th>
               <th className="px-3 py-2 text-left font-medium">Role</th>
+              <th className="px-3 py-2 text-left font-medium">Account</th>
               <th className="px-3 py-2 text-left font-medium">Joined</th>
               <th className="px-3 py-2 text-right font-medium">Actions</th>
             </tr>
@@ -200,6 +193,17 @@ function EmployeesPage() {
                         {roles.map((r) => ROLE_LABEL[r]).join(", ") || "No login yet"}
                       </span>
                     )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={
+                        employee.status === "pending"
+                          ? "rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400"
+                          : "rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                      }
+                    >
+                      {employee.status === "pending" ? "Pending first login" : "Active"}
+                    </span>
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
                   <td className="px-3 py-2 text-right">
@@ -278,7 +282,7 @@ function EmployeesPage() {
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit employee" : "New employee"}</DialogTitle>
             <DialogDescription>
-              Records added here link to a login automatically when that person signs up with the same email.
+              Update details for an existing person. New accounts are created from the Onboard screen.
             </DialogDescription>
           </DialogHeader>
           {draft && (

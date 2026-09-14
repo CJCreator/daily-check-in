@@ -15,6 +15,13 @@
       "when": 1789381016722,
       "tag": "0001_link_signup_to_existing_employee",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1789381538277,
+      "tag": "0002_closed_signup_and_onboarding",
+      "breakpoints": true
     }
   ]
 }
