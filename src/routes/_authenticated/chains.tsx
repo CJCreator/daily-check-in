@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText } from "@/lib/attendance";
 import { isFinalizingRole, validateChain, type ChainStage } from "@/lib/approval";
-import { chainsQuery, codesQuery } from "@/lib/data";
+import { chainsQuery, codesQuery, isHrAdmin, meQuery } from "@/lib/data";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export const Route = createFileRoute("/_authenticated/chains")({
@@ -45,9 +45,11 @@ type Draft = { codeId: string; chainId: string | null; stages: ChainStage[] };
 
 function ChainsPage() {
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: chains = [] } = useQuery(chainsQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const isHr = isHrAdmin(me?.roles ?? []);
 
   const approvalCodes = codes.filter((c) => c.requires_approval && !c.archived);
   const chainByCode = new Map(chains.map((c) => [c.code_id, c]));
@@ -103,6 +105,16 @@ function ChainsPage() {
     if (!draft) return;
     const stages = draft.stages.map((s, i) => (i === index ? { ...s, ...change } : s));
     setDraft({ ...draft, stages });
+  }
+
+  if (me && !isHr) {
+    return (
+      <AppShell title="Approval Chains">
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin can view and change approval routes.
+        </p>
+      </AppShell>
+    );
   }
 
   return (

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { validateChain } from "@/lib/approval";
-import { chainsQuery, codesQuery, rolesQuery } from "@/lib/data";
+import { chainsQuery, codesQuery, employeesQuery, rolesQuery, teamsQuery } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 
 /** Read-only warnings about approval routes — editing stays with HR / Admin. */
@@ -10,9 +10,28 @@ export function ChainIssues() {
   const { data: chains = [] } = useQuery(chainsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: roleRows = [] } = useQuery(rolesQuery);
+  const { data: teams = [] } = useQuery(teamsQuery);
+  const { data: employees = [] } = useQuery(employeesQuery);
 
   const codeById = new Map(codes.map((c) => [c.id, c]));
-  const rolesInUse = new Set(roleRows.map((r) => r.role));
+  const employeeById = new Map(employees.map((e) => [e.id, e]));
+  const rolesByUser = new Map<string, string[]>();
+  for (const row of roleRows) {
+    rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role]);
+  }
+
+  /** Someone who has actually signed in and can therefore act. */
+  const isActiveApprover = (employeeId: string | null | undefined, role: string) => {
+    if (!employeeId) return false;
+    const person = employeeById.get(employeeId);
+    if (!person || !person.user_id || !person.active || person.status !== "active") return false;
+    return (rolesByUser.get(person.user_id) ?? []).includes(role);
+  };
+
+  const teamsWithoutLead = teams.filter((t) => !isActiveApprover(t.lead_employee_id, "team_lead"));
+  const anyActiveManager = employees.some(
+    (e) => e.user_id && e.active && e.status === "active" && (rolesByUser.get(e.user_id) ?? []).includes("manager"),
+  );
 
   const issues: { code: string; message: string }[] = [];
   for (const chain of chains) {
@@ -23,10 +42,18 @@ export function ChainIssues() {
       continue;
     }
     for (const stage of chain.stages) {
-      if (!rolesInUse.has(stage.approver_role)) {
+      if (stage.approver_role === "team_lead" && teamsWithoutLead.length > 0) {
         issues.push({
           code: label,
-          message: `Stage ${stage.stage_order} waits on a ${ROLE_LABEL[stage.approver_role]} — nobody holds that role.`,
+          message: `Stage ${stage.stage_order} waits on a team lead, but ${teamsWithoutLead
+            .map((t) => t.name)
+            .join(", ")} ${teamsWithoutLead.length === 1 ? "has" : "have"} no active lead — that stage is skipped for them.`,
+        });
+      }
+      if (stage.approver_role === "manager" && !anyActiveManager) {
+        issues.push({
+          code: label,
+          message: `Stage ${stage.stage_order} waits on a ${ROLE_LABEL.manager} — nobody active holds that role.`,
         });
       }
     }

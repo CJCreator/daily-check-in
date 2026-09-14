@@ -247,6 +247,24 @@ export type Database = {
           },
         ]
       }
+      cron_secrets: {
+        Row: {
+          created_at: string
+          name: string
+          token: string
+        }
+        Insert: {
+          created_at?: string
+          name: string
+          token?: string
+        }
+        Update: {
+          created_at?: string
+          name?: string
+          token?: string
+        }
+        Relationships: []
+      }
       employees: {
         Row: {
           active: boolean
@@ -835,6 +853,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_edit_attendance: { Args: { _employee_id: string }; Returns: boolean }
+      can_manage_employee: { Args: { _employee_id: string }; Returns: boolean }
+      can_manage_team: { Args: { _team_id: string }; Returns: boolean }
       can_view_employee: {
         Args: { _target_employee_id: string }
         Returns: boolean

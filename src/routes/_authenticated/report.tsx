@@ -187,18 +187,18 @@ function ReportPage() {
         </div>
       }
     >
-      <div className="overflow-auto rounded-lg border bg-card">
+      <div className="max-h-[70vh] overflow-auto rounded-lg border bg-card">
         <table className="w-max border-collapse text-xs">
           <thead>
-            <tr className="bg-muted/60">
-              <th className="sticky left-0 z-20 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
+          <tr className="bg-muted/60">
+              <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
                 Employee
               </th>
               {days.map((d) => (
                 <th
                   key={isoDate(d)}
                   className={cn(
-                    "w-8 border-r px-0 py-2 text-center font-medium",
+                    "sticky top-0 z-20 w-8 border-r bg-muted/95 px-0 py-2 text-center font-medium",
                     [0, 6].includes(d.getDay()) && "bg-muted",
                   )}
                 >
@@ -206,7 +206,10 @@ function ReportPage() {
                 </th>
               ))}
               {SUMMARY_COLUMNS.map((c) => (
-                <th key={c.key} className="min-w-20 border-r px-2 py-2 text-center font-medium">
+                <th
+                  key={c.key}
+                  className="sticky top-0 z-20 min-w-20 border-r bg-muted/95 px-2 py-2 text-center font-medium"
+                >
                   {c.label}
                 </th>
               ))}
@@ -226,21 +229,23 @@ function ReportPage() {
                   const cellValue = byDate.get(date);
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
+                  const future = date > today;
+                  const canEditCell = editable && !future;
                   return (
                     <td key={date} className="border-r p-0">
                       <button
                         type="button"
                         title={state && state !== "approved" ? state : undefined}
-                        disabled={!editable}
+                        disabled={!canEditCell}
                         onClick={() =>
-                          editable && setCell({ employeeId: employee.id, date, name: employee.name })
+                          canEditCell && setCell({ employeeId: employee.id, date, name: employee.name })
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
                           "flex h-7 w-8 items-center justify-center text-[10px] font-semibold",
-                          editable ? "hover:opacity-80" : "cursor-default",
+                          canEditCell ? "hover:opacity-80" : "cursor-default",
                           code && neutralCellClass(state),
-                          !code && date > today && "bg-muted/40",
+                          !code && future && "bg-muted/40",
                         )}
 
                       >

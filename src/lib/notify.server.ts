@@ -30,12 +30,16 @@ export async function notify(db: Db, rows: NotifyRow[]) {
   await db.from("notifications").insert(payload);
 }
 
+/** Only accounts that have actually signed in can act — pending ones can't. */
 export async function userIdsForEmployees(db: Db, employeeIds: string[]): Promise<string[]> {
   if (employeeIds.length === 0) return [];
-  const { data } = await db.from("employees").select("user_id").in("id", employeeIds);
-  return ((data ?? []) as { user_id: string | null }[])
-    .map((r) => r.user_id)
-    .filter((id): id is string => !!id);
+  const { data } = await db
+    .from("employees")
+    .select("user_id, status, active")
+    .in("id", employeeIds);
+  return ((data ?? []) as { user_id: string | null; status: string; active: boolean }[])
+    .filter((r) => !!r.user_id && r.status === "active" && r.active)
+    .map((r) => r.user_id as string);
 }
 
 export async function employeeUserId(db: Db, employeeId: string): Promise<string | null> {
