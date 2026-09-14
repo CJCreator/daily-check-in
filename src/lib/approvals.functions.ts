@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { validateChain, type ChainStage } from "@/lib/approval";
+import { pickChain, validateChain, type ChainStage } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<

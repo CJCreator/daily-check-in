@@ -347,3 +347,15 @@ export function myPayslipsQuery(employeeId?: string | null) {
     },
   });
 }
+
+/** Manager ↔ team links, used to name the approvers of each chain stage. */
+export const managerLinksQuery = queryOptions({
+  queryKey: ["manager-links"],
+  queryFn: async (): Promise<{ manager_employee_id: string; team_id: string }[]> => {
+    const { data, error } = await supabase
+      .from("manager_teams")
+      .select("manager_employee_id, team_id");
+    if (error) throw error;
+    return (data ?? []) as { manager_employee_id: string; team_id: string }[];
+  },
+});
