@@ -42,7 +42,7 @@ export type LeaveRequest = {
 };
 
 /** Only these roles can finalize an approval so the entry turns "approved". */
-export const FINALIZING_ROLES: Role[] = ["manager", "hr_admin"];
+export const FINALIZING_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
 
 export function isFinalizingRole(role: Role | null | undefined): boolean {
   return !!role && FINALIZING_ROLES.includes(role);
@@ -62,7 +62,7 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
     return {
       ok: false,
       message:
-        "The last stage must be a Manager or HR / Admin stage — a chain of team-lead stages alone can never approve a request.",
+        "The last stage must be a Team Lead, Manager or HR / Admin stage — nobody else can sign a request off.",
     };
   }
   if (ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))) {
@@ -154,3 +154,17 @@ export function requestsAwaiting<T extends AwaitableRequest>(
   return result;
 }
 
+
+/**
+ * The approval route that applies to one person: the route set up for their
+ * team and this leave type, otherwise the organisation-wide one for the type.
+ */
+export function pickChain<T extends { code_id: string; team_id: string | null }>(
+  chains: T[],
+  codeId: string,
+  teamId: string | null | undefined,
+): T | null {
+  const forCode = chains.filter((c) => c.code_id === codeId);
+  const scoped = teamId ? forCode.find((c) => c.team_id === teamId) : undefined;
+  return scoped ?? forCode.find((c) => c.team_id === null) ?? null;
+}

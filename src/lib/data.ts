@@ -199,6 +199,7 @@ export const codeUsageQuery = queryOptions({
 export type ChainWithStages = {
   id: string;
   code_id: string;
+  team_id: string | null;
   stages: ChainStage[];
 };
 
@@ -207,11 +208,14 @@ export const chainsQuery = queryOptions({
   queryFn: async (): Promise<ChainWithStages[]> => {
     const { data, error } = await supabase
       .from("approval_chains")
-      .select("id, code_id, approval_chain_stages(id, stage_order, approver_role, timeout_days)");
+      .select(
+        "id, code_id, team_id, approval_chain_stages(id, stage_order, approver_role, timeout_days)",
+      );
     if (error) throw error;
     return ((data ?? []) as any[]).map((row) => ({
       id: row.id as string,
       code_id: row.code_id as string,
+      team_id: (row.team_id as string | null) ?? null,
       stages: ((row.approval_chain_stages ?? []) as ChainStage[])
         .slice()
         .sort((a, b) => a.stage_order - b.stage_order),
@@ -343,3 +347,15 @@ export function myPayslipsQuery(employeeId?: string | null) {
     },
   });
 }
+
+/** Manager ↔ team links, used to name the approvers of each chain stage. */
+export const managerLinksQuery = queryOptions({
+  queryKey: ["manager-links"],
+  queryFn: async (): Promise<{ manager_employee_id: string; team_id: string }[]> => {
+    const { data, error } = await supabase
+      .from("manager_teams")
+      .select("manager_employee_id, team_id");
+    if (error) throw error;
+    return (data ?? []) as { manager_employee_id: string; team_id: string }[];
+  },
+});
