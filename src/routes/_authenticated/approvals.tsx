@@ -6,14 +6,25 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { RequestHistory } from "@/components/RequestHistory";
+import { StagePanel } from "@/components/StagePanel";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { contrastText } from "@/lib/attendance";
-import { isFinalizingRole, requestsAwaiting, resolveVisibleStatus } from "@/lib/approval";
+import { pickChain, requestsAwaiting, resolveVisibleStatus } from "@/lib/approval";
 import { decideLeaveRequest, runApprovalTimeouts } from "@/lib/approvals.functions";
-import { chainsQuery, codesQuery, employeesQuery, meQuery, scopedRequestsQuery } from "@/lib/data";
-import { ROLE_LABEL } from "@/lib/roles";
+import {
+  chainsQuery,
+  codesQuery,
+  employeesQuery,
+  managerLinksQuery,
+  meQuery,
+  rolesQuery,
+  scopedRequestsQuery,
+  teamsQuery,
+} from "@/lib/data";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { describeStages, type StagePeople } from "@/lib/stage-view";
 
 export const Route = createFileRoute("/_authenticated/approvals")({
   head: () => ({
@@ -34,6 +45,9 @@ function ApprovalsPage() {
   const { data: me } = useQuery(meQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: teams = [] } = useQuery(teamsQuery);
+  const { data: roleRows = [] } = useQuery(rolesQuery);
+  const { data: managerLinks = [] } = useQuery(managerLinksQuery);
   const { data: chains = [] } = useQuery(chainsQuery);
   const { data: requests = [] } = useQuery(scopedRequestsQuery);
   const [open, setOpen] = useState<string | null>(null);
@@ -48,14 +62,53 @@ function ApprovalsPage() {
   }, []);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
+  const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
+  const chainById = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
   const roles = me?.roles ?? [];
   const myEmployeeId = me?.employee?.id;
+
+  const people: StagePeople = useMemo(() => {
+    const rolesByUser = new Map<string, Role[]>();
+    for (const row of roleRows) {
+      rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role]);
+    }
+    return {
+      employees: employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        user_id: e.user_id,
+        status: e.status,
+        active: e.active,
+      })),
+      rolesByUser,
+      teams: teams.map((t) => ({ id: t.id, lead_employee_id: t.lead_employee_id })),
+      managerLinks,
+    };
+  }, [employees, roleRows, teams, managerLinks]);
+
+  function viewsFor(request: (typeof requests)[number]) {
+    const employee = employeeById.get(request.employee_id);
+    const chain =
+      (request.chain_id ? chainById.get(request.chain_id) : null) ??
+      pickChain(chains, request.code_id, employee?.team_id ?? null);
+    return describeStages({
+      stages: chain?.stages ?? [],
+      events: request.events,
+      currentStage: request.current_stage,
+      status: request.status,
+      stageEnteredAt: request.stage_entered_at,
+      targetTeamId: employee?.team_id ?? null,
+      people,
+    });
+  }
 
   const waiting = useMemo(
     () => requestsAwaiting(requests, chains, roles, myEmployeeId),
     [requests, chains, roles, myEmployeeId],
   );
+  const waitingIds = new Set(waiting.map((w) => w.request.id));
+  const others = requests.filter((r) => r.status === "pending" && !waitingIds.has(r.id));
 
   const act = useMutation({
     mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
@@ -74,40 +127,46 @@ function ApprovalsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  function codeChip(codeId: string) {
+    const code = codeById.get(codeId);
+    if (!code) return null;
+    return (
+      <span
+        className="inline-flex min-w-10 justify-center rounded px-1.5 py-0.5 text-xs font-semibold"
+        style={{ backgroundColor: code.color, color: contrastText(code.color) }}
+      >
+        {code.short_code}
+      </span>
+    );
+  }
+
   return (
     <AppShell title="Approvals">
       <p className="mb-4 text-sm text-muted-foreground">
-        Approving at a team-lead stage passes the request on — the day only turns into its code colour once a
-        manager or HR / Admin signs off.
+        Each request follows the route set for that leave type and the person's team. A stage with no
+        available approver is skipped, and a stage with an auto-escalation limit moves on by itself once
+        it is overdue.
       </p>
 
+      <h2 className="mb-2 text-sm font-medium">Waiting for you</h2>
       <div className="space-y-2">
         {waiting.map(({ request, stage }) => {
-          const code = codeById.get(request.code_id);
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
-          const finalizing = isFinalizingRole(stage.approver_role);
+          const views = viewsFor(request);
           return (
             <div key={request.id} className="rounded-lg border bg-card p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
                 <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
-                {code && (
-                  <span
-                    className="inline-flex min-w-10 justify-center rounded px-1.5 py-0.5 text-xs font-semibold"
-                    style={{ backgroundColor: code.color, color: contrastText(code.color) }}
-                  >
-                    {code.short_code}
-                  </span>
-                )}
+                {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 <span className="text-xs text-muted-foreground">
-                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]}
-                  {finalizing ? " · finalizing" : " · passes it on"}
+                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]} · your decision signs it off
                 </span>
                 <div className="ml-auto flex gap-1.5">
                   <Button variant="outline" size="sm" onClick={() => setOpen(expanded ? null : request.id)}>
-                    {expanded ? "Hide" : "Details"}
+                    {expanded ? "Hide" : "Stages"}
                   </Button>
                   <Button
                     variant="outline"
@@ -127,8 +186,15 @@ function ApprovalsPage() {
                 </div>
               </div>
               {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
+              <div className="mt-2">
+                <StagePanel views={views} nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")} compact />
+              </div>
               {expanded && (
                 <div className="mt-3 space-y-2 border-t pt-3">
+                  <StagePanel
+                    views={views}
+                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                  />
                   <RequestHistory
                     events={request.events}
                     nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
@@ -150,6 +216,31 @@ function ApprovalsPage() {
           </p>
         )}
       </div>
+
+      {others.length > 0 && (
+        <>
+          <h2 className="mt-6 mb-2 text-sm font-medium">Other requests in progress</h2>
+          <div className="space-y-2">
+            {others.map((request) => (
+              <div key={request.id} className="rounded-lg border bg-card p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
+                  <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
+                  {codeChip(request.code_id)}
+                  <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
+                </div>
+                <div className="mt-2">
+                  <StagePanel
+                    views={viewsFor(request)}
+                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    compact
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </AppShell>
   );
 }
