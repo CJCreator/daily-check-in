@@ -2,28 +2,17 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 
+import { NotificationBell } from "@/components/NotificationBell";
 import { supabase } from "@/integrations/supabase/client";
-import { canManage, canSeeReport, meQuery, ROLE_LABEL } from "@/lib/data";
+import { meQuery, ROLE_LABEL } from "@/lib/data";
+import { getNavForRole, type NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-type NavPath =
-  | "/mark"
-  | "/requests"
-  | "/approvals"
-  | "/report"
-  | "/codes"
-  | "/chains"
-  | "/employees"
-  | "/onboard"
-  | "/my-payslips"
-  | "/payroll-runs"
-  | "/salary-rules";
-
-function NavLink({ to, label }: { to: NavPath; label: string }) {
+function NavLink({ to, label }: NavItem) {
   return (
     <Link
       to={to}
-      className="rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       activeProps={{ className: "bg-accent text-foreground font-medium" }}
     >
       {label}
@@ -46,6 +35,7 @@ export function AppShell({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const roles = me?.roles ?? [];
+  const nav = getNavForRole(roles);
 
   async function signOut() {
     await queryClient.cancelQueries();
@@ -59,18 +49,10 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-2 px-4 py-2.5">
           <span className="mr-2 text-sm font-semibold tracking-tight">Attendance</span>
-          <nav className="flex items-center gap-0.5">
-            <NavLink to="/mark" label="Mark" />
-            <NavLink to="/requests" label="My Requests" />
-            {canSeeReport(roles) && <NavLink to="/approvals" label="Approvals" />}
-            {canSeeReport(roles) && <NavLink to="/report" label="Report" />}
-            {canManage(roles) && <NavLink to="/codes" label="Codes" />}
-            {canManage(roles) && <NavLink to="/chains" label="Chains" />}
-            {canManage(roles) && <NavLink to="/employees" label="Employees" />}
-            {canManage(roles) && <NavLink to="/onboard" label="Onboard" />}
-            <NavLink to="/my-payslips" label="My Payslips" />
-            {roles.includes("hr_admin") && <NavLink to="/payroll-runs" label="Payroll" />}
-            {roles.includes("hr_admin") && <NavLink to="/salary-rules" label="Salary Rules" />}
+          <nav className="flex flex-wrap items-center gap-0.5">
+            {nav.map((item) => (
+              <NavLink key={item.to} to={item.to} label={item.label} />
+            ))}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">
@@ -79,6 +61,7 @@ export function AppShell({
                 {roles.map((r) => ROLE_LABEL[r]).join(", ") || "—"}
               </div>
             </div>
+            <NotificationBell />
             <button
               onClick={signOut}
               aria-label="Sign out"

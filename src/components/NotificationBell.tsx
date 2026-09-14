@@ -1,0 +1,100 @@
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell } from "lucide-react";
+import { useState } from "react";
+
+import {
+  markNotificationsRead,
+  notificationsQuery,
+  NOTIFICATION_LINK,
+  type Notification,
+} from "@/lib/notifications";
+import { cn } from "@/lib/utils";
+
+function when(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.round(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+export function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const { data: items = [] } = useQuery(notificationsQuery);
+  const unread = items.filter((n) => !n.read_at);
+
+  const markRead = useMutation({
+    mutationFn: (ids: string[]) => markNotificationsRead(ids),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+
+  function linkFor(item: Notification) {
+    return (NOTIFICATION_LINK[item.type] ?? "/home") as "/home";
+  }
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label="Notifications"
+        onClick={() => setOpen((v) => !v)}
+        className="relative rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        <Bell className="size-4" />
+        {unread.length > 0 && (
+          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-foreground px-1 text-[10px] font-semibold leading-4 text-background">
+            {unread.length > 9 ? "9+" : unread.length}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-50 mt-2 w-80 rounded-lg border bg-card shadow-md">
+            <div className="flex items-center justify-between border-b px-3 py-2">
+              <span className="text-sm font-medium">Notifications</span>
+              <button
+                type="button"
+                disabled={unread.length === 0 || markRead.isPending}
+                onClick={() => markRead.mutate(unread.map((n) => n.id))}
+                className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+              >
+                Mark all read
+              </button>
+            </div>
+            <ul className="max-h-96 divide-y overflow-auto">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    to={linkFor(item)}
+                    onClick={() => {
+                      setOpen(false);
+                      if (!item.read_at) markRead.mutate([item.id]);
+                    }}
+                    className={cn(
+                      "block px-3 py-2 text-sm hover:bg-accent",
+                      !item.read_at && "bg-muted/50",
+                    )}
+                  >
+                    <div className={cn(!item.read_at && "font-medium")}>{item.message}</div>
+                    <div className="text-[11px] text-muted-foreground">{when(item.created_at)}</div>
+                  </Link>
+                </li>
+              ))}
+              {items.length === 0 && (
+                <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Nothing yet.
+                </li>
+              )}
+            </ul>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
