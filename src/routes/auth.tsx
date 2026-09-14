@@ -32,6 +32,12 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const { data: signupOpen = false } = useQuery(signupOpenQuery);
+
+  useEffect(() => {
+    if (!signupOpen && mode === "signup") setMode("signin");
+  }, [signupOpen, mode]);
+
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
