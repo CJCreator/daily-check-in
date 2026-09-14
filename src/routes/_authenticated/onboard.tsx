@@ -61,6 +61,11 @@ function OnboardPage() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("employee");
   const [teamId, setTeamId] = useState("");
+  const [phone, setPhone] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
+  const [reportingManagerId, setReportingManagerId] = useState("");
+  const [skipLevelManagerId, setSkipLevelManagerId] = useState("");
+  const [hrContactId, setHrContactId] = useState("");
 
   const pending = employees.filter((e) => e.status === "pending");
 
@@ -72,6 +77,11 @@ function OnboardPage() {
           email,
           role,
           teamId: teamId || null,
+          phoneNumber: phone || null,
+          employeeCode: employeeCode || null,
+          reportingManagerId: reportingManagerId || null,
+          skipLevelManagerId: skipLevelManagerId || null,
+          hrContactId: hrContactId || null,
           redirectTo: `${window.location.origin}/set-password`,
         },
       }),
@@ -82,10 +92,16 @@ function OnboardPage() {
       setEmail("");
       setTeamId("");
       setRole("employee");
+      setPhone("");
+      setEmployeeCode("");
+      setReportingManagerId("");
+      setSkipLevelManagerId("");
+      setHrContactId("");
       toast.success("Invitation sent. They'll set their own password from the email.");
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
 
   if (!isHr && !isManager) {
     return (
