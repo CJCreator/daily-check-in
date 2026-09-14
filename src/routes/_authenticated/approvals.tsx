@@ -49,7 +49,6 @@ function ApprovalsPage() {
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
-  const chainById = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
   const roles = me?.roles ?? [];
   const myEmployeeId = me?.employee?.id;
 
