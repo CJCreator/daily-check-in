@@ -34,45 +34,56 @@ function cleanRows(input: ValidateInput): ValidateInput {
   };
 }
 
-type Person = { id: string; name: string; code: string | null; active: boolean };
+type Person = { id: string; name: string; email: string; code: string | null; active: boolean };
+type People = { byEmail: Map<string, Person>; byCode: Map<string, Person> };
 
-async function loadPeople(admin: any): Promise<Map<string, Person>> {
+async function loadPeople(admin: any): Promise<People> {
   const { data } = await admin.from("employees").select("id, name, email, employee_code, active");
   const byEmail = new Map<string, Person>();
+  const byCode = new Map<string, Person>();
   for (const e of (data ?? []) as any[]) {
-    byEmail.set(String(e.email).toLowerCase(), {
+    const person: Person = {
       id: e.id,
       name: e.name,
+      email: String(e.email).toLowerCase(),
       code: e.employee_code ? String(e.employee_code).toLowerCase() : null,
       active: !!e.active,
-    });
+    };
+    byEmail.set(person.email, person);
+    if (person.code) byCode.set(person.code, person);
   }
-  return byEmail;
+  return { byEmail, byCode };
 }
 
 type Resolved = { employeeId: string; name: string; baseSalary: number };
 
 function checkRow(
   row: Record<string, string>,
-  people: Map<string, Person>,
+  people: People,
   seen: Set<string>,
 ): { errors: Record<string, string>; resolved: Resolved | null } {
   const errors: Record<string, string> = {};
 
   const email = (row['email'] ?? "").toLowerCase();
-  let person: Person | undefined;
-  if (!email) errors['email'] = "Email is required";
-  else if (seen.has(email)) errors['email'] = "Duplicated in this file";
-  else {
-    person = people.get(email);
-    if (!person) errors['email'] = "Nobody here has this email";
-    else if (!person.active) errors['email'] = "This person is no longer active";
-  }
-  if (email) seen.add(email);
-
   const code = (row['employee_code'] ?? "").toLowerCase();
-  if (code && person && person.code && code !== person.code) {
-    errors['employee_code'] = "Employee ID doesn't match this email";
+  let person: Person | undefined;
+
+  if (!email && !code) {
+    errors['employee_code'] = "Give an Employee ID or an email";
+  } else {
+    if (code) {
+      person = people.byCode.get(code);
+      if (!person) errors['employee_code'] = "No employee with this ID";
+    }
+    if (email) {
+      const byEmail = people.byEmail.get(email);
+      if (!byEmail) errors['email'] = "Nobody here has this email";
+      else if (person && byEmail.id !== person.id) errors['email'] = "This email belongs to someone else";
+      else person = byEmail;
+    }
+    if (person && !person.active) errors['employee_code'] = "This person is no longer active";
+    if (person && seen.has(person.id)) errors['employee_code'] = "This person appears twice in the file";
+    if (person) seen.add(person.id);
   }
 
   let baseSalary = 0;
