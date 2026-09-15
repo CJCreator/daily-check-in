@@ -60,6 +60,22 @@ export function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
   XLSX.writeFile(book, spec.fileName);
 }
 
+/** Same columns as the .xlsx template, as a plain CSV file. */
+export function downloadCsvTemplate(spec: BulkSpec) {
+  const header = spec.columns.map((c) => (c.required ? `${c.label} *` : c.label));
+  const example = spec.columns.map((c) => c.example);
+  const csv = [header, example]
+    .map((row) => row.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(","))
+    .join("\n");
+
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = spec.fileName.replace(/\.xlsx?$/i, "") + ".csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 /**
  * Reads a filled template. Header labels are matched loosely (case, spacing and
  * a trailing "*" are ignored); the example/hint rows from the template are
