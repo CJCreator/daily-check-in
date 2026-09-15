@@ -96,6 +96,7 @@ function checkRow(
   row: Record<string, string>,
   people: People,
   seen: Set<string>,
+  scope: Scope,
 ): { errors: Record<string, string>; resolved: Resolved | null } {
   const errors: Record<string, string> = {};
 
