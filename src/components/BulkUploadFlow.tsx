@@ -4,6 +4,7 @@ import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  downloadCsvTemplate,
   downloadTemplate,
   dropExampleRow,
   parseWorkbook,
@@ -116,10 +117,13 @@ export function BulkUploadFlow({
         <Button variant="outline" onClick={() => downloadTemplate(spec, notes)}>
           <Download className="mr-1.5 size-4" /> Download template
         </Button>
+        <Button variant="ghost" onClick={() => downloadCsvTemplate(spec)}>
+          <Download className="mr-1.5 size-4" /> CSV version
+        </Button>
         <input
           ref={fileRef}
           type="file"
-          accept=".xlsx,.xls"
+          accept=".xlsx,.xls,.csv"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
