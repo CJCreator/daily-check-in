@@ -196,7 +196,7 @@ function EmployeesPage() {
               <Upload className="mr-1.5 size-4" /> Bulk upload
             </Link>
           </Button>
-          {isHr && (
+          {(isHr || (me?.roles.includes("team_lead") ?? false)) && (
             <Button size="sm" variant="outline" asChild>
               <Link to="/employees/bulk-salaries">
                 <Upload className="mr-1.5 size-4" /> Bulk salaries

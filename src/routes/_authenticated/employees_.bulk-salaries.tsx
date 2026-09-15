@@ -35,10 +35,16 @@ function BulkSalariesPage() {
   const validate = useServerFn(validateSalaryBatch);
   const commit = useServerFn(commitSalaryBatch);
 
-  if (!isHrAdmin(me?.roles ?? [])) {
+  const roles = me?.roles ?? [];
+  const isHr = isHrAdmin(roles);
+  const isLead = roles.includes("team_lead");
+
+  if (!isHr && !isLead) {
     return (
       <AppShell title="Bulk salary update">
-        <p className="text-sm text-muted-foreground">Only HR / Admin can see or change base salary.</p>
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin and team leads (for their own team) can change base salary.
+        </p>
       </AppShell>
     );
   }
@@ -56,9 +62,10 @@ function BulkSalariesPage() {
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Download the template, fill in each person's email and new base salary, then upload it. Nothing changes
-        until you review the rows and choose to apply them — rows with problems can be fixed here and re-checked.
-        New amounts only affect payroll runs created afterwards.
+        Download the template, fill in each person's Employee ID or email and their new base salary, then upload it.
+        Nothing changes until you review the rows and choose to apply them — rows with problems can be fixed here and
+        re-checked. New amounts only affect payroll runs created afterwards.
+        {!isHr && " You can only set amounts for people on the team you lead, and existing amounts stay hidden."}
       </p>
 
       <BulkUploadFlow
