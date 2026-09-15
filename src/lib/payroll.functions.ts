@@ -232,9 +232,14 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     );
 
     const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
+    // Days that have not happened yet are never loss of pay, so a mid-month run
+    // only counts up to today.
+    const today = new Date().toISOString().slice(0, 10);
+    const countUntil = run.period_end < today ? run.period_end : today;
+
     const rows = employees.map((employee) => {
       const start = employee.join_date > run.period_start ? employee.join_date : run.period_start;
-      const scopedDays = dayCount(start, run.period_end);
+      const scopedDays = start > countUntil ? 0 : dayCount(start, countUntil);
       const breakdown = computePayslip({
         approvedCodes: byEmployee.get(employee.id) ?? [],
         scopedDays,
