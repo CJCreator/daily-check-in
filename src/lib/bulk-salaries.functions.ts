@@ -135,23 +135,18 @@ function checkRow(
   return { errors, resolved: { employeeId: person.id, name: person.name, baseSalary } };
 }
 
-async function assertHr(supabase: any, userId: string) {
-  const { data: isHr } = await supabase.rpc("has_role", { _user_id: userId, _role: "hr_admin" });
-  if (!isHr) throw new Error("Only HR / Admin can change base salary.");
-}
-
 export const validateSalaryBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(cleanRows)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHr(supabase, userId);
+    const scope = await salaryScope(supabase, userId);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
     const results: BulkRowResult[] = data.rows.map((row, index) => {
-      const { errors } = checkRow(row, people, seen);
+      const { errors } = checkRow(row, people, seen, scope);
       return {
         row_number: index + 1,
         data: row,
