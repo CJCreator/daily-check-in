@@ -211,7 +211,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHr(supabase, userId);
+    const scope = await salaryScope(supabase, userId);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
