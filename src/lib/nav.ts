@@ -70,8 +70,16 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   hr_admin: [...BASE, ...APPROVER, ...MANAGER, ...HR],
 };
 
-export function getNavForRole(roles: Role[]): NavItem[] {
-  return NAV_BY_ROLE[primaryRole(roles)];
+/**
+ * Skip-level managers get the Approvals queue even with no approver role —
+ * that is where their override actions live.
+ */
+export function getNavForRole(roles: Role[], opts?: { skipLevelOverride?: boolean }): NavItem[] {
+  const base = NAV_BY_ROLE[primaryRole(roles)];
+  if (opts?.skipLevelOverride && !base.some((i) => i.to === "/approvals")) {
+    return [...base, { to: "/approvals", label: "Approvals" }];
+  }
+  return base;
 }
 
 export type HomeKind = Role;

@@ -866,6 +866,7 @@ export type Database = {
       can_edit_attendance: { Args: { _employee_id: string }; Returns: boolean }
       can_manage_employee: { Args: { _employee_id: string }; Returns: boolean }
       can_manage_team: { Args: { _team_id: string }; Returns: boolean }
+      can_override: { Args: { _employee_id: string }; Returns: boolean }
       can_view_employee: {
         Args: { _target_employee_id: string }
         Returns: boolean

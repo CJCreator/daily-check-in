@@ -4,8 +4,9 @@ import { LogOut } from "lucide-react";
 
 import { NotificationBell } from "@/components/NotificationBell";
 import { supabase } from "@/integrations/supabase/client";
-import { meQuery, ROLE_LABEL } from "@/lib/data";
+import { employeesQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
+import { isSkipLevelOverrider } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
 function NavLink({ to, label }: NavItem) {
@@ -34,8 +35,12 @@ export function AppShell({
   const { data: me } = useQuery(meQuery);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: employees = [] } = useQuery(employeesQuery);
   const roles = me?.roles ?? [];
-  const nav = getNavForRole(roles);
+  const skipLevelOverride = employees.some((e) =>
+    isSkipLevelOverrider(e, me?.employee?.id ?? null),
+  );
+  const nav = getNavForRole(roles, { skipLevelOverride });
 
   async function signOut() {
     await queryClient.cancelQueries();
