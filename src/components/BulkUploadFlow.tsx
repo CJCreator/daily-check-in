@@ -29,9 +29,21 @@ type Props = {
   onCommitted?: (created: { employeeId: string; name: string }[]) => void;
   /** Optional per-row fix-it control, e.g. "create this team". */
   renderRowAction?: (row: BulkRowResult) => React.ReactNode;
+  /** Wording for the commit button and its success toast. */
+  commitLabel?: (count: number) => string;
+  committedLabel?: (count: number) => string;
 };
 
-export function BulkUploadFlow({ spec, notes = [], onValidate, onCommit, onCommitted, renderRowAction }: Props) {
+export function BulkUploadFlow({
+  spec,
+  notes = [],
+  onValidate,
+  onCommit,
+  onCommitted,
+  renderRowAction,
+  commitLabel = (n) => `Add ${n} ${n === 1 ? "person" : "people"}`,
+  committedLabel = (n) => `${n} accounts created`,
+}: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [filename, setFilename] = useState("");
   const [batchId, setBatchId] = useState<string | null>(null);
