@@ -98,7 +98,8 @@ export async function parseWorkbook(file: File, spec: BulkSpec): Promise<Record<
       row[column.key] = value === undefined || value === null ? "" : String(value).trim();
     }
     const isBlank = Object.values(row).every((v) => v === "");
-    const isHintRow = spec.columns.every((c) => !c.hint || row[c.key] === c.hint);
+    const hinted = spec.columns.filter((c) => c.hint);
+    const isHintRow = hinted.length > 0 && hinted.every((c) => row[c.key] === c.hint);
     if (isBlank || isHintRow) continue;
     rows.push(row);
   }
