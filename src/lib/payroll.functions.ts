@@ -337,7 +337,7 @@ async function renderPayslipPdf(payslip: any, teamName: string | null) {
     { kind: "text", text: period, size: 10 },
     { kind: "rule" },
     { kind: "text", text: payslip.employee_name, size: 13, bold: true },
-    { kind: "text", text: teamName ? `Team: ${teamName}` : "Team: —", size: 10 },
+    { kind: "text", text: `Team: ${teamName || "Not assigned"}`, size: 10 },
     { kind: "gap", height: 8 },
     { kind: "text", text: "Attendance breakdown", size: 11, bold: true },
   ];
