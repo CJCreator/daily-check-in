@@ -34,11 +34,18 @@ function cleanRows(input: ValidateInput): ValidateInput {
   };
 }
 
-type Person = { id: string; name: string; email: string; code: string | null; active: boolean };
+type Person = {
+  id: string;
+  name: string;
+  email: string;
+  code: string | null;
+  active: boolean;
+  teamId: string | null;
+};
 type People = { byEmail: Map<string, Person>; byCode: Map<string, Person> };
 
 async function loadPeople(admin: any): Promise<People> {
-  const { data } = await admin.from("employees").select("id, name, email, employee_code, active");
+  const { data } = await admin.from("employees").select("id, name, email, employee_code, active, team_id");
   const byEmail = new Map<string, Person>();
   const byCode = new Map<string, Person>();
   for (const e of (data ?? []) as any[]) {
@@ -48,11 +55,39 @@ async function loadPeople(admin: any): Promise<People> {
       email: String(e.email).toLowerCase(),
       code: e.employee_code ? String(e.employee_code).toLowerCase() : null,
       active: !!e.active,
+      teamId: e.team_id ?? null,
     };
     byEmail.set(person.email, person);
     if (person.code) byCode.set(person.code, person);
   }
   return { byEmail, byCode };
+}
+
+/**
+ * Who this person may change base salary for: HR / Admin covers everyone,
+ * a team lead covers only the teams they actually lead.
+ */
+type Scope = { all: boolean; teamIds: string[] };
+
+async function salaryScope(supabase: any, userId: string): Promise<Scope> {
+  const { data: isHr } = await supabase.rpc("has_role", { _user_id: userId, _role: "hr_admin" });
+  if (isHr) return { all: true, teamIds: [] };
+
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: self } = await supabaseAdmin
+    .from("employees")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (self) {
+    const { data: teams } = await supabaseAdmin
+      .from("teams")
+      .select("id")
+      .eq("lead_employee_id", self.id);
+    const teamIds = (teams ?? []).map((t: any) => t.id as string);
+    if (teamIds.length) return { all: false, teamIds };
+  }
+  throw new Error("Only HR / Admin and team leads (for their own team) can change base salary.");
 }
 
 type Resolved = { employeeId: string; name: string; baseSalary: number };
