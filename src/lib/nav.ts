@@ -64,7 +64,8 @@ const HR: NavItem[] = [
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   employee: BASE,
-  team_lead: [...BASE, ...APPROVER],
+  // Team leads get the salary upload directly — they never see the Employees screen.
+  team_lead: [...BASE, ...APPROVER, { to: "/employees/bulk-salaries", label: "Team Salaries" }],
   manager: [...BASE, ...APPROVER, ...MANAGER],
   hr_admin: [...BASE, ...APPROVER, ...MANAGER, ...HR],
 };
