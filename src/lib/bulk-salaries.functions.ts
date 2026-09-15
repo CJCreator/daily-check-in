@@ -118,6 +118,8 @@ function checkRow(
       else person = byEmail;
     }
     if (person && !person.active) errors['employee_code'] = "This person is no longer active";
+    if (person && !scope.all && !(person.teamId && scope.teamIds.includes(person.teamId)))
+      errors['employee_code'] = "This person is not in your team";
     if (person && seen.has(person.id)) errors['employee_code'] = "This person appears twice in the file";
     if (person) seen.add(person.id);
   }
