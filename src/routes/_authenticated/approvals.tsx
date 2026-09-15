@@ -11,8 +11,17 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { contrastText } from "@/lib/attendance";
-import { pickChain, requestsAwaiting, resolveVisibleStatus } from "@/lib/approval";
-import { decideLeaveRequest, runApprovalTimeouts } from "@/lib/approvals.functions";
+import {
+  isSkipLevelOverrider,
+  pickChain,
+  requestsAwaiting,
+  resolveVisibleStatus,
+} from "@/lib/approval";
+import {
+  decideLeaveRequest,
+  overrideLeaveRequest,
+  runApprovalTimeouts,
+} from "@/lib/approvals.functions";
 import {
   chainsQuery,
   codesQuery,
@@ -55,6 +64,7 @@ function ApprovalsPage() {
 
   const sweep = useServerFn(runApprovalTimeouts);
   const decide = useServerFn(decideLeaveRequest);
+  const override = useServerFn(overrideLeaveRequest);
 
   useEffect(() => {
     sweep({}).then(() => queryClient.invalidateQueries({ queryKey: ["requests"] })).catch(() => {});
@@ -108,7 +118,17 @@ function ApprovalsPage() {
     [requests, chains, roles, myEmployeeId],
   );
   const waitingIds = new Set(waiting.map((w) => w.request.id));
-  const others = requests.filter((r) => r.status === "pending" && !waitingIds.has(r.id));
+  // People who list me as their skip-level manager — I can step in at any stage.
+  const skipLevel = requests.filter(
+    (r) =>
+      r.status === "pending" &&
+      !waitingIds.has(r.id) &&
+      isSkipLevelOverrider(employeeById.get(r.employee_id), myEmployeeId),
+  );
+  const skipIds = new Set(skipLevel.map((r) => r.id));
+  const others = requests.filter(
+    (r) => r.status === "pending" && !waitingIds.has(r.id) && !skipIds.has(r.id),
+  );
 
   const act = useMutation({
     mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
@@ -122,6 +142,23 @@ function ApprovalsPage() {
         result?.visible_status === "approved"
           ? "Approved — the day now shows in its code colour."
           : "Decision recorded.",
+      );
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const actOverride = useMutation({
+    mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
+      override({ data: { ...input, comment: comment.trim() || null } }),
+    onSuccess: (result: any) => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      setComment("");
+      toast.success(
+        result?.visible_status === "approved"
+          ? "Signed off as skip-level manager — the day now shows in its code colour."
+          : "Rejected as skip-level manager.",
       );
     },
     onError: (e: Error) => toast.error(e.message),
@@ -216,6 +253,60 @@ function ApprovalsPage() {
           </p>
         )}
       </div>
+
+      {skipLevel.length > 0 && (
+        <>
+          <h2 className="mt-6 mb-2 text-sm font-medium">My skip-level employees</h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            These people list you as their skip-level manager. You can step in and settle a request at
+            any stage — it is recorded as a skip-level override in the request history.
+          </p>
+          <div className="space-y-2">
+            {skipLevel.map((request) => (
+              <div key={request.id} className="rounded-lg border bg-card p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
+                  <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
+                  {codeChip(request.code_id)}
+                  <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
+                  <span className="text-xs text-muted-foreground">Skip-level override</span>
+                  <div className="ml-auto flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={actOverride.isPending}
+                      onClick={() => actOverride.mutate({ requestId: request.id, action: "reject" })}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={actOverride.isPending}
+                      onClick={() => actOverride.mutate({ requestId: request.id, action: "approve" })}
+                    >
+                      Approve
+                    </Button>
+                  </div>
+                </div>
+                {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
+                <div className="mt-2">
+                  <StagePanel
+                    views={viewsFor(request)}
+                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    compact
+                  />
+                </div>
+                <div className="mt-2">
+                  <RequestHistory
+                    events={request.events}
+                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       {others.length > 0 && (
         <>
