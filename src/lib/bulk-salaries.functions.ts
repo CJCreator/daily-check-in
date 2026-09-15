@@ -242,7 +242,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     const failed: { row_number: number; error: string }[] = [];
 
     for (const row of rows as any[]) {
-      const { errors, resolved } = checkRow(row.raw_data as Record<string, string>, people, seen);
+      const { errors, resolved } = checkRow(row.raw_data as Record<string, string>, people, seen, scope);
       if (!resolved) {
         failed.push({ row_number: row.row_number, error: Object.values(errors).join("; ") });
         continue;
