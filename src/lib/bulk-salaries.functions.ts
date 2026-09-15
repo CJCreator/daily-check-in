@@ -222,6 +222,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       .eq("kind", "salaries")
       .maybeSingle();
     if (!batch) throw new Error("That upload no longer exists.");
+    if (!scope.all && batch.uploaded_by !== userId) throw new Error("That upload belongs to someone else.");
 
     let query = supabaseAdmin
       .from("bulk_upload_rows")
