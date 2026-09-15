@@ -35,10 +35,16 @@ function BulkSalariesPage() {
   const validate = useServerFn(validateSalaryBatch);
   const commit = useServerFn(commitSalaryBatch);
 
-  if (!isHrAdmin(me?.roles ?? [])) {
+  const roles = me?.roles ?? [];
+  const isHr = isHrAdmin(roles);
+  const isLead = roles.includes("team_lead");
+
+  if (!isHr && !isLead) {
     return (
       <AppShell title="Bulk salary update">
-        <p className="text-sm text-muted-foreground">Only HR / Admin can see or change base salary.</p>
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin and team leads (for their own team) can change base salary.
+        </p>
       </AppShell>
     );
   }
