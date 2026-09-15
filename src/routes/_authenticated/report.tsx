@@ -20,6 +20,7 @@ import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval"
 import { codesQuery, employeesQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditReport } from "@/lib/nav";
+import { isSkipLevelOverrider } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
 
@@ -230,7 +231,8 @@ function ReportPage() {
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
                   const future = date > today;
-                  const canEditCell = editable && !future;
+                  const canEditCell =
+                    (editable || isSkipLevelOverrider(employee, me?.employee?.id ?? null)) && !future;
                   return (
                     <td key={date} className="border-r p-0">
                       <button

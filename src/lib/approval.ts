@@ -73,6 +73,18 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
 
 const APPROVING_ACTIONS = new Set(["approved", "auto_approved", "skipped"]);
 
+/** Out-of-band actions a skip-level manager can take, outside the configured route. */
+export const SKIP_OVERRIDE_APPROVE = "skip_level_override";
+export const SKIP_OVERRIDE_REJECT = "skip_level_override_rejected";
+
+/** Someone listed as this employee's skip-level manager may override the route. */
+export function isSkipLevelOverrider(
+  employee: { skip_level_manager_id: string | null } | null | undefined,
+  myEmployeeId: string | null | undefined,
+): boolean {
+  return !!myEmployeeId && !!employee?.skip_level_manager_id && employee.skip_level_manager_id === myEmployeeId;
+}
+
 /**
  * Applied until an approving event (manual or by timeout) is recorded whose
  * actor role at the time of the action was manager or hr_admin.
@@ -84,7 +96,10 @@ export function resolveVisibleStatus(
   if (status === "rejected") return "rejected";
   if (status === "withdrawn") return "withdrawn";
   const finalized = events.some(
-    (e) => APPROVING_ACTIONS.has(e.action) && isFinalizingRole(e.actor_role),
+    (e) =>
+      // A skip-level override always signs a request off, whatever stage it sat on.
+      e.action === SKIP_OVERRIDE_APPROVE ||
+      (APPROVING_ACTIONS.has(e.action) && isFinalizingRole(e.actor_role)),
   );
   return finalized ? "approved" : "applied";
 }
@@ -103,6 +118,8 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   skipped: "Skipped (no active approver)",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
+  [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
+  [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
 };
 
 /** Neutral treatment used for every non-approved state — never the code colour. */
