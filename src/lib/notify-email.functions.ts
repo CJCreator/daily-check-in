@@ -39,12 +39,14 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
 
     const { data: people, error } = await supabaseAdmin
       .from("employees")
-      .select("id, name, email, team_id, status")
+      .select("id, name, email, team_id, status, user_id")
       .in("id", data.employeeIds);
     if (error) throw new Error(error.message);
 
     const sent: string[] = [];
     const skipped: { name: string; reason: string }[] = [];
+
+    const { sendZohoCliqNotification } = await import("@/lib/notify.server");
 
     for (const person of (people ?? []) as any[]) {
       if (!scope.isHr && !scope.managedTeamIds.includes(person.team_id)) {
@@ -72,8 +74,20 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
         });
         failure = invite.error?.message ?? null;
       } else {
-        // Free-text mail needs a verified sender domain for this project.
-        failure = "Announcement emails need a verified sender domain for this app.";
+        // Prototype mode: Deliver as in-app notification & Zoho Cliq webhook
+        if (person.user_id) {
+          const { error: notifError } = await supabaseAdmin.from("notifications").insert({
+            user_id: person.user_id,
+            type: "announcement",
+            message: `${data.subject}: ${data.body}`,
+          });
+          if (notifError) failure = notifError.message;
+        }
+
+        await sendZohoCliqNotification(
+          `📢 Announcement for ${person.name}:\n*${data.subject}*\n${data.body}`,
+          "Company Announcement",
+        );
       }
 
       await supabaseAdmin.from("notification_emails_sent").insert({

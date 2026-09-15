@@ -16,7 +16,8 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-salaries")
       { title: "Bulk salary update — Attendance Tracker" },
       {
         name: "description",
-        content: "Update base salary for many employees at once from an Excel template, with a validated review first.",
+        content:
+          "Update base salary for many employees at once from an Excel template, with a validated review first.",
       },
       { property: "og:title", content: "Bulk salary update" },
       { property: "og:description", content: "Update base salary for many employees at once." },
@@ -62,10 +63,12 @@ function BulkSalariesPage() {
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Download the template, fill in each person's Employee ID or email and their new base salary, then upload it.
-        Nothing changes until you review the rows and choose to apply them — rows with problems can be fixed here and
-        re-checked. New amounts only affect payroll runs created afterwards.
-        {!isHr && " You can only set amounts for people on the team you lead, and existing amounts stay hidden."}
+        Download the template, fill in each person's Employee ID or email and their new base salary,
+        then upload it. Nothing changes until you review the rows and choose to apply them — rows
+        with problems can be fixed here and re-checked. New amounts only affect payroll runs created
+        afterwards.
+        {!isHr &&
+          " You can only set amounts for people on the team you lead, and existing amounts stay hidden."}
       </p>
 
       <BulkUploadFlow

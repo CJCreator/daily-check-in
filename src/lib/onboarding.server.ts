@@ -108,8 +108,9 @@ export async function createPendingAccount(admin: any, input: NewAccount): Promi
     skip_level_manager_id: input.skipLevelManagerId ?? null,
     hr_contact_id: input.hrContactId ?? null,
   };
-  if (input.joinDate) row['join_date'] = input.joinDate;
-  if (input.baseSalary !== null && input.baseSalary !== undefined) row['base_salary'] = input.baseSalary;
+  if (input.joinDate) row["join_date"] = input.joinDate;
+  if (input.baseSalary !== null && input.baseSalary !== undefined)
+    row["base_salary"] = input.baseSalary;
 
   const { data: created, error: insertError } = await admin
     .from("employees")

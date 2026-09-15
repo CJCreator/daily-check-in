@@ -54,8 +54,12 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Notify {employees.length} {employees.length === 1 ? "person" : "people"}</DialogTitle>
-          <DialogDescription>Emails only go out when you send them — nothing is automatic.</DialogDescription>
+          <DialogTitle>
+            Notify {employees.length} {employees.length === 1 ? "person" : "people"}
+          </DialogTitle>
+          <DialogDescription>
+            Emails only go out when you send them — nothing is automatic.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
@@ -80,7 +84,12 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="subject">Subject</Label>
-                <Input id="subject" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
+                <Input
+                  id="subject"
+                  value={subject}
+                  maxLength={200}
+                  onChange={(e) => setSubject(e.target.value)}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="body">Message</Label>
@@ -94,8 +103,8 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                 />
               </div>
               <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
-                Free-text emails need a verified sending address for this app before they can go out. Set-up emails
-                for pending accounts work already.
+                Free-text emails need a verified sending address for this app before they can go
+                out. Set-up emails for pending accounts work already.
               </p>
             </>
           )}

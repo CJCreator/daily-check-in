@@ -65,7 +65,9 @@ export function downloadCsvTemplate(spec: BulkSpec) {
   const header = spec.columns.map((c) => (c.required ? `${c.label} *` : c.label));
   const example = spec.columns.map((c) => c.example);
   const csv = [header, example]
-    .map((row) => row.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(","))
+    .map((row) =>
+      row.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(","),
+    )
     .join("\n");
 
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

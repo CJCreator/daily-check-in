@@ -98,9 +98,7 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
   for (const request of pending ?? []) {
     if (!request.chain_id) continue;
     const stages = await loadStages(db, request.chain_id);
-    let stage: ChainStage | undefined = stages.find(
-      (s) => s.stage_order === request.current_stage,
-    );
+    let stage: ChainStage | undefined = stages.find((s) => s.stage_order === request.current_stage);
     let enteredAt = new Date(request.stage_entered_at).getTime();
     let guard = 0;
 

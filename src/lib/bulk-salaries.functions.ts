@@ -23,7 +23,9 @@ function cleanRows(input: ValidateInput): ValidateInput {
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of SALARY_BULK_SPEC.columns) {
-      out[column.key] = String(row?.[column.key] ?? "").trim().slice(0, 255);
+      out[column.key] = String(row?.[column.key] ?? "")
+        .trim()
+        .slice(0, 255);
     }
     return out;
   });
@@ -45,7 +47,9 @@ type Person = {
 type People = { byEmail: Map<string, Person>; byCode: Map<string, Person> };
 
 async function loadPeople(admin: any): Promise<People> {
-  const { data } = await admin.from("employees").select("id, name, email, employee_code, active, team_id");
+  const { data } = await admin
+    .from("employees")
+    .select("id, name, email, employee_code, active, team_id");
   const byEmail = new Map<string, Person>();
   const byCode = new Map<string, Person>();
   for (const e of (data ?? []) as any[]) {
@@ -100,35 +104,37 @@ function checkRow(
 ): { errors: Record<string, string>; resolved: Resolved | null } {
   const errors: Record<string, string> = {};
 
-  const email = (row['email'] ?? "").toLowerCase();
-  const code = (row['employee_code'] ?? "").toLowerCase();
+  const email = (row["email"] ?? "").toLowerCase();
+  const code = (row["employee_code"] ?? "").toLowerCase();
   let person: Person | undefined;
 
   if (!email && !code) {
-    errors['employee_code'] = "Give an Employee ID or an email";
+    errors["employee_code"] = "Give an Employee ID or an email";
   } else {
     if (code) {
       person = people.byCode.get(code);
-      if (!person) errors['employee_code'] = "No employee with this ID";
+      if (!person) errors["employee_code"] = "No employee with this ID";
     }
     if (email) {
       const byEmail = people.byEmail.get(email);
-      if (!byEmail) errors['email'] = "Nobody here has this email";
-      else if (person && byEmail.id !== person.id) errors['email'] = "This email belongs to someone else";
+      if (!byEmail) errors["email"] = "Nobody here has this email";
+      else if (person && byEmail.id !== person.id)
+        errors["email"] = "This email belongs to someone else";
       else person = byEmail;
     }
-    if (person && !person.active) errors['employee_code'] = "This person is no longer active";
+    if (person && !person.active) errors["employee_code"] = "This person is no longer active";
     if (person && !scope.all && !(person.teamId && scope.teamIds.includes(person.teamId)))
-      errors['employee_code'] = "This person is not in your team";
-    if (person && seen.has(person.id)) errors['employee_code'] = "This person appears twice in the file";
+      errors["employee_code"] = "This person is not in your team";
+    if (person && seen.has(person.id))
+      errors["employee_code"] = "This person appears twice in the file";
     if (person) seen.add(person.id);
   }
 
   let baseSalary = 0;
-  const raw = (row['base_salary'] ?? "").replace(/[, ]/g, "");
-  if (!raw) errors['base_salary'] = "Base salary is required";
-  else if (!/^\d+(\.\d{1,2})?$/.test(raw)) errors['base_salary'] = "Use a number like 60000";
-  else if (Number(raw) <= 0) errors['base_salary'] = "Must be more than zero";
+  const raw = (row["base_salary"] ?? "").replace(/[, ]/g, "");
+  if (!raw) errors["base_salary"] = "Base salary is required";
+  else if (!/^\d+(\.\d{1,2})?$/.test(raw)) errors["base_salary"] = "Use a number like 60000";
+  else if (Number(raw) <= 0) errors["base_salary"] = "Must be more than zero";
   else baseSalary = Number(raw);
 
   if (Object.keys(errors).length || !person) return { errors, resolved: null };
@@ -175,7 +181,12 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
     if (!batchId) {
       const { data: created, error } = await supabaseAdmin
         .from("bulk_upload_batches")
-        .insert({ uploaded_by: userId, filename: data.filename, kind: "salaries", status: "validated" })
+        .insert({
+          uploaded_by: userId,
+          filename: data.filename,
+          kind: "salaries",
+          status: "validated",
+        })
         .select("id")
         .single();
       if (error) throw new Error(error.message);
@@ -189,7 +200,9 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
         raw_data: r.data,
         validation_status: r.status,
         validation_errors: Object.keys(r.errors).length
-          ? Object.entries(r.errors).map(([field, message]) => `${field}: ${message}`).join("; ")
+          ? Object.entries(r.errors)
+              .map(([field, message]) => `${field}: ${message}`)
+              .join("; ")
           : null,
       })),
     );
@@ -222,7 +235,8 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       .eq("kind", "salaries")
       .maybeSingle();
     if (!batch) throw new Error("That upload no longer exists.");
-    if (!scope.all && batch.uploaded_by !== userId) throw new Error("That upload belongs to someone else.");
+    if (!scope.all && batch.uploaded_by !== userId)
+      throw new Error("That upload belongs to someone else.");
 
     let query = supabaseAdmin
       .from("bulk_upload_rows")
@@ -243,7 +257,12 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     const failed: { row_number: number; error: string }[] = [];
 
     for (const row of rows as any[]) {
-      const { errors, resolved } = checkRow(row.raw_data as Record<string, string>, people, seen, scope);
+      const { errors, resolved } = checkRow(
+        row.raw_data as Record<string, string>,
+        people,
+        seen,
+        scope,
+      );
       if (!resolved) {
         failed.push({ row_number: row.row_number, error: Object.values(errors).join("; ") });
         continue;
@@ -260,7 +279,11 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         .from("bulk_upload_rows")
         .update({ committed_employee_id: resolved.employeeId })
         .eq("id", row.id);
-      created.push({ row_number: row.row_number, employeeId: resolved.employeeId, name: resolved.name });
+      created.push({
+        row_number: row.row_number,
+        employeeId: resolved.employeeId,
+        name: resolved.name,
+      });
     }
 
     const { count: remaining } = await supabaseAdmin

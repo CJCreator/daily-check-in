@@ -16,6 +16,25 @@ export type NotifyRow = {
   message: string;
 };
 
+export async function sendZohoCliqNotification(text: string, title?: string) {
+  const webhookUrl = process.env["ZOHO_CLIQ_WEBHOOK_URL"];
+  if (!webhookUrl) return;
+
+  try {
+    const payload = {
+      text,
+      card: title ? { title, theme: "prompt" } : undefined,
+    };
+    await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    console.error("Failed to deliver Zoho Cliq notification:", err);
+  }
+}
+
 export async function notify(db: Db, rows: NotifyRow[]) {
   const payload = rows
     .filter((r) => !!r.userId)
@@ -26,8 +45,18 @@ export async function notify(db: Db, rows: NotifyRow[]) {
       related_entity_id: r.entityId ?? null,
       message: r.message,
     }));
-  if (payload.length === 0) return;
-  await db.from("notifications").insert(payload);
+  if (payload.length > 0) {
+    await db.from("notifications").insert(payload);
+  }
+
+  // Forward critical approval & payroll alerts to Zoho Cliq
+  const cliqAlerts = rows.filter(
+    (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
+  );
+  for (const alert of cliqAlerts) {
+    const title = alert.type === "payroll_ready" ? "Payroll Ready" : "Leave Approval Needed";
+    sendZohoCliqNotification(alert.message, title).catch(() => {});
+  }
 }
 
 /** Only accounts that have actually signed in can act — pending ones can't. */

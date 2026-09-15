@@ -53,10 +53,16 @@ export function BulkUploadFlow({
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
 
-  const validCount = rows.filter((r) => r.status === "valid" && !committed.has(r.row_number)).length;
+  const validCount = rows.filter(
+    (r) => r.status === "valid" && !committed.has(r.row_number),
+  ).length;
   const invalidCount = rows.filter((r) => r.status === "invalid").length;
 
-  async function runValidate(next: Record<string, string>[], name: string, existingBatch: string | null) {
+  async function runValidate(
+    next: Record<string, string>[],
+    name: string,
+    existingBatch: string | null,
+  ) {
     setBusy(true);
     try {
       const result = await onValidate({ filename: name, batchId: existingBatch, rows: next });
@@ -65,7 +71,9 @@ export function BulkUploadFlow({
       setDirty(false);
       const bad = result.rows.filter((r) => r.status === "invalid").length;
       toast.success(
-        bad ? `${result.rows.length - bad} rows ready, ${bad} need fixing` : `All ${result.rows.length} rows look good`,
+        bad
+          ? `${result.rows.length - bad} rows ready, ${bad} need fixing`
+          : `All ${result.rows.length} rows look good`,
       );
     } catch (e) {
       toast.error((e as Error).message);
@@ -87,7 +95,9 @@ export function BulkUploadFlow({
 
   function patch(rowNumber: number, key: string, value: string) {
     setRows((prev) =>
-      prev.map((r) => (r.row_number === rowNumber ? { ...r, data: { ...r.data, [key]: value } } : r)),
+      prev.map((r) =>
+        r.row_number === rowNumber ? { ...r, data: { ...r.data, [key]: value } } : r,
+      ),
     );
     setDirty(true);
   }
@@ -155,7 +165,13 @@ export function BulkUploadFlow({
               <Button
                 variant="outline"
                 disabled={busy}
-                onClick={() => runValidate(rows.map((r) => r.data), filename, batchId)}
+                onClick={() =>
+                  runValidate(
+                    rows.map((r) => r.data),
+                    filename,
+                    batchId,
+                  )
+                }
               >
                 Re-check rows
               </Button>
@@ -169,9 +185,14 @@ export function BulkUploadFlow({
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead className="bg-muted/60">
                 <tr>
-                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2 py-2 text-left font-medium">#</th>
+                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2 py-2 text-left font-medium">
+                    #
+                  </th>
                   {spec.columns.map((column) => (
-                    <th key={column.key} className="whitespace-nowrap border-b px-2 py-2 text-left font-medium">
+                    <th
+                      key={column.key}
+                      className="whitespace-nowrap border-b px-2 py-2 text-left font-medium"
+                    >
                       {column.label}
                       {column.required && <span className="text-destructive"> *</span>}
                     </th>
@@ -201,7 +222,9 @@ export function BulkUploadFlow({
                                 error && "bg-destructive/10 text-destructive",
                               )}
                             />
-                            {error && <div className="px-2 pb-1 text-[11px] text-destructive">{error}</div>}
+                            {error && (
+                              <div className="px-2 pb-1 text-[11px] text-destructive">{error}</div>
+                            )}
                           </td>
                         );
                       })}

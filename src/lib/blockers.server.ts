@@ -10,15 +10,35 @@ export type ScopedEmployee = {
   name: string;
   team_id: string | null;
   join_date: string;
+  exit_date: string | null;
   active: boolean;
   base_salary: number | null;
+  pan: string | null;
+  uan: string | null;
+  esi_number: string | null;
+  is_pf_eligible: boolean;
+  pf_capped: boolean;
+  is_esi_eligible: boolean;
+  monthly_tds: number;
 };
 
-export async function scopeEmployees(db: Db, teamId: string | null): Promise<ScopedEmployee[]> {
+export async function scopeEmployees(
+  db: Db,
+  teamId: string | null,
+  periodStart?: string,
+): Promise<ScopedEmployee[]> {
   let q = db
     .from("employees")
-    .select("id, name, team_id, join_date, active, base_salary")
-    .eq("active", true);
+    .select(
+      "id, name, team_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds",
+    );
+
+  if (periodStart) {
+    q = q.or(`active.eq.true,exit_date.gte.${periodStart}`);
+  } else {
+    q = q.eq("active", true);
+  }
+
   if (teamId) q = q.eq("team_id", teamId);
   const { data } = await q.order("name");
   return (data ?? []) as ScopedEmployee[];
@@ -33,7 +53,7 @@ export type RunBlocker = {
 };
 
 export async function runBlockers(db: Db, run: any): Promise<RunBlocker[]> {
-  const employees = await scopeEmployees(db, run.team_id);
+  const employees = await scopeEmployees(db, run.team_id, run.period_start);
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 

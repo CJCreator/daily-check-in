@@ -1,0 +1,44 @@
+/**
+ * Single source of truth for corporate operational timezone (Asia/Kolkata, IST, UTC+5:30).
+ * Prevents date boundary mismatches between client and server around midnight UTC.
+ */
+
+export const OPERATIONAL_TIMEZONE = "Asia/Kolkata";
+
+/** Returns the current date formatted as YYYY-MM-DD in Asia/Kolkata. */
+export function getTodayInIst(): string {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: OPERATIONAL_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return formatter.format(new Date());
+}
+
+/** Formats any Date or ISO timestamp into YYYY-MM-DD in Asia/Kolkata. */
+export function formatDateInIst(date: Date | string | number): string {
+  const d = typeof date === "string" || typeof date === "number" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "";
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: OPERATIONAL_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return formatter.format(d);
+}
+
+/** Returns the current year (number) in Asia/Kolkata. */
+export function getCurrentYearInIst(): number {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: OPERATIONAL_TIMEZONE,
+    year: "numeric",
+  });
+  return Number(formatter.format(new Date()));
+}
+
+/** Checks whether an ISO date string (YYYY-MM-DD) is in the future in Asia/Kolkata. */
+export function isFutureDateInIst(dateStr: string): boolean {
+  return dateStr > getTodayInIst();
+}

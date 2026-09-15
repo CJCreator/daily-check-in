@@ -30,13 +30,21 @@ import {
 } from "@/lib/data";
 import { formatMoney } from "@/lib/payroll";
 import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
-
+import {
+  saveEmployee as saveEmployeeFn,
+  setEmployeeRole as setEmployeeRoleFn,
+  offboardEmployee as offboardEmployeeFn,
+} from "@/lib/employee.functions";
+import { getTodayInIst } from "@/lib/timezone";
 
 export const Route = createFileRoute("/_authenticated/employees")({
   head: () => ({
     meta: [
       { title: "Employees — Attendance Tracker" },
-      { name: "description", content: "Manage employee records, teams and roles for attendance tracking." },
+      {
+        name: "description",
+        content: "Manage employee records, teams and roles for attendance tracking.",
+      },
       { property: "og:title", content: "Employees" },
       { property: "og:description", content: "Manage employee records, teams and roles." },
       { property: "og:type", content: "website" },
@@ -57,6 +65,13 @@ type Draft = {
   reporting_manager_id: string;
   skip_level_manager_id: string;
   hr_contact_id: string;
+  pan: string;
+  uan: string;
+  esi_number: string;
+  is_pf_eligible: boolean;
+  pf_capped: boolean;
+  is_esi_eligible: boolean;
+  monthly_tds: string;
 };
 
 const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
@@ -68,15 +83,28 @@ function EmployeesPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: roleRows = [] } = useQuery(rolesQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [salaryDraft, setSalaryDraft] = useState<{ id: string; name: string; amount: string } | null>(null);
+  const [salaryDraft, setSalaryDraft] = useState<{
+    id: string;
+    name: string;
+    amount: string;
+  } | null>(null);
+  const [offboardDraft, setOffboardDraft] = useState<{
+    id: string;
+    name: string;
+    exitDate: string;
+  } | null>(null);
+  const [offboardConsent, setOffboardConsent] = useState(false);
   const [teamName, setTeamName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [notifyOpen, setNotifyOpen] = useState(false);
 
-
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const loadSalaries = useServerFn(listBaseSalaries);
   const saveSalaryFn = useServerFn(setBaseSalary);
+  const saveEmployeeServer = useServerFn(saveEmployeeFn);
+  const setEmployeeRoleServer = useServerFn(setEmployeeRoleFn);
+  const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
+
   const { data: salaries = {} } = useQuery({
     queryKey: ["base-salaries"],
     enabled: isHr,
@@ -86,7 +114,9 @@ function EmployeesPage() {
   const saveSalary = useMutation({
     mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
       const trimmed = amount.trim();
-      return saveSalaryFn({ data: { employeeId: id, amount: trimmed === "" ? null : Number(trimmed) } });
+      return saveSalaryFn({
+        data: { employeeId: id, amount: trimmed === "" ? null : Number(trimmed) },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["base-salaries"] });
@@ -95,6 +125,7 @@ function EmployeesPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
 
@@ -109,6 +140,7 @@ function EmployeesPage() {
   const saveEmployee = useMutation({
     mutationFn: async (d: Draft) => {
       const payload = {
+        ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
         email: d.email.trim(),
         team_id: d.team_id || null,
@@ -118,14 +150,16 @@ function EmployeesPage() {
         reporting_manager_id: d.reporting_manager_id || null,
         skip_level_manager_id: d.skip_level_manager_id || null,
         hr_contact_id: d.hr_contact_id || null,
+        pan: d.pan.trim() || null,
+        uan: d.uan.trim() || null,
+        esi_number: d.esi_number.trim() || null,
+        is_pf_eligible: d.is_pf_eligible,
+        pf_capped: d.pf_capped,
+        is_esi_eligible: d.is_esi_eligible,
+        monthly_tds: d.monthly_tds.trim() ? Number(d.monthly_tds.trim()) : 0,
       };
-      if (!payload.name || !payload.email) throw new Error("Name and email are required");
-      const { error } = d.id
-        ? await supabase.from("employees").update(payload).eq("id", d.id)
-        : await supabase.from("employees").insert(payload);
-      if (error) throw error;
+      return saveEmployeeServer({ data: payload });
     },
-
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       setDraft(null);
@@ -136,19 +170,26 @@ function EmployeesPage() {
 
   const setRole = useMutation({
     mutationFn: async ({ employee, role }: { employee: Employee; role: Role }) => {
-      if (!employee.user_id) throw new Error("This person hasn't signed in yet, so no role can be set.");
-      const { error: delError } = await supabase
-        .from("user_roles")
-        .delete()
-        .eq("user_id", employee.user_id);
-      if (delError) throw delError;
-      const { error } = await supabase.from("user_roles").insert({ user_id: employee.user_id, role });
-      if (error) throw error;
+      if (!employee.user_id)
+        throw new Error("This person hasn't signed in yet, so no role can be set.");
+      return setEmployeeRoleServer({ data: { userId: employee.user_id, role } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success("Role updated");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const offboard = useMutation({
+    mutationFn: async ({ id, exitDate }: { id: string; exitDate: string }) => {
+      return offboardEmployeeServer({ data: { employeeId: id, exitDate } });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      setOffboardDraft(null);
+      toast.success("Employee offboarded");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -188,8 +229,14 @@ function EmployeesPage() {
       title="Employees"
       actions={
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={selected.length === 0} onClick={() => setNotifyOpen(true)}>
-            <Mail className="mr-1.5 size-4" /> Notify{selected.length ? ` (${selected.length})` : ""}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selected.length === 0}
+            onClick={() => setNotifyOpen(true)}
+          >
+            <Mail className="mr-1.5 size-4" /> Notify
+            {selected.length ? ` (${selected.length})` : ""}
           </Button>
           <Button size="sm" variant="outline" asChild>
             <Link to="/employees/bulk-upload">
@@ -210,7 +257,6 @@ function EmployeesPage() {
           </Button>
         </div>
       }
-
     >
       <div className="overflow-hidden rounded-lg border bg-card">
         <table className="w-full text-sm">
@@ -248,14 +294,18 @@ function EmployeesPage() {
                       checked={selected.includes(employee.id)}
                       onChange={(e) =>
                         setSelected((prev) =>
-                          e.target.checked ? [...prev, employee.id] : prev.filter((id) => id !== employee.id),
+                          e.target.checked
+                            ? [...prev, employee.id]
+                            : prev.filter((id) => id !== employee.id),
                         )
                       }
                     />
                   </td>
                   <td className="px-3 py-2 font-medium">{employee.name}</td>
                   <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
-                  <td className="px-3 py-2 text-muted-foreground">{employee.employee_code ?? "—"}</td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {employee.employee_code ?? "—"}
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground">
                     {employee.team_id ? teamById.get(employee.team_id) : "—"}
                   </td>
@@ -290,16 +340,19 @@ function EmployeesPage() {
                     </span>
                   </td>
                   <td className="px-3 py-2">
-
-                    <span
-                      className={
-                        employee.status === "pending"
-                          ? "rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400"
-                          : "rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-                      }
-                    >
-                      {employee.status === "pending" ? "Pending first login" : "Active"}
-                    </span>
+                    {!employee.active ? (
+                      <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                        Offboarded{employee.exit_date ? ` (${employee.exit_date})` : ""}
+                      </span>
+                    ) : employee.status === "pending" ? (
+                      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
+                        Pending first login
+                      </span>
+                    ) : (
+                      <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                        Active
+                      </span>
+                    )}
                   </td>
                   {isHr && (
                     <td className="px-3 py-2 text-right tabular-nums">
@@ -309,9 +362,10 @@ function EmployeesPage() {
                           setSalaryDraft({
                             id: employee.id,
                             name: employee.name,
-                            amount: salaries[employee.id] === null || salaries[employee.id] === undefined
-                              ? ""
-                              : String(salaries[employee.id]),
+                            amount:
+                              salaries[employee.id] === null || salaries[employee.id] === undefined
+                                ? ""
+                                : String(salaries[employee.id]),
                           })
                         }
                       >
@@ -323,27 +377,52 @@ function EmployeesPage() {
                   )}
                   <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
                   <td className="px-3 py-2 text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setDraft({
-                          id: employee.id,
-                          name: employee.name,
-                          email: employee.email,
-                          team_id: employee.team_id ?? "",
-                          join_date: employee.join_date,
-                          phone_number: employee.phone_number ?? "",
-                          employee_code: employee.employee_code ?? "",
-                          reporting_manager_id: employee.reporting_manager_id ?? "",
-                          skip_level_manager_id: employee.skip_level_manager_id ?? "",
-                          hr_contact_id: employee.hr_contact_id ?? "",
-                        })
-
-                      }
-                    >
-                      Edit
-                    </Button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setDraft({
+                            id: employee.id,
+                            name: employee.name,
+                            email: employee.email,
+                            team_id: employee.team_id ?? "",
+                            join_date: employee.join_date,
+                            phone_number: employee.phone_number ?? "",
+                            employee_code: employee.employee_code ?? "",
+                            reporting_manager_id: employee.reporting_manager_id ?? "",
+                            skip_level_manager_id: employee.skip_level_manager_id ?? "",
+                            hr_contact_id: employee.hr_contact_id ?? "",
+                            pan: employee.pan ?? "",
+                            uan: employee.uan ?? "",
+                            esi_number: employee.esi_number ?? "",
+                            is_pf_eligible: employee.is_pf_eligible ?? true,
+                            pf_capped: employee.pf_capped ?? true,
+                            is_esi_eligible: employee.is_esi_eligible ?? true,
+                            monthly_tds:
+                              employee.monthly_tds != null ? String(employee.monthly_tds) : "",
+                          })
+                        }
+                      >
+                        Edit
+                      </Button>
+                      {isHr && employee.active && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() =>
+                            setOffboardDraft({
+                              id: employee.id,
+                              name: employee.name,
+                              exitDate: getTodayInIst(),
+                            })
+                          }
+                        >
+                          Offboard
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -404,7 +483,8 @@ function EmployeesPage() {
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit employee" : "New employee"}</DialogTitle>
             <DialogDescription>
-              Update details for an existing person. New accounts are created from the Onboard screen.
+              Update details for an existing person. New accounts are created from the Onboard
+              screen.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -499,6 +579,86 @@ function EmployeesPage() {
                   </select>
                 </div>
               ))}
+
+              <div className="pt-3 border-t space-y-3">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Indian Statutory & Tax Details
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="epan">PAN</Label>
+                    <Input
+                      id="epan"
+                      value={draft.pan}
+                      maxLength={10}
+                      placeholder="ABCDE1234F"
+                      onChange={(e) => setDraft({ ...draft, pan: e.target.value.toUpperCase() })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="euan">UAN</Label>
+                    <Input
+                      id="euan"
+                      value={draft.uan}
+                      maxLength={20}
+                      placeholder="12 digits"
+                      onChange={(e) => setDraft({ ...draft, uan: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="eesi">ESI Number</Label>
+                    <Input
+                      id="eesi"
+                      value={draft.esi_number}
+                      maxLength={20}
+                      placeholder="17 digits"
+                      onChange={(e) => setDraft({ ...draft, esi_number: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="etds">Monthly TDS (₹)</Label>
+                    <Input
+                      id="etds"
+                      type="number"
+                      min={0}
+                      value={draft.monthly_tds}
+                      placeholder="0"
+                      onChange={(e) => setDraft({ ...draft, monthly_tds: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2 pt-1">
+                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.is_pf_eligible}
+                        onChange={(e) => setDraft({ ...draft, is_pf_eligible: e.target.checked })}
+                      />
+                      PF Eligible (12% of Basic)
+                    </label>
+                    {draft.is_pf_eligible && (
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground pl-5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.pf_capped}
+                          onChange={(e) => setDraft({ ...draft, pf_capped: e.target.checked })}
+                        />
+                        Cap at ₹15k wage ceiling (₹1,800/mo)
+                      </label>
+                    )}
+                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.is_esi_eligible}
+                        onChange={(e) => setDraft({ ...draft, is_esi_eligible: e.target.checked })}
+                      />
+                      ESI Eligible (0.75% if Gross &le; ₹21k)
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -506,18 +666,23 @@ function EmployeesPage() {
             <Button variant="outline" onClick={() => setDraft(null)}>
               Cancel
             </Button>
-            <Button onClick={() => draft && saveEmployee.mutate(draft)} disabled={saveEmployee.isPending}>
+            <Button
+              onClick={() => draft && saveEmployee.mutate(draft)}
+              disabled={saveEmployee.isPending}
+            >
               Save
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       <Dialog open={!!salaryDraft} onOpenChange={(open) => !open && setSalaryDraft(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Base salary</DialogTitle>
             <DialogDescription>
-              {salaryDraft?.name} — used to derive per-day pay in payroll runs. Only HR / Admin can see this.
+              {salaryDraft?.name} — used to derive per-day pay in payroll runs. Only HR / Admin can
+              see this.
             </DialogDescription>
           </DialogHeader>
           {salaryDraft && (
@@ -538,7 +703,9 @@ function EmployeesPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => salaryDraft && saveSalary.mutate({ id: salaryDraft.id, amount: salaryDraft.amount })}
+              onClick={() =>
+                salaryDraft && saveSalary.mutate({ id: salaryDraft.id, amount: salaryDraft.amount })
+              }
               disabled={saveSalary.isPending}
             >
               Save
@@ -546,12 +713,97 @@ function EmployeesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={!!offboardDraft}
+        onOpenChange={(open) => {
+          if (!open) {
+            setOffboardDraft(null);
+            setOffboardConsent(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Offboard Employee</DialogTitle>
+            <DialogDescription>
+              Deactivate {offboardDraft?.name} and terminate active access.
+            </DialogDescription>
+          </DialogHeader>
+          {offboardDraft && (
+            <div className="space-y-3 py-2 text-xs">
+              <div className="space-y-1.5">
+                <Label htmlFor="exit-date" className="text-xs">
+                  Last Working Day (Exit Date)
+                </Label>
+                <Input
+                  id="exit-date"
+                  type="date"
+                  value={offboardDraft.exitDate}
+                  onChange={(e) => setOffboardDraft({ ...offboardDraft, exitDate: e.target.value })}
+                  className="h-8 text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Days past this date are excluded from future payroll runs. Final month payroll
+                  will prorate automatically.
+                </p>
+              </div>
+
+              <div className="rounded border bg-muted/40 p-3 space-y-1.5">
+                <div className="font-semibold text-foreground">Operational Impact Checklist:</div>
+                <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
+                  <li>
+                    Active authentication sessions and passwords will be immediately terminated.
+                  </li>
+                  <li>Pending leave requests awaiting decision will be auto-rejected.</li>
+                  <li>Approved future leave entries after the exit date will be auto-withdrawn.</li>
+                  <li>Historical payroll and tax records are permanently preserved.</li>
+                </ul>
+              </div>
+
+              <label className="flex items-start gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={offboardConsent}
+                  onChange={(e) => setOffboardConsent(e.target.checked)}
+                  className="mt-0.5 size-3.5 rounded border-input cursor-pointer"
+                />
+                <span className="text-[11px] leading-tight">
+                  I confirm that {offboardDraft.name} is separating from the organization and
+                  understand their access will be revoked immediately.
+                </span>
+              </label>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setOffboardDraft(null);
+                setOffboardConsent(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={offboard.isPending || !offboardConsent}
+              onClick={() => offboardDraft && offboard.mutate(offboardDraft)}
+            >
+              Confirm Offboarding
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <NotifyDialog
         open={notifyOpen}
         onOpenChange={setNotifyOpen}
-        employees={employees.filter((e) => selected.includes(e.id)).map((e) => ({ id: e.id, name: e.name }))}
+        employees={employees
+          .filter((e) => selected.includes(e.id))
+          .map((e) => ({ id: e.id, name: e.name }))}
       />
     </AppShell>
-
   );
 }

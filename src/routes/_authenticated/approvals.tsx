@@ -67,7 +67,9 @@ function ApprovalsPage() {
   const override = useServerFn(overrideLeaveRequest);
 
   useEffect(() => {
-    sweep({}).then(() => queryClient.invalidateQueries({ queryKey: ["requests"] })).catch(() => {});
+    sweep({})
+      .then(() => queryClient.invalidateQueries({ queryKey: ["requests"] }))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -180,9 +182,9 @@ function ApprovalsPage() {
   return (
     <AppShell title="Approvals">
       <p className="mb-4 text-sm text-muted-foreground">
-        Each request follows the route set for that leave type and the person's team. A stage with no
-        available approver is skipped, and a stage with an auto-escalation limit moves on by itself once
-        it is overdue.
+        Each request follows the route set for that leave type and the person's team. A stage with
+        no available approver is skipped, and a stage with an auto-escalation limit moves on by
+        itself once it is overdue.
       </p>
 
       <h2 className="mb-2 text-sm font-medium">Waiting for you</h2>
@@ -194,15 +196,22 @@ function ApprovalsPage() {
           return (
             <div key={request.id} className="rounded-lg border bg-card p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
+                <span className="font-medium">
+                  {nameById.get(request.employee_id) ?? "Employee"}
+                </span>
                 <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 <span className="text-xs text-muted-foreground">
-                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]} · your decision signs it off
+                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]} · your decision
+                  signs it off
                 </span>
                 <div className="ml-auto flex gap-1.5">
-                  <Button variant="outline" size="sm" onClick={() => setOpen(expanded ? null : request.id)}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOpen(expanded ? null : request.id)}
+                  >
                     {expanded ? "Hide" : "Stages"}
                   </Button>
                   <Button
@@ -224,7 +233,11 @@ function ApprovalsPage() {
               </div>
               {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
               <div className="mt-2">
-                <StagePanel views={views} nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")} compact />
+                <StagePanel
+                  views={views}
+                  nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                  compact
+                />
               </div>
               {expanded && (
                 <div className="mt-3 space-y-2 border-t pt-3">
@@ -258,14 +271,16 @@ function ApprovalsPage() {
         <>
           <h2 className="mt-6 mb-2 text-sm font-medium">My skip-level employees</h2>
           <p className="mb-2 text-xs text-muted-foreground">
-            These people list you as their skip-level manager. You can step in and settle a request at
-            any stage — it is recorded as a skip-level override in the request history.
+            These people list you as their skip-level manager. You can step in and settle a request
+            at any stage — it is recorded as a skip-level override in the request history.
           </p>
           <div className="space-y-2">
             {skipLevel.map((request) => (
               <div key={request.id} className="rounded-lg border bg-card p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id) ?? "Employee"}
+                  </span>
                   <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
                   {codeChip(request.code_id)}
                   <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
@@ -275,20 +290,26 @@ function ApprovalsPage() {
                       variant="outline"
                       size="sm"
                       disabled={actOverride.isPending}
-                      onClick={() => actOverride.mutate({ requestId: request.id, action: "reject" })}
+                      onClick={() =>
+                        actOverride.mutate({ requestId: request.id, action: "reject" })
+                      }
                     >
                       Reject
                     </Button>
                     <Button
                       size="sm"
                       disabled={actOverride.isPending}
-                      onClick={() => actOverride.mutate({ requestId: request.id, action: "approve" })}
+                      onClick={() =>
+                        actOverride.mutate({ requestId: request.id, action: "approve" })
+                      }
                     >
                       Approve
                     </Button>
                   </div>
                 </div>
-                {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
+                {request.note && (
+                  <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>
+                )}
                 <div className="mt-2">
                   <StagePanel
                     views={viewsFor(request)}
@@ -315,7 +336,9 @@ function ApprovalsPage() {
             {others.map((request) => (
               <div key={request.id} className="rounded-lg border bg-card p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{nameById.get(request.employee_id) ?? "Employee"}</span>
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id) ?? "Employee"}
+                  </span>
                   <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
                   {codeChip(request.code_id)}
                   <StatusChip status={resolveVisibleStatus(request.status, request.events)} />

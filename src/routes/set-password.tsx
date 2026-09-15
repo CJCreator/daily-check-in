@@ -6,13 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { validatePasswordComplexity } from "@/lib/security";
 
 export const Route = createFileRoute("/set-password")({
   ssr: false,
   head: () => ({
     meta: [
       { title: "Set your password — Attendance Tracker" },
-      { name: "description", content: "Choose a password for your attendance account and sign in." },
+      {
+        name: "description",
+        content: "Choose a password for your attendance account and sign in.",
+      },
       { property: "og:title", content: "Set your password — Attendance Tracker" },
       { property: "og:description", content: "Choose a password for your attendance account." },
       { property: "og:type", content: "website" },
@@ -46,6 +50,11 @@ function SetPasswordPage() {
     e.preventDefault();
     setBusy(true);
     try {
+      const validation = validatePasswordComplexity(password);
+      if (!validation.valid) {
+        throw new Error(validation.error);
+      }
+
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
       await supabase.rpc("mark_first_login");

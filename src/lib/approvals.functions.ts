@@ -10,9 +10,7 @@ import {
 } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<
-  typeof import("@/integrations/supabase/client.server")
->["supabaseAdmin"];
+type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -171,8 +169,8 @@ async function canActOnStage(
   approver: { id: string; roles: Role[] },
   targetEmployeeId: string,
 ): Promise<boolean> {
-  if (!approver.roles.includes(stage.approver_role)) return false;
-  if (stage.approver_role === "hr_admin") return true;
+  // 1. HR / Admin has global safety net override authority
+  if (approver.roles.includes("hr_admin")) return true;
 
   const { data: target } = await db
     .from("employees")
@@ -181,7 +179,22 @@ async function canActOnStage(
     .maybeSingle();
   if (!target?.team_id) return false;
 
-  if (stage.approver_role === "team_lead") {
+  // 2. Manager authority across managed teams (can act on manager stage OR step in for TL)
+  if (
+    approver.roles.includes("manager") &&
+    (stage.approver_role === "manager" || stage.approver_role === "team_lead")
+  ) {
+    const { data: link } = await db
+      .from("manager_teams")
+      .select("id")
+      .eq("team_id", target.team_id)
+      .eq("manager_employee_id", approver.id)
+      .maybeSingle();
+    if (link) return true;
+  }
+
+  // 3. Team Lead authority on team_lead stage for their assigned team
+  if (approver.roles.includes("team_lead") && stage.approver_role === "team_lead") {
     const { data: team } = await db
       .from("teams")
       .select("id")
@@ -191,22 +204,165 @@ async function canActOnStage(
     return !!team;
   }
 
-  const { data: link } = await db
-    .from("manager_teams")
-    .select("id")
-    .eq("team_id", target.team_id)
-    .eq("manager_employee_id", approver.id)
+  return false;
+}
+
+async function processLeaveDecision(
+  db: AdminClient,
+  flowFns: any,
+  requestId: string,
+  action: "approve" | "reject",
+  comment: string | null,
+  approverEmployee: { id: string },
+  approverRoles: Role[],
+) {
+  const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
+    flowFns;
+
+  const { data: request } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date, chain_id, current_stage, status")
+    .eq("id", requestId)
     .maybeSingle();
-  return !!link;
+  if (!request) throw new Error("Request not found.");
+  if (request.status !== "pending") throw new Error("This request is already resolved.");
+  if (!request.chain_id) throw new Error("This request has no approval route.");
+
+  const stages = await loadStages(db, request.chain_id);
+  const stage = stages.find((s: any) => s.stage_order === request.current_stage);
+  if (!stage) throw new Error("This request's approval stage no longer exists.");
+
+  const allowed = await canActOnStage(
+    db,
+    stage,
+    { id: approverEmployee.id, roles: approverRoles },
+    request.employee_id,
+  );
+  if (!allowed) throw new Error("You can't act on this stage.");
+
+  await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: stage.stage_order,
+    action: action === "approve" ? "approved" : "rejected",
+    actor_employee_id: approverEmployee.id,
+    actor_role: stage.approver_role,
+    comment,
+  });
+
+  const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+
+  if (action === "reject") {
+    const visible = await syncRequest(db, request.id, "rejected");
+    await notify(db, [
+      {
+        userId: ownerUserId,
+        type: "request_rejected",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: `Your leave request for ${request.date} was rejected.`,
+      },
+    ]);
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
+    return { ok: true as const, visible_status: visible };
+  }
+
+  const { stage: next, skipped } = await findActionableStage(
+    db,
+    stages,
+    stage.stage_order + 1,
+    request.employee_id,
+  );
+  await recordSkips(db, request.id, skipped);
+
+  if (next) {
+    await db
+      .from("leave_requests")
+      .update({ current_stage: next.stage_order, stage_entered_at: new Date().toISOString() })
+      .eq("id", request.id);
+    const visible = await syncRequest(db, request.id, "pending");
+    await notify(db, [
+      {
+        userId: ownerUserId,
+        type: "request_stage",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: `Your leave request for ${request.date} passed stage ${stage.stage_order} and is now with the next approver.`,
+      },
+    ]);
+    const nextApprovers = await activeApproverUserIds(db, next, request.employee_id);
+    await notify(
+      db,
+      nextApprovers.map((uid: string) => ({
+        userId: uid,
+        type: "approval_waiting",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: `A leave request for ${request.date} is waiting for your decision.`,
+      })),
+    );
+    return { ok: true as const, visible_status: visible };
+  }
+
+  const visible = await syncRequest(db, request.id, "approved");
+  await notify(db, [
+    {
+      userId: ownerUserId,
+      type: "request_approved",
+      entityType: "leave_request",
+      entityId: request.id as string,
+      message: `Your leave request for ${request.date} was approved.`,
+    },
+  ]);
+  await notifyRunsReady(db, request as { employee_id: string; date: string });
+  return { ok: true as const, visible_status: visible };
 }
 
 export const decideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
-    if (!input?.requestId) throw new Error("Missing request.");
-    if (input.action !== "approve" && input.action !== "reject") throw new Error("Invalid action.");
+  .inputValidator(
+    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+      if (!input?.requestId) throw new Error("Missing request.");
+      if (input.action !== "approve" && input.action !== "reject")
+        throw new Error("Invalid action.");
+      return {
+        requestId: String(input.requestId),
+        action: input.action,
+        comment: input.comment ? String(input.comment).slice(0, 300) : null,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { roles, employee } = await myContext(supabase, userId);
+    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+
+    const db = await admin();
+    const flowFns = await flow();
+    return processLeaveDecision(
+      db,
+      flowFns,
+      data.requestId,
+      data.action,
+      data.comment,
+      employee,
+      roles,
+    );
+  });
+
+export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { requestIds: string[]; action: "approve"; comment?: string | null }) => {
+    if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
+      throw new Error("No requests selected.");
+    }
+    if (input.action !== "approve") {
+      throw new Error(
+        "Only approvals can be processed in batch. Rejections require individual review.",
+      );
+    }
     return {
-      requestId: String(input.requestId),
+      requestIds: input.requestIds.map(String),
       action: input.action,
       comment: input.comment ? String(input.comment).slice(0, 300) : null,
     };
@@ -217,101 +373,21 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
     if (!employee) throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
-    const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
-      await flow();
-
-    const { data: request } = await db
-      .from("leave_requests")
-      .select("id, employee_id, date, chain_id, current_stage, status")
-      .eq("id", data.requestId)
-      .maybeSingle();
-    if (!request) throw new Error("Request not found.");
-    if (request.status !== "pending") throw new Error("This request is already resolved.");
-    if (!request.chain_id) throw new Error("This request has no approval route.");
-
-    const stages = await loadStages(db, request.chain_id);
-    const stage = stages.find((s) => s.stage_order === request.current_stage);
-    if (!stage) throw new Error("This request's approval stage no longer exists.");
-
-    const allowed = await canActOnStage(db, stage, { id: employee.id, roles }, request.employee_id);
-    if (!allowed) throw new Error("You can't act on this stage.");
-
-    await db.from("leave_request_events").insert({
-      request_id: request.id,
-      stage_order: stage.stage_order,
-      action: data.action === "approve" ? "approved" : "rejected",
-      actor_employee_id: employee.id,
-      actor_role: stage.approver_role,
-      comment: data.comment,
-    });
-
-    const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
-    const ownerUserId = await employeeUserId(db, request.employee_id);
-
-    if (data.action === "reject") {
-      const visible = await syncRequest(db, request.id, "rejected");
-      await notify(db, [
-        {
-          userId: ownerUserId,
-          type: "request_rejected",
-          entityType: "leave_request",
-          entityId: request.id as string,
-          message: `Your leave request for ${request.date} was rejected.`,
-        },
-      ]);
-      await notifyRunsReady(db, request as { employee_id: string; date: string });
-      return { ok: true as const, visible_status: visible };
-    }
-
-    const { stage: next, skipped } = await findActionableStage(
-      db,
-      stages,
-      stage.stage_order + 1,
-      request.employee_id,
-    );
-    await recordSkips(db, request.id, skipped);
-
-    if (next) {
-      await db
-        .from("leave_requests")
-        .update({ current_stage: next.stage_order, stage_entered_at: new Date().toISOString() })
-        .eq("id", request.id);
-      const visible = await syncRequest(db, request.id, "pending");
-      await notify(db, [
-        {
-          userId: ownerUserId,
-          type: "request_stage",
-          entityType: "leave_request",
-          entityId: request.id as string,
-          message: `Your leave request for ${request.date} passed stage ${stage.stage_order} and is now with the next approver.`,
-        },
-      ]);
-      const nextApprovers = await activeApproverUserIds(db, next, request.employee_id);
-      await notify(
+    const flowFns = await flow();
+    const results = [];
+    for (const requestId of data.requestIds) {
+      const res = await processLeaveDecision(
         db,
-        nextApprovers.map((uid) => ({
-          userId: uid,
-          type: "approval_waiting",
-          entityType: "leave_request",
-          entityId: request.id as string,
-          message: `A leave request for ${request.date} is waiting for your decision.`,
-        })),
+        flowFns,
+        requestId,
+        data.action,
+        data.comment,
+        employee,
+        roles,
       );
-      return { ok: true as const, visible_status: visible };
+      results.push(res);
     }
-
-    const visible = await syncRequest(db, request.id, "approved");
-    await notify(db, [
-      {
-        userId: ownerUserId,
-        type: "request_approved",
-        entityType: "leave_request",
-        entityId: request.id as string,
-        message: `Your leave request for ${request.date} was approved.`,
-      },
-    ]);
-    await notifyRunsReady(db, request as { employee_id: string; date: string });
-    return { ok: true as const, visible_status: visible };
+    return { ok: true as const, count: results.length };
   });
 
 /* -------------------------------------------------------------- withdraw */
@@ -335,7 +411,8 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
       .eq("id", data.requestId)
       .maybeSingle();
     if (!request || request.employee_id !== employee.id) throw new Error("Request not found.");
-    if (request.status !== "pending") throw new Error("Only a request in progress can be withdrawn.");
+    if (request.status !== "pending")
+      throw new Error("Only a request in progress can be withdrawn.");
 
     await db.from("leave_request_events").insert({
       request_id: request.id,
@@ -369,15 +446,18 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
  */
 export const overrideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
-    if (!input?.requestId) throw new Error("Missing request.");
-    if (input.action !== "approve" && input.action !== "reject") throw new Error("Invalid action.");
-    return {
-      requestId: String(input.requestId),
-      action: input.action,
-      comment: input.comment ? String(input.comment).slice(0, 300) : null,
-    };
-  })
+  .inputValidator(
+    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+      if (!input?.requestId) throw new Error("Missing request.");
+      if (input.action !== "approve" && input.action !== "reject")
+        throw new Error("Invalid action.");
+      return {
+        requestId: String(input.requestId),
+        action: input.action,
+        comment: input.comment ? String(input.comment).slice(0, 300) : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee } = await myContext(supabase, userId);

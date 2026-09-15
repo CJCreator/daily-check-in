@@ -85,6 +85,20 @@
       "when": 1789448035854,
       "tag": "0011_skip_level_override",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1789466360000,
+      "tag": "0012_operational_readiness",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1789470000000,
+      "tag": "0013_past_lockout_and_tl_access",
+      "breakpoints": true
     }
   ]
 }

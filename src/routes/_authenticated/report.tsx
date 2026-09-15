@@ -23,7 +23,6 @@ import { canEditReport } from "@/lib/nav";
 import { isSkipLevelOverrider } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
-
 export const Route = createFileRoute("/_authenticated/report")({
   head: () => ({
     meta: [
@@ -33,7 +32,10 @@ export const Route = createFileRoute("/_authenticated/report")({
         content: "Spreadsheet-style monthly attendance report across employees with CSV export.",
       },
       { property: "og:title", content: "Attendance Report" },
-      { property: "og:description", content: "Monthly attendance grid with per-employee summaries." },
+      {
+        property: "og:description",
+        content: "Monthly attendance grid with per-employee summaries.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -54,7 +56,6 @@ function ReportPage() {
   const { data: entries = [] } = useQuery(monthEntriesQuery(month));
   const { data: me } = useQuery(meQuery);
   const editable = canEditReport(me?.roles ?? []);
-
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -78,7 +79,9 @@ function ReportPage() {
     const term = search.trim().toLowerCase();
     return employees
       .filter((e) => (team === "all" ? true : e.team_id === team))
-      .filter((e) => (term ? e.name.toLowerCase().includes(term) || e.email.toLowerCase().includes(term) : true))
+      .filter((e) =>
+        term ? e.name.toLowerCase().includes(term) || e.email.toLowerCase().includes(term) : true,
+      )
       .map((employee) => {
         const byDate = grid.get(employee.id) ?? new Map<string, Cell>();
         // Only approved days count towards the totals.
@@ -92,7 +95,15 @@ function ReportPage() {
   }, [employees, team, search, grid, days, codeById]);
 
   const setCode = useMutation({
-    mutationFn: async ({ employeeId, date, codeId }: { employeeId: string; date: string; codeId: string | null }) => {
+    mutationFn: async ({
+      employeeId,
+      date,
+      codeId,
+    }: {
+      employeeId: string;
+      date: string;
+      codeId: string | null;
+    }) => {
       if (codeId === null) {
         const { error } = await supabase
           .from("attendance_entries")
@@ -102,12 +113,16 @@ function ReportPage() {
         if (error) throw error;
         return;
       }
-      const { error } = await supabase
-        .from("attendance_entries")
-        .upsert(
-          { employee_id: employeeId, date, code_id: codeId, approval_state: "approved", leave_request_id: null },
-          { onConflict: "employee_id,date" },
-        );
+      const { error } = await supabase.from("attendance_entries").upsert(
+        {
+          employee_id: employeeId,
+          date,
+          code_id: codeId,
+          approval_state: "approved",
+          leave_request_id: null,
+        },
+        { onConflict: "employee_id,date" },
+      );
       if (error) throw error;
     },
     onSuccess: () => {
@@ -146,6 +161,33 @@ function ReportPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function exportExcel() {
+    const XLSX = await import("xlsx");
+    const header = [
+      "Employee",
+      "Employee ID",
+      "Team",
+      ...days.map((d) => String(d.getDate())),
+      ...SUMMARY_COLUMNS.map((c) => c.label),
+    ];
+    const dataRows = rows.map((row) => [
+      row.employee.name,
+      row.employee.employee_code ?? "",
+      row.employee.team_id ? (teamById.get(row.employee.team_id) ?? "") : "",
+      ...days.map((d) => {
+        const cellValue = row.byDate.get(isoDate(d));
+        if (!cellValue) return "";
+        const short = codeById.get(cellValue.codeId)?.short_code ?? "";
+        return cellValue.state === "approved" ? short : `${short} (${cellValue.state})`;
+      }),
+      ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
+    ]);
+    const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Attendance");
+    XLSX.writeFile(wb, `attendance-${month}.xlsx`);
+  }
+
   const activeCodes = codes.filter((c) => !c.archived);
   const today = isoDate(new Date());
 
@@ -174,16 +216,29 @@ function ReportPage() {
             ))}
           </select>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="size-8" onClick={() => setMonth(shiftMonth(month, -1))}>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              onClick={() => setMonth(shiftMonth(month, -1))}
+            >
               <ChevronLeft className="size-4" />
             </Button>
             <span className="min-w-32 text-center text-sm font-medium">{monthLabel(month)}</span>
-            <Button variant="outline" size="icon" className="size-8" onClick={() => setMonth(shiftMonth(month, 1))}>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              onClick={() => setMonth(shiftMonth(month, 1))}
+            >
               <ChevronRight className="size-4" />
             </Button>
           </div>
           <Button variant="outline" size="sm" onClick={exportCsv}>
             <Download className="mr-1.5 size-4" /> CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={exportExcel}>
+            <Download className="mr-1.5 size-4" /> Excel
           </Button>
         </div>
       }
@@ -191,7 +246,7 @@ function ReportPage() {
       <div className="max-h-[70vh] overflow-auto rounded-lg border bg-card">
         <table className="w-max border-collapse text-xs">
           <thead>
-          <tr className="bg-muted/60">
+            <tr className="bg-muted/60">
               <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
                 Employee
               </th>
@@ -232,7 +287,8 @@ function ReportPage() {
                   const state = cellValue?.state ?? null;
                   const future = date > today;
                   const canEditCell =
-                    (editable || isSkipLevelOverrider(employee, me?.employee?.id ?? null)) && !future;
+                    (editable || isSkipLevelOverrider(employee, me?.employee?.id ?? null)) &&
+                    !future;
                   return (
                     <td key={date} className="border-r p-0">
                       <button
@@ -240,7 +296,8 @@ function ReportPage() {
                         title={state && state !== "approved" ? state : undefined}
                         disabled={!canEditCell}
                         onClick={() =>
-                          canEditCell && setCell({ employeeId: employee.id, date, name: employee.name })
+                          canEditCell &&
+                          setCell({ employeeId: employee.id, date, name: employee.name })
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
@@ -249,7 +306,6 @@ function ReportPage() {
                           code && neutralCellClass(state),
                           !code && future && "bg-muted/40",
                         )}
-
                       >
                         {code?.short_code ?? ""}
                       </button>
@@ -303,7 +359,8 @@ function ReportPage() {
                 key={c.id}
                 type="button"
                 onClick={() =>
-                  cell && setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: c.id })
+                  cell &&
+                  setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: c.id })
                 }
                 style={{ borderColor: c.color }}
                 className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
@@ -315,7 +372,9 @@ function ReportPage() {
           </div>
           <Button
             variant="outline"
-            onClick={() => cell && setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: null })}
+            onClick={() =>
+              cell && setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: null })
+            }
           >
             Clear entry
           </Button>

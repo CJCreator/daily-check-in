@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 
+import { validatePasswordComplexity } from "@/lib/security";
+
 export const Route = createFileRoute("/auth")({
   ssr: false,
   head: () => ({
@@ -38,7 +40,6 @@ function AuthPage() {
     if (!signupOpen && mode === "signup") setMode("signin");
   }, [signupOpen, mode]);
 
-
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -48,6 +49,11 @@ function AuthPage() {
         if (error) throw error;
         navigate({ to: "/mark", replace: true });
       } else {
+        const validation = validatePasswordComplexity(password);
+        if (!validation.valid) {
+          throw new Error(validation.error);
+        }
+
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -85,7 +91,12 @@ function AuthPage() {
           {mode === "signup" && (
             <div className="space-y-1.5">
               <Label htmlFor="name">Full name</Label>
-              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+              <Input
+                id="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={100}
+              />
             </div>
           )}
           <div className="space-y-1.5">
@@ -122,7 +133,9 @@ function AuthPage() {
             onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
             className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
           >
-            {mode === "signin" ? "First time here? Create the admin account" : "Already have an account? Sign in"}
+            {mode === "signin"
+              ? "First time here? Create the admin account"
+              : "Already have an account? Sign in"}
           </button>
         ) : (
           <p className="mt-4 text-center text-xs text-muted-foreground">

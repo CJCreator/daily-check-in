@@ -65,7 +65,9 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
         "The last stage must be a Team Lead, Manager or HR / Admin stage — nobody else can sign a request off.",
     };
   }
-  if (ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))) {
+  if (
+    ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))
+  ) {
     return { ok: false, message: "Auto-approve timeouts must be between 1 and 365 days." };
   }
   return { ok: true };
@@ -82,7 +84,11 @@ export function isSkipLevelOverrider(
   employee: { skip_level_manager_id: string | null } | null | undefined,
   myEmployeeId: string | null | undefined,
 ): boolean {
-  return !!myEmployeeId && !!employee?.skip_level_manager_id && employee.skip_level_manager_id === myEmployeeId;
+  return (
+    !!myEmployeeId &&
+    !!employee?.skip_level_manager_id &&
+    employee.skip_level_manager_id === myEmployeeId
+  );
 }
 
 /**
@@ -170,7 +176,6 @@ export function requestsAwaiting<T extends AwaitableRequest>(
   }
   return result;
 }
-
 
 /**
  * The approval route that applies to one person: the route set up for their

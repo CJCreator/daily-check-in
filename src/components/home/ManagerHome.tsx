@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ApprovalInbox } from "@/components/home/ApprovalInbox";
 import { ChainIssues } from "@/components/home/ChainIssues";
+import { HomeHero } from "@/components/home/HomeHero";
 import { TodayStatus } from "@/components/home/TodayStatus";
 import { managedTeamsQuery, meQuery, teamsQuery } from "@/lib/data";
 
@@ -18,6 +19,8 @@ export function ManagerHome() {
 
   return (
     <div className="space-y-4">
+      <HomeHero />
+
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">Teams I cover</span>
         <select

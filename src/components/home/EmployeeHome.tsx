@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { HomeHero } from "@/components/home/HomeHero";
 import { Empty, Panel, Stat, StatRow } from "@/components/home/HomeBits";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -43,21 +44,17 @@ export function EmployeeHome() {
 
   return (
     <div className="space-y-4">
+      <HomeHero />
+
       <StatRow>
         <Stat label="Present" value={formatDays(summary.present)} hint={monthLabel(month)} />
-        <Stat label="Approved leave" value={formatDays(summary.casual_leave + summary.comp_leave)} />
+        <Stat
+          label="Approved leave"
+          value={formatDays(summary.casual_leave + summary.comp_leave)}
+        />
         <Stat label="Applied" value={String(appliedCount)} hint="awaiting approval" />
         <Stat label="Payable days" value={formatDays(summary.payable)} hint="so far this month" />
       </StatRow>
-
-      {!markedToday && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-card p-3">
-          <span className="text-sm">Today isn't marked yet.</span>
-          <Button asChild size="sm">
-            <Link to="/mark">Mark today</Link>
-          </Button>
-        </div>
-      )}
 
       <Panel
         title="My requests"
@@ -91,11 +88,11 @@ export function EmployeeHome() {
       >
         {payslip ? (
           <div className="flex flex-wrap items-baseline gap-3 text-sm">
-            <span className="font-medium">
-              {monthLabel(payslip.period_start.slice(0, 7))}
-            </span>
+            <span className="font-medium">{monthLabel(payslip.period_start.slice(0, 7))}</span>
             <span className="text-muted-foreground">Net pay</span>
-            <span className="text-lg font-semibold tabular-nums">{formatMoney(payslip.net_pay)}</span>
+            <span className="text-lg font-semibold tabular-nums">
+              {formatMoney(payslip.net_pay)}
+            </span>
           </div>
         ) : (
           <Empty>No published payslip yet.</Empty>

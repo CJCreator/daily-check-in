@@ -29,9 +29,40 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           }
         }
 
-        const { sweepApprovalTimeouts } = await import("@/lib/chain-flow.server");
-        const advanced = await sweepApprovalTimeouts(supabaseAdmin);
-        return Response.json({ ok: true, advanced });
+        const startedAt = new Date().toISOString();
+        try {
+          const { sweepApprovalTimeouts } = await import("@/lib/chain-flow.server");
+          const advanced = await sweepApprovalTimeouts(supabaseAdmin);
+          const finishedAt = new Date().toISOString();
+
+          await supabaseAdmin.from("cron_job_runs").insert({
+            job_name: "approval_timeouts",
+            status: "success",
+            items_processed: advanced,
+            started_at: startedAt,
+            completed_at: finishedAt,
+          });
+
+          // Optional dead man's snitch / healthchecks ping
+          const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
+          if (heartbeatUrl) {
+            fetch(heartbeatUrl).catch((e) => console.error("Heartbeat ping failed:", e));
+          }
+
+          return Response.json({ ok: true, advanced, startedAt, finishedAt });
+        } catch (err: any) {
+          const finishedAt = new Date().toISOString();
+          await supabaseAdmin.from("cron_job_runs").insert({
+            job_name: "approval_timeouts",
+            status: "failure",
+            error_message: String(err?.message ?? err),
+            items_processed: 0,
+            started_at: startedAt,
+            completed_at: finishedAt,
+          });
+
+          return Response.json({ ok: false, error: String(err?.message ?? err) }, { status: 500 });
+        }
       },
     },
   },

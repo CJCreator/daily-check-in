@@ -20,15 +20,21 @@ import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { AttendanceCode } from "@/lib/attendance";
 import { contrastText } from "@/lib/attendance";
-import { codesQuery, codeUsageQuery } from "@/lib/data";
+import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
 
 export const Route = createFileRoute("/_authenticated/codes")({
   head: () => ({
     meta: [
       { title: "Manage Codes — Attendance Tracker" },
-      { name: "description", content: "Add, edit and archive the attendance status codes used across the app." },
+      {
+        name: "description",
+        content: "Add, edit and archive the attendance status codes used across the app.",
+      },
       { property: "og:title", content: "Manage Codes" },
-      { property: "og:description", content: "Maintain attendance status codes, colours and approval flags." },
+      {
+        property: "og:description",
+        content: "Maintain attendance status codes, colours and approval flags.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -57,9 +63,21 @@ const BLANK: Draft = {
 
 function CodesPage() {
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const isHr = me?.roles.includes("hr_admin") ?? false;
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: usage = {} } = useQuery(codeUsageQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
+
+  if (!isHr) {
+    return (
+      <AppShell title="Manage Codes">
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin can configure attendance codes.
+        </p>
+      </AppShell>
+    );
+  }
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["codes"] });
@@ -76,7 +94,8 @@ function CodesPage() {
         archived: d.archived,
         sort_order: d.sort_order,
       };
-      if (!payload.short_code || !payload.label) throw new Error("Short code and label are required");
+      if (!payload.short_code || !payload.label)
+        throw new Error("Short code and label are required");
       const { error } = d.id
         ? await supabase.from("attendance_codes").update(payload).eq("id", d.id)
         : await supabase.from("attendance_codes").insert(payload);
@@ -160,7 +179,11 @@ function CodesPage() {
                       <Button variant="outline" size="sm" onClick={() => setDraft({ ...code })}>
                         Edit
                       </Button>
-                      <Button variant="outline" size="sm" onClick={() => toggleArchive.mutate(code)}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => toggleArchive.mutate(code)}
+                      >
                         {code.archived ? "Restore" : "Archive"}
                       </Button>
                       <Button
@@ -188,7 +211,9 @@ function CodesPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit code" : "New code"}</DialogTitle>
-            <DialogDescription>Short label, colour and whether it needs approval later.</DialogDescription>
+            <DialogDescription>
+              Short label, colour and whether it needs approval later.
+            </DialogDescription>
           </DialogHeader>
           {draft && (
             <div className="space-y-3">
@@ -199,7 +224,9 @@ function CodesPage() {
                     id="short"
                     value={draft.short_code}
                     maxLength={6}
-                    onChange={(e) => setDraft({ ...draft, short_code: e.target.value.toUpperCase() })}
+                    onChange={(e) =>
+                      setDraft({ ...draft, short_code: e.target.value.toUpperCase() })
+                    }
                   />
                 </div>
                 <div className="space-y-1.5">

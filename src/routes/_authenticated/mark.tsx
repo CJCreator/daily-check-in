@@ -22,14 +22,26 @@ import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/atte
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
-import { currentMonthKey, daysInMonth, isoDate, monthLabel, monthStart, shiftMonth } from "@/lib/month";
+import {
+  currentMonthKey,
+  daysInMonth,
+  isoDate,
+  monthLabel,
+  monthStart,
+  shiftMonth,
+} from "@/lib/month";
+import { type Role } from "@/lib/roles";
+import { getTodayInIst } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/mark")({
   head: () => ({
     meta: [
       { title: "Mark Attendance — Attendance Tracker" },
-      { name: "description", content: "Mark your daily attendance status and review your month so far." },
+      {
+        name: "description",
+        content: "Mark your daily attendance status and review your month so far.",
+      },
       { property: "og:title", content: "Mark Attendance" },
       { property: "og:description", content: "Mark your daily attendance status for the month." },
       { property: "og:type", content: "website" },
@@ -48,6 +60,7 @@ function MarkPage() {
 
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
+  const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
   const employeeId = me?.employee?.id;
   const { data: entries = [] } = useQuery({
@@ -60,7 +73,7 @@ function MarkPage() {
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries]);
   const activeCodes = codes.filter((c) => !c.archived);
-  const today = isoDate(new Date());
+  const today = getTodayInIst();
 
   /** Only approved days count towards the month-to-date totals. */
   const summary = useMemo(
@@ -83,6 +96,19 @@ function MarkPage() {
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
       if (!employeeId) throw new Error("No employee record linked to your account");
       const code = codeById.get(codeId);
+      const isApproverOrAdmin = roles.some(
+        (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+      );
+      if (date < today && !isApproverOrAdmin) {
+        throw new Error(
+          "Past attendance is locked. Please contact your team lead or manager to update attendance for past days.",
+        );
+      }
+      if (date > today && !code?.requires_approval) {
+        throw new Error(
+          "Direct presence cannot be marked for future dates. Please apply for leave if planning future absence.",
+        );
+      }
       if (code?.requires_approval) {
         await apply({ data: { date, codeId, note: note.trim() || null } });
         return "applied" as const;
@@ -191,19 +217,20 @@ function MarkPage() {
               <button
                 key={date}
                 type="button"
-                disabled={future}
                 onClick={() => openDay(date)}
                 style={code ? cellStyle(state, code.color, contrastText) : undefined}
                 className={cn(
                   "flex aspect-square flex-col items-center justify-center rounded-md border text-xs transition-colors",
                   !code && "bg-background hover:bg-accent",
                   code && neutralCellClass(state),
-                  future && "opacity-35",
+                  future && !code && "opacity-60 border-dashed",
                   date === today && !code && "border-foreground/40",
                 )}
               >
                 <span className="text-[11px] font-medium">{day.getDate()}</span>
-                {code && <span className="mt-0.5 text-[10px] font-semibold">{code.short_code}</span>}
+                {code && (
+                  <span className="mt-0.5 text-[10px] font-semibold">{code.short_code}</span>
+                )}
               </button>
             );
           })}
@@ -214,7 +241,9 @@ function MarkPage() {
         {SUMMARY_COLUMNS.map((col) => (
           <div key={col.key} className="rounded-md border bg-card px-3 py-2">
             <div className="text-[11px] text-muted-foreground">{col.label}</div>
-            <div className="text-base font-semibold tabular-nums">{formatDays(summary[col.key])}</div>
+            <div className="text-base font-semibold tabular-nums">
+              {formatDays(summary[col.key])}
+            </div>
           </div>
         ))}
       </div>
@@ -243,26 +272,70 @@ function MarkPage() {
               {selectedDay}
               {selectedState && <StatusChip status={selectedState} />}
             </DialogTitle>
-            <DialogDescription>Pick a status for this day.</DialogDescription>
+            <DialogDescription>
+              {selectedDay && selectedDay > today
+                ? "Future date: Select a leave code to submit an advance request for approval."
+                : "Pick a status for this day."}
+            </DialogDescription>
           </DialogHeader>
+          {selectedDay && selectedDay > today && (
+            <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
+              Direct presence cannot be marked in advance. Only leave types requiring approval are
+              permitted.
+            </div>
+          )}
+          {selectedDay &&
+            selectedDay < today &&
+            !roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin") && (
+              <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+                <strong>Locked:</strong> Past attendance cannot be marked directly. If you missed
+                marking this day, please contact your Team Lead or Reporting Manager to update it
+                before payroll generation. Unmarked days count as Loss of Pay.
+              </div>
+            )}
           <div className="grid grid-cols-3 gap-2">
             {activeCodes.map((c) => {
               const active = selectedEntry?.code_id === c.id;
+              const isApproverOrAdmin = roles.some(
+                (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+              );
+              const isDisallowedFuture = selectedDay
+                ? selectedDay > today && !c.requires_approval
+                : false;
+              const isDisallowedPast = selectedDay
+                ? selectedDay < today && !isApproverOrAdmin
+                : false;
+              const disabled = save.isPending || isDisallowedFuture || isDisallowedPast;
               return (
                 <button
                   key={c.id}
                   type="button"
-                  disabled={save.isPending}
+                  disabled={disabled}
                   onClick={() => selectedDay && save.mutate({ date: selectedDay, codeId: c.id })}
                   style={{
                     borderColor: c.color,
                     backgroundColor: active && selectedState === "approved" ? c.color : undefined,
-                    color: active && selectedState === "approved" ? contrastText(c.color) : undefined,
+                    color:
+                      active && selectedState === "approved" ? contrastText(c.color) : undefined,
                   }}
-                  className="rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent"
+                  className={cn(
+                    "rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent",
+                    (isDisallowedFuture || isDisallowedPast) &&
+                      "opacity-30 cursor-not-allowed hover:bg-transparent",
+                  )}
+                  title={
+                    isDisallowedFuture
+                      ? "Presence cannot be marked for future dates"
+                      : isDisallowedPast
+                        ? "Past attendance is locked. Contact your manager."
+                        : undefined
+                  }
                 >
                   <div className="font-semibold">{c.short_code}</div>
                   <div className="text-[10px] opacity-80">{c.label}</div>
+                  {isDisallowedFuture && (
+                    <div className="text-[9px] text-destructive">N/A future</div>
+                  )}
                 </button>
               );
             })}

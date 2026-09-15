@@ -21,7 +21,8 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
       { title: "Bulk onboarding — Attendance Tracker" },
       {
         name: "description",
-        content: "Add many employees at once from an Excel template, with a validated review before anything is created.",
+        content:
+          "Add many employees at once from an Excel template, with a validated review before anything is created.",
       },
       { property: "og:title", content: "Bulk onboarding" },
       { property: "og:description", content: "Add many employees at once from an Excel template." },
@@ -82,8 +83,8 @@ function BulkUploadPage() {
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Download the template, fill it in, then upload it. Nothing is created until you review the rows and
-        choose to add them — invalid rows can be fixed right here and re-checked.
+        Download the template, fill it in, then upload it. Nothing is created until you review the
+        rows and choose to add them — invalid rows can be fixed right here and re-checked.
       </p>
 
       <BulkUploadFlow
@@ -98,8 +99,9 @@ function BulkUploadPage() {
           router.invalidate();
         }}
         renderRowAction={(row: BulkRowResult) => {
-          const name = (row.data['team'] ?? "").trim();
-          if (!isHr || !row.errors['team'] || !name || teamNames.has(name.toLowerCase())) return null;
+          const name = (row.data["team"] ?? "").trim();
+          if (!isHr || !row.errors["team"] || !name || teamNames.has(name.toLowerCase()))
+            return null;
           return (
             <button className="underline underline-offset-2" onClick={() => createTeam(name)}>
               Create team "{name}"
@@ -112,7 +114,8 @@ function BulkUploadPage() {
         <div className="mt-6 rounded-lg border bg-card p-4">
           <h2 className="text-sm font-semibold">{justAdded.length} accounts added</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            They show as “Pending first login” until they sign in. Send them their set-up email now if you like.
+            They show as “Pending first login” until they sign in. Send them their set-up email now
+            if you like.
           </p>
           <Button className="mt-3" size="sm" onClick={() => setNotifyOpen(true)}>
             Notify them

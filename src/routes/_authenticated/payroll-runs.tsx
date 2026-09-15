@@ -1,12 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { Download } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { formatDays } from "@/lib/attendance";
 import { isHrAdmin, meQuery, payrollRunsQuery, runPayslipsQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, monthLabel } from "@/lib/month";
@@ -27,10 +37,14 @@ export const Route = createFileRoute("/_authenticated/payroll-runs")({
       { title: "Payroll Runs — Attendance Tracker" },
       {
         name: "description",
-        content: "Create, review, finalize and publish payroll runs built from approved attendance.",
+        content:
+          "Create, review, finalize and publish payroll runs built from approved attendance.",
       },
       { property: "og:title", content: "Payroll Runs" },
-      { property: "og:description", content: "Review and publish payroll runs from approved attendance." },
+      {
+        property: "og:description",
+        content: "Review and publish payroll runs from approved attendance.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -52,6 +66,8 @@ function PayrollRunsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [month, setMonth] = useState(currentMonthKey());
   const [teamId, setTeamId] = useState("");
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [publishConfirmText, setPublishConfirmText] = useState("");
 
   const isHr = isHrAdmin(me?.roles ?? []);
   const selected = runs.find((r) => r.id === selectedId) ?? runs[0] ?? null;
@@ -91,12 +107,19 @@ function PayrollRunsPage() {
   const action = useMutation({
     mutationFn: async (kind: "calculate" | "finalize" | "publish") => {
       if (!runId) throw new Error("Pick a run.");
-      if (kind === "calculate") return { message: "Payslips calculated", ...(await calculate({ data: { runId } })) };
-      if (kind === "finalize") return { message: "Run finalized", ...(await finalize({ data: { runId } })) };
-      return { message: "Run published — payslips are now visible to employees", ...(await publish({ data: { runId } })) };
+      if (kind === "calculate")
+        return { message: "Payslips calculated", ...(await calculate({ data: { runId } })) };
+      if (kind === "finalize")
+        return { message: "Run finalized", ...(await finalize({ data: { runId } })) };
+      return {
+        message: "Run published — payslips are now visible to employees",
+        ...(await publish({ data: { runId } })),
+      };
     },
     onSuccess: (result: any) => {
       refresh();
+      setPublishModalOpen(false);
+      setPublishConfirmText("");
       toast.success(result.message);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -131,7 +154,8 @@ function PayrollRunsPage() {
     );
   }
 
-  const teamName = (id: string | null) => (id ? (teams.find((t) => t.id === id)?.name ?? "Team") : "All employees");
+  const teamName = (id: string | null) =>
+    id ? (teams.find((t) => t.id === id)?.name ?? "Team") : "All employees";
   const totals = payslips.reduce(
     (acc, p) => ({ gross: acc.gross + p.gross_pay, net: acc.net + p.net_pay }),
     { gross: 0, net: 0 },
@@ -177,7 +201,9 @@ function PayrollRunsPage() {
 
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="space-y-1">
-          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">History</h2>
+          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            History
+          </h2>
           {runs.length === 0 && <p className="text-sm text-muted-foreground">No runs yet.</p>}
           {runs.map((run) => (
             <button
@@ -199,7 +225,9 @@ function PayrollRunsPage() {
         </aside>
 
         <div className="min-w-0">
-          {!selected && <p className="text-sm text-muted-foreground">Create a run to get started.</p>}
+          {!selected && (
+            <p className="text-sm text-muted-foreground">Create a run to get started.</p>
+          )}
 
           {selected && (
             <>
@@ -227,7 +255,11 @@ function PayrollRunsPage() {
                   </>
                 )}
                 {selected.status === "finalized" && (
-                  <Button size="sm" onClick={() => action.mutate("publish")} disabled={action.isPending}>
+                  <Button
+                    size="sm"
+                    onClick={() => setPublishModalOpen(true)}
+                    disabled={action.isPending}
+                  >
                     Publish
                   </Button>
                 )}
@@ -235,6 +267,70 @@ function PayrollRunsPage() {
                   <span className="text-xs text-muted-foreground">
                     Published {selected.published_at?.slice(0, 10)}
                   </span>
+                )}
+                {payslips.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      const XLSX = await import("xlsx");
+                      const header = [
+                        "Employee",
+                        "PAN",
+                        "UAN",
+                        "ESI Number",
+                        "Present Days",
+                        "Paid Holidays",
+                        "Week Offs",
+                        "OD / WFH",
+                        "Comp Off",
+                        "Casual Leave",
+                        "Late Arrivals",
+                        "Loss of Pay",
+                        "Payable Days",
+                        "Base Salary",
+                        "Gross Pay",
+                        "PF",
+                        "ESI",
+                        "PT",
+                        "TDS",
+                        "Other Deductions",
+                        "Total Deductions",
+                        "Net Pay",
+                      ];
+                      const dataRows = payslips.map((p) => [
+                        p.employee_name,
+                        p.pan ?? "",
+                        p.uan ?? "",
+                        p.esi_number ?? "",
+                        p.present_days,
+                        p.paid_holidays,
+                        p.week_offs,
+                        p.on_duty_wfh_days,
+                        p.comp_off_days,
+                        p.casual_leave_days,
+                        p.late_arrivals,
+                        p.loss_of_pay_days,
+                        p.payable_days,
+                        p.base_salary,
+                        p.gross_pay,
+                        p.deduction_pf ?? 0,
+                        p.deduction_esi ?? 0,
+                        p.deduction_pt ?? 0,
+                        p.deduction_tds ?? 0,
+                        p.deduction_other ?? 0,
+                        p.total_deductions ?? p.deductions,
+                        p.net_pay,
+                      ]);
+                      const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+                      const wb = XLSX.utils.book_new();
+                      const period = selected.period_start.slice(0, 7);
+                      XLSX.utils.book_append_sheet(wb, ws, "Payroll Register");
+                      XLSX.writeFile(wb, `payroll_register_${period}.xlsx`);
+                    }}
+                  >
+                    <Download className="mr-1.5 size-4" /> Export Register
+                  </Button>
                 )}
               </div>
 
@@ -269,9 +365,14 @@ function PayrollRunsPage() {
                 <table className="w-full border-collapse text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
-                      <th className="sticky left-0 z-10 bg-muted/60 px-3 py-2 text-left font-medium">Employee</th>
+                      <th className="sticky left-0 z-10 bg-muted/60 px-3 py-2 text-left font-medium">
+                        Employee
+                      </th>
                       {PAYSLIP_DAY_COLUMNS.map((column) => (
-                        <th key={column.key} className="whitespace-nowrap px-2 py-2 text-right font-medium">
+                        <th
+                          key={column.key}
+                          className="whitespace-nowrap px-2 py-2 text-right font-medium"
+                        >
                           {column.label}
                         </th>
                       ))}
@@ -292,8 +393,12 @@ function PayrollRunsPage() {
                             {formatDays(Number(payslip[column.key]))}
                           </td>
                         ))}
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(payslip.base_salary)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatMoney(payslip.gross_pay)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          {formatMoney(payslip.base_salary)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          {formatMoney(payslip.gross_pay)}
+                        </td>
                         <td className="px-2 py-1.5 text-right">
                           {selected.status === "draft" ? (
                             <input
@@ -320,7 +425,10 @@ function PayrollRunsPage() {
                     ))}
                     {payslips.length === 0 && (
                       <tr className="border-t">
-                        <td colSpan={PAYSLIP_DAY_COLUMNS.length + 5} className="px-3 py-6 text-center text-muted-foreground">
+                        <td
+                          colSpan={PAYSLIP_DAY_COLUMNS.length + 5}
+                          className="px-3 py-6 text-center text-muted-foreground"
+                        >
                           No payslips yet — run Calculate.
                         </td>
                       </tr>
@@ -333,9 +441,13 @@ function PayrollRunsPage() {
                           {payslips.length} employee(s)
                         </td>
                         <td colSpan={PAYSLIP_DAY_COLUMNS.length + 1} />
-                        <td className="px-2 py-2 text-right font-medium tabular-nums">{formatMoney(totals.gross)}</td>
+                        <td className="px-2 py-2 text-right font-medium tabular-nums">
+                          {formatMoney(totals.gross)}
+                        </td>
                         <td />
-                        <td className="px-2 py-2 text-right font-medium tabular-nums">{formatMoney(totals.net)}</td>
+                        <td className="px-2 py-2 text-right font-medium tabular-nums">
+                          {formatMoney(totals.net)}
+                        </td>
                       </tr>
                     </tfoot>
                   )}
@@ -345,6 +457,71 @@ function PayrollRunsPage() {
           )}
         </div>
       </div>
+
+      {/* Publish Verification Modal */}
+      <Dialog open={publishModalOpen} onOpenChange={setPublishModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Confirm Payroll Publication</DialogTitle>
+            <DialogDescription>
+              Publishing this run permanently locks it into PostgreSQL as immutable financial
+              history.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="rounded border bg-muted/40 p-3 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Period:</span>
+                <span className="font-semibold">
+                  {selected?.period_start} – {selected?.period_end}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Employees Included:</span>
+                <span className="font-semibold">{payslips.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Total Net Disbursement:</span>
+                <span className="font-semibold">{formatMoney(totals.net)}</span>
+              </div>
+            </div>
+
+            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-destructive">
+              <strong>Irrevocable Legal Lock:</strong> Once published, payslips become visible to
+              employees and database triggers permanently abort any update or deletion. Future
+              corrections must be processed as adjustments in subsequent months.
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="confirm-publish" className="text-xs">
+                Type <strong className="text-foreground">PUBLISH</strong> to confirm:
+              </Label>
+              <Input
+                id="confirm-publish"
+                value={publishConfirmText}
+                onChange={(e) => setPublishConfirmText(e.target.value)}
+                placeholder="PUBLISH"
+                className="h-8 text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setPublishModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={action.isPending || publishConfirmText !== "PUBLISH"}
+              onClick={() => action.mutate("publish")}
+            >
+              Confirm &amp; Publish Run
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

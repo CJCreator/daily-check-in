@@ -20,7 +20,13 @@ export type StageView = {
 };
 
 export type StagePeople = {
-  employees: { id: string; name: string; user_id: string | null; status: string; active: boolean }[];
+  employees: {
+    id: string;
+    name: string;
+    user_id: string | null;
+    status: string;
+    active: boolean;
+  }[];
   rolesByUser: Map<string, Role[]>;
   teams: { id: string; lead_employee_id: string | null }[];
   managerLinks: { manager_employee_id: string; team_id: string }[];

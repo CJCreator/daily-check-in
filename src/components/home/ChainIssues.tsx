@@ -30,7 +30,11 @@ export function ChainIssues() {
 
   const teamsWithoutLead = teams.filter((t) => !isActiveApprover(t.lead_employee_id, "team_lead"));
   const anyActiveManager = employees.some(
-    (e) => e.user_id && e.active && e.status === "active" && (rolesByUser.get(e.user_id) ?? []).includes("manager"),
+    (e) =>
+      e.user_id &&
+      e.active &&
+      e.status === "active" &&
+      (rolesByUser.get(e.user_id) ?? []).includes("manager"),
   );
 
   const issues: { code: string; message: string }[] = [];
@@ -47,7 +51,9 @@ export function ChainIssues() {
           code: label,
           message: `Stage ${stage.stage_order} waits on a team lead, but ${teamsWithoutLead
             .map((t) => t.name)
-            .join(", ")} ${teamsWithoutLead.length === 1 ? "has" : "have"} no active lead — that stage is skipped for them.`,
+            .join(
+              ", ",
+            )} ${teamsWithoutLead.length === 1 ? "has" : "have"} no active lead — that stage is skipped for them.`,
         });
       }
       if (stage.approver_role === "manager" && !anyActiveManager) {
@@ -64,7 +70,9 @@ export function ChainIssues() {
       <ul className="space-y-1.5 text-sm">
         {issues.map((issue, i) => (
           <li key={i} className="flex gap-2">
-            <span className="rounded border px-1.5 text-[11px] font-semibold leading-5">{issue.code}</span>
+            <span className="rounded border px-1.5 text-[11px] font-semibold leading-5">
+              {issue.code}
+            </span>
             <span className="text-muted-foreground">{issue.message}</span>
           </li>
         ))}

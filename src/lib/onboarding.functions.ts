@@ -20,7 +20,9 @@ type OnboardInput = {
 
 function validate(input: OnboardInput): OnboardInput {
   const name = String(input?.name ?? "").trim();
-  const email = String(input?.email ?? "").trim().toLowerCase();
+  const email = String(input?.email ?? "")
+    .trim()
+    .toLowerCase();
   const role = input?.role;
   const teamId = input?.teamId ? String(input.teamId) : null;
   const redirectTo = String(input?.redirectTo ?? "");
@@ -49,7 +51,8 @@ export const onboardUser = createServerFn({ method: "POST" })
   .inputValidator(validate)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { loadScope, assertAllowed, createPendingAccount } = await import("@/lib/onboarding.server");
+    const { loadScope, assertAllowed, createPendingAccount } =
+      await import("@/lib/onboarding.server");
 
     const scope = await loadScope(supabase, userId);
     assertAllowed(scope, data.role, data.teamId);

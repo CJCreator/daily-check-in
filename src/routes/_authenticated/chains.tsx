@@ -326,7 +326,10 @@ function ChainsPage() {
             <Button variant="outline" onClick={() => setDraft(null)}>
               Cancel
             </Button>
-            <Button onClick={() => draft && save.mutate(draft)} disabled={!check.ok || save.isPending}>
+            <Button
+              onClick={() => draft && save.mutate(draft)}
+              disabled={!check.ok || save.isPending}
+            >
               Save route
             </Button>
           </DialogFooter>

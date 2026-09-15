@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
-import { formatMoney, PAYSLIP_DAY_COLUMNS, type Payslip } from "@/lib/payroll";
+import { formatMoney, type Payslip } from "@/lib/payroll";
 import { payslipDownloadUrl } from "@/lib/payroll.functions";
 
 export const Route = createFileRoute("/_authenticated/my-payslips")({
@@ -48,54 +48,73 @@ function MyPayslipsPage() {
 
   return (
     <AppShell title="My Payslips">
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <p className="text-xs text-muted-foreground">Loading payslips…</p>}
       {!isLoading && payslips.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          No payslips yet. They appear here once a pay period is published.
-        </p>
+        <div className="rounded-lg border border-dashed p-8 text-center text-xs text-muted-foreground">
+          No published payslips yet. They appear here once a monthly payroll period is officially
+          published by HR.
+        </div>
       )}
 
-      <div className="space-y-4">
-        {payslips.map((payslip) => (
-          <section key={payslip.id} className="rounded-lg border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-              <div>
-                <div className="text-sm font-semibold">{monthLabel(payslip.period_start.slice(0, 7))}</div>
-                <div className="text-xs text-muted-foreground">
-                  {payslip.period_start} – {payslip.period_end}
-                </div>
-              </div>
-              <Button size="sm" variant="outline" disabled={busy === payslip.id} onClick={() => download(payslip)}>
-                <Download className="mr-1.5 size-4" /> PDF
-              </Button>
-            </div>
-
-            <div className="grid gap-x-6 gap-y-1 px-4 py-3 text-sm sm:grid-cols-3">
-              {PAYSLIP_DAY_COLUMNS.map((column) => (
-                <div key={column.key} className="flex justify-between border-b border-dashed py-1">
-                  <span className="text-muted-foreground">{column.label}</span>
-                  <span className="tabular-nums">{formatDays(Number(payslip[column.key]))}</span>
-                </div>
+      {payslips.length > 0 && (
+        <div className="overflow-hidden rounded-lg border bg-card">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/60">
+              <tr>
+                <th className="px-3 py-2.5 text-left font-medium">Month</th>
+                <th className="px-3 py-2.5 text-left font-medium">Period</th>
+                <th className="px-3 py-2.5 text-right font-medium">Payable Days</th>
+                <th className="px-3 py-2.5 text-right font-medium">Gross Pay</th>
+                <th className="px-3 py-2.5 text-right font-medium">Deductions</th>
+                <th className="px-3 py-2.5 text-right font-medium">Net Pay</th>
+                <th className="px-3 py-2.5 text-right font-medium">Download</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {payslips.map((payslip) => (
+                <tr key={payslip.id} className="hover:bg-muted/30 transition-colors">
+                  <td className="px-3 py-3 font-semibold">
+                    {monthLabel(payslip.period_start.slice(0, 7))}
+                  </td>
+                  <td className="px-3 py-3 text-muted-foreground tabular-nums">
+                    {payslip.period_start} – {payslip.period_end}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums">
+                    {formatDays(Number(payslip.payable_days))}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                    {formatMoney(payslip.gross_pay)}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                    {formatMoney(payslip.deductions)}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold text-foreground">
+                    {formatMoney(payslip.net_pay)}
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy === payslip.id}
+                      onClick={() => download(payslip)}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <Download className="size-3" />
+                      PDF
+                    </Button>
+                  </td>
+                </tr>
               ))}
-            </div>
+            </tbody>
+          </table>
+        </div>
+      )}
 
-            <div className="grid gap-x-6 gap-y-1 border-t px-4 py-3 text-sm sm:grid-cols-3">
-              <div className="flex justify-between py-1">
-                <span className="text-muted-foreground">Gross pay</span>
-                <span className="tabular-nums">{formatMoney(payslip.gross_pay)}</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-muted-foreground">Deductions</span>
-                <span className="tabular-nums">{formatMoney(payslip.deductions)}</span>
-              </div>
-              <div className="flex justify-between py-1 font-semibold">
-                <span>Net pay</span>
-                <span className="tabular-nums">{formatMoney(payslip.net_pay)}</span>
-              </div>
-            </div>
-          </section>
-        ))}
-      </div>
+      <p className="mt-3 text-[11px] text-muted-foreground flex items-center gap-1.5">
+        <FileText className="size-3.5" />
+        Compensation adjustments (hikes, bonuses, statutory withholdings) are administered during
+        monthly payroll runs. Final statutory deductions are itemized in your PDF download.
+      </p>
     </AppShell>
   );
 }

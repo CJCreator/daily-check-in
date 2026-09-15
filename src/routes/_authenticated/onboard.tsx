@@ -16,9 +16,15 @@ export const Route = createFileRoute("/_authenticated/onboard")({
   head: () => ({
     meta: [
       { title: "Onboard users — Attendance Tracker" },
-      { name: "description", content: "Create accounts for new joiners and invite them to set a password." },
+      {
+        name: "description",
+        content: "Create accounts for new joiners and invite them to set a password.",
+      },
       { property: "og:title", content: "Onboard users" },
-      { property: "og:description", content: "Create accounts for new joiners and send an invitation." },
+      {
+        property: "og:description",
+        content: "Create accounts for new joiners and send an invitation.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -102,7 +108,6 @@ function OnboardPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-
   if (!isHr && !isManager) {
     return (
       <AppShell title="Onboard users">
@@ -127,7 +132,13 @@ function OnboardPage() {
         >
           <div className="space-y-1.5">
             <Label htmlFor="on-name">Full name</Label>
-            <Input id="on-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
+            <Input
+              id="on-name"
+              value={name}
+              maxLength={100}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="on-email">Email</Label>
@@ -174,7 +185,12 @@ function OnboardPage() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="on-phone">Phone number</Label>
-            <Input id="on-phone" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />
+            <Input
+              id="on-phone"
+              value={phone}
+              maxLength={40}
+              onChange={(e) => setPhone(e.target.value)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="on-code">Employee ID</Label>
@@ -186,8 +202,18 @@ function OnboardPage() {
             />
           </div>
           {[
-            { id: "on-rm", label: "Reports to", value: reportingManagerId, set: setReportingManagerId },
-            { id: "on-skip", label: "Skip-level manager", value: skipLevelManagerId, set: setSkipLevelManagerId },
+            {
+              id: "on-rm",
+              label: "Reports to",
+              value: reportingManagerId,
+              set: setReportingManagerId,
+            },
+            {
+              id: "on-skip",
+              label: "Skip-level manager",
+              value: skipLevelManagerId,
+              set: setSkipLevelManagerId,
+            },
             { id: "on-hr", label: "HR contact", value: hrContactId, set: setHrContactId },
           ].map((field) => (
             <div key={field.id} className="space-y-1.5">
@@ -208,7 +234,6 @@ function OnboardPage() {
             </div>
           ))}
           <div className="sm:col-span-2">
-
             <Button type="submit" disabled={submit.isPending}>
               {submit.isPending ? "Sending…" : "Create account & send invite"}
             </Button>

@@ -26,7 +26,10 @@ export const EMAIL_TEMPLATES: Record<
   },
 };
 
-export function renderEmail(template: EmailTemplateKey, vars: EmailVars): { subject: string; body: string } {
+export function renderEmail(
+  template: EmailTemplateKey,
+  vars: EmailVars,
+): { subject: string; body: string } {
   if (template === "welcome") {
     return {
       subject: "Set up your Attendance account",

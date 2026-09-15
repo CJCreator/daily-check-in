@@ -20,7 +20,9 @@ function validateInput(input: ValidateInput): ValidateInput {
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of EMPLOYEE_BULK_SPEC.columns) {
-      out[column.key] = String(row?.[column.key] ?? "").trim().slice(0, 255);
+      out[column.key] = String(row?.[column.key] ?? "")
+        .trim()
+        .slice(0, 255);
     }
     return out;
   });
@@ -89,46 +91,47 @@ function checkRow(
 ): { errors: Record<string, string>; resolved: ResolvedRow | null } {
   const errors: Record<string, string> = {};
 
-  const name = row['name'] ?? "";
-  if (!name) errors['name'] = "Name is required";
+  const name = row["name"] ?? "";
+  if (!name) errors["name"] = "Name is required";
 
-  const email = (row['email'] ?? "").toLowerCase();
-  if (!email) errors['email'] = "Email is required";
-  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors['email'] = "Not a valid email";
-  else if (existing.byEmail.has(email)) errors['email'] = "Someone already has this email";
-  else if (seen.emails.has(email)) errors['email'] = "Duplicated in this file";
+  const email = (row["email"] ?? "").toLowerCase();
+  if (!email) errors["email"] = "Email is required";
+  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors["email"] = "Not a valid email";
+  else if (existing.byEmail.has(email)) errors["email"] = "Someone already has this email";
+  else if (seen.emails.has(email)) errors["email"] = "Duplicated in this file";
   seen.emails.add(email);
 
-  const code = (row['employee_code'] ?? "").toLowerCase();
-  if (!code) errors['employee_code'] = "Employee ID is required";
-  else if (existing.byCode.has(code)) errors['employee_code'] = "Employee ID already used";
-  else if (seen.codes.has(code)) errors['employee_code'] = "Duplicated in this file";
+  const code = (row["employee_code"] ?? "").toLowerCase();
+  if (!code) errors["employee_code"] = "Employee ID is required";
+  else if (existing.byCode.has(code)) errors["employee_code"] = "Employee ID already used";
+  else if (seen.codes.has(code)) errors["employee_code"] = "Duplicated in this file";
   seen.codes.add(code);
 
-  const roleRaw = (row['role'] ?? "").toLowerCase().replace(/[\s-]/g, "_") || "employee";
+  const roleRaw = (row["role"] ?? "").toLowerCase().replace(/[\s-]/g, "_") || "employee";
   const role = ROLE_VALUES.includes(roleRaw as Role) ? (roleRaw as Role) : null;
-  if (!role) errors['role'] = "Use employee, team_lead, manager or hr_admin";
+  if (!role) errors["role"] = "Use employee, team_lead, manager or hr_admin";
   else if (!scope.isHr && role !== "employee" && role !== "team_lead") {
-    errors['role'] = "You can only add employees and team leads";
+    errors["role"] = "You can only add employees and team leads";
   }
 
-  const teamName = (row['team'] ?? "").toLowerCase();
+  const teamName = (row["team"] ?? "").toLowerCase();
   let teamId: string | null = null;
   if (teamName) {
     teamId = existing.teamsByName.get(teamName) ?? null;
-    if (!teamId) errors['team'] = "No team with this name yet";
+    if (!teamId) errors["team"] = "No team with this name yet";
     else if (!scope.isHr && !scope.managedTeamIds.includes(teamId)) {
-      errors['team'] = "Not a team you manage";
+      errors["team"] = "Not a team you manage";
     }
   } else if (!scope.isHr) {
-    errors['team'] = "Team is required";
+    errors["team"] = "Team is required";
   }
 
   let baseSalary: number | null = null;
-  const salaryRaw = (row['base_salary'] ?? "").replace(/[, ]/g, "");
+  const salaryRaw = (row["base_salary"] ?? "").replace(/[, ]/g, "");
   if (salaryRaw) {
-    if (!scope.isHr) errors['base_salary'] = "Only HR / Admin can set base salary";
-    else if (!/^\d+(\.\d{1,2})?$/.test(salaryRaw)) errors['base_salary'] = "Use a number like 60000";
+    if (!scope.isHr) errors["base_salary"] = "Only HR / Admin can set base salary";
+    else if (!/^\d+(\.\d{1,2})?$/.test(salaryRaw))
+      errors["base_salary"] = "Use a number like 60000";
     else baseSalary = Number(salaryRaw);
   }
 
@@ -147,19 +150,19 @@ function checkRow(
   const skipLevelManagerId = resolvePerson("skip_level_manager_email", "This person");
 
   let hrContactId: string | null = null;
-  const hrEmail = (row['hr_contact_email'] ?? "").toLowerCase();
+  const hrEmail = (row["hr_contact_email"] ?? "").toLowerCase();
   if (hrEmail) {
-    if (!existing.hrEmails.has(hrEmail)) errors['hr_contact_email'] = "Not an HR / Admin account";
+    if (!existing.hrEmails.has(hrEmail)) errors["hr_contact_email"] = "Not an HR / Admin account";
     else hrContactId = existing.byEmail.get(hrEmail)!.id;
   } else if (existing.hrEmployeeIds.length === 1) {
     hrContactId = existing.hrEmployeeIds[0]!;
   }
 
   let joinDate: string | null = null;
-  const joinRaw = row['join_date'] ?? "";
+  const joinRaw = row["join_date"] ?? "";
   if (joinRaw) {
     const parsed = /^\d{4}-\d{2}-\d{2}$/.test(joinRaw) ? joinRaw : toIsoDate(joinRaw);
-    if (!parsed) errors['join_date'] = "Use the format YYYY-MM-DD";
+    if (!parsed) errors["join_date"] = "Use the format YYYY-MM-DD";
     else joinDate = parsed;
   }
 
@@ -172,8 +175,8 @@ function checkRow(
       email,
       role: role!,
       teamId,
-      phoneNumber: row['phone_number'] || null,
-      employeeCode: row['employee_code'] || null,
+      phoneNumber: row["phone_number"] || null,
+      employeeCode: row["employee_code"] || null,
       baseSalary,
       joinDate,
       reportingManagerId,
@@ -227,13 +230,23 @@ export const validateEmployeeBatch = createServerFn({ method: "POST" })
         .eq("id", batchId)
         .maybeSingle();
       if (!batch || (batch.uploaded_by !== userId && !scope.isHr)) batchId = null;
-      else await supabaseAdmin.from("bulk_upload_rows").delete().eq("batch_id", batchId).is("committed_employee_id", null);
+      else
+        await supabaseAdmin
+          .from("bulk_upload_rows")
+          .delete()
+          .eq("batch_id", batchId)
+          .is("committed_employee_id", null);
     }
 
     if (!batchId) {
       const { data: created, error } = await supabaseAdmin
         .from("bulk_upload_batches")
-        .insert({ uploaded_by: userId, filename: data.filename, kind: "employees", status: "validated" })
+        .insert({
+          uploaded_by: userId,
+          filename: data.filename,
+          kind: "employees",
+          status: "validated",
+        })
         .select("id")
         .single();
       if (error) throw new Error(error.message);
@@ -247,7 +260,9 @@ export const validateEmployeeBatch = createServerFn({ method: "POST" })
         raw_data: r.data,
         validation_status: r.status,
         validation_errors: Object.keys(r.errors).length
-          ? Object.entries(r.errors).map(([field, message]) => `${field}: ${message}`).join("; ")
+          ? Object.entries(r.errors)
+              .map(([field, message]) => `${field}: ${message}`)
+              .join("; ")
           : null,
       })),
     );
@@ -271,7 +286,8 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { loadScope, assertAllowed, createPendingAccount } = await import("@/lib/onboarding.server");
+    const { loadScope, assertAllowed, createPendingAccount } =
+      await import("@/lib/onboarding.server");
     const scope = await loadScope(supabase, userId);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

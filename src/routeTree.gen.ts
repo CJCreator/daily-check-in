@@ -17,6 +17,7 @@ import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
+import { Route as AuthenticatedHolidaysRouteImport } from './routes/_authenticated/holidays'
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated/home'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
 import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authenticated/my-payslips'
@@ -66,6 +67,11 @@ const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
 const AuthenticatedEmployeesRoute = AuthenticatedEmployeesRouteImport.update({
   id: '/employees',
   path: '/employees',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedHolidaysRoute = AuthenticatedHolidaysRouteImport.update({
+  id: '/holidays',
+  path: '/holidays',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedHomeRoute = AuthenticatedHomeRouteImport.update({
@@ -137,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
+  '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByTo {
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/employees': typeof AuthenticatedEmployeesRoute
+  '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
@@ -179,6 +187,7 @@ export interface FileRoutesById {
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
+  '/_authenticated/holidays': typeof AuthenticatedHolidaysRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
   '/_authenticated/my-payslips': typeof AuthenticatedMyPayslipsRoute
@@ -201,6 +210,7 @@ export interface FileRouteTypes {
     | '/chains'
     | '/codes'
     | '/employees'
+    | '/holidays'
     | '/home'
     | '/mark'
     | '/my-payslips'
@@ -221,6 +231,7 @@ export interface FileRouteTypes {
     | '/chains'
     | '/codes'
     | '/employees'
+    | '/holidays'
     | '/home'
     | '/mark'
     | '/my-payslips'
@@ -242,6 +253,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chains'
     | '/_authenticated/codes'
     | '/_authenticated/employees'
+    | '/_authenticated/holidays'
     | '/_authenticated/home'
     | '/_authenticated/mark'
     | '/_authenticated/my-payslips'
@@ -319,6 +331,13 @@ declare module '@tanstack/react-router' {
       path: '/employees'
       fullPath: '/employees'
       preLoaderRoute: typeof AuthenticatedEmployeesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/holidays': {
+      id: '/_authenticated/holidays'
+      path: '/holidays'
+      fullPath: '/holidays'
+      preLoaderRoute: typeof AuthenticatedHolidaysRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/home': {
@@ -406,6 +425,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
+  AuthenticatedHolidaysRoute: typeof AuthenticatedHolidaysRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
   AuthenticatedMyPayslipsRoute: typeof AuthenticatedMyPayslipsRoute
@@ -423,6 +443,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
+  AuthenticatedHolidaysRoute: AuthenticatedHolidaysRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
   AuthenticatedMyPayslipsRoute: AuthenticatedMyPayslipsRoute,

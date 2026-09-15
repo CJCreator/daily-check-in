@@ -18,6 +18,7 @@ export type Employee = {
   email: string;
   team_id: string | null;
   join_date: string;
+  exit_date?: string | null;
   active: boolean;
   status: string;
   first_login_at?: string | null;
@@ -26,12 +27,18 @@ export type Employee = {
   reporting_manager_id: string | null;
   skip_level_manager_id: string | null;
   hr_contact_id: string | null;
+  pan?: string | null;
+  uan?: string | null;
+  esi_number?: string | null;
+  is_pf_eligible?: boolean;
+  pf_capped?: boolean;
+  is_esi_eligible?: boolean;
+  monthly_tds?: number;
 };
 
 /** base_salary is deliberately excluded — it is not readable over the data API. */
 export const EMPLOYEE_COLUMNS =
-  "id, user_id, name, email, team_id, join_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id";
-
+  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds";
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 
@@ -41,7 +48,6 @@ export type Me = {
   employee: Employee | null;
   roles: Role[];
 };
-
 
 export function canSeeReport(roles: Role[]) {
   return roles.some((r) => r !== "employee");
@@ -72,7 +78,6 @@ export const meQuery = queryOptions({
         .maybeSingle();
       employee = refreshed.data ?? employee;
     }
-
 
     return {
       userId: user.id,
@@ -180,7 +185,6 @@ export function managedTeamsQuery(employeeId?: string | null) {
   });
 }
 
-
 export const codeUsageQuery = queryOptions({
   queryKey: ["code-usage"],
   queryFn: async (): Promise<Record<string, number>> => {
@@ -281,6 +285,10 @@ export const salaryRulesQuery = queryOptions({
       standard_days_per_period: Number(r.standard_days_per_period),
       cl_monthly_allowance: Number(r.cl_monthly_allowance),
       late_arrivals_per_lop: Number(r.late_arrivals_per_lop),
+      basic_percentage: Number(r.basic_percentage ?? 50),
+      pt_amount: Number(r.pt_amount ?? 200),
+      pt_threshold_gross: Number(r.pt_threshold_gross ?? 15000),
+      max_cl_carry_forward: Number(r.max_cl_carry_forward ?? 3),
     }));
   },
 });
@@ -357,5 +365,30 @@ export const managerLinksQuery = queryOptions({
       .select("manager_employee_id, team_id");
     if (error) throw error;
     return (data ?? []) as { manager_employee_id: string; team_id: string }[];
+  },
+});
+
+export type CronRun = {
+  id: string;
+  job_name: string;
+  status: "success" | "failure";
+  items_processed: number;
+  error_message: string | null;
+  started_at: string;
+  finished_at: string;
+};
+
+export const latestCronRunQuery = queryOptions({
+  queryKey: ["cron-latest", "approval_timeouts"],
+  queryFn: async (): Promise<CronRun | null> => {
+    const { data, error } = await supabase
+      .from("cron_job_runs")
+      .select("*")
+      .eq("job_name", "approval_timeouts")
+      .order("finished_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return null;
+    return data as CronRun | null;
   },
 });

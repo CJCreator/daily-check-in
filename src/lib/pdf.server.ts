@@ -13,12 +13,14 @@ const PAGE_HEIGHT = 841.89;
 const MARGIN = 56;
 
 function escapeText(value: string): string {
-  return value
-    // eslint-disable-next-line no-control-regex
-    .replace(/[^\x20-\x7E]/g, "?")
-    .replace(/\\/g, "\\\\")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
+  return (
+    value
+      // eslint-disable-next-line no-control-regex
+      .replace(/[^\x20-\x7E]/g, "?")
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)")
+  );
 }
 
 function buildContent(lines: PdfLine[]): string {
@@ -31,7 +33,9 @@ function buildContent(lines: PdfLine[]): string {
     }
     if (line.kind === "rule") {
       y -= 6;
-      ops.push(`0.8 w 0.75 0.78 0.82 RG ${MARGIN} ${y.toFixed(2)} m ${(PAGE_WIDTH - MARGIN).toFixed(2)} ${y.toFixed(2)} l S`);
+      ops.push(
+        `0.8 w 0.75 0.78 0.82 RG ${MARGIN} ${y.toFixed(2)} m ${(PAGE_WIDTH - MARGIN).toFixed(2)} ${y.toFixed(2)} l S`,
+      );
       y -= 10;
       continue;
     }
@@ -39,7 +43,9 @@ function buildContent(lines: PdfLine[]): string {
     y -= size + 4;
     const font = line.bold ? "/F2" : "/F1";
     const x = MARGIN + (line.indent ?? 0);
-    ops.push(`BT ${font} ${size} Tf 0.07 0.09 0.13 rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${escapeText(line.text)}) Tj ET`);
+    ops.push(
+      `BT ${font} ${size} Tf 0.07 0.09 0.13 rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${escapeText(line.text)}) Tj ET`,
+    );
   }
   return ops.join("\n");
 }

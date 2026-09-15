@@ -17,7 +17,8 @@ export const Route = createFileRoute("/_authenticated/salary-rules")({
       { title: "Salary Rules — Attendance Tracker" },
       {
         name: "description",
-        content: "Set the org-wide pay rule and per-team overrides used to turn attendance into payslips.",
+        content:
+          "Set the org-wide pay rule and per-team overrides used to turn attendance into payslips.",
       },
       { property: "og:title", content: "Salary Rules" },
       { property: "og:description", content: "Org-wide pay rule and per-team overrides." },
@@ -94,9 +95,12 @@ function SalaryRulesPage() {
 
   const save = useMutation({
     mutationFn: async ({ rule, value }: { rule: SalaryRule; value: RuleParams }) => {
-      if (value.standard_days_per_period <= 0) throw new Error("Standard days must be greater than zero.");
-      if (value.cl_monthly_allowance < 0) throw new Error("Casual leave allowance can't be negative.");
-      if (value.late_arrivals_per_lop < 1) throw new Error("Late arrivals per LOP day must be at least 1.");
+      if (value.standard_days_per_period <= 0)
+        throw new Error("Standard days must be greater than zero.");
+      if (value.cl_monthly_allowance < 0)
+        throw new Error("Casual leave allowance can't be negative.");
+      if (value.late_arrivals_per_lop < 1)
+        throw new Error("Late arrivals per LOP day must be at least 1.");
       const { error } = await supabase.from("salary_rules").update(value).eq("id", rule.id);
       if (error) throw error;
     },
@@ -152,9 +156,9 @@ function SalaryRulesPage() {
   return (
     <AppShell title="Salary Rules">
       <p className="mb-5 text-sm text-muted-foreground">
-        Payable Days = Present + Paid Holiday + Week Off + OD/WFH + Comp-off − Loss of Pay. Loss of Pay =
-        unmarked days + casual leave beyond the allowance + late arrivals ÷ the ratio below. Changes never
-        affect a payroll run that already exists.
+        Payable Days = Present + Paid Holiday + Week Off + OD/WFH + Comp-off − Loss of Pay. Loss of
+        Pay = unmarked days + casual leave beyond the allowance + late arrivals ÷ the ratio below.
+        Changes never affect a payroll run that already exists.
       </p>
 
       <section className="rounded-lg border bg-card p-4">
@@ -167,7 +171,10 @@ function SalaryRulesPage() {
               onChange={(next) => setDrafts((d) => ({ ...d, [orgRule.id]: next }))}
             />
             <div className="mt-3">
-              <Button size="sm" onClick={() => save.mutate({ rule: orgRule, value: valueOf(orgRule) })}>
+              <Button
+                size="sm"
+                onClick={() => save.mutate({ rule: orgRule, value: valueOf(orgRule) })}
+              >
                 Save default
               </Button>
             </div>
@@ -180,7 +187,9 @@ function SalaryRulesPage() {
       <h2 className="mt-8 text-base font-semibold tracking-tight">Team overrides</h2>
       <div className="mt-3 space-y-3">
         {teamRules.length === 0 && (
-          <p className="text-sm text-muted-foreground">No overrides — every team uses the default.</p>
+          <p className="text-sm text-muted-foreground">
+            No overrides — every team uses the default.
+          </p>
         )}
         {teamRules.map((rule) => (
           <section key={rule.id} className="rounded-lg border bg-card p-4">
@@ -217,7 +226,11 @@ function SalaryRulesPage() {
             </option>
           ))}
         </select>
-        <Button variant="outline" disabled={!newTeamId} onClick={() => addOverride.mutate(newTeamId)}>
+        <Button
+          variant="outline"
+          disabled={!newTeamId}
+          onClick={() => addOverride.mutate(newTeamId)}
+        >
           Add override
         </Button>
       </div>

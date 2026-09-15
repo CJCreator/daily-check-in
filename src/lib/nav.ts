@@ -18,7 +18,8 @@ export type NavPath =
   | "/onboard"
   | "/chains"
   | "/salary-rules"
-  | "/payroll-runs";
+  | "/payroll-runs"
+  | "/holidays";
 
 export type NavItem = { to: NavPath; label: string };
 
@@ -50,16 +51,12 @@ const APPROVER: NavItem[] = [
   { to: "/report", label: "Report" },
 ];
 
-const MANAGER: NavItem[] = [
-  { to: "/codes", label: "Codes" },
-  { to: "/employees", label: "Employees & Teams" },
-];
+const MANAGER: NavItem[] = [{ to: "/employees", label: "Employees & Teams" }];
 
-const HR: NavItem[] = [
-  { to: "/onboard", label: "Onboard Users" },
-  { to: "/chains", label: "Approval Chains" },
-  { to: "/salary-rules", label: "Salary Rules" },
-  { to: "/payroll-runs", label: "Payroll Runs" },
+const HR_WORKSPACES: NavItem[] = [
+  { to: "/employees", label: "People" },
+  { to: "/payroll-runs", label: "Payroll" },
+  { to: "/chains", label: "Policies" },
 ];
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
@@ -67,7 +64,7 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   // Team leads get the salary upload directly — they never see the Employees screen.
   team_lead: [...BASE, ...APPROVER, { to: "/employees/bulk-salaries", label: "Team Salaries" }],
   manager: [...BASE, ...APPROVER, ...MANAGER],
-  hr_admin: [...BASE, ...APPROVER, ...MANAGER, ...HR],
+  hr_admin: [...BASE, ...APPROVER, ...HR_WORKSPACES],
 };
 
 /**
