@@ -196,6 +196,13 @@ function EmployeesPage() {
               <Upload className="mr-1.5 size-4" /> Bulk upload
             </Link>
           </Button>
+          {isHr && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/employees/bulk-salaries">
+                <Upload className="mr-1.5 size-4" /> Bulk salaries
+              </Link>
+            </Button>
+          )}
           <Button size="sm" asChild>
             <Link to="/onboard">
               <Plus className="mr-1.5 size-4" /> Onboard user

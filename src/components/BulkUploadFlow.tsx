@@ -29,9 +29,21 @@ type Props = {
   onCommitted?: (created: { employeeId: string; name: string }[]) => void;
   /** Optional per-row fix-it control, e.g. "create this team". */
   renderRowAction?: (row: BulkRowResult) => React.ReactNode;
+  /** Wording for the commit button and its success toast. */
+  commitLabel?: (count: number) => string;
+  committedLabel?: (count: number) => string;
 };
 
-export function BulkUploadFlow({ spec, notes = [], onValidate, onCommit, onCommitted, renderRowAction }: Props) {
+export function BulkUploadFlow({
+  spec,
+  notes = [],
+  onValidate,
+  onCommit,
+  onCommitted,
+  renderRowAction,
+  commitLabel = (n) => `Add ${n} ${n === 1 ? "person" : "people"}`,
+  committedLabel = (n) => `${n} accounts created`,
+}: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [filename, setFilename] = useState("");
   const [batchId, setBatchId] = useState<string | null>(null);
@@ -88,7 +100,7 @@ export function BulkUploadFlow({ spec, notes = [], onValidate, onCommit, onCommi
         .map((r) => r.row_number);
       const result = await onCommit({ batchId, rowNumbers });
       setCommitted((prev) => new Set([...prev, ...result.created.map((c) => c.row_number)]));
-      if (result.created.length) toast.success(`${result.created.length} accounts created`);
+      if (result.created.length) toast.success(committedLabel(result.created.length));
       result.failed.forEach((f) => toast.error(`Row ${f.row_number}: ${f.error}`));
       onCommitted?.(result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })));
     } catch (e) {
@@ -144,7 +156,7 @@ export function BulkUploadFlow({ spec, notes = [], onValidate, onCommit, onCommi
                 Re-check rows
               </Button>
               <Button onClick={commit} disabled={busy || dirty || validCount === 0}>
-                {dirty ? "Re-check first" : `Add ${validCount} ${validCount === 1 ? "person" : "people"}`}
+                {dirty ? "Re-check first" : commitLabel(validCount)}
               </Button>
             </div>
           </div>

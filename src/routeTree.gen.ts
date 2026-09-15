@@ -25,6 +25,7 @@ import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
+import { Route as AuthenticatedEmployeesBulkSalariesRouteImport } from './routes/_authenticated/employees_.bulk-salaries'
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
 
@@ -109,6 +110,12 @@ const AuthenticatedSalaryRulesRoute =
     path: '/salary-rules',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedEmployeesBulkSalariesRoute =
+  AuthenticatedEmployeesBulkSalariesRouteImport.update({
+    id: '/employees_/bulk-salaries',
+    path: '/employees/bulk-salaries',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedEmployeesBulkUploadRoute =
   AuthenticatedEmployeesBulkUploadRouteImport.update({
     id: '/employees_/bulk-upload',
@@ -138,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
@@ -157,6 +165,7 @@ export interface FileRoutesByTo {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
@@ -178,6 +187,7 @@ export interface FileRoutesById {
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/_authenticated/employees_/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
     | '/api/public/cron/approval-timeouts'
   fileRoutesByTo: FileRoutesByTo
@@ -218,6 +229,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
     | '/api/public/cron/approval-timeouts'
   id:
@@ -238,6 +250,7 @@ export interface FileRouteTypes {
     | '/_authenticated/report'
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
+    | '/_authenticated/employees_/bulk-salaries'
     | '/_authenticated/employees_/bulk-upload'
     | '/api/public/cron/approval-timeouts'
   fileRoutesById: FileRoutesById
@@ -364,6 +377,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalaryRulesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/employees_/bulk-salaries': {
+      id: '/_authenticated/employees_/bulk-salaries'
+      path: '/employees/bulk-salaries'
+      fullPath: '/employees/bulk-salaries'
+      preLoaderRoute: typeof AuthenticatedEmployeesBulkSalariesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/employees_/bulk-upload': {
       id: '/_authenticated/employees_/bulk-upload'
       path: '/employees/bulk-upload'
@@ -394,6 +414,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
   AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
+  AuthenticatedEmployeesBulkSalariesRoute: typeof AuthenticatedEmployeesBulkSalariesRoute
   AuthenticatedEmployeesBulkUploadRoute: typeof AuthenticatedEmployeesBulkUploadRoute
 }
 
@@ -410,6 +431,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
   AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,
+  AuthenticatedEmployeesBulkSalariesRoute:
+    AuthenticatedEmployeesBulkSalariesRoute,
   AuthenticatedEmployeesBulkUploadRoute: AuthenticatedEmployeesBulkUploadRoute,
 }
 
