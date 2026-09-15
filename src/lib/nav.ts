@@ -14,6 +14,7 @@ export type NavPath =
   | "/report"
   | "/codes"
   | "/employees"
+  | "/employees/bulk-salaries"
   | "/onboard"
   | "/chains"
   | "/salary-rules"
