@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { pickChain, validateChain, type ChainStage } from "@/lib/approval";
+import {
+  pickChain,
+  validateChain,
+  SKIP_OVERRIDE_APPROVE,
+  SKIP_OVERRIDE_REJECT,
+  type ChainStage,
+} from "@/lib/approval";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<
@@ -352,4 +358,76 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
     const { sweepApprovalTimeouts } = await flow();
     const advanced = await sweepApprovalTimeouts(db);
     return { ok: true as const, advanced };
+  });
+
+/* ------------------------------------------------- skip-level override */
+
+/**
+ * A skip-level manager can resolve a request for anyone who lists them as
+ * skip-level manager, whatever stage it is sitting on. This bypasses the
+ * configured route on purpose and is logged as its own action.
+ */
+export const overrideLeaveRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+    if (!input?.requestId) throw new Error("Missing request.");
+    if (input.action !== "approve" && input.action !== "reject") throw new Error("Invalid action.");
+    return {
+      requestId: String(input.requestId),
+      action: input.action,
+      comment: input.comment ? String(input.comment).slice(0, 300) : null,
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+
+    const db = await admin();
+    const { syncRequest } = await flow();
+
+    const { data: request } = await db
+      .from("leave_requests")
+      .select("id, employee_id, date, status")
+      .eq("id", data.requestId)
+      .maybeSingle();
+    if (!request) throw new Error("Request not found.");
+    if (request.status !== "pending") throw new Error("This request is already resolved.");
+
+    const { data: target } = await db
+      .from("employees")
+      .select("id, skip_level_manager_id")
+      .eq("id", request.employee_id)
+      .maybeSingle();
+    if (!target || target.skip_level_manager_id !== employee.id) {
+      throw new Error("You are not the skip-level manager for this person.");
+    }
+
+    const approving = data.action === "approve";
+    await db.from("leave_request_events").insert({
+      request_id: request.id,
+      stage_order: null,
+      action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
+      actor_employee_id: employee.id,
+      comment: data.comment,
+    });
+
+    const visible = await syncRequest(db, request.id, approving ? "approved" : "rejected");
+
+    const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
+    const ownerUserId = await employeeUserId(db, request.employee_id);
+    await notify(db, [
+      {
+        userId: ownerUserId,
+        type: approving ? "request_approved" : "request_rejected",
+        entityType: "leave_request",
+        entityId: request.id as string,
+        message: approving
+          ? `Your leave request for ${request.date} was approved by your skip-level manager.`
+          : `Your leave request for ${request.date} was rejected by your skip-level manager.`,
+      },
+    ]);
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
+
+    return { ok: true as const, visible_status: visible };
   });
