@@ -122,7 +122,7 @@ function ReportPage() {
           employeeId,
           date,
           codeId,
-          leaveRequestId,
+          leaveRequestId: leaveRequestId ?? null,
         },
       });
     },

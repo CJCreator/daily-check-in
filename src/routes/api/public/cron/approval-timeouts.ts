@@ -41,7 +41,6 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
             items_processed: advanced,
             started_at: startedAt,
             completed_at: finishedAt,
-            finished_at: finishedAt,
           });
 
           // Optional dead man's snitch / healthchecks ping
@@ -60,7 +59,6 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
             items_processed: 0,
             started_at: startedAt,
             completed_at: finishedAt,
-            finished_at: finishedAt,
           });
 
           return Response.json({ ok: false, error: String(err?.message ?? err) }, { status: 500 });

@@ -105,10 +105,11 @@ function ApprovalsPage() {
       employees: employees.map((e) => ({
         id: e.id,
         name: e.name,
-        team_id: e.team_id,
         user_id: e.user_id,
-        roles: e.user_id ? (rolesByUser.get(e.user_id) ?? []) : [],
+        status: e.status,
+        active: e.active,
       })),
+      rolesByUser,
       teams: teams.map((t) => ({ id: t.id, lead_employee_id: t.lead_employee_id })),
       managerLinks: managerLinks.map((l) => ({
         manager_employee_id: l.manager_employee_id,

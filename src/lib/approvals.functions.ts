@@ -24,10 +24,13 @@ async function flow() {
 async function myContext(supabase: any, userId: string) {
   const [{ data: roleRows }, { data: employee }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
-    supabase.from("employees").select("id, team_id").eq("user_id", userId).maybeSingle(),
+    supabase.from("employees").select("id, name, team_id").eq("user_id", userId).maybeSingle(),
   ]);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  return { roles, employee: employee as { id: string; team_id: string | null } | null };
+  return {
+    roles,
+    employee: employee as { id: string; name: string | null; team_id: string | null } | null,
+  };
 }
 
 /* ---------------------------------------------------------------- submit */
@@ -468,7 +471,6 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
       items_processed: advanced,
       started_at: startedAt,
       completed_at: finishedAt,
-      finished_at: finishedAt,
     });
 
     return { ok: true as const, advanced };

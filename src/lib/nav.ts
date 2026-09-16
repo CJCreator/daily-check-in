@@ -109,7 +109,7 @@ export function canReachPath(
   path: string,
   opts?: { skipLevelOverride?: boolean },
 ): boolean {
-  const cleanPath = path.split("?")[0].replace(/\/$/, "") || "/";
+  const cleanPath = (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
   const has = (r: Role) => roles.includes(r);
 
   // Universal paths for all roles
