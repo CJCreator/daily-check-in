@@ -31,10 +31,10 @@ export const Route = createFileRoute("/_authenticated/home")({
 });
 
 const TITLE: Record<string, string> = {
-  employee: "My day",
-  team_lead: "Team lead home",
-  manager: "Manager home",
-  hr_admin: "HR / Admin home",
+  employee: "My Day",
+  team_lead: "Team Overview",
+  manager: "Management Overview",
+  hr_admin: "Operations Overview",
 };
 
 function HomePage() {

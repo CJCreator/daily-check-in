@@ -176,7 +176,7 @@ function SystemHealthPage() {
           <div className="space-y-4">
             {/* Status Summary Banner */}
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border bg-card p-3">
+              <div className="rounded-md border bg-card p-3">
                 <div className="text-[11px] font-medium text-muted-foreground">Sweep Schedule</div>
                 <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                   <Clock className="size-4 text-sky-500" />
@@ -185,7 +185,7 @@ function SystemHealthPage() {
                 <div className="mt-0.5 text-[11px] text-muted-foreground">06:45 AM IST operational time</div>
               </div>
 
-              <div className="rounded-lg border bg-card p-3">
+              <div className="rounded-md border bg-card p-3">
                 <div className="text-[11px] font-medium text-muted-foreground">Last Sweep Status</div>
                 <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                   {latestCron?.status === "success" ? (
@@ -210,7 +210,7 @@ function SystemHealthPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg border bg-card p-3">
+              <div className="rounded-md border bg-card p-3">
                 <div className="text-[11px] font-medium text-muted-foreground">Last Items Processed</div>
                 <div className="mt-1 text-sm font-semibold tabular-nums">
                   {latestCron?.items_processed ?? 0} request(s)
@@ -222,7 +222,7 @@ function SystemHealthPage() {
             </div>
 
             {/* Sweep Runs Table */}
-            <div className="overflow-hidden rounded-lg border bg-card">
+            <div className="overflow-hidden rounded-md border bg-card">
               <div className="border-b px-4 py-2.5 text-xs font-semibold">Execution Log (Recent 50 Runs)</div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -303,7 +303,7 @@ function SystemHealthPage() {
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-lg border bg-card">
+            <div className="overflow-hidden rounded-md border bg-card">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="border-b bg-muted/30 text-muted-foreground">

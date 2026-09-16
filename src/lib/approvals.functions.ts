@@ -619,6 +619,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee, roles } = await myContext(supabase, userId);
+    if (!employee) throw new Error("Employee profile required.");
     const isApprover = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
     if (!isApprover)
       throw new Error("Only team leads, managers, or HR can override attendance in reports.");

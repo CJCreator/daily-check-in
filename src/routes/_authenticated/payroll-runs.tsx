@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
   Dialog,
   DialogContent,
@@ -103,11 +104,11 @@ function PayrollRunsPage() {
     mutationFn: async (kind: "calculate" | "finalize" | "publish") => {
       if (!runId) throw new Error("Pick a run.");
       if (kind === "calculate")
-        return { message: "Payslips calculated", ...(await calculate({ data: { runId } })) };
+        return { message: "Wages recalculated", ...(await calculate({ data: { runId } })) };
       if (kind === "finalize")
-        return { message: "Run finalized", ...(await finalize({ data: { runId } })) };
+        return { message: "Payroll run finalized", ...(await finalize({ data: { runId } })) };
       return {
-        message: "Run published — payslips are now visible to employees",
+        message: "Payslips published",
         ...(await publish({ data: { runId } })),
       };
     },
@@ -184,7 +185,7 @@ function PayrollRunsPage() {
 
   return (
     <AppShell wide title="Payroll Runs">
-      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-lg border bg-card p-4">
+      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-md border border-border bg-card p-3.5 shadow-none">
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="run-month">
             Period
@@ -194,7 +195,7 @@ function PayrollRunsPage() {
             type="month"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
-            className="h-9 w-44"
+            className="h-8 w-44 text-xs"
           />
         </div>
         <div className="space-y-1.5">
@@ -205,7 +206,7 @@ function PayrollRunsPage() {
             id="run-team"
             value={teamId}
             onChange={(e) => setTeamId(e.target.value)}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
+            className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums"
           >
             <option value="">All employees</option>
             {teams.map((t) => (
@@ -215,32 +216,34 @@ function PayrollRunsPage() {
             ))}
           </select>
         </div>
-        <Button onClick={() => createRun.mutate()} disabled={createRun.isPending}>
-          New run
+        <Button size="sm" onClick={() => createRun.mutate()} disabled={createRun.isPending}>
+          Create draft run
         </Button>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="space-y-1">
+        <aside className="min-w-0 space-y-1">
           <h2 className="mb-2 text-xs font-semibold text-muted-foreground">History</h2>
           {runs.length === 0 && (
             <p className="text-xs text-muted-foreground">No payroll runs recorded yet.</p>
           )}
-          {runs.map((run) => (
-            <button
-              key={run.id}
-              onClick={() => setSelectedId(run.id)}
-              className={`w-full rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent ${
-                run.id === runId ? "bg-accent" : "bg-card"
-              }`}
-            >
-              <div className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</div>
-              <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span>{teamName(run.team_id)}</span>
-                <StatusChip status={run.status} />
-              </div>
-            </button>
-          ))}
+          <div className="flex lg:flex-col overflow-x-auto gap-2 lg:gap-1 pb-2 lg:pb-0">
+            {runs.map((run) => (
+              <button
+                key={run.id}
+                onClick={() => setSelectedId(run.id)}
+                className={`shrink-0 lg:w-full rounded-md border border-border px-3 py-2 text-left text-xs transition-colors hover:bg-accent ${
+                  run.id === runId ? "bg-accent font-medium border-primary/40" : "bg-card shadow-none"
+                }`}
+              >
+                <div className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</div>
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span className="truncate max-w-[100px]">{teamName(run.team_id)}</span>
+                  <StatusChip status={run.status} />
+                </div>
+              </button>
+            ))}
+          </div>
         </aside>
 
         <div className="min-w-0">
@@ -367,9 +370,9 @@ function PayrollRunsPage() {
               </div>
 
               {selected.status === "draft" && blockers.length > 0 && (
-                <section className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+                <section className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-300 shadow-none">
                   <h3 className="text-sm font-semibold text-foreground">
-                    {blockers.length} blocker(s) require resolution before recalculation
+                    {blockers.length} item(s) require attention before calculation
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Resolve pending leave requests or missing employee salaries, or authorize an
@@ -385,9 +388,7 @@ function PayrollRunsPage() {
                           <span className="font-medium text-foreground">
                             {blocker.employee_name}
                           </span>
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:text-amber-200">
-                            {blocker.kind === "missing_salary" ? "Missing Salary" : "Pending Leave"}
-                          </span>
+                          <StatusChip status={blocker.kind} />
                           <span className="text-muted-foreground">{blocker.reason}</span>
                         </div>
                         {blocker.kind === "missing_salary" ? (
@@ -423,11 +424,20 @@ function PayrollRunsPage() {
                 </section>
               )}
 
-              <div className="overflow-x-auto rounded-md border bg-card text-card-foreground">
+              {payslips.length > 0 && (
+                <StatRow className="mb-4">
+                  <Stat label="Total Employees" value={payslips.length} />
+                  <Stat label="Gross Remuneration" value={formatMoney(totals.gross)} />
+                  <Stat label="Total Deductions" value={formatMoney(totals.gross - totals.net)} />
+                  <Stat label="Net Disbursable" value={formatMoney(totals.net)} />
+                </StatRow>
+              )}
+
+              <div className="overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
                 <table className="w-full border-collapse text-sm">
-                  <thead className="bg-muted/60 text-xs">
+                  <thead className="bg-muted text-xs">
                     <tr>
-                      <th className="sticky left-0 z-10 bg-muted/60 px-3 py-2 text-left font-medium">
+                      <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left font-medium">
                         Employee
                       </th>
                       {PAYSLIP_DAY_COLUMNS.map((column) => (

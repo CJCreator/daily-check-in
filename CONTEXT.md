@@ -136,9 +136,13 @@ _Avoid_: Income tax withholding, PAYE
 
 ## Design System & UX Conventions
 
-### Anti-Sprawl Layout
+### Anti-Sprawl Layout & Decorative Restraint
 
-A dense, utilitarian visual design rule forbidding multi-card dashboards, floating drop shadows, and oversized margins. All key metrics and collections must render in compact, bordered tabular rows (`Panel`, `StatRow`, data tables) with consistent single-pixel borders (`border bg-card`) and small corner radiuses (`rounded-md`, maximum 0.375rem).
+A dense, utilitarian visual design rule forbidding multi-card dashboards, decorative gradients, floating drop shadows, and oversized margins:
+- **Hairline Boundaries**: All key metrics, panels, and collections must render in compact tabular containers (`Panel`, `StatRow`, data tables) bounded exclusively by single-pixel hairlines (`border border-border bg-card`).
+- **Drop Shadow Purge**: In-page cards, tables, panels, and action strips must have zero drop shadows (`shadow-none`). Elevated floating overlays (modals, dialogs, popovers, dropdown menus) are restricted to at most a subtle `shadow-xs` / `shadow-sm` purely for visual layer separation; heavy default shadows (`shadow-md`, `shadow-lg`, `shadow-xl`) are prohibited.
+- **Corner Radius Normalization**: Corner radiuses are clamped uniformly across the entire application to `rounded-md` (0.25rem / 4px default, maximum 0.375rem / 6px). Larger radiuses (`rounded-lg`, `rounded-xl`, `rounded-2xl`) and pill-shaped containers are strictly forbidden.
+- **Zero Decorative Gradients**: Gradients on backgrounds, buttons, text, and decorative borders are prohibited org-wide. Visual confidence is communicated through sharp contrast, typography, and clean information hierarchy.
 
 ### Typographic Scale
 
@@ -154,9 +158,12 @@ A strict 4-step hierarchy for all operational workflows:
 The standardized reusable interface building blocks:
 
 - **Button**: Compact action trigger (`size="sm"` by default in tables/action bars, `size="default"` for primary single-action forms).
-- **Input**: Standard single-line form entry (`h-9` or `h-8` in filters).
-- **StatusChip**: Normalized semantic indicator for lifecycle and workflow states.
-- **Panel**: Compact single-pixel bordered container with standardized header and content padding.
+- **Form Controls & Inputs**: Two-tier density standard:
+  - _Table & Filter Tier_: `h-8 text-xs px-2 tabular-nums rounded-[3px] border` strictly for inline table cells, table filters, search bars, and date/scope switchers.
+  - _Form & Modal Tier_: `h-9 text-sm px-3 rounded-md border` strictly for standalone modal inputs, dialog forms, and primary record edits.
+- **StatusChip**: Normalized semantic indicator for lifecycle and workflow states. Generic shadcn pill `Badge` components and ad-hoc inline badge spans are prohibited.
+- **Panel**: Compact single-pixel bordered container with standardized header and content padding (`p-3.5`). All ad-hoc section/card containers must use `Panel`.
+- **StatRow & Stat**: Standardized metric summary display for key indicators across both home cockpits and operational screens (`Mark Attendance`, `Payroll Runs`). Ad-hoc grid cards for summary metrics are prohibited.
 - **DataTable**: Dense, horizontally scrollable tabular display with sticky headers and tabular numerals (`tabular-nums`).
 
 ### Unified Status Language
@@ -164,25 +171,68 @@ The standardized reusable interface building blocks:
 All operational status representations across the application must use a unified visual schema:
 
 - **Geometry**: Boxed compact radius (`rounded`, 0.25rem), padding `px-1.5 py-0.5`, typography `text-[11px] font-medium leading-none`. Rounded pill shapes are prohibited.
+- **Column Semantic Parity**: Status columns in tables must maintain uniform visual weight. Unchipped raw text alternating beside status chips (e.g. "Direct check-in" next to "Approval required") is prohibited; all states in a status column must render as a `StatusChip` (using `neutral` for baseline/default states).
 - **Semantic Intents**:
-  - `neutral`: Muted outline (`bg-muted/50 border-border text-muted-foreground`) for Active account, Withdrawn leave, Optional holiday.
-  - `pending` / `warning`: Amber outline (`bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400`) for Pending First Login, Draft Payroll, Applied / Approval Waiting.
-  - `info`: Sky/Blue outline (`bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-400`) for Finalized Payroll, In-Review.
-  - `success`: Emerald outline (`bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400`) for Approved Leave, Published Payroll, Mandatory Holiday.
-  - `danger`: Red outline (`bg-destructive/10 border-destructive/30 text-destructive`) for Rejected Leave, Offboarded Account, Loss of Pay.
+  - `neutral`: Muted outline (`bg-muted/50 border-border text-muted-foreground`) for Active account, Withdrawn leave, Optional holiday, Direct check-in, Skipped stage (`Skipped`), Auto-approval timers (`Auto-approves in Xd`).
+  - `pending` / `warning`: Amber outline (`bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400`) for Pending First Login, Draft Payroll, Applied / Approval Waiting, Missing Salary blocker (`Missing salary`), Pending Leave blocker (`Pending leave`), Approval Required, Escalated stage (`Escalated to HR / Admin`).
+  - `info`: Sky/Blue outline (`bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-400`) for Finalized Payroll, In-Review, Skip-level override (`Skip-level override`).
+  - `success`: Emerald outline (`bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400`) for Approved Leave, Published Payroll, Mandatory Holiday, Present, Auto-approved stage (`Auto-approved`).
+  - `danger`: Red outline (`bg-destructive/10 border-destructive/30 text-destructive`) for Rejected Leave, Offboarded Account, Loss of Pay, Skip-level rejection (`Skip-level rejected`), Overdue stage (`Overdue`).
 - **Attendance Code Passthrough**: Dynamic attendance codes (`P`, `WFH`, `CL`, etc.) retain their distinct hue while matching the exact same geometry and border density.
+- **Workflow & Stage Consistency**: Ad-hoc inline spans for workflow states and blocker tags are prohibited. Every lifecycle state, blocker, and stage escalation milestone must render via `StatusChip`.
+- **Dual-Channel Status Encoding**: Status is never conveyed by color alone (WCAG 1.4.1). Every `StatusChip` pairs color with explicit text labels. Decisive terminal and urgent states (`Approved`, `Rejected`, `Overdue`, `Offboarded`) selectively pair a leading 12px semantic icon with their text label to enable instant dual-channel recognition for colorblind users without crowding routine status chips.
+- **Explicit Missing Date Glyphs in Grids**: In monthly attendance grids, past working dates lacking recorded attendance must never render as blank empty voids. They must display an explicit, subdued neutral glyph (`·` or `—` in `text-muted-foreground/50`) so missing entries are clearly distinguishable from future dates or rendering glitches.
 
 ### Theme & Viewport Adaptation
 
 - **Theme Strategy**: Dual-mode OKLCH token mapping with system default (`prefers-color-scheme`), persistable user toggle (System / Light / Dark), and zero-FOUC initialization.
+- **Dark Mode Contrast & Restraint**:
+  - _Destructive Contrast_: Dark mode `--destructive` is tuned to `oklch(0.52 0.22 25)` paired with pure white text (`oklch(1 0 0)`) to maintain authoritative emergency signaling while guaranteeing strict WCAG AA contrast ($>5:1$).
+  - _Anti-Glare Grid Cells_: In Dark mode, attendance cells must never render full-bleed, saturated neon hex backgrounds. Instead, they use calibrated translucent fills (15–20% opacity of the code color, 35% border, crisp readable foreground ink) matching `StatusChip` conventions.
+  - _Zero Ghost-Bleed Tables_: Sticky table headers and frozen primary columns (`Employee` name) must use 100% solid, opaque background tokens (`bg-card` or `bg-muted`) without alpha opacity, preventing scrolling records from bleeding through during viewport navigation.
+  - _Standardized Alert Inks_: Warning and notice banners must use standardized semantic tokens (`border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-300`) with no arbitrary variations.
 - **Viewport Architecture**:
   - _Mobile-First Persona_ (Employee Home, Mark Attendance, My Requests, My Payslips): Constrained centered column (`max-w-xl sm:max-w-2xl`) with thumb-friendly touch targets.
   - _Desktop Admin Persona_ (Report, Payroll Runs, Employees & Teams, Holidays): Fluid widescreen (`max-w-[1600px]`) with horizontal scrolling tables and sticky primary keys.
-  - _Navigation Breakdown_: Below `md` (768px), navigation items must collapse into a clean slide-out drawer rather than wrapping across header lines.
+  - _Navigation Breakdown & Tablet Drawer_: Desktop horizontal navigation is strictly reserved for `lg` (1024px) and wider. Viewports below `lg` (including 768px–1023px tablet screens) must collapse navigation into the fast slide-out drawer (`hidden lg:flex` for desktop links, `lg:hidden` for hamburger trigger), completely preventing multi-line header wrapping.
+  - _Tablet Data Grid Degradation_:
+    - In [Payroll Runs](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/routes/_authenticated/payroll-runs.tsx), viewports below `lg` render the past batch history as a compact horizontally scrollable chip strip (`overflow-x-auto gap-2`) above the active run, ensuring the primary review table remains above the fold.
+    - In [Report](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/routes/_authenticated/report.tsx), dense 32px spreadsheet cells are preserved for visual overview, while tapping a frozen employee cell provides access to a full-month touch inspection drawer with ergonomic 44px targets.
+
+### Purposeful Motion & Transition Restraint
+
+- **Zero Decorative Overhead**: Page entrance fades, parallax effects, and floating card hover transforms are strictly forbidden. Layouts must render with instantaneous visual stability.
+- **Snappy Utility Navigation**: Mobile navigation drawers and slide-outs are clamped to `150–200ms ease-out` (`duration-200`). Sluggish 300–500ms transitions are prohibited.
+- **Operational Action Bridging**: When high-stakes actions complete (such as an approval inbox decision or recording attendance), the interface uses a crisp `150ms` functional micro-transition (row exit fade/height collapse or status banner crossfade) to confirm execution without abrupt layout snapping.
+- **Calm Cursor Tracking**: Dense tabular displays use a subtle `100–150ms` background-color transition (`transition-colors`) on row hover to prevent distracting strobe-like flicker across large data grids.
+
+### Accessibility & Keyboard Navigation Floor
+
+- **Universal Interactive Ring**: Every interactive element (`button`, `input`, `select`, `textarea`, `a`, `[tabindex="0"]`) unconditionally displays a 2px high-contrast focus indicator (`outline: 2px solid var(--color-ring); outline-offset: 1px;`) when focused via keyboard (`:focus-visible`). Suppressing focus rings with `outline-none` without an explicit high-contrast replacement is strictly prohibited.
+- **Inset Focus in Dense Tables**: Inside tight data table cells (attendance calendar buttons, salary triggers, deduction override inputs), focus indicators must use inset styling (`outline-offset: -1px` / `ring-inset`) to ensure the indicator is never clipped by `overflow-hidden` container edges or adjacent cell borders.
+
+### Microcopy Conventions & Active Voice Symmetry
+
+- **Purge of Implementation Jargon**:
+  - _Approval Chain (not "Route")_: The canonical domain term is strictly **Approval Chain** or **Chain**. Terms like "route", "approval route", or "team route" are strictly forbidden in user-facing UI text.
+  - _Step (not "Stage")_: Multi-level approval steps are presented in plain language as **Step X: {Role} review** (e.g. `Step 1: Team Lead review`). Internal labels like `Stage 1` and button labels like `View stages` are prohibited (use `View steps` / `Hide steps`).
+  - _Items Requiring Attention (not "Blockers")_: Payroll calculation prerequisites must use plain operational language (`"{n} item(s) require attention before calculation"`). Developers' shorthand like "blocker" or "blockers" is prohibited.
+  - _Plain Language Infrastructure_: Never expose internal technology or cron names (e.g. `pg_cron`) in administrative screens.
+- **Strict Verb-Matched Feedback Symmetry**:
+  - Every primary action trigger must exactly verb-match its success confirmation notification:
+    - Button: `Create draft run` $\rightarrow$ Toast: `Draft run created`
+    - Button: `Recalculate wages` $\rightarrow$ Toast: `Wages recalculated`
+    - Button: `Finalize payroll run` $\rightarrow$ Toast: `Payroll run finalized`
+    - Button: `Publish payslips` $\rightarrow$ Toast: `Payslips published`
+    - Button: `Run Approval Check Now` $\rightarrow$ Toast: `Approval check completed`
 
 ### Employee Interaction Minimization
 
-- **1-Tap Home Hero**: When today is un-marked, Employee Home must display direct instant-action buttons (`Mark Present (Office)`, `Work From Home`) requiring exactly 1 tap without navigating away or opening modal forms.
+- **1-Tap Home Hero (Institutional Timekeeping Masthead)**: The Daily Operational Masthead on the Home screen serves as the single most visually confident moment in the application:
+  - _Authoritative Date Presentation_: Today is displayed in human-first calendar format (e.g. `Wednesday, 16 September 2026`) in `text-base font-semibold text-foreground`, with the corporate operational timezone (`IST • Asia/Kolkata`) quietly badged.
+  - _Urgent Clarity When Un-Marked_: When today is un-marked, the masthead surfaces immediate, prominent 1-tap instant action buttons (`Mark Present (Office)` as primary solid button, `Work From Home` as crisp outline) requiring exactly 1 tap with zero navigation or modals.
+  - _Settled Trust When Marked_: When attendance is recorded, the masthead transitions to a solid, reassuring confirmation state featuring an explicit status seal, the exact attendance code chip (`Present`, `Work From Home`, `On Duty`), and an immutable timestamp.
+  - _Visual Grounding_: Anchored by a single-pixel card border with a solid 4px Anchor Navy left edge (`border-l-4 border-l-primary bg-card p-4`), elevating the masthead above secondary audit panels.
 - **Direct Leave Application**: My Requests and Employee Home must provide an immediate `Apply for Leave` trigger with pre-filled date and optional date range (Start/End Date) to prevent repetitive single-day submissions.
 - **Past Un-Marked Lockout & Manager Override**: Past un-marked calendar dates lock for employee self-service and display an explicit "Unmarked (Contact Manager)" state. Managers and HR Admins hold exclusive override permissions up until draft payroll generation, preventing late-month backfill abuse while avoiding unfair pay loss for genuine edge cases.
 - **Glanceable Request Status**: My Requests displays an inline workflow stage subtitle directly underneath the status chip (e.g., `Approved by Lead • Awaiting Manager`), eliminating accordion clicks. Audit history is housed in a compact detail modal, and an immediate `+ Apply for Leave` button is positioned in the page header.
@@ -208,6 +258,7 @@ All operational status representations across the application must use a unified
 ### Organizational Structure & Role Topology
 
 - **Universal Employee Persona**: Every user across all roles (Employee, Team Lead, Manager, HR Admin) is fundamentally an employee with self-attendance obligations. The 1-Tap Home Hero (`Mark Present`, `Work From Home`) is omnipresent on the Home screen across all roles when today is un-marked.
+- **Unified Visual Identity Across Roles**: The application maintains a strictly unified visual identity across all roles, sharing the identical Anchor Navy primary palette, border density, and typography. Role-tinted color schemes ("rainbow UI") are prohibited. Role distinction is established purely via architectural layout (mobile column vs widescreen cockpit), content composition, and an explicit, quiet role badge anchor (`[Team Lead]`, `[Manager]`, `[HR / Admin]`) positioned beside the page title.
 - **Topology Cardinality**:
   - _Admin Assignment_: Admins hold exclusive authority to define teams, appoint Team Leads, assign Reporting Managers, and allocate employee memberships.
   - _Team Lead Constraint_: A Team Lead is assigned to strictly **one** team (1:1 cardinality).

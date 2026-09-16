@@ -100,33 +100,49 @@ export function HomeHero() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const formattedDate = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
   return (
     <>
       {/* Visual Confidence Centerpiece: The Daily Operational Masthead */}
-      <div className="rounded-md border border-l-4 border-l-primary bg-card p-4 text-card-foreground">
+      <div className="rounded-md border border-border border-l-4 border-l-primary bg-card p-4 text-card-foreground shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <span>Today</span>
-              <span className="tabular-nums text-foreground">{today}</span>
-              <span className="text-[11px] text-muted-foreground">(Asia/Kolkata)</span>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-semibold tracking-tight text-foreground">
+                {formattedDate}
+              </span>
+              <span className="rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground select-none">
+                IST • Asia/Kolkata
+              </span>
             </div>
 
             {myTodayEntry ? (
               <div className="flex flex-wrap items-center gap-2">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-sm font-semibold tracking-tight text-foreground">
+                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-sm font-medium tracking-tight text-foreground">
                   Marked as {myCode?.label ?? myCode?.short_code ?? "Present"}
                 </span>
+                {myCode && <StatusChip code={myCode.short_code} status={myCode.short_code} />}
                 {myTodayEntry.approval_state !== "approved" ? (
                   <StatusChip status="applied" label="Awaiting Approval" />
                 ) : (
                   <StatusChip status="approved" label="Confirmed" />
                 )}
+                {myTodayEntry.created_at && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    at {new Date(myTodayEntry.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <AlertCircle className="size-4 text-amber-600 dark:text-amber-400" />
+                <AlertCircle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="text-sm font-medium text-foreground">
                   Unmarked for today. Select your attendance status below.
                 </span>

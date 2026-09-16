@@ -465,7 +465,7 @@ function EmployeesPage() {
       </div>
 
       <h2 className="mt-8 text-base font-semibold tracking-tight">Teams</h2>
-      <div className="mt-3 overflow-hidden rounded-lg border bg-card">
+      <div className="mt-3 overflow-hidden rounded-md border bg-card">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>

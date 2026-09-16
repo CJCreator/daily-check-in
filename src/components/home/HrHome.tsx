@@ -44,9 +44,13 @@ export function HrHome() {
       queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
       queryClient.invalidateQueries({ queryKey: ["cron-runs"] });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
-      toast.success(`Sweep complete. Advanced ${res?.advanced ?? 0} request(s).`);
+      toast.success(
+        res?.advanced
+          ? `Approval check completed. Advanced ${res.advanced} request(s).`
+          : "Approval check completed. All requests up to date.",
+      );
     } catch (err: any) {
-      toast.error(`Sweep failed: ${err.message}`);
+      toast.error(`Approval check failed: ${err.message}`);
     } finally {
       setSweeping(false);
     }
@@ -56,21 +60,21 @@ export function HrHome() {
     if (!latestCron) {
       return {
         severity: "warning" as const,
-        message: "The nightly approval sweep has not recorded any executions yet. Trigger a manual sweep or inspect scheduler status.",
+        message: "The nightly approval sweep has not recorded any executions yet. Trigger a manual check or inspect scheduler status.",
       };
     }
-    const timestamp = latestCron.started_at || latestCron.finished_at;
+    const timestamp = latestCron.started_at || latestCron.finished_at || latestCron.completed_at || "";
     if (latestCron.status === "failure") {
       return {
         severity: "error" as const,
-        message: `Daily approval sweep failed on ${new Date(timestamp).toLocaleString()}: ${latestCron.error_message || "Unknown error"}`,
+        message: `Daily approval check failed on ${timestamp ? new Date(timestamp).toLocaleString() : "last run"}: ${latestCron.error_message || "Unknown error"}`,
       };
     }
-    const hoursSince = (Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60);
+    const hoursSince = timestamp ? (Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60) : 0;
     if (hoursSince > 26) {
       return {
         severity: "warning" as const,
-        message: `Daily approval sweep has not run in over ${Math.floor(hoursSince)} hours (last run: ${new Date(timestamp).toLocaleString()}).`,
+        message: `Daily approval check has not run in over ${Math.floor(hoursSince)} hours (last run: ${timestamp ? new Date(timestamp).toLocaleString() : "unknown"}).`,
       };
     }
     return null;
@@ -82,16 +86,16 @@ export function HrHome() {
 
       {cronIssue ? (
         <div
-          className={`flex flex-col gap-2 rounded-md border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+          className={`flex flex-col gap-3 rounded-md border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
             cronIssue.severity === "error"
-              ? "border-destructive/40 bg-destructive/10 text-destructive"
-              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+              ? "border-destructive/30 bg-destructive/10 text-destructive dark:border-destructive/40"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-300"
           }`}
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="size-4 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold">Approval Sweep Notice: </span>
+              <span className="font-semibold">Approval Check Notice: </span>
               <span>{cronIssue.message}</span>
             </div>
           </div>
@@ -104,7 +108,7 @@ export function HrHome() {
               className="h-7 text-[11px] gap-1 px-2.5 bg-background text-foreground"
             >
               <Play className="size-3 text-primary" />
-              {sweeping ? "Sweeping..." : "Run Sweep Now"}
+              {sweeping ? "Checking..." : "Run Approval Check Now"}
             </Button>
             <Link
               to="/system-health"
@@ -115,12 +119,14 @@ export function HrHome() {
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between rounded-md border bg-card px-3 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-xs">
           <div className="flex items-center gap-2 text-muted-foreground">
             <CheckCircle2 className="size-3.5 text-emerald-500" />
             <span>
-              Nightly approval sweep healthy — last run{" "}
-              {latestCron ? new Date(latestCron.started_at || latestCron.finished_at).toLocaleString() : ""}
+              Nightly approval check healthy — last run{" "}
+              {latestCron && (latestCron.started_at || latestCron.finished_at || latestCron.completed_at)
+                ? new Date(latestCron.started_at || latestCron.finished_at || latestCron.completed_at || "").toLocaleString()
+                : "recently"}
             </span>
           </div>
           <Link

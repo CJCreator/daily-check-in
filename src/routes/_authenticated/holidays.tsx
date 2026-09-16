@@ -381,7 +381,7 @@ export function HolidaysPage() {
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border p-3">
+              <div className="flex items-center justify-between rounded-md border p-3">
                 <div className="space-y-0.5">
                   <Label htmlFor="hopt" className="text-sm font-medium">
                     Optional / Restricted Holiday

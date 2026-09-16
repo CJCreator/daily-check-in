@@ -105,7 +105,7 @@
   --muted-foreground: oklch(0.72 0.02 255);
   --accent: oklch(0.25 0.025 260);
   --accent-foreground: oklch(0.96 0.005 250);
-  --destructive: oklch(0.64 0.22 25);
+  --destructive: oklch(0.52 0.22 25);
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.26 0.02 260);
   --input: oklch(0.26 0.02 260);
@@ -147,6 +147,20 @@
   :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 1px;
+  }
+
+  /* Inset focus in dense table cells, buttons, and inputs to prevent border/overflow clipping */
+  table :focus-visible,
+  [data-slot="table-cell"] :focus-visible,
+  [role="gridcell"] :focus-visible {
+    outline-offset: -1px;
+  }
+
+  /* Calibrated translucent fills for dark mode attendance grid cells (Anti-Glare) */
+  .dark [data-attendance-cell="true"] {
+    background-color: color-mix(in srgb, var(--cell-bg, transparent) 20%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--cell-bg, transparent) 35%, transparent) !important;
+    color: var(--color-foreground) !important;
   }
 
   /* Respect reduced motion preference */

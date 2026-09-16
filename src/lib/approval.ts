@@ -132,17 +132,22 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   withdrawn: "Withdrawn",
   [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
-  escalated_to_admin: "Escalated to HR / Admin (no active approver on the route)",
+  escalated_to_admin: "Escalated to HR / Admin (no active approver on the chain)",
 };
 
-/** Neutral treatment used for every non-approved state — never the code colour. */
+/** Attendance cell styling with CSS custom properties for dual-theme calibration. */
 export function cellStyle(
   visible: VisibleStatus | null | undefined,
   color: string,
   contrast: (hex: string) => string,
 ): React.CSSProperties | undefined {
   if (!visible || visible === "approved") {
-    return { backgroundColor: color, color: contrast(color) };
+    return {
+      "--cell-bg": color,
+      "--cell-color": contrast(color),
+      backgroundColor: "var(--cell-bg)",
+      color: "var(--cell-color)",
+    } as React.CSSProperties;
   }
   return undefined;
 }
@@ -177,6 +182,7 @@ export function requestsAwaiting<T extends AwaitableRequest>(
     if (request.status !== "pending") continue;
     if (myEmployeeId && request.employee_id === myEmployeeId) continue;
     const chain = request.chain_id ? chainById.get(request.chain_id) : undefined;
+    const stage = chain?.stages.find((s) => s.stage_order === request.current_stage);
     if (!stage) continue;
     const isHr = roles.includes("hr_admin");
     if (!isHr && !roles.includes(stage.approver_role)) continue;

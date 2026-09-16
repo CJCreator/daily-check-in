@@ -39,7 +39,7 @@ export function AppShell({
   children,
   wide,
 }: {
-  title: string;
+  title?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   wide?: boolean;
@@ -49,6 +49,13 @@ export function AppShell({
   const queryClient = useQueryClient();
   const { data: employees = [] } = useQuery(employeesQuery);
   const roles = me?.roles ?? [];
+  const primaryRoleBadge = roles.includes("hr_admin")
+    ? "HR / Admin"
+    : roles.includes("manager")
+      ? "Manager"
+      : roles.includes("team_lead")
+        ? "Team Lead"
+        : null;
   const skipLevelOverride = employees.some((e) =>
     isSkipLevelOverrider(e, me?.employee?.id ?? null),
   );
@@ -91,12 +98,12 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background text-foreground antialiased">
-      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden"
+              className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
               aria-label="Toggle navigation menu"
             >
               {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
@@ -110,7 +117,7 @@ export function AppShell({
               </span>
               <span>Attendance &amp; Payroll</span>
             </Link>
-            <nav className="hidden md:flex items-center gap-0.5">
+            <nav className="hidden lg:flex items-center gap-0.5">
               {nav.map((item) => {
                 if (item.children && item.children.length > 0) {
                   return (
@@ -121,7 +128,7 @@ export function AppShell({
                           <ChevronDown className="size-3 opacity-60" />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-44">
+                      <DropdownMenuContent align="start" className="w-44 shadow-xs">
                         {item.children.map((sub) => (
                           <DropdownMenuItem key={sub.to} asChild>
                             <Link to={sub.to} className="w-full text-xs">
@@ -167,7 +174,7 @@ export function AppShell({
 
         {/* Mobile Navigation Drawer */}
         {mobileOpen && (
-          <div className="border-t bg-card px-4 py-3 md:hidden">
+          <div className="border-t border-border bg-card px-4 py-3 lg:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out">
             <nav className="flex flex-col gap-1">
               {nav.map((item) => {
                 if (item.children && item.children.length > 0) {
@@ -213,10 +220,21 @@ export function AppShell({
       </header>
 
       <main className={cn("mx-auto px-4 py-6", wide ? "max-w-[1600px]" : "max-w-3xl")}>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-base font-semibold tracking-tight">{title}</h1>
-          {actions}
-        </div>
+        {(title || actions) && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            {title && (
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-semibold tracking-tight">{title}</h1>
+                {primaryRoleBadge && (
+                  <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase tracking-wider select-none">
+                    [{primaryRoleBadge}]
+                  </span>
+                )}
+              </div>
+            )}
+            {actions}
+          </div>
+        )}
         {children}
       </main>
 

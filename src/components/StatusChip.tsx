@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Check, X, AlertTriangle, UserX } from "lucide-react";
 import { type VisibleStatus } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +23,19 @@ export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label:
   rejected: { intent: "danger", label: "Rejected" },
   withdrawn: { intent: "neutral", label: "Withdrawn" },
 
-  // Payroll run lifecycle
+  // Stage & escalation milestones
+  escalated_to_admin: { intent: "warning", label: "Escalated to HR / Admin" },
+  skipped: { intent: "neutral", label: "Skipped" },
+  auto_approved: { intent: "success", label: "Auto-approved" },
+  overdue: { intent: "danger", label: "Overdue" },
+  in_review: { intent: "info", label: "In review" },
+
+  // Payroll run lifecycle & prerequisites
   draft: { intent: "warning", label: "Draft" },
   finalized: { intent: "info", label: "Finalized" },
   published: { intent: "success", label: "Published" },
+  missing_salary: { intent: "warning", label: "Missing salary" },
+  pending_leave: { intent: "warning", label: "Pending leave" },
 
   // Account / Employee lifecycle
   active: { intent: "neutral", label: "Active" },
@@ -39,6 +49,12 @@ export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label:
 
   // Override markers
   skip_level_override: { intent: "info", label: "Skip-level override" },
+  skip_level_rejected: { intent: "danger", label: "Skip-level rejected" },
+  skip_level_override_rejected: { intent: "danger", label: "Skip-level rejected" },
+
+  // Attendance method markers
+  approval_required: { intent: "warning", label: "Approval required" },
+  direct_checkin: { intent: "neutral", label: "Direct check-in" },
 
   // Core attendance codes
   P: { intent: "success", label: "Present" },
@@ -52,14 +68,32 @@ export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label:
   unmarked: { intent: "neutral", label: "Unmarked" },
 };
 
+function getTerminalIcon(status?: string | null): React.ReactNode | null {
+  if (!status) return null;
+  switch (status) {
+    case "approved":
+      return <Check className="size-2.5 shrink-0" aria-hidden="true" />;
+    case "rejected":
+    case "skip_level_rejected":
+    case "skip_level_override_rejected":
+      return <X className="size-2.5 shrink-0" aria-hidden="true" />;
+    case "overdue":
+      return <AlertTriangle className="size-2.5 shrink-0" aria-hidden="true" />;
+    case "offboarded":
+      return <UserX className="size-2.5 shrink-0" aria-hidden="true" />;
+    default:
+      return null;
+  }
+}
+
 export interface StatusChipProps {
-  status?: VisibleStatus | string | null;
-  variant?: StatusIntent;
-  label?: string;
-  code?: string;
+  status?: VisibleStatus | string | null | undefined;
+  variant?: StatusIntent | undefined;
+  label?: string | null | undefined;
+  code?: string | null | undefined;
   icon?: React.ReactNode;
-  title?: string;
-  className?: string;
+  title?: string | undefined;
+  className?: string | undefined;
 }
 
 export function StatusChip({
@@ -74,6 +108,7 @@ export function StatusChip({
   const mapped = status ? CANONICAL_STATUS_MAP[status] : undefined;
   const resolvedIntent: StatusIntent = variant ?? mapped?.intent ?? "neutral";
   const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
+  const resolvedIcon = icon ?? getTerminalIcon(status);
 
   return (
     <span
@@ -84,7 +119,7 @@ export function StatusChip({
         className,
       )}
     >
-      {icon}
+      {resolvedIcon}
       {displayLabel}
     </span>
   );

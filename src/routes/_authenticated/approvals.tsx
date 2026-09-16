@@ -224,7 +224,10 @@ function ApprovalsPage() {
           const expanded = open === request.id;
           const views = viewsFor(request);
           return (
-            <div key={request.id} className="rounded-md border bg-card p-3.5 text-card-foreground">
+            <div
+              key={request.id}
+              className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none transition-all duration-150"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-foreground">
                   {nameById.get(request.employee_id) ?? "Employee"}
@@ -233,7 +236,7 @@ function ApprovalsPage() {
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 <span className="text-xs text-muted-foreground">
-                  Stage {stage.stage_order} — {ROLE_LABEL[stage.approver_role]}
+                  Step {stage.stage_order}: {ROLE_LABEL[stage.approver_role]} review
                 </span>
                 <div className="ml-auto flex gap-1.5">
                   <Button
@@ -241,7 +244,7 @@ function ApprovalsPage() {
                     size="sm"
                     onClick={() => setOpen(expanded ? null : request.id)}
                   >
-                    {expanded ? "Hide stages" : "View stages"}
+                    {expanded ? "Hide steps" : "View steps"}
                   </Button>
                   <Button
                     variant="outline"
@@ -282,6 +285,7 @@ function ApprovalsPage() {
                     value={comment}
                     maxLength={300}
                     placeholder="Comment (optional)"
+                    className="h-8 text-xs"
                     onChange={(e) => setComment(e.target.value)}
                   />
                 </div>
@@ -310,7 +314,7 @@ function ApprovalsPage() {
             {skipLevel.map((request) => (
               <div
                 key={request.id}
-                className="rounded-md border bg-card p-3.5 text-card-foreground"
+                className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none transition-all duration-150"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
@@ -371,7 +375,7 @@ function ApprovalsPage() {
           </h2>
           <div className="space-y-2">
             {others.map((request) => (
-              <div key={request.id} className="rounded-md border bg-card p-3 text-card-foreground">
+              <div key={request.id} className="rounded-md border border-border bg-card p-3 text-card-foreground shadow-none">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">
                     {nameById.get(request.employee_id) ?? "Employee"}

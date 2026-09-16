@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
   Dialog,
   DialogContent,
@@ -222,10 +223,11 @@ function MarkPage() {
               <button
                 key={date}
                 type="button"
+                data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                 onClick={() => openDay(date)}
                 style={code ? cellStyle(state, code.color, contrastText) : undefined}
                 className={cn(
-                  "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors",
                   !code && "bg-background hover:bg-muted/50",
                   code && neutralCellClass(state),
                   future && !code && "opacity-50 border-dashed bg-muted/20",
@@ -242,16 +244,15 @@ function MarkPage() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <StatRow className="mt-4">
         {SUMMARY_COLUMNS.map((col) => (
-          <div key={col.key} className="rounded-md border bg-card px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">{col.label}</div>
-            <div className="text-base font-semibold tabular-nums text-foreground">
-              {formatDays(summary[col.key])}
-            </div>
-          </div>
+          <Stat
+            key={col.key}
+            label={col.label}
+            value={formatDays(summary[col.key])}
+          />
         ))}
-      </div>
+      </StatRow>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {activeCodes.map((c) => (

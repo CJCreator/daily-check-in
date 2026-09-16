@@ -372,11 +372,12 @@ export const managerLinksQuery = queryOptions({
 export type CronRun = {
   id: string;
   job_name: string;
-  status: "success" | "failure";
-  items_processed: number;
+  status: "success" | "failure" | string;
+  items_processed: number | null;
   error_message: string | null;
   started_at: string;
-  finished_at: string;
+  completed_at?: string | null;
+  finished_at?: string | null;
 };
 
 export const latestCronRunQuery = queryOptions({
@@ -390,7 +391,7 @@ export const latestCronRunQuery = queryOptions({
       .limit(1)
       .maybeSingle();
     if (error) return null;
-    return data as CronRun | null;
+    return (data as unknown as CronRun) ?? null;
   },
 });
 
@@ -403,7 +404,7 @@ export const cronRunsQuery = queryOptions({
       .order("started_at", { ascending: false })
       .limit(50);
     if (error) throw error;
-    return (data ?? []) as CronRun[];
+    return ((data ?? []) as unknown as CronRun[]);
   },
 });
 

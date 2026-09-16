@@ -247,19 +247,19 @@ function ReportPage() {
         </div>
       }
     >
-      <div className="max-h-[72vh] overflow-auto rounded-md border bg-card text-card-foreground">
+      <div className="max-h-[72vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
         <table className="w-max border-collapse text-xs">
           <thead>
-            <tr className="bg-muted/60">
-              <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium text-foreground">
+            <tr className="bg-muted">
+              <th className="sticky left-0 top-0 z-30 min-w-48 border-r border-b border-border bg-muted px-3 py-2 text-left font-medium text-foreground">
                 Employee
               </th>
               {days.map((d) => (
                 <th
                   key={isoDate(d)}
                   className={cn(
-                    "sticky top-0 z-20 w-8 border-r bg-muted/95 px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
-                    [0, 6].includes(d.getDay()) && "bg-muted text-muted-foreground",
+                    "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
+                    [0, 6].includes(d.getDay()) && "text-muted-foreground",
                   )}
                 >
                   {d.getDate()}
@@ -268,7 +268,7 @@ function ReportPage() {
               {SUMMARY_COLUMNS.map((c) => (
                 <th
                   key={c.key}
-                  className="sticky top-0 z-20 min-w-20 border-r bg-muted/90 px-2 py-2 text-center text-[11px] font-semibold text-foreground"
+                  className="sticky top-0 z-20 min-w-20 border-r border-b border-border bg-muted px-2 py-2 text-center text-[11px] font-semibold text-foreground"
                 >
                   {c.label}
                 </th>
@@ -277,8 +277,8 @@ function ReportPage() {
           </thead>
           <tbody>
             {rows.map(({ employee, byDate, summary }) => (
-              <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
-                <td className="sticky left-0 z-10 border-r bg-card px-3 py-1.5">
+              <tr key={employee.id} className="border-t border-border hover:bg-muted/30 transition-colors">
+                <td className="sticky left-0 z-10 border-r border-border bg-card px-3 py-1.5">
                   <div className="font-medium text-foreground">{employee.name}</div>
                   <div className="text-[10px] text-muted-foreground">
                     {employee.team_id ? teamById.get(employee.team_id) : "No team"}
@@ -294,9 +294,10 @@ function ReportPage() {
                     (editable || isSkipLevelOverrider(employee, me?.employee?.id ?? null)) &&
                     !future;
                   return (
-                    <td key={date} className="border-r p-0">
+                    <td key={date} className="border-r border-border p-0">
                       <button
                         type="button"
+                        data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
                           state && state !== "approved"
                             ? `${code?.label ?? "Status"} (${state})`
@@ -314,13 +315,13 @@ function ReportPage() {
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
-                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
                           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
                           code && neutralCellClass(state),
                           !code && future && "bg-muted/30",
                         )}
                       >
-                        {code?.short_code ?? ""}
+                        {code?.short_code ?? (!future ? <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">·</span> : "")}
                       </button>
                     </td>
                   );
