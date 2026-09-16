@@ -14,14 +14,15 @@ export const EMAIL_TEMPLATES: Record<
   { label: string; description: string; freeText: boolean }
 > = {
   welcome: {
-    label: "Welcome — set up your account",
+    label: "Account Setup Invitation",
     description:
-      "Sends the first-login invitation again so the person can choose a password. Only for accounts still pending first login.",
+      "Sends the official platform setup invitation email to the employee's inbox so they can set a password and activate their profile. Applies only to accounts pending first login.",
     freeText: false,
   },
   announcement: {
-    label: "General announcement",
-    description: "Your own subject and message, sent to the people you pick.",
+    label: "General Announcement (In-App & Webhook)",
+    description:
+      "Broadcasts your subject and message directly as in-app notifications to selected employees and posts to the team webhook channel.",
     freeText: true,
   },
 };

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
+import { overrideAttendanceEntry } from "@/lib/approvals.functions";
 import { codesQuery, employeesQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditReport } from "@/lib/nav";
@@ -48,9 +50,16 @@ function ReportPage() {
   const [month, setMonth] = useState(currentMonthKey());
   const [team, setTeam] = useState("all");
   const [search, setSearch] = useState("");
-  const [cell, setCell] = useState<{ employeeId: string; date: string; name: string } | null>(null);
+  const [cell, setCell] = useState<{
+    employeeId: string;
+    date: string;
+    name: string;
+    leaveRequestId: string | null;
+  } | null>(null);
+  const [pendingOverrideCode, setPendingOverrideCode] = useState<string | null | "CLEAR">(null);
 
   const queryClient = useQueryClient();
+  const overrideFn = useServerFn(overrideAttendanceEntry);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
@@ -62,7 +71,7 @@ function ReportPage() {
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const days = daysInMonth(month);
 
-  type Cell = { codeId: string; state: VisibleStatus };
+  type Cell = { codeId: string; state: VisibleStatus; leaveRequestId: string | null };
 
   const grid = useMemo(() => {
     const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
@@ -71,6 +80,7 @@ function ReportPage() {
       map.get(e.employee_id)!.set(e.date, {
         codeId: e.code_id,
         state: (e.approval_state ?? "approved") as VisibleStatus,
+        leaveRequestId: (e as any).leave_request_id ?? null,
       });
     }
     return map;
@@ -100,35 +110,28 @@ function ReportPage() {
       employeeId,
       date,
       codeId,
+      leaveRequestId,
     }: {
       employeeId: string;
       date: string;
       codeId: string | null;
+      leaveRequestId?: string | null;
     }) => {
-      if (codeId === null) {
-        const { error } = await supabase
-          .from("attendance_entries")
-          .delete()
-          .eq("employee_id", employeeId)
-          .eq("date", date);
-        if (error) throw error;
-        return;
-      }
-      const { error } = await supabase.from("attendance_entries").upsert(
-        {
-          employee_id: employeeId,
+      await overrideFn({
+        data: {
+          employeeId,
           date,
-          code_id: codeId,
-          approval_state: "approved",
-          leave_request_id: null,
+          codeId,
+          leaveRequestId,
         },
-        { onConflict: "employee_id,date" },
-      );
-      if (error) throw error;
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
       setCell(null);
+      setPendingOverrideCode(null);
+      toast.success("Attendance updated");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -302,7 +305,12 @@ function ReportPage() {
                         disabled={!canEditCell}
                         onClick={() =>
                           canEditCell &&
-                          setCell({ employeeId: employee.id, date, name: employee.name })
+                          setCell({
+                            employeeId: employee.id,
+                            date,
+                            name: employee.name,
+                            leaveRequestId: cellValue?.leaveRequestId ?? null,
+                          })
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
@@ -355,7 +363,15 @@ function ReportPage() {
         ))}
       </div>
 
-      <Dialog open={!!cell} onOpenChange={(open) => !open && setCell(null)}>
+      <Dialog
+        open={!!cell}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCell(null);
+            setPendingOverrideCode(null);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -363,31 +379,96 @@ function ReportPage() {
             </DialogTitle>
             <DialogDescription>Set or clear the status for this day.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-2">
-            {activeCodes.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() =>
-                  cell &&
-                  setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: c.id })
-                }
-                style={{ borderColor: c.color }}
-                className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
+
+          {cell?.leaveRequestId && (
+            <div className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-1 text-amber-900 dark:text-amber-200">
+              <div className="font-semibold flex items-center gap-1.5">
+                <span>⚠️</span> Active Leave Request Attached
+              </div>
+              <p className="text-[11px] opacity-90">
+                This date has an active leave request. Changing or clearing this status will cancel
+                and supersede that leave request.
+              </p>
+            </div>
+          )}
+
+          {cell?.leaveRequestId && pendingOverrideCode !== null ? (
+            <div className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2 text-xs">
+              <p className="font-medium text-destructive">
+                Confirm override: Replace leave request with{" "}
+                {pendingOverrideCode === "CLEAR"
+                  ? "clearing this date"
+                  : (codeById.get(pendingOverrideCode)?.label ?? pendingOverrideCode)}
+                ?
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={setCode.isPending}
+                  onClick={() => {
+                    if (!cell) return;
+                    setCode.mutate({
+                      employeeId: cell.employeeId,
+                      date: cell.date,
+                      codeId: pendingOverrideCode === "CLEAR" ? null : pendingOverrideCode,
+                      leaveRequestId: cell.leaveRequestId,
+                    });
+                  }}
+                >
+                  {setCode.isPending ? "Updating..." : "Yes, supersede leave request"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setPendingOverrideCode(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                {activeCodes.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (!cell) return;
+                      if (cell.leaveRequestId) {
+                        setPendingOverrideCode(c.id);
+                      } else {
+                        setCode.mutate({
+                          employeeId: cell.employeeId,
+                          date: cell.date,
+                          codeId: c.id,
+                        });
+                      }
+                    }}
+                    style={{ borderColor: c.color }}
+                    className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
+                  >
+                    <div className="font-semibold">{c.short_code}</div>
+                    <div className="text-[10px] text-muted-foreground">{c.label}</div>
+                  </button>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (!cell) return;
+                  if (cell.leaveRequestId) {
+                    setPendingOverrideCode("CLEAR");
+                  } else {
+                    setCode.mutate({
+                      employeeId: cell.employeeId,
+                      date: cell.date,
+                      codeId: null,
+                    });
+                  }
+                }}
               >
-                <div className="font-semibold">{c.short_code}</div>
-                <div className="text-[10px] text-muted-foreground">{c.label}</div>
-              </button>
-            ))}
-          </div>
-          <Button
-            variant="outline"
-            onClick={() =>
-              cell && setCode.mutate({ employeeId: cell.employeeId, date: cell.date, codeId: null })
-            }
-          >
-            Clear entry
-          </Button>
+                Clear entry
+              </Button>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </AppShell>

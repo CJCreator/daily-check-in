@@ -11,6 +11,7 @@ How should the database migration be structured to revoke `manager` write access
 ## Answer
 
 ### Specification & Resolution
+
 A new migration `0014_restrict_attendance_codes_to_hr.sql` will drop the legacy `0000` policy `"codes managed by admins"` which calls `public.is_admin()` and replace it with an `hr_admin`-only policy:
 
 ```sql
@@ -24,5 +25,6 @@ CREATE POLICY "codes managed by hr admin" ON public.attendance_codes
 ```
 
 ### Impact & Verification
+
 - `SELECT` remains open to all authenticated users via `"codes readable by authenticated"` (`USING (true)`).
 - `INSERT`, `UPDATE`, and `DELETE` on `attendance_codes` are completely blocked for `manager`, `team_lead`, and `employee` at the database RLS level, bringing database enforcement into 100% alignment with `CONTEXT.md` lines 238–239.

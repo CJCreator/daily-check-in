@@ -11,6 +11,7 @@ Does HR/Admin's "full access" need any internal tiering (e.g. an HR/Admin who sh
 ## Answer
 
 ### Decision: Genuinely Flat HR/Admin (Option A)
+
 1. **Unified Privilege Model**:
    - `hr_admin` remains a single, un-tiered role with org-wide full access to both people operations (directory, onboarding, attendance, policies) and compensation (base salary, salary rules, payroll runs, payslips, registers).
    - No sub-roles (such as `hr_generalist` vs `payroll_admin`) will be introduced.

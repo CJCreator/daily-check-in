@@ -109,6 +109,17 @@ function MarkPage() {
           "Direct presence cannot be marked for future dates. Please apply for leave if planning future absence.",
         );
       }
+      const existingEntry = entryByDate.get(date);
+      if (existingEntry?.leave_request_id) {
+        throw new Error(
+          "This day is attached to an active leave request. Please withdraw the request in My Requests before marking attendance.",
+        );
+      }
+      if (existingEntry?.approval_state === "applied") {
+        throw new Error(
+          "This day is currently awaiting leave approval. Please withdraw the request in My Requests before marking attendance.",
+        );
+      }
       if (code?.requires_approval) {
         await apply({ data: { date, codeId, note: note.trim() || null } });
         return "applied" as const;
@@ -163,7 +174,6 @@ function MarkPage() {
   const firstWeekday = (monthStart(month).getDay() + 6) % 7; // Monday-first
 
   function openDay(date: string) {
-    if (date > today) return;
     setSelectedDay(date);
     setNote(entryByDate.get(date)?.note ?? "");
   }
@@ -180,12 +190,7 @@ function MarkPage() {
             <ChevronLeft className="size-4" />
           </Button>
           <span className="min-w-36 text-center text-sm font-medium">{monthLabel(month)}</span>
-          <Button
-            variant="outline"
-            size="icon"
-            disabled={month >= currentMonthKey()}
-            onClick={() => setMonth(shiftMonth(month, 1))}
-          >
+          <Button variant="outline" size="icon" onClick={() => setMonth(shiftMonth(month, 1))}>
             <ChevronRight className="size-4" />
           </Button>
         </div>

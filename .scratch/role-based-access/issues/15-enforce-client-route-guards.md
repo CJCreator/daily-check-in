@@ -11,6 +11,7 @@ How should client-side route guards using `canReachPath` be integrated into TanS
 ## Answer
 
 ### Specification & Resolution
+
 1. **Router Integration**:
    - In `src/routes/_authenticated/route.tsx`, load user roles during `beforeLoad` or within the root context:
      ```ts
@@ -32,7 +33,7 @@ How should client-side route guards using `canReachPath` be integrated into TanS
        }
 
        return { user: data.user, roles };
-     }
+     };
      ```
 2. **Impact & Security Synergy**:
    - Unauthorized users attempting to deep-link to `/payroll-runs`, `/chains`, `/codes`, or `/salary-rules` are immediately redirected to `/home` before child components render or client queries fire.

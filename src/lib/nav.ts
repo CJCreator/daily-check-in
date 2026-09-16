@@ -21,7 +21,8 @@ export type NavPath =
   | "/payroll-runs"
   | "/holidays";
 
-export type NavItem = { to: NavPath; label: string };
+export type NavSubItem = { to: NavPath; label: string };
+export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
 
 export const ROLE_RANK: Record<Role, number> = {
   employee: 0,
@@ -30,13 +31,9 @@ export const ROLE_RANK: Record<Role, number> = {
   hr_admin: 3,
 };
 
-/** Someone holding several roles gets the highest-privilege nav, never duplicates. */
 export function primaryRole(roles: Role[]): Role {
-  let best: Role = "employee";
-  for (const role of roles) {
-    if (ROLE_RANK[role] > ROLE_RANK[best]) best = role;
-  }
-  return best;
+  if (roles.length === 0) return "employee";
+  return [...roles].sort((a, b) => ROLE_RANK[b] - ROLE_RANK[a])[0]!;
 }
 
 const BASE: NavItem[] = [
@@ -53,10 +50,21 @@ const APPROVER: NavItem[] = [
 
 const MANAGER: NavItem[] = [{ to: "/employees", label: "Employees & Teams" }];
 
+const HR_SETTINGS: NavItem = {
+  to: "/chains",
+  label: "Policies & Setup",
+  children: [
+    { to: "/chains", label: "Approval Chains" },
+    { to: "/holidays", label: "Holidays" },
+    { to: "/codes", label: "Attendance Codes" },
+    { to: "/salary-rules", label: "Salary Rules" },
+  ],
+};
+
 const HR_WORKSPACES: NavItem[] = [
   { to: "/employees", label: "People" },
   { to: "/payroll-runs", label: "Payroll" },
-  { to: "/chains", label: "Policies" },
+  HR_SETTINGS,
 ];
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
@@ -67,15 +75,27 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
 };
 
 /**
- * Skip-level managers get the Approvals queue even with no approver role —
- * that is where their override actions live.
+ * Multi-role union navigation: accumulates unique items across all assigned roles.
  */
 export function getNavForRole(roles: Role[], opts?: { skipLevelOverride?: boolean }): NavItem[] {
-  const base = NAV_BY_ROLE[primaryRole(roles)];
-  if (opts?.skipLevelOverride && !base.some((i) => i.to === "/approvals")) {
-    return [...base, { to: "/approvals", label: "Approvals" }];
+  const items: NavItem[] = [];
+  const seen = new Set<string>();
+
+  for (const r of roles) {
+    const roleItems = NAV_BY_ROLE[r] ?? [];
+    for (const item of roleItems) {
+      if (!seen.has(item.to)) {
+        seen.add(item.to);
+        items.push(item);
+      }
+    }
   }
-  return base;
+
+  if (opts?.skipLevelOverride && !seen.has("/approvals")) {
+    items.push({ to: "/approvals", label: "Approvals" });
+  }
+
+  return items;
 }
 
 export type HomeKind = Role;
@@ -90,7 +110,7 @@ export function canReachPath(
   opts?: { skipLevelOverride?: boolean },
 ): boolean {
   const cleanPath = path.split("?")[0].replace(/\/$/, "") || "/";
-  const role = primaryRole(roles);
+  const has = (r: Role) => roles.includes(r);
 
   // Universal paths for all roles
   const basePaths = ["", "/", "/home", "/mark", "/requests", "/my-payslips", "/holidays"];
@@ -98,12 +118,12 @@ export function canReachPath(
 
   // Approvals queue
   if (cleanPath === "/approvals") {
-    return role !== "employee" || !!opts?.skipLevelOverride;
+    return has("team_lead") || has("manager") || has("hr_admin") || !!opts?.skipLevelOverride;
   }
 
   // Attendance report
   if (cleanPath === "/report") {
-    return role !== "employee";
+    return has("team_lead") || has("manager") || has("hr_admin");
   }
 
   // People / Directory, single onboarding, bulk employee upload
@@ -112,7 +132,7 @@ export function canReachPath(
     cleanPath === "/onboard" ||
     cleanPath === "/employees/bulk-upload"
   ) {
-    return role === "manager" || role === "hr_admin";
+    return has("manager") || has("hr_admin");
   }
 
   // HR-only administrative workspaces
@@ -123,7 +143,7 @@ export function canReachPath(
     cleanPath === "/salary-rules" ||
     cleanPath === "/employees/bulk-salaries"
   ) {
-    return role === "hr_admin";
+    return has("hr_admin");
   }
 
   return true;
@@ -131,6 +151,5 @@ export function canReachPath(
 
 /** Team leads see the report but never edit it; managers and HR edit in scope. */
 export function canEditReport(roles: Role[]): boolean {
-  const role = primaryRole(roles);
-  return role === "manager" || role === "hr_admin";
+  return roles.includes("manager") || roles.includes("hr_admin");
 }

@@ -159,29 +159,52 @@ export const listRunBlockers = createServerFn({ method: "POST" })
 
 export const overrideBlocker = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string; leaveRequestId: string; note?: string | null }) => {
-    if (!input?.runId || !input?.leaveRequestId) throw new Error("Missing request.");
-    return {
-      runId: String(input.runId),
-      leaveRequestId: String(input.leaveRequestId),
-      note: input.note ? String(input.note).slice(0, 200) : null,
-    };
-  })
+  .inputValidator(
+    (input: {
+      runId: string;
+      leaveRequestId?: string | null;
+      employeeId?: string | null;
+      kind?: "pending_leave" | "missing_salary";
+      note?: string | null;
+    }) => {
+      if (!input?.runId) throw new Error("Missing run.");
+      return {
+        runId: String(input.runId),
+        leaveRequestId: input.leaveRequestId ? String(input.leaveRequestId) : null,
+        employeeId: input.employeeId ? String(input.employeeId) : null,
+        kind: (input.kind ?? "pending_leave") as "pending_leave" | "missing_salary",
+        note: input.note ? String(input.note) : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { employeeId } = await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft") throw new Error("Only a draft run can be changed.");
-    const { error } = await db.from("payroll_run_overrides").upsert(
-      {
+
+    if (data.kind === "missing_salary" && data.employeeId) {
+      const { error } = await db.from("payroll_run_overrides").insert({
         payroll_run_id: data.runId,
-        leave_request_id: data.leaveRequestId,
+        employee_id: data.employeeId,
+        kind: "missing_salary",
         overridden_by: employeeId,
-        note: data.note,
-      },
-      { onConflict: "payroll_run_id,leave_request_id" },
-    );
-    if (error) throw new Error(error.message);
+        note: data.note ?? "Zero/unpaid salary authorized by HR",
+      });
+      if (error) throw new Error(error.message);
+    } else if (data.leaveRequestId) {
+      const { error } = await db.from("payroll_run_overrides").upsert(
+        {
+          payroll_run_id: data.runId,
+          leave_request_id: data.leaveRequestId,
+          kind: "leave_request",
+          overridden_by: employeeId,
+          note: data.note,
+        },
+        { onConflict: "payroll_run_id,leave_request_id" },
+      );
+      if (error) throw new Error(error.message);
+    }
     return { ok: true as const };
   });
 
@@ -199,8 +222,17 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
     const blockers = await blockersFor(db, run);
     if (blockers.length > 0) {
+      const leaveBlockers = blockers.filter((b: any) => b.kind === "pending_leave");
+      const salaryBlockers = blockers.filter((b: any) => b.kind === "missing_salary");
+      const messages: string[] = [];
+      if (leaveBlockers.length > 0) {
+        messages.push(`${leaveBlockers.length} leave request(s) awaiting approval.`);
+      }
+      if (salaryBlockers.length > 0) {
+        messages.push(`${salaryBlockers.length} employee(s) missing base salary.`);
+      }
       throw new Error(
-        `${blockers.length} leave request(s) are still awaiting approval. Resolve or override them first.`,
+        `${messages.join(" ")} Resolve or override all blockers before calculating payroll.`,
       );
     }
 
@@ -512,30 +544,41 @@ async function renderPayslipPdf(payslip: any, teamName: string | null) {
 
   lines.push({ kind: "rule" });
   lines.push({ kind: "text", text: "Statutory Deductions", size: 11, bold: true });
-  lines.push({
-    kind: "text",
-    text: `Provident Fund (PF)${" ".repeat(5)} ${formatMoney(Number(payslip.deduction_pf ?? 0))}`,
-    size: 10,
-    indent: 8,
-  });
-  lines.push({
-    kind: "text",
-    text: `ESI${" ".repeat(21)} ${formatMoney(Number(payslip.deduction_esi ?? 0))}`,
-    size: 10,
-    indent: 8,
-  });
-  lines.push({
-    kind: "text",
-    text: `Professional Tax (PT)${" ".repeat(3)} ${formatMoney(Number(payslip.deduction_pt ?? 0))}`,
-    size: 10,
-    indent: 8,
-  });
-  lines.push({
-    kind: "text",
-    text: `TDS (Income Tax)${" ".repeat(8)} ${formatMoney(Number(payslip.deduction_tds ?? 0))}`,
-    size: 10,
-    indent: 8,
-  });
+  const isPreStatutory =
+    (payslip as any).basic_wage === null || (payslip as any).basic_wage === undefined;
+  if (isPreStatutory) {
+    lines.push({
+      kind: "text",
+      text: "Statutory components: N/A (Pre-statutory record)",
+      size: 10,
+      indent: 8,
+    });
+  } else {
+    lines.push({
+      kind: "text",
+      text: `Provident Fund (PF)${" ".repeat(5)} ${formatMoney(Number(payslip.deduction_pf ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `ESI${" ".repeat(21)} ${formatMoney(Number(payslip.deduction_esi ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Professional Tax (PT)${" ".repeat(3)} ${formatMoney(Number(payslip.deduction_pt ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `TDS (Income Tax)${" ".repeat(8)} ${formatMoney(Number(payslip.deduction_tds ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+  }
   if (Number(payslip.deduction_other ?? 0) > 0) {
     lines.push({
       kind: "text",

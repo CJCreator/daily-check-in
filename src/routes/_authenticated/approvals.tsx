@@ -68,7 +68,11 @@ function ApprovalsPage() {
 
   useEffect(() => {
     sweep({})
-      .then(() => queryClient.invalidateQueries({ queryKey: ["requests"] }))
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ["requests"] });
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+        queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
+      })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -80,22 +84,36 @@ function ApprovalsPage() {
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const myEmployeeId = me?.employee?.id;
 
+  const managedTeamIds = useMemo(
+    () =>
+      new Set(
+        managerLinks.filter((l) => l.manager_employee_id === myEmployeeId).map((l) => l.team_id),
+      ),
+    [managerLinks, myEmployeeId],
+  );
+  const leadTeamIds = useMemo(
+    () => new Set(teams.filter((t) => t.lead_employee_id === myEmployeeId).map((t) => t.id)),
+    [teams, myEmployeeId],
+  );
+
   const people: StagePeople = useMemo(() => {
     const rolesByUser = new Map<string, Role[]>();
     for (const row of roleRows) {
-      rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role]);
+      rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role as Role]);
     }
     return {
       employees: employees.map((e) => ({
         id: e.id,
         name: e.name,
+        team_id: e.team_id,
         user_id: e.user_id,
-        status: e.status,
-        active: e.active,
+        roles: e.user_id ? (rolesByUser.get(e.user_id) ?? []) : [],
       })),
-      rolesByUser,
       teams: teams.map((t) => ({ id: t.id, lead_employee_id: t.lead_employee_id })),
-      managerLinks,
+      managerLinks: managerLinks.map((l) => ({
+        manager_employee_id: l.manager_employee_id,
+        team_id: l.team_id,
+      })),
     };
   }, [employees, roleRows, teams, managerLinks]);
 
@@ -115,10 +133,27 @@ function ApprovalsPage() {
     });
   }
 
-  const waiting = useMemo(
-    () => requestsAwaiting(requests, chains, roles, myEmployeeId),
-    [requests, chains, roles, myEmployeeId],
-  );
+  const waiting = useMemo(() => {
+    const rawWaiting = requestsAwaiting(requests, chains, roles, myEmployeeId);
+    if (roles.includes("hr_admin")) return rawWaiting;
+
+    // Filter by team ownership to match canActOnStage server-side authority
+    return rawWaiting.filter(({ request, stage }) => {
+      const targetEmp = employeeById.get(request.employee_id);
+      if (!targetEmp?.team_id) return false;
+
+      if (stage.approver_role === "manager") {
+        return roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
+      }
+      if (stage.approver_role === "team_lead") {
+        const isLead = roles.includes("team_lead") && leadTeamIds.has(targetEmp.team_id);
+        const isManager = roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
+        return isLead || isManager;
+      }
+      return false;
+    });
+  }, [requests, chains, roles, myEmployeeId, employeeById, managedTeamIds, leadTeamIds]);
+
   const waitingIds = new Set(waiting.map((w) => w.request.id));
   // People who list me as their skip-level manager — I can step in at any stage.
   const skipLevel = requests.filter(

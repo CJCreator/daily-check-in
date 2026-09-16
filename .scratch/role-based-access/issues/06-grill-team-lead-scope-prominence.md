@@ -11,6 +11,7 @@ Team Lead finalization stays allowed (already decided). Should Team Lead's scope
 ## Answer
 
 ### Decision: Pure Operational Scope (Option A)
+
 1. **Scope Confined Strictly to Operations**:
    - Team Lead scope is strictly confined to attendance record verification/edits, leave request approvals, and the skip-level path for their single assigned team.
    - The prominent Home screen redesign provides operational efficiency (1-tap check-in hero, inline team roster, quick approvals) but implies **zero broader administrative authority**.

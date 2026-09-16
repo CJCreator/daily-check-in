@@ -11,6 +11,7 @@ How should `src/lib/bulk-salaries.functions.ts` (`salaryScope`) and the route `/
 ## Answer
 
 ### Specification & Resolution
+
 1. **Server Function Authorization (`src/lib/bulk-salaries.functions.ts`)**:
    - Update `salaryScope(supabase, userId)`:
      ```ts

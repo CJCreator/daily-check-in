@@ -11,6 +11,7 @@ Do skip-level override actions need a notification or confirmation to the employ
 ## Answer
 
 ### Decision: Full Notification & Audit Trail (Option A)
+
 1. **Proactive In-App Notifications**:
    - Whenever a skip-level manager executes `overrideLeaveRequest` (approve or reject), an in-app notification must be automatically dispatched to:
      1. The employee's assigned **Team Lead** (`teams.lead_employee_id`).

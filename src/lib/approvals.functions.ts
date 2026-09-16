@@ -140,9 +140,33 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (!first) {
-      // Every stage was skipped — nothing is left to approve.
-      await syncRequest(db, request.id, "approved");
-      await notifyRunsReady(db, { employee_id: employee.id, date: data.date });
+      // Every stage was skipped (no active approvers) — route to HR/Admin rather than auto-approving.
+      await db.from("leave_request_events").insert({
+        request_id: request.id,
+        stage_order: null,
+        action: "escalated_to_admin",
+        actor_role: "hr_admin",
+        comment:
+          "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
+      });
+
+      const { data: hrAdmins } = await db
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "hr_admin");
+      const hrUserIds = (hrAdmins ?? []).map((r) => r.user_id as string).filter(Boolean);
+      if (hrUserIds.length > 0) {
+        await notify(
+          db,
+          hrUserIds.map((uid) => ({
+            userId: uid,
+            type: "approval_waiting",
+            entityType: "leave_request",
+            entityId: request.id as string,
+            message: `${self?.name ?? "An employee"} applied for leave on ${data.date} (no approver assigned — escalated to HR/Admin).`,
+          })),
+        );
+      }
       return { ok: true as const, requestId: request.id };
     }
 
@@ -432,8 +456,21 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const db = await admin();
+    const startedAt = new Date().toISOString();
     const { sweepApprovalTimeouts } = await flow();
     const advanced = await sweepApprovalTimeouts(db);
+    const finishedAt = new Date().toISOString();
+
+    // Record execution into cron_job_runs table
+    await db.from("cron_job_runs").insert({
+      job_name: "approval_timeouts",
+      status: "success",
+      items_processed: advanced,
+      started_at: startedAt,
+      completed_at: finishedAt,
+      finished_at: finishedAt,
+    });
+
     return { ok: true as const, advanced };
   });
 
@@ -460,7 +497,7 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { employee } = await myContext(supabase, userId);
+    const { employee, roles } = await myContext(supabase, userId);
     if (!employee) throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
@@ -494,12 +531,18 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
     }
 
     const approving = data.action === "approve";
+    const recordedRole: Role = roles.includes("hr_admin")
+      ? "hr_admin"
+      : roles.includes("manager")
+        ? "manager"
+        : "team_lead";
+
     await db.from("leave_request_events").insert({
       request_id: request.id,
       stage_order: null,
       action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
       actor_employee_id: employee.id,
-      actor_role: "manager",
+      actor_role: recordedRole,
       comment: data.comment,
     });
 
@@ -545,4 +588,84 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
     await notifyRunsReady(db, request as { employee_id: string; date: string });
 
     return { ok: true as const, visible_status: visible };
+  });
+
+/* ------------------------------------------- attendance report override */
+
+/**
+ * An approver or HR/Admin can overwrite an attendance entry directly from the
+ * Report view. If a leave request exists on that date, it is superseded and closed.
+ */
+export const overrideAttendanceEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      employeeId: string;
+      date: string;
+      codeId: string | null;
+      leaveRequestId?: string | null;
+    }) => {
+      if (!input?.employeeId || !input?.date) throw new Error("Missing employee or date.");
+      return {
+        employeeId: String(input.employeeId),
+        date: String(input.date),
+        codeId: input.codeId ? String(input.codeId) : null,
+        leaveRequestId: input.leaveRequestId ? String(input.leaveRequestId) : null,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee, roles } = await myContext(supabase, userId);
+    const isApprover = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
+    if (!isApprover)
+      throw new Error("Only team leads, managers, or HR can override attendance in reports.");
+
+    const db = await admin();
+    const { syncRequest } = await flow();
+
+    // If there is an existing leave request attached, close and supersede it
+    if (data.leaveRequestId) {
+      const actorRole: Role = roles.includes("hr_admin")
+        ? "hr_admin"
+        : roles.includes("manager")
+          ? "manager"
+          : "team_lead";
+
+      await db.from("leave_request_events").insert({
+        request_id: data.leaveRequestId,
+        stage_order: null,
+        action: "withdrawn",
+        actor_employee_id: employee?.id ?? null,
+        actor_role: actorRole,
+        comment: "Superseded by attendance override in Report view",
+      });
+      await syncRequest(db, data.leaveRequestId, "withdrawn");
+    }
+
+    if (data.codeId === null) {
+      const { error } = await db
+        .from("attendance_entries")
+        .delete()
+        .eq("employee_id", data.employeeId)
+        .eq("date", data.date);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from("attendance_entries").upsert(
+        {
+          employee_id: data.employeeId,
+          date: data.date,
+          code_id: data.codeId,
+          approval_state: "approved",
+          leave_request_id: null,
+        },
+        { onConflict: "employee_id,date" },
+      );
+      if (error) throw error;
+    }
+
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    await notifyRunsReady(db, { employee_id: data.employeeId, date: data.date });
+
+    return { ok: true as const };
   });

@@ -50,6 +50,8 @@ export type RunBlocker = {
   employee_name: string;
   date: string;
   code_id: string;
+  kind: "pending_leave" | "missing_salary";
+  reason: string;
 };
 
 export async function runBlockers(db: Db, run: any): Promise<RunBlocker[]> {
@@ -67,18 +69,50 @@ export async function runBlockers(db: Db, run: any): Promise<RunBlocker[]> {
 
   const { data: overrides } = await db
     .from("payroll_run_overrides")
-    .select("leave_request_id")
+    .select("leave_request_id, employee_id, kind")
     .eq("payroll_run_id", run.id);
-  const overridden = new Set(((overrides ?? []) as any[]).map((o) => o.leave_request_id as string));
+
+  const overriddenLeaves = new Set(
+    ((overrides ?? []) as any[]).map((o) => o.leave_request_id as string).filter(Boolean),
+  );
+  const overriddenSalaries = new Set(
+    ((overrides ?? []) as any[])
+      .filter((o) => o.kind === "missing_salary" || (o.employee_id && !o.leave_request_id))
+      .map((o) => o.employee_id as string)
+      .filter(Boolean),
+  );
 
   const nameById = new Map(employees.map((e) => [e.id, e.name]));
-  return ((requests ?? []) as any[])
-    .filter((r) => !overridden.has(r.id))
-    .map((r) => ({
-      id: r.id as string,
-      employee_id: r.employee_id as string,
-      employee_name: nameById.get(r.employee_id) ?? "—",
-      date: r.date as string,
-      code_id: r.code_id as string,
-    }));
+  const blockers: RunBlocker[] = [];
+
+  for (const r of (requests ?? []) as any[]) {
+    if (!overriddenLeaves.has(r.id)) {
+      blockers.push({
+        id: r.id as string,
+        employee_id: r.employee_id as string,
+        employee_name: nameById.get(r.employee_id) ?? "—",
+        date: r.date as string,
+        code_id: r.code_id as string,
+        kind: "pending_leave",
+        reason: "Leave request awaiting approval",
+      });
+    }
+  }
+
+  for (const e of employees) {
+    const salary = Number(e.base_salary ?? 0);
+    if (salary <= 0 && !overriddenSalaries.has(e.id)) {
+      blockers.push({
+        id: `salary-${e.id}`,
+        employee_id: e.id,
+        employee_name: e.name,
+        date: run.period_start,
+        code_id: "SALARY",
+        kind: "missing_salary",
+        reason: "Missing base salary (must be configured or overridden by HR)",
+      });
+    }
+  }
+
+  return blockers;
 }

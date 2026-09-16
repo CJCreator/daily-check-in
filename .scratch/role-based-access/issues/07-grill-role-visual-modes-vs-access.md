@@ -11,6 +11,7 @@ Should each role get a visually distinct "mode" (per the open question from the 
 ## Answer
 
 ### Decision: Cosmetic Persona Switcher (Option B)
+
 1. **Cosmetic Only (No Security Demotion)**:
    - Visual role modes are **purely cosmetic**. Toggling between views changes only presentation and declutters the screen (e.g. personal "My Workspace" vs management "Approvals & Team Roster" / "Admin Hub").
    - Session tokens and backend permissions remain completely unchanged; RLS policies and server functions always evaluate the user's maximal granted role in `user_roles`.

@@ -1,11 +1,18 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut, Menu, X } from "lucide-react";
+import { ChevronDown, LogOut, Menu, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { employeesQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
@@ -13,7 +20,7 @@ import { isSkipLevelOverrider } from "@/lib/approval";
 import { PRIVILEGED_IDLE_TIMEOUT_MS } from "@/lib/security";
 import { cn } from "@/lib/utils";
 
-function NavLink({ to, label, onClick }: NavItem & { onClick?: () => void }) {
+function NavLink({ to, label, onClick }: { to: any; label: string; onClick?: () => void }) {
   return (
     <Link
       to={to}
@@ -49,6 +56,7 @@ export function AppShell({
   const isHr = roles.includes("hr_admin");
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   async function signOut() {
     await queryClient.cancelQueries();
@@ -103,21 +111,47 @@ export function AppShell({
               <span>Attendance &amp; Payroll</span>
             </Link>
             <nav className="hidden md:flex items-center gap-0.5">
-              {nav.map((item) => (
-                <NavLink key={item.to} to={item.to} label={item.label} />
-              ))}
+              {nav.map((item) => {
+                if (item.children && item.children.length > 0) {
+                  return (
+                    <DropdownMenu key={item.label}>
+                      <DropdownMenuTrigger asChild>
+                        <button className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer">
+                          <span>{item.label}</span>
+                          <ChevronDown className="size-3 opacity-60" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-44">
+                        {item.children.map((sub) => (
+                          <DropdownMenuItem key={sub.to} asChild>
+                            <Link to={sub.to} className="w-full text-xs">
+                              {sub.label}
+                            </Link>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  );
+                }
+                return <NavLink key={item.to} to={item.to} label={item.label} />;
+              })}
             </nav>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="hidden text-right sm:block">
-              <div className="text-xs font-medium leading-tight">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              title="View your profile"
+              className="hidden text-right sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
+            >
+              <div className="text-xs font-medium leading-tight underline decoration-dotted underline-offset-2">
                 {me?.employee?.name ?? me?.email}
               </div>
               <div className="text-[11px] leading-tight text-muted-foreground">
                 {roles.map((r) => ROLE_LABEL[r]).join(", ") || "—"}
               </div>
-            </div>
+            </button>
             <ThemeToggle />
             <NotificationBell />
             <button
@@ -135,14 +169,44 @@ export function AppShell({
         {mobileOpen && (
           <div className="border-t bg-card px-4 py-3 md:hidden">
             <nav className="flex flex-col gap-1">
-              {nav.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  label={item.label}
-                  onClick={() => setMobileOpen(false)}
-                />
-              ))}
+              {nav.map((item) => {
+                if (item.children && item.children.length > 0) {
+                  return (
+                    <div key={item.label} className="py-1">
+                      <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        {item.label}
+                      </div>
+                      {item.children.map((sub) => (
+                        <NavLink
+                          key={sub.to}
+                          to={sub.to}
+                          label={sub.label}
+                          onClick={() => setMobileOpen(false)}
+                        />
+                      ))}
+                    </div>
+                  );
+                }
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    label={item.label}
+                    onClick={() => setMobileOpen(false)}
+                  />
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setProfileOpen(true);
+                }}
+                className="mt-2 flex items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
+              >
+                <User className="size-4" />
+                <span>View My Profile</span>
+              </button>
             </nav>
           </div>
         )}
@@ -155,6 +219,12 @@ export function AppShell({
         </div>
         {children}
       </main>
+
+      <EmployeeProfileDialog
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        employeeId={me?.employee?.id ?? null}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Download } from "lucide-react";
@@ -123,11 +123,37 @@ function PayrollRunsPage() {
   const forceLop = useMutation({
     mutationFn: async (leaveRequestId: string) => {
       if (!runId) throw new Error("Pick a run.");
-      return override({ data: { runId, leaveRequestId, note: "Unresolved at period close" } });
+      return override({
+        data: {
+          runId,
+          leaveRequestId,
+          kind: "pending_leave",
+          note: "Unresolved at period close",
+        },
+      });
     },
     onSuccess: () => {
       refresh();
       toast.success("Counted as loss of pay for this run");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const overrideSalary = useMutation({
+    mutationFn: async (employeeId: string) => {
+      if (!runId) throw new Error("Pick a run.");
+      return override({
+        data: {
+          runId,
+          employeeId,
+          kind: "missing_salary",
+          note: "Authorized unpaid/zero salary by HR",
+        },
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      toast.success("Zero salary authorized for this run");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -312,10 +338,18 @@ function PayrollRunsPage() {
                         p.payable_days,
                         p.base_salary,
                         p.gross_pay,
-                        p.deduction_pf ?? 0,
-                        p.deduction_esi ?? 0,
-                        p.deduction_pt ?? 0,
-                        p.deduction_tds ?? 0,
+                        (p as any).basic_wage === null
+                          ? "N/A (Pre-statutory)"
+                          : (p.deduction_pf ?? 0),
+                        (p as any).basic_wage === null
+                          ? "N/A (Pre-statutory)"
+                          : (p.deduction_esi ?? 0),
+                        (p as any).basic_wage === null
+                          ? "N/A (Pre-statutory)"
+                          : (p.deduction_pt ?? 0),
+                        (p as any).basic_wage === null
+                          ? "N/A (Pre-statutory)"
+                          : (p.deduction_tds ?? 0),
                         p.deduction_other ?? 0,
                         p.total_deductions ?? p.deductions,
                         p.net_pay,
@@ -335,25 +369,54 @@ function PayrollRunsPage() {
               {selected.status === "draft" && blockers.length > 0 && (
                 <section className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
                   <h3 className="text-sm font-semibold text-foreground">
-                    {blockers.length} leave request(s) awaiting approval
+                    {blockers.length} blocker(s) require resolution before recalculation
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Approve or reject them in Approvals, or mark as Loss of Pay for this payroll
-                    run.
+                    Resolve pending leave requests or missing employee salaries, or authorize an
+                    override.
                   </p>
-                  <ul className="mt-3 space-y-1.5">
+                  <ul className="mt-3 space-y-2">
                     {blockers.map((blocker: any) => (
-                      <li key={blocker.id} className="flex items-center gap-3 text-xs">
-                        <span className="font-medium text-foreground">{blocker.employee_name}</span>
-                        <span className="tabular-nums text-muted-foreground">{blocker.date}</span>
-                        <Button
-                          className="ml-auto"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => forceLop.mutate(blocker.id)}
-                        >
-                          Record as Loss of Pay
-                        </Button>
+                      <li
+                        key={blocker.id}
+                        className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-foreground">
+                            {blocker.employee_name}
+                          </span>
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:text-amber-200">
+                            {blocker.kind === "missing_salary" ? "Missing Salary" : "Pending Leave"}
+                          </span>
+                          <span className="text-muted-foreground">{blocker.reason}</span>
+                        </div>
+                        {blocker.kind === "missing_salary" ? (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={overrideSalary.isPending}
+                              onClick={() => overrideSalary.mutate(blocker.employee_id)}
+                            >
+                              Authorize Zero Salary
+                            </Button>
+                            <Link
+                              to="/employees"
+                              className="text-xs text-primary underline hover:text-primary/80"
+                            >
+                              Edit in People
+                            </Link>
+                          </div>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={forceLop.isPending}
+                            onClick={() => forceLop.mutate(blocker.id)}
+                          >
+                            Record as Loss of Pay
+                          </Button>
+                        )}
                       </li>
                     ))}
                   </ul>

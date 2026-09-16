@@ -267,7 +267,15 @@ function OnboardPage() {
                 <td className="px-3 py-2 font-medium">{e.name}</td>
                 <td className="px-3 py-2 text-muted-foreground">{e.email}</td>
                 <td className="px-3 py-2 text-right">
-                  <StatusChip status="pending_first_login" />
+                  <StatusChip
+                    status={
+                      !e.active
+                        ? "offboarded"
+                        : e.status === "pending"
+                          ? "pending_first_login"
+                          : "active"
+                    }
+                  />
                 </td>
               </tr>
             ))}

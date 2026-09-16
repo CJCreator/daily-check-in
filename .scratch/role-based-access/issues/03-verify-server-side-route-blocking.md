@@ -11,12 +11,14 @@ Confirm deep-linking to a screen or triggering an action outside a role's naviga
 ## Answer
 
 ### 1. Client-Side Routing Reality
+
 - **No Role Guards in Router**: TanStack Router layout (`src/routes/_authenticated/route.tsx` lines 7–11) checks only `supabase.auth.getUser()`. Any authenticated user can deep-link to any URL. `canReachPath` in `src/lib/nav.ts` is unused dead code.
 - **In-Component UI Checks**:
   - `/payroll-runs`, `/salary-rules`, `/chains`, `/codes`, `/employees/bulk-upload`, `/employees/bulk-salaries`, `/onboard` have in-component checks (e.g., `if (!isHr) return <AppShell>...`).
   - `/employees`, `/report`, `/approvals`, `/holidays` have **no route or in-component checks**; they render full views for all roles when deep-linked.
 
 ### 2. Server-Side Enforcement by Route & Feature
+
 - **`/payroll-runs` & `/salary-rules`**: **Completely Enforced**. Database RLS policies (`payroll runs hr only`, `salary rules hr only`, `payslips readable by hr or owner when published`) block all non-HR data access. All server actions (`createPayrollRun`, `calculatePayrollRun`, `publishPayrollRun`) enforce `requireHr`. Database triggers enforce post-publish immutability.
 - **`/employees` & `/report`**: **Completely Enforced (Data Scoped)**. When a regular employee deep-links, RLS (`can_view_employee`) restricts queries to return only their own row. `base_salary` column access is revoked at the database level. Direct mutations by employees are restricted by `can_edit_attendance` to today's date in Asia/Kolkata.
 - **`/approvals`**: **Completely Enforced**. RLS restricts request visibility to `can_view_employee`. The `leave_requests` table grants no client `UPDATE` or `DELETE` rights; decisions must go through server functions (`decideLeaveRequest`, `overrideLeaveRequest`) which enforce stage role authorization.

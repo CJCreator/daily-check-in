@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { NotifyDialog } from "@/components/NotifyDialog";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,12 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
   employeesQuery,
+  isHrAdmin,
+  managerLinksQuery,
   meQuery,
   rolesQuery,
-  ROLE_LABEL,
   teamsQuery,
   type Employee,
-  type Role,
 } from "@/lib/data";
 import { formatMoney } from "@/lib/payroll";
 import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
@@ -37,17 +38,18 @@ import {
   offboardEmployee as offboardEmployeeFn,
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export const Route = createFileRoute("/_authenticated/employees")({
   head: () => ({
     meta: [
-      { title: "Employees — Attendance Tracker" },
+      { title: "People — Attendance Tracker" },
       {
         name: "description",
-        content: "Manage employee records, teams and roles for attendance tracking.",
+        content: "Employee directory, team memberships and role management.",
       },
-      { property: "og:title", content: "Employees" },
-      { property: "og:description", content: "Manage employee records, teams and roles." },
+      { property: "og:title", content: "People" },
+      { property: "og:description", content: "Manage employees, teams and role assignments." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -98,6 +100,7 @@ function EmployeesPage() {
   const [teamName, setTeamName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [notifyOpen, setNotifyOpen] = useState(false);
+  const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(null);
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const loadSalaries = useServerFn(listBaseSalaries);
@@ -302,7 +305,16 @@ function EmployeesPage() {
                       }
                     />
                   </td>
-                  <td className="px-3 py-2 font-medium">{employee.name}</td>
+                  <td className="px-3 py-2 font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setViewingEmployeeId(employee.id)}
+                      className="hover:underline text-left cursor-pointer font-medium text-foreground hover:text-primary transition-colors"
+                      title="View full profile"
+                    >
+                      {employee.name}
+                    </button>
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
                   <td className="px-3 py-2 tabular-nums text-xs text-muted-foreground">
                     {employee.employee_code ?? "—"}
@@ -354,7 +366,6 @@ function EmployeesPage() {
                             label: `Offboarded${employee.exit_date ? ` (${employee.exit_date})` : ""}`,
                           }
                         : {})}
-
                     />
                   </td>
                   {isHr && (
@@ -806,6 +817,11 @@ function EmployeesPage() {
         employees={employees
           .filter((e) => selected.includes(e.id))
           .map((e) => ({ id: e.id, name: e.name }))}
+      />
+      <EmployeeProfileDialog
+        open={!!viewingEmployeeId}
+        onOpenChange={(open) => !open && setViewingEmployeeId(null)}
+        employeeId={viewingEmployeeId}
       />
     </AppShell>
   );

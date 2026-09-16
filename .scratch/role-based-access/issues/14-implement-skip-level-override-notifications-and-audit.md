@@ -11,7 +11,9 @@ How should `overrideLeaveRequest` in `src/lib/approvals.functions.ts` record `ac
 ## Answer
 
 ### Specification & Resolution
+
 In `src/lib/approvals.functions.ts` (`overrideLeaveRequest`):
+
 1. **Audit Role Preservation**:
    - In the insert to `public.leave_request_events` (lines 488–494), pass `actor_role: 'manager'` (or dynamically resolve caller's management role) instead of leaving it undefined:
      ```ts
@@ -29,10 +31,16 @@ In `src/lib/approvals.functions.ts` (`overrideLeaveRequest`):
      ```ts
      // Notify Team Lead and Reporting Manager
      const recipients = new Set<string>();
-     if (targetEmployee.team?.lead_employee_id && targetEmployee.team.lead_employee_id !== employee.id) {
+     if (
+       targetEmployee.team?.lead_employee_id &&
+       targetEmployee.team.lead_employee_id !== employee.id
+     ) {
        recipients.add(targetEmployee.team.lead_employee_id);
      }
-     if (targetEmployee.reporting_manager_id && targetEmployee.reporting_manager_id !== employee.id) {
+     if (
+       targetEmployee.reporting_manager_id &&
+       targetEmployee.reporting_manager_id !== employee.id
+     ) {
        recipients.add(targetEmployee.reporting_manager_id);
      }
 

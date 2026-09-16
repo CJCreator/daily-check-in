@@ -11,10 +11,12 @@ Confirm `base_salary`'s column-level access truly excludes Team Lead and Manager
 ## Answer
 
 ### 1. Database-Level Enforcement (PostgreSQL Column Privileges)
+
 - **Engine-Level Revocation**: In `drizzle/migrations/0004_payroll_and_payslips.sql` (lines 4–12), `0007` (line 110), and `0012` (lines 13–16), `SELECT`, `INSERT`, and `UPDATE` on `employees` were revoked from `authenticated`, and `base_salary` was omitted from the granted column whitelist.
 - **`select('*')` Network Defense**: A Team Lead or Manager cannot inspect or craft PostgREST requests like `supabase.from('employees').select('*')` or `.select('base_salary')`. PostgreSQL evaluates permissions on all columns; requesting `*` or `base_salary` fails immediately with `ERROR 42501: permission denied for table/column employees` (HTTP 403 Forbidden). Only server-side `service_role` can read `base_salary`.
 
 ### 2. Application & UI Exposure Audit
+
 - **Employees Directory (`src/routes/_authenticated/employees.tsx`)**:
   - `EMPLOYEE_COLUMNS` (`src/lib/data.ts` line 40) explicitly excludes `base_salary`.
   - The salary column header and cells are strictly wrapped in `{isHr && ...}`.

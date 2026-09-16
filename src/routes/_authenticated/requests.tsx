@@ -72,7 +72,10 @@ function RequestsPage() {
 
   useEffect(() => {
     sweep({})
-      .then(() => queryClient.invalidateQueries({ queryKey: ["requests"] }))
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ["requests"] });
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+      })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
