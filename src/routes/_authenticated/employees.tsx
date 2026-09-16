@@ -349,11 +349,12 @@ function EmployeesPage() {
                             ? "pending_first_login"
                             : "active"
                       }
-                      label={
-                        !employee.active
-                          ? `Offboarded${employee.exit_date ? ` (${employee.exit_date})` : ""}`
-                          : undefined
-                      }
+                      {...(!employee.active
+                        ? {
+                            label: `Offboarded${employee.exit_date ? ` (${employee.exit_date})` : ""}`,
+                          }
+                        : {})}
+
                     />
                   </td>
                   {isHr && (
