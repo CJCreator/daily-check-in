@@ -10,6 +10,7 @@ export type NavPath =
   | "/mark"
   | "/requests"
   | "/my-payslips"
+  | "/profile"
   | "/approvals"
   | "/report"
   | "/codes"
