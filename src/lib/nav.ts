@@ -61,8 +61,7 @@ const HR_WORKSPACES: NavItem[] = [
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   employee: BASE,
-  // Team leads get the salary upload directly — they never see the Employees screen.
-  team_lead: [...BASE, ...APPROVER, { to: "/employees/bulk-salaries", label: "Team Salaries" }],
+  team_lead: [...BASE, ...APPROVER],
   manager: [...BASE, ...APPROVER, ...MANAGER],
   hr_admin: [...BASE, ...APPROVER, ...HR_WORKSPACES],
 };
@@ -85,8 +84,49 @@ export function getHomeForRole(roles: Role[]): HomeKind {
   return primaryRole(roles);
 }
 
-export function canReachPath(roles: Role[], path: NavPath): boolean {
-  return getNavForRole(roles).some((item) => item.to === path);
+export function canReachPath(
+  roles: Role[],
+  path: string,
+  opts?: { skipLevelOverride?: boolean },
+): boolean {
+  const cleanPath = path.split("?")[0].replace(/\/$/, "") || "/";
+  const role = primaryRole(roles);
+
+  // Universal paths for all roles
+  const basePaths = ["", "/", "/home", "/mark", "/requests", "/my-payslips", "/holidays"];
+  if (basePaths.includes(cleanPath)) return true;
+
+  // Approvals queue
+  if (cleanPath === "/approvals") {
+    return role !== "employee" || !!opts?.skipLevelOverride;
+  }
+
+  // Attendance report
+  if (cleanPath === "/report") {
+    return role !== "employee";
+  }
+
+  // People / Directory, single onboarding, bulk employee upload
+  if (
+    cleanPath === "/employees" ||
+    cleanPath === "/onboard" ||
+    cleanPath === "/employees/bulk-upload"
+  ) {
+    return role === "manager" || role === "hr_admin";
+  }
+
+  // HR-only administrative workspaces
+  if (
+    cleanPath === "/payroll-runs" ||
+    cleanPath === "/chains" ||
+    cleanPath === "/codes" ||
+    cleanPath === "/salary-rules" ||
+    cleanPath === "/employees/bulk-salaries"
+  ) {
+    return role === "hr_admin";
+  }
+
+  return true;
 }
 
 /** Team leads see the report but never edit it; managers and HR edit in scope. */

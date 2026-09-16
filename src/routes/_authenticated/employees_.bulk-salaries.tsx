@@ -38,13 +38,12 @@ function BulkSalariesPage() {
 
   const roles = me?.roles ?? [];
   const isHr = isHrAdmin(roles);
-  const isLead = roles.includes("team_lead");
 
-  if (!isHr && !isLead) {
+  if (!isHr) {
     return (
       <AppShell title="Bulk salary update">
         <p className="text-sm text-muted-foreground">
-          Only HR / Admin and team leads (for their own team) can change base salary.
+          Only HR / Admin can upload or change base salaries.
         </p>
       </AppShell>
     );
@@ -67,8 +66,6 @@ function BulkSalariesPage() {
         then upload it. Nothing changes until you review the rows and choose to apply them — rows
         with problems can be fixed here and re-checked. New amounts only affect payroll runs created
         afterwards.
-        {!isHr &&
-          " You can only set amounts for people on the team you lead, and existing amounts stay hidden."}
       </p>
 
       <BulkUploadFlow

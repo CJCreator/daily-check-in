@@ -68,30 +68,14 @@ async function loadPeople(admin: any): Promise<People> {
 }
 
 /**
- * Who this person may change base salary for: HR / Admin covers everyone,
- * a team lead covers only the teams they actually lead.
+ * Who this person may change base salary for: restricted strictly to HR / Admin.
  */
 type Scope = { all: boolean; teamIds: string[] };
 
 async function salaryScope(supabase: any, userId: string): Promise<Scope> {
   const { data: isHr } = await supabase.rpc("has_role", { _user_id: userId, _role: "hr_admin" });
   if (isHr) return { all: true, teamIds: [] };
-
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: self } = await supabaseAdmin
-    .from("employees")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (self) {
-    const { data: teams } = await supabaseAdmin
-      .from("teams")
-      .select("id")
-      .eq("lead_employee_id", self.id);
-    const teamIds = (teams ?? []).map((t: any) => t.id as string);
-    if (teamIds.length) return { all: false, teamIds };
-  }
-  throw new Error("Only HR / Admin and team leads (for their own team) can change base salary.");
+  throw new Error("Only HR / Admin can upload or adjust base salaries.");
 }
 
 type Resolved = { employeeId: string; name: string; baseSalary: number };

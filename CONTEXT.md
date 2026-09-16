@@ -237,9 +237,11 @@ All operational status representations across the application must use a unified
 
 - **Least-Privilege Role Boundaries**:
   - _Codes Confined to HR_: Attendance code definitions, colors, and approval flags are exclusively administered under the HR Policies workspace; managers possess zero write privileges over org-wide codes.
+  - _Compensation Confined to HR_: Base salary updates, salary rules, and payroll runs are exclusively administered by HR Admin. Team Leads and Managers possess zero read or write privileges over employee compensation data.
   - _Team Lead Scoped Write Access_: Team Leads hold database-enforced permissions to update attendance records strictly for direct reports in their assigned team prior to payroll run generation.
   - _Database-Level Same-Day Lockout_: PostgreSQL RLS restricts employee self-service attendance entries strictly to `CURRENT_DATE` in Asia/Kolkata. All past-date entries lock for employees and require TL, Manager, or HR intervention.
 - **Resilient Edge Case Handling**:
   - _Unassigned Team Leads & Managers_: When a user holds a management role but lacks team assignments in `teams` or `manager_teams`, their Home cockpit renders an informative empty-state banner (`No teams assigned under your coverage yet. Please contact Admin.`) while preserving personal attendance, request tracking, and payslip access.
   - _Unassigned Employees_: If an employee record has no `team_id`, leave requests seamlessly fallback to the Org-Wide Default Chain (defaulting directly to HR Admin sign-off).
   - _Multi-Role Hierarchy_: Multi-role users inherit navigation and capabilities from their highest-ranked role (`hr_admin > manager > team_lead > employee`) without losing access to universal employee self-service.
+  - _Persona Switcher_: An ergonomic viewport toggle allowing multi-role users to alternate between personal self-service and management cockpits without altering underlying session permissions.

@@ -476,11 +476,21 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
 
     const { data: target } = await db
       .from("employees")
-      .select("id, skip_level_manager_id")
+      .select("id, name, team_id, reporting_manager_id, skip_level_manager_id")
       .eq("id", request.employee_id)
       .maybeSingle();
     if (!target || target.skip_level_manager_id !== employee.id) {
       throw new Error("You are not the skip-level manager for this person.");
+    }
+
+    let leadEmployeeId: string | null = null;
+    if (target.team_id) {
+      const { data: team } = await db
+        .from("teams")
+        .select("lead_employee_id")
+        .eq("id", target.team_id)
+        .maybeSingle();
+      leadEmployeeId = team?.lead_employee_id ?? null;
     }
 
     const approving = data.action === "approve";
@@ -489,6 +499,7 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
       stage_order: null,
       action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
       actor_employee_id: employee.id,
+      actor_role: "manager",
       comment: data.comment,
     });
 
@@ -496,7 +507,7 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
 
     const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
     const ownerUserId = await employeeUserId(db, request.employee_id);
-    await notify(db, [
+    const notifications = [
       {
         userId: ownerUserId,
         type: approving ? "request_approved" : "request_rejected",
@@ -506,7 +517,31 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
           ? `Your leave request for ${request.date} was approved by your skip-level manager.`
           : `Your leave request for ${request.date} was rejected by your skip-level manager.`,
       },
-    ]);
+    ];
+
+    // Proactively notify Team Lead and Reporting Manager of skip-level override
+    const bypassedEmployeeIds = new Set<string>();
+    if (leadEmployeeId && leadEmployeeId !== employee.id) {
+      bypassedEmployeeIds.add(leadEmployeeId);
+    }
+    if (target.reporting_manager_id && target.reporting_manager_id !== employee.id) {
+      bypassedEmployeeIds.add(target.reporting_manager_id);
+    }
+
+    for (const bypassedId of bypassedEmployeeIds) {
+      const bypassedUserId = await employeeUserId(db, bypassedId);
+      if (bypassedUserId) {
+        notifications.push({
+          userId: bypassedUserId,
+          type: "leave_override_executed",
+          entityType: "leave_request",
+          entityId: request.id as string,
+          message: `${employee.name ?? "A skip-level manager"} has ${approving ? "approved" : "rejected"} a leave request for ${target.name ?? "a team member"} (${request.date}) via skip-level override.`,
+        });
+      }
+    }
+
+    await notify(db, notifications);
     await notifyRunsReady(db, request as { employee_id: string; date: string });
 
     return { ok: true as const, visible_status: visible };
