@@ -42,6 +42,7 @@ const BASE: NavItem[] = [
   { to: "/mark", label: "Mark Attendance" },
   { to: "/requests", label: "My Requests" },
   { to: "/my-payslips", label: "My Payslips" },
+  { to: "/profile", label: "My Profile" },
 ];
 
 const APPROVER: NavItem[] = [
@@ -114,7 +115,16 @@ export function canReachPath(
   const has = (r: Role) => roles.includes(r);
 
   // Universal paths for all roles
-  const basePaths = ["", "/", "/home", "/mark", "/requests", "/my-payslips", "/holidays"];
+  const basePaths = [
+    "",
+    "/",
+    "/home",
+    "/mark",
+    "/requests",
+    "/my-payslips",
+    "/profile",
+    "/holidays",
+  ];
   if (basePaths.includes(cleanPath)) return true;
 
   // Approvals queue
