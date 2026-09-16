@@ -1,1167 +1,1015 @@
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
 
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5";
-  };
+    PostgrestVersion: "14.5"
+  }
   public: {
     Tables: {
       approval_chain_stages: {
         Row: {
-          approver_role: Database["public"]["Enums"]["app_role"];
-          chain_id: string;
-          created_at: string;
-          id: string;
-          stage_order: number;
-          timeout_days: number | null;
-        };
+          approver_role: Database["public"]["Enums"]["app_role"]
+          chain_id: string
+          created_at: string
+          id: string
+          stage_order: number
+          timeout_days: number | null
+        }
         Insert: {
-          approver_role: Database["public"]["Enums"]["app_role"];
-          chain_id: string;
-          created_at?: string;
-          id?: string;
-          stage_order: number;
-          timeout_days?: number | null;
-        };
+          approver_role: Database["public"]["Enums"]["app_role"]
+          chain_id: string
+          created_at?: string
+          id?: string
+          stage_order: number
+          timeout_days?: number | null
+        }
         Update: {
-          approver_role?: Database["public"]["Enums"]["app_role"];
-          chain_id?: string;
-          created_at?: string;
-          id?: string;
-          stage_order?: number;
-          timeout_days?: number | null;
-        };
+          approver_role?: Database["public"]["Enums"]["app_role"]
+          chain_id?: string
+          created_at?: string
+          id?: string
+          stage_order?: number
+          timeout_days?: number | null
+        }
         Relationships: [
           {
-            foreignKeyName: "approval_chain_stages_chain_id_fkey";
-            columns: ["chain_id"];
-            isOneToOne: false;
-            referencedRelation: "approval_chains";
-            referencedColumns: ["id"];
+            foreignKeyName: "approval_chain_stages_chain_id_fkey"
+            columns: ["chain_id"]
+            isOneToOne: false
+            referencedRelation: "approval_chains"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       approval_chains: {
         Row: {
-          code_id: string;
-          created_at: string;
-          id: string;
-          team_id: string | null;
-          updated_at: string;
-        };
+          code_id: string
+          created_at: string
+          id: string
+          team_id: string | null
+          updated_at: string
+        }
         Insert: {
-          code_id: string;
-          created_at?: string;
-          id?: string;
-          team_id?: string | null;
-          updated_at?: string;
-        };
+          code_id: string
+          created_at?: string
+          id?: string
+          team_id?: string | null
+          updated_at?: string
+        }
         Update: {
-          code_id?: string;
-          created_at?: string;
-          id?: string;
-          team_id?: string | null;
-          updated_at?: string;
-        };
+          code_id?: string
+          created_at?: string
+          id?: string
+          team_id?: string | null
+          updated_at?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "approval_chains_code_id_fkey";
-            columns: ["code_id"];
-            isOneToOne: false;
-            referencedRelation: "attendance_codes";
-            referencedColumns: ["id"];
+            foreignKeyName: "approval_chains_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "approval_chains_team_id_fkey";
-            columns: ["team_id"];
-            isOneToOne: false;
-            referencedRelation: "teams";
-            referencedColumns: ["id"];
+            foreignKeyName: "approval_chains_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       attendance_codes: {
         Row: {
-          archived: boolean;
-          color: string;
-          created_at: string;
-          id: string;
-          label: string;
-          requires_approval: boolean;
-          short_code: string;
-          sort_order: number;
-        };
+          archived: boolean
+          color: string
+          created_at: string
+          id: string
+          label: string
+          requires_approval: boolean
+          short_code: string
+          sort_order: number
+        }
         Insert: {
-          archived?: boolean;
-          color?: string;
-          created_at?: string;
-          id?: string;
-          label: string;
-          requires_approval?: boolean;
-          short_code: string;
-          sort_order?: number;
-        };
+          archived?: boolean
+          color?: string
+          created_at?: string
+          id?: string
+          label: string
+          requires_approval?: boolean
+          short_code: string
+          sort_order?: number
+        }
         Update: {
-          archived?: boolean;
-          color?: string;
-          created_at?: string;
-          id?: string;
-          label?: string;
-          requires_approval?: boolean;
-          short_code?: string;
-          sort_order?: number;
-        };
-        Relationships: [];
-      };
+          archived?: boolean
+          color?: string
+          created_at?: string
+          id?: string
+          label?: string
+          requires_approval?: boolean
+          short_code?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
       attendance_entries: {
         Row: {
-          approval_state: string;
-          code_id: string;
-          created_at: string;
-          created_by: string | null;
-          date: string;
-          employee_id: string;
-          id: string;
-          leave_request_id: string | null;
-          note: string | null;
-          updated_at: string;
-        };
+          approval_state: string
+          code_id: string
+          created_at: string
+          created_by: string | null
+          date: string
+          employee_id: string
+          id: string
+          leave_request_id: string | null
+          note: string | null
+          updated_at: string
+        }
         Insert: {
-          approval_state?: string;
-          code_id: string;
-          created_at?: string;
-          created_by?: string | null;
-          date: string;
-          employee_id: string;
-          id?: string;
-          leave_request_id?: string | null;
-          note?: string | null;
-          updated_at?: string;
-        };
+          approval_state?: string
+          code_id: string
+          created_at?: string
+          created_by?: string | null
+          date: string
+          employee_id: string
+          id?: string
+          leave_request_id?: string | null
+          note?: string | null
+          updated_at?: string
+        }
         Update: {
-          approval_state?: string;
-          code_id?: string;
-          created_at?: string;
-          created_by?: string | null;
-          date?: string;
-          employee_id?: string;
-          id?: string;
-          leave_request_id?: string | null;
-          note?: string | null;
-          updated_at?: string;
-        };
+          approval_state?: string
+          code_id?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          employee_id?: string
+          id?: string
+          leave_request_id?: string | null
+          note?: string | null
+          updated_at?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "attendance_entries_code_id_fkey";
-            columns: ["code_id"];
-            isOneToOne: false;
-            referencedRelation: "attendance_codes";
-            referencedColumns: ["id"];
+            foreignKeyName: "attendance_entries_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "attendance_entries_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "attendance_entries_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "attendance_entries_leave_request_id_fkey";
-            columns: ["leave_request_id"];
-            isOneToOne: false;
-            referencedRelation: "leave_requests";
-            referencedColumns: ["id"];
+            foreignKeyName: "attendance_entries_leave_request_id_fkey"
+            columns: ["leave_request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       bulk_upload_batches: {
         Row: {
-          created_at: string;
-          filename: string;
-          id: string;
-          kind: string;
-          status: string;
-          uploaded_by: string;
-        };
+          created_at: string
+          filename: string
+          id: string
+          kind: string
+          status: string
+          uploaded_by: string
+        }
         Insert: {
-          created_at?: string;
-          filename: string;
-          id?: string;
-          kind?: string;
-          status?: string;
-          uploaded_by: string;
-        };
+          created_at?: string
+          filename: string
+          id?: string
+          kind?: string
+          status?: string
+          uploaded_by: string
+        }
         Update: {
-          created_at?: string;
-          filename?: string;
-          id?: string;
-          kind?: string;
-          status?: string;
-          uploaded_by?: string;
-        };
-        Relationships: [];
-      };
+          created_at?: string
+          filename?: string
+          id?: string
+          kind?: string
+          status?: string
+          uploaded_by?: string
+        }
+        Relationships: []
+      }
       bulk_upload_rows: {
         Row: {
-          batch_id: string;
-          committed_employee_id: string | null;
-          created_at: string;
-          id: string;
-          raw_data: Json;
-          row_number: number;
-          validation_errors: string | null;
-          validation_status: string;
-        };
+          batch_id: string
+          committed_employee_id: string | null
+          created_at: string
+          id: string
+          raw_data: Json
+          row_number: number
+          validation_errors: string | null
+          validation_status: string
+        }
         Insert: {
-          batch_id: string;
-          committed_employee_id?: string | null;
-          created_at?: string;
-          id?: string;
-          raw_data: Json;
-          row_number: number;
-          validation_errors?: string | null;
-          validation_status: string;
-        };
+          batch_id: string
+          committed_employee_id?: string | null
+          created_at?: string
+          id?: string
+          raw_data: Json
+          row_number: number
+          validation_errors?: string | null
+          validation_status: string
+        }
         Update: {
-          batch_id?: string;
-          committed_employee_id?: string | null;
-          created_at?: string;
-          id?: string;
-          raw_data?: Json;
-          row_number?: number;
-          validation_errors?: string | null;
-          validation_status?: string;
-        };
+          batch_id?: string
+          committed_employee_id?: string | null
+          created_at?: string
+          id?: string
+          raw_data?: Json
+          row_number?: number
+          validation_errors?: string | null
+          validation_status?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "bulk_upload_rows_batch_id_fkey";
-            columns: ["batch_id"];
-            isOneToOne: false;
-            referencedRelation: "bulk_upload_batches";
-            referencedColumns: ["id"];
+            foreignKeyName: "bulk_upload_rows_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_upload_batches"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "bulk_upload_rows_committed_employee_id_fkey";
-            columns: ["committed_employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "bulk_upload_rows_committed_employee_id_fkey"
+            columns: ["committed_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
-        ];
-      };
-      company_holidays: {
-        Row: {
-          created_at: string;
-          date: string;
-          id: string;
-          is_optional: boolean;
-          name: string;
-          year: number;
-        };
-        Insert: {
-          created_at?: string;
-          date: string;
-          id?: string;
-          is_optional?: boolean;
-          name: string;
-          year: number;
-        };
-        Update: {
-          created_at?: string;
-          date?: string;
-          id?: string;
-          is_optional?: boolean;
-          name?: string;
-          year?: number;
-        };
-        Relationships: [];
-      };
-      cron_job_runs: {
-        Row: {
-          completed_at: string | null;
-          created_at: string;
-          error_message: string | null;
-          id: string;
-          items_processed: number | null;
-          job_name: string;
-          started_at: string;
-          status: string;
-        };
-        Insert: {
-          completed_at?: string | null;
-          created_at?: string;
-          error_message?: string | null;
-          id?: string;
-          items_processed?: number | null;
-          job_name: string;
-          started_at?: string;
-          status?: string;
-        };
-        Update: {
-          completed_at?: string | null;
-          created_at?: string;
-          error_message?: string | null;
-          id?: string;
-          items_processed?: number | null;
-          job_name?: string;
-          started_at?: string;
-          status?: string;
-        };
-        Relationships: [];
-      };
+        ]
+      }
       cron_secrets: {
         Row: {
-          created_at: string;
-          name: string;
-          token: string;
-        };
+          created_at: string
+          name: string
+          token: string
+        }
         Insert: {
-          created_at?: string;
-          name: string;
-          token?: string;
-        };
+          created_at?: string
+          name: string
+          token?: string
+        }
         Update: {
-          created_at?: string;
-          name?: string;
-          token?: string;
-        };
-        Relationships: [];
-      };
+          created_at?: string
+          name?: string
+          token?: string
+        }
+        Relationships: []
+      }
       employees: {
         Row: {
-          active: boolean;
-          base_salary: number | null;
-          created_at: string;
-          email: string;
-          employee_code: string | null;
-          esi_number: string | null;
-          exit_date: string | null;
-          first_login_at: string | null;
-          hr_contact_id: string | null;
-          id: string;
-          is_esi_eligible: boolean;
-          is_pf_eligible: boolean;
-          join_date: string;
-          monthly_tds: number;
-          name: string;
-          pan: string | null;
-          pf_capped: boolean;
-          phone_number: string | null;
-          reporting_manager_id: string | null;
-          skip_level_manager_id: string | null;
-          status: string;
-          team_id: string | null;
-          uan: string | null;
-          user_id: string | null;
-        };
+          active: boolean
+          base_salary: number | null
+          created_at: string
+          email: string
+          employee_code: string | null
+          first_login_at: string | null
+          hr_contact_id: string | null
+          id: string
+          join_date: string
+          name: string
+          phone_number: string | null
+          reporting_manager_id: string | null
+          skip_level_manager_id: string | null
+          status: string
+          team_id: string | null
+          user_id: string | null
+        }
         Insert: {
-          active?: boolean;
-          base_salary?: number | null;
-          created_at?: string;
-          email: string;
-          employee_code?: string | null;
-          esi_number?: string | null;
-          exit_date?: string | null;
-          first_login_at?: string | null;
-          hr_contact_id?: string | null;
-          id?: string;
-          is_esi_eligible?: boolean;
-          is_pf_eligible?: boolean;
-          join_date?: string;
-          monthly_tds?: number;
-          name: string;
-          pan?: string | null;
-          pf_capped?: boolean;
-          phone_number?: string | null;
-          reporting_manager_id?: string | null;
-          skip_level_manager_id?: string | null;
-          status?: string;
-          team_id?: string | null;
-          uan?: string | null;
-          user_id?: string | null;
-        };
+          active?: boolean
+          base_salary?: number | null
+          created_at?: string
+          email: string
+          employee_code?: string | null
+          first_login_at?: string | null
+          hr_contact_id?: string | null
+          id?: string
+          join_date?: string
+          name: string
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          skip_level_manager_id?: string | null
+          status?: string
+          team_id?: string | null
+          user_id?: string | null
+        }
         Update: {
-          active?: boolean;
-          base_salary?: number | null;
-          created_at?: string;
-          email?: string;
-          employee_code?: string | null;
-          esi_number?: string | null;
-          exit_date?: string | null;
-          first_login_at?: string | null;
-          hr_contact_id?: string | null;
-          id?: string;
-          is_esi_eligible?: boolean;
-          is_pf_eligible?: boolean;
-          join_date?: string;
-          monthly_tds?: number;
-          name?: string;
-          pan?: string | null;
-          pf_capped?: boolean;
-          phone_number?: string | null;
-          reporting_manager_id?: string | null;
-          skip_level_manager_id?: string | null;
-          status?: string;
-          team_id?: string | null;
-          uan?: string | null;
-          user_id?: string | null;
-        };
+          active?: boolean
+          base_salary?: number | null
+          created_at?: string
+          email?: string
+          employee_code?: string | null
+          first_login_at?: string | null
+          hr_contact_id?: string | null
+          id?: string
+          join_date?: string
+          name?: string
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          skip_level_manager_id?: string | null
+          status?: string
+          team_id?: string | null
+          user_id?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "employees_hr_contact_id_fkey";
-            columns: ["hr_contact_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "employees_hr_contact_id_fkey"
+            columns: ["hr_contact_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "employees_reporting_manager_id_fkey";
-            columns: ["reporting_manager_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "employees_reporting_manager_id_fkey"
+            columns: ["reporting_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "employees_skip_level_manager_id_fkey";
-            columns: ["skip_level_manager_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "employees_skip_level_manager_id_fkey"
+            columns: ["skip_level_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "employees_team_id_fkey";
-            columns: ["team_id"];
-            isOneToOne: false;
-            referencedRelation: "teams";
-            referencedColumns: ["id"];
+            foreignKeyName: "employees_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       leave_request_events: {
         Row: {
-          action: string;
-          actor_employee_id: string | null;
-          actor_role: Database["public"]["Enums"]["app_role"] | null;
-          comment: string | null;
-          created_at: string;
-          id: string;
-          request_id: string;
-          stage_order: number | null;
-        };
+          action: string
+          actor_employee_id: string | null
+          actor_role: Database["public"]["Enums"]["app_role"] | null
+          comment: string | null
+          created_at: string
+          id: string
+          request_id: string
+          stage_order: number | null
+        }
         Insert: {
-          action: string;
-          actor_employee_id?: string | null;
-          actor_role?: Database["public"]["Enums"]["app_role"] | null;
-          comment?: string | null;
-          created_at?: string;
-          id?: string;
-          request_id: string;
-          stage_order?: number | null;
-        };
+          action: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          comment?: string | null
+          created_at?: string
+          id?: string
+          request_id: string
+          stage_order?: number | null
+        }
         Update: {
-          action?: string;
-          actor_employee_id?: string | null;
-          actor_role?: Database["public"]["Enums"]["app_role"] | null;
-          comment?: string | null;
-          created_at?: string;
-          id?: string;
-          request_id?: string;
-          stage_order?: number | null;
-        };
+          action?: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          comment?: string | null
+          created_at?: string
+          id?: string
+          request_id?: string
+          stage_order?: number | null
+        }
         Relationships: [
           {
-            foreignKeyName: "leave_request_events_actor_employee_id_fkey";
-            columns: ["actor_employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "leave_request_events_actor_employee_id_fkey"
+            columns: ["actor_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "leave_request_events_request_id_fkey";
-            columns: ["request_id"];
-            isOneToOne: false;
-            referencedRelation: "leave_requests";
-            referencedColumns: ["id"];
+            foreignKeyName: "leave_request_events_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       leave_requests: {
         Row: {
-          chain_id: string | null;
-          code_id: string;
-          created_at: string;
-          current_stage: number;
-          date: string;
-          employee_id: string;
-          id: string;
-          note: string | null;
-          stage_entered_at: string;
-          status: string;
-          updated_at: string;
-          visible_status: string;
-        };
+          chain_id: string | null
+          code_id: string
+          created_at: string
+          current_stage: number
+          date: string
+          employee_id: string
+          id: string
+          note: string | null
+          stage_entered_at: string
+          status: string
+          updated_at: string
+          visible_status: string
+        }
         Insert: {
-          chain_id?: string | null;
-          code_id: string;
-          created_at?: string;
-          current_stage?: number;
-          date: string;
-          employee_id: string;
-          id?: string;
-          note?: string | null;
-          stage_entered_at?: string;
-          status?: string;
-          updated_at?: string;
-          visible_status?: string;
-        };
+          chain_id?: string | null
+          code_id: string
+          created_at?: string
+          current_stage?: number
+          date: string
+          employee_id: string
+          id?: string
+          note?: string | null
+          stage_entered_at?: string
+          status?: string
+          updated_at?: string
+          visible_status?: string
+        }
         Update: {
-          chain_id?: string | null;
-          code_id?: string;
-          created_at?: string;
-          current_stage?: number;
-          date?: string;
-          employee_id?: string;
-          id?: string;
-          note?: string | null;
-          stage_entered_at?: string;
-          status?: string;
-          updated_at?: string;
-          visible_status?: string;
-        };
+          chain_id?: string | null
+          code_id?: string
+          created_at?: string
+          current_stage?: number
+          date?: string
+          employee_id?: string
+          id?: string
+          note?: string | null
+          stage_entered_at?: string
+          status?: string
+          updated_at?: string
+          visible_status?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "leave_requests_chain_id_fkey";
-            columns: ["chain_id"];
-            isOneToOne: false;
-            referencedRelation: "approval_chains";
-            referencedColumns: ["id"];
+            foreignKeyName: "leave_requests_chain_id_fkey"
+            columns: ["chain_id"]
+            isOneToOne: false
+            referencedRelation: "approval_chains"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "leave_requests_code_id_fkey";
-            columns: ["code_id"];
-            isOneToOne: false;
-            referencedRelation: "attendance_codes";
-            referencedColumns: ["id"];
+            foreignKeyName: "leave_requests_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "leave_requests_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "leave_requests_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       manager_teams: {
         Row: {
-          id: string;
-          manager_employee_id: string;
-          team_id: string;
-        };
+          id: string
+          manager_employee_id: string
+          team_id: string
+        }
         Insert: {
-          id?: string;
-          manager_employee_id: string;
-          team_id: string;
-        };
+          id?: string
+          manager_employee_id: string
+          team_id: string
+        }
         Update: {
-          id?: string;
-          manager_employee_id?: string;
-          team_id?: string;
-        };
+          id?: string
+          manager_employee_id?: string
+          team_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "manager_teams_manager_employee_id_fkey";
-            columns: ["manager_employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "manager_teams_manager_employee_id_fkey"
+            columns: ["manager_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "manager_teams_team_id_fkey";
-            columns: ["team_id"];
-            isOneToOne: false;
-            referencedRelation: "teams";
-            referencedColumns: ["id"];
+            foreignKeyName: "manager_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       notification_emails_sent: {
         Row: {
-          employee_id: string;
-          error: string | null;
-          id: string;
-          sent_at: string;
-          sent_by: string;
-          status: string;
-          subject: string;
-          template: string;
-        };
+          employee_id: string
+          error: string | null
+          id: string
+          sent_at: string
+          sent_by: string
+          status: string
+          subject: string
+          template: string
+        }
         Insert: {
-          employee_id: string;
-          error?: string | null;
-          id?: string;
-          sent_at?: string;
-          sent_by: string;
-          status?: string;
-          subject: string;
-          template: string;
-        };
+          employee_id: string
+          error?: string | null
+          id?: string
+          sent_at?: string
+          sent_by: string
+          status?: string
+          subject: string
+          template: string
+        }
         Update: {
-          employee_id?: string;
-          error?: string | null;
-          id?: string;
-          sent_at?: string;
-          sent_by?: string;
-          status?: string;
-          subject?: string;
-          template?: string;
-        };
+          employee_id?: string
+          error?: string | null
+          id?: string
+          sent_at?: string
+          sent_by?: string
+          status?: string
+          subject?: string
+          template?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "notification_emails_sent_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "notification_emails_sent_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       notifications: {
         Row: {
-          created_at: string;
-          id: string;
-          message: string;
-          read_at: string | null;
-          related_entity_id: string | null;
-          related_entity_type: string | null;
-          type: string;
-          user_id: string;
-        };
+          created_at: string
+          id: string
+          message: string
+          read_at: string | null
+          related_entity_id: string | null
+          related_entity_type: string | null
+          type: string
+          user_id: string
+        }
         Insert: {
-          created_at?: string;
-          id?: string;
-          message: string;
-          read_at?: string | null;
-          related_entity_id?: string | null;
-          related_entity_type?: string | null;
-          type: string;
-          user_id: string;
-        };
+          created_at?: string
+          id?: string
+          message: string
+          read_at?: string | null
+          related_entity_id?: string | null
+          related_entity_type?: string | null
+          type: string
+          user_id: string
+        }
         Update: {
-          created_at?: string;
-          id?: string;
-          message?: string;
-          read_at?: string | null;
-          related_entity_id?: string | null;
-          related_entity_type?: string | null;
-          type?: string;
-          user_id?: string;
-        };
-        Relationships: [];
-      };
-      leave_balances: {
-        Row: {
-          accrued_days: number;
-          carried_forward_days: number;
-          created_at: string;
-          employee_id: string;
-          id: string;
-          updated_at: string;
-          used_days: number;
-          year: number;
-        };
-        Insert: {
-          accrued_days?: number;
-          carried_forward_days?: number;
-          created_at?: string;
-          employee_id: string;
-          id?: string;
-          updated_at?: string;
-          used_days?: number;
-          year: number;
-        };
-        Update: {
-          accrued_days?: number;
-          carried_forward_days?: number;
-          created_at?: string;
-          employee_id?: string;
-          id?: string;
-          updated_at?: string;
-          used_days?: number;
-          year?: number;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "leave_balances_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
+          created_at?: string
+          id?: string
+          message?: string
+          read_at?: string | null
+          related_entity_id?: string | null
+          related_entity_type?: string | null
+          type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       payroll_run_overrides: {
         Row: {
-          created_at: string;
-          id: string;
-          leave_request_id: string;
-          note: string | null;
-          overridden_by: string | null;
-          payroll_run_id: string;
-        };
+          created_at: string
+          id: string
+          leave_request_id: string
+          note: string | null
+          overridden_by: string | null
+          payroll_run_id: string
+        }
         Insert: {
-          created_at?: string;
-          id?: string;
-          leave_request_id: string;
-          note?: string | null;
-          overridden_by?: string | null;
-          payroll_run_id: string;
-        };
+          created_at?: string
+          id?: string
+          leave_request_id: string
+          note?: string | null
+          overridden_by?: string | null
+          payroll_run_id: string
+        }
         Update: {
-          created_at?: string;
-          id?: string;
-          leave_request_id?: string;
-          note?: string | null;
-          overridden_by?: string | null;
-          payroll_run_id?: string;
-        };
+          created_at?: string
+          id?: string
+          leave_request_id?: string
+          note?: string | null
+          overridden_by?: string | null
+          payroll_run_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "payroll_run_overrides_leave_request_id_fkey";
-            columns: ["leave_request_id"];
-            isOneToOne: false;
-            referencedRelation: "leave_requests";
-            referencedColumns: ["id"];
+            foreignKeyName: "payroll_run_overrides_leave_request_id_fkey"
+            columns: ["leave_request_id"]
+            isOneToOne: false
+            referencedRelation: "leave_requests"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "payroll_run_overrides_overridden_by_fkey";
-            columns: ["overridden_by"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "payroll_run_overrides_overridden_by_fkey"
+            columns: ["overridden_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "payroll_run_overrides_payroll_run_id_fkey";
-            columns: ["payroll_run_id"];
-            isOneToOne: false;
-            referencedRelation: "payroll_runs";
-            referencedColumns: ["id"];
+            foreignKeyName: "payroll_run_overrides_payroll_run_id_fkey"
+            columns: ["payroll_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       payroll_runs: {
         Row: {
-          created_at: string;
-          created_by: string | null;
-          finalized_at: string | null;
-          id: string;
-          period_end: string;
-          period_start: string;
-          published_at: string | null;
-          rule_snapshot: Json;
-          status: string;
-          team_id: string | null;
-        };
+          created_at: string
+          created_by: string | null
+          finalized_at: string | null
+          id: string
+          period_end: string
+          period_start: string
+          published_at: string | null
+          rule_snapshot: Json
+          status: string
+          team_id: string | null
+        }
         Insert: {
-          created_at?: string;
-          created_by?: string | null;
-          finalized_at?: string | null;
-          id?: string;
-          period_end: string;
-          period_start: string;
-          published_at?: string | null;
-          rule_snapshot?: Json;
-          status?: string;
-          team_id?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          period_end: string
+          period_start: string
+          published_at?: string | null
+          rule_snapshot?: Json
+          status?: string
+          team_id?: string | null
+        }
         Update: {
-          created_at?: string;
-          created_by?: string | null;
-          finalized_at?: string | null;
-          id?: string;
-          period_end?: string;
-          period_start?: string;
-          published_at?: string | null;
-          rule_snapshot?: Json;
-          status?: string;
-          team_id?: string | null;
-        };
+          created_at?: string
+          created_by?: string | null
+          finalized_at?: string | null
+          id?: string
+          period_end?: string
+          period_start?: string
+          published_at?: string | null
+          rule_snapshot?: Json
+          status?: string
+          team_id?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: "payroll_runs_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "payroll_runs_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "payroll_runs_team_id_fkey";
-            columns: ["team_id"];
-            isOneToOne: false;
-            referencedRelation: "teams";
-            referencedColumns: ["id"];
+            foreignKeyName: "payroll_runs_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       payslips: {
         Row: {
-          base_salary: number;
-          casual_leave_days: number;
-          comp_off_days: number;
-          created_at: string;
-          deduction_esi: number;
-          deduction_other: number;
-          deduction_pf: number;
-          deduction_pt: number;
-          deduction_tds: number;
-          deductions: number;
-          employee_id: string;
-          employee_name: string;
-          esi_number: string | null;
-          gross_pay: number;
-          id: string;
-          late_arrivals: number;
-          loss_of_pay_days: number;
-          net_pay: number;
-          on_duty_wfh_days: number;
-          paid_holidays: number;
-          pan: string | null;
-          payable_days: number;
-          payroll_run_id: string;
-          pdf_url: string | null;
-          period_end: string;
-          period_start: string;
-          present_days: number;
-          total_deductions: number;
-          uan: string | null;
-          week_offs: number;
-        };
+          base_salary: number
+          casual_leave_days: number
+          comp_off_days: number
+          created_at: string
+          deductions: number
+          employee_id: string
+          employee_name: string
+          gross_pay: number
+          id: string
+          late_arrivals: number
+          loss_of_pay_days: number
+          net_pay: number
+          on_duty_wfh_days: number
+          paid_holidays: number
+          payable_days: number
+          payroll_run_id: string
+          pdf_url: string | null
+          period_end: string
+          period_start: string
+          present_days: number
+          week_offs: number
+        }
         Insert: {
-          base_salary?: number;
-          casual_leave_days?: number;
-          comp_off_days?: number;
-          created_at?: string;
-          deduction_esi?: number;
-          deduction_other?: number;
-          deduction_pf?: number;
-          deduction_pt?: number;
-          deduction_tds?: number;
-          deductions?: number;
-          employee_id: string;
-          employee_name?: string;
-          esi_number?: string | null;
-          gross_pay?: number;
-          id?: string;
-          late_arrivals?: number;
-          loss_of_pay_days?: number;
-          net_pay?: number;
-          on_duty_wfh_days?: number;
-          paid_holidays?: number;
-          pan?: string | null;
-          payable_days?: number;
-          payroll_run_id: string;
-          pdf_url?: string | null;
-          period_end: string;
-          period_start: string;
-          present_days?: number;
-          total_deductions?: number;
-          uan?: string | null;
-          week_offs?: number;
-        };
+          base_salary?: number
+          casual_leave_days?: number
+          comp_off_days?: number
+          created_at?: string
+          deductions?: number
+          employee_id: string
+          employee_name?: string
+          gross_pay?: number
+          id?: string
+          late_arrivals?: number
+          loss_of_pay_days?: number
+          net_pay?: number
+          on_duty_wfh_days?: number
+          paid_holidays?: number
+          payable_days?: number
+          payroll_run_id: string
+          pdf_url?: string | null
+          period_end: string
+          period_start: string
+          present_days?: number
+          week_offs?: number
+        }
         Update: {
-          base_salary?: number;
-          casual_leave_days?: number;
-          comp_off_days?: number;
-          created_at?: string;
-          deduction_esi?: number;
-          deduction_other?: number;
-          deduction_pf?: number;
-          deduction_pt?: number;
-          deduction_tds?: number;
-          deductions?: number;
-          employee_id?: string;
-          employee_name?: string;
-          esi_number?: string | null;
-          gross_pay?: number;
-          id?: string;
-          late_arrivals?: number;
-          loss_of_pay_days?: number;
-          net_pay?: number;
-          on_duty_wfh_days?: number;
-          paid_holidays?: number;
-          pan?: string | null;
-          payable_days?: number;
-          payroll_run_id?: string;
-          pdf_url?: string | null;
-          period_end?: string;
-          period_start?: string;
-          present_days?: number;
-          total_deductions?: number;
-          uan?: string | null;
-          week_offs?: number;
-        };
+          base_salary?: number
+          casual_leave_days?: number
+          comp_off_days?: number
+          created_at?: string
+          deductions?: number
+          employee_id?: string
+          employee_name?: string
+          gross_pay?: number
+          id?: string
+          late_arrivals?: number
+          loss_of_pay_days?: number
+          net_pay?: number
+          on_duty_wfh_days?: number
+          paid_holidays?: number
+          payable_days?: number
+          payroll_run_id?: string
+          pdf_url?: string | null
+          period_end?: string
+          period_start?: string
+          present_days?: number
+          week_offs?: number
+        }
         Relationships: [
           {
-            foreignKeyName: "payslips_employee_id_fkey";
-            columns: ["employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "payslips_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "payslips_payroll_run_id_fkey";
-            columns: ["payroll_run_id"];
-            isOneToOne: false;
-            referencedRelation: "payroll_runs";
-            referencedColumns: ["id"];
+            foreignKeyName: "payslips_payroll_run_id_fkey"
+            columns: ["payroll_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       salary_rules: {
         Row: {
-          basic_percentage: number;
-          cl_monthly_allowance: number;
-          created_at: string;
-          id: string;
-          late_arrivals_per_lop: number;
-          max_cl_carry_forward: number;
-          pt_amount: number;
-          pt_threshold_gross: number;
-          standard_days_per_period: number;
-          team_id: string | null;
-          updated_at: string;
-        };
+          cl_monthly_allowance: number
+          created_at: string
+          id: string
+          late_arrivals_per_lop: number
+          standard_days_per_period: number
+          team_id: string | null
+          updated_at: string
+        }
         Insert: {
-          basic_percentage?: number;
-          cl_monthly_allowance?: number;
-          created_at?: string;
-          id?: string;
-          late_arrivals_per_lop?: number;
-          max_cl_carry_forward?: number;
-          pt_amount?: number;
-          pt_threshold_gross?: number;
-          standard_days_per_period?: number;
-          team_id?: string | null;
-          updated_at?: string;
-        };
+          cl_monthly_allowance?: number
+          created_at?: string
+          id?: string
+          late_arrivals_per_lop?: number
+          standard_days_per_period?: number
+          team_id?: string | null
+          updated_at?: string
+        }
         Update: {
-          basic_percentage?: number;
-          cl_monthly_allowance?: number;
-          created_at?: string;
-          id?: string;
-          late_arrivals_per_lop?: number;
-          max_cl_carry_forward?: number;
-          pt_amount?: number;
-          pt_threshold_gross?: number;
-          standard_days_per_period?: number;
-          team_id?: string | null;
-          updated_at?: string;
-        };
+          cl_monthly_allowance?: number
+          created_at?: string
+          id?: string
+          late_arrivals_per_lop?: number
+          standard_days_per_period?: number
+          team_id?: string | null
+          updated_at?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "salary_rules_team_id_fkey";
-            columns: ["team_id"];
-            isOneToOne: false;
-            referencedRelation: "teams";
-            referencedColumns: ["id"];
+            foreignKeyName: "salary_rules_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       teams: {
         Row: {
-          created_at: string;
-          id: string;
-          lead_employee_id: string | null;
-          name: string;
-        };
+          created_at: string
+          id: string
+          lead_employee_id: string | null
+          name: string
+        }
         Insert: {
-          created_at?: string;
-          id?: string;
-          lead_employee_id?: string | null;
-          name: string;
-        };
+          created_at?: string
+          id?: string
+          lead_employee_id?: string | null
+          name: string
+        }
         Update: {
-          created_at?: string;
-          id?: string;
-          lead_employee_id?: string | null;
-          name?: string;
-        };
+          created_at?: string
+          id?: string
+          lead_employee_id?: string | null
+          name?: string
+        }
         Relationships: [
           {
-            foreignKeyName: "teams_lead_employee_fk";
-            columns: ["lead_employee_id"];
-            isOneToOne: false;
-            referencedRelation: "employees";
-            referencedColumns: ["id"];
+            foreignKeyName: "teams_lead_employee_fk"
+            columns: ["lead_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
           },
-        ];
-      };
+        ]
+      }
       user_roles: {
         Row: {
-          id: string;
-          role: Database["public"]["Enums"]["app_role"];
-          user_id: string;
-        };
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
         Insert: {
-          id?: string;
-          role: Database["public"]["Enums"]["app_role"];
-          user_id: string;
-        };
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
         Update: {
-          id?: string;
-          role?: Database["public"]["Enums"]["app_role"];
-          user_id?: string;
-        };
-        Relationships: [];
-      };
-    };
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+    }
     Views: {
-      [_ in never]: never;
-    };
+      [_ in never]: never
+    }
     Functions: {
-      can_edit_attendance: { Args: { _employee_id: string }; Returns: boolean };
-      can_manage_employee: { Args: { _employee_id: string }; Returns: boolean };
-      can_manage_team: { Args: { _team_id: string }; Returns: boolean };
-      can_override: { Args: { _employee_id: string }; Returns: boolean };
+      can_edit_attendance: { Args: { _employee_id: string }; Returns: boolean }
+      can_manage_employee: { Args: { _employee_id: string }; Returns: boolean }
+      can_manage_team: { Args: { _team_id: string }; Returns: boolean }
+      can_override: { Args: { _employee_id: string }; Returns: boolean }
       can_view_employee: {
-        Args: { _target_employee_id: string };
-        Returns: boolean;
-      };
-      can_view_request: { Args: { _request_id: string }; Returns: boolean };
-      current_employee_id: { Args: never; Returns: string };
+        Args: { _target_employee_id: string }
+        Returns: boolean
+      }
+      can_view_request: { Args: { _request_id: string }; Returns: boolean }
+      current_employee_id: { Args: never; Returns: string }
       has_role: {
         Args: {
-          _role: Database["public"]["Enums"]["app_role"];
-          _user_id: string;
-        };
-        Returns: boolean;
-      };
-      is_admin: { Args: never; Returns: boolean };
-      mark_first_login: { Args: never; Returns: undefined };
-      run_is_published: { Args: { _run_id: string }; Returns: boolean };
-      signup_open: { Args: never; Returns: boolean };
-    };
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      is_admin: { Args: never; Returns: boolean }
+      mark_first_login: { Args: never; Returns: undefined }
+      run_is_published: { Args: { _run_id: string }; Returns: boolean }
+      signup_open: { Args: never; Returns: boolean }
+    }
     Enums: {
-      app_role: "employee" | "team_lead" | "manager" | "hr_admin";
-    };
+      app_role: "employee" | "team_lead" | "manager" | "hr_admin"
+    }
     CompositeTypes: {
-      [_ in never]: never;
-    };
-  };
-};
+      [_ in never]: never
+    }
+  }
+}
 
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R;
+      Row: infer R
     }
     ? R
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
-    ? (DefaultSchema["Tables"] & DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-        Row: infer R;
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
       }
       ? R
       : never
-    : never;
+    : never
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Insert: infer I;
+      Insert: infer I
     }
     ? I
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Insert: infer I;
+        Insert: infer I
       }
       ? I
       : never
-    : never;
+    : never
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Update: infer U;
+      Update: infer U
     }
     ? U
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Update: infer U;
+        Update: infer U
       }
       ? U
       : never
-    : never;
+    : never
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
   EnumName extends (DefaultSchemaEnumNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-    : never;
+    : never
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-    keyof DefaultSchema["CompositeTypes"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
   CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals;
+    schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals;
+  schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-    : never;
+    : never
 
 export const Constants = {
   public: {
@@ -1169,4 +1017,4 @@ export const Constants = {
       app_role: ["employee", "team_lead", "manager", "hr_admin"],
     },
   },
-} as const;
+} as const
