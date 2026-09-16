@@ -59,6 +59,7 @@ export const PAYABLE_CATEGORIES: Category[] = [
   "week_off",
   "on_duty",
   "comp_leave",
+  "casual_leave",
 ];
 
 export function categoryOf(shortCode: string): Category {
@@ -94,8 +95,8 @@ const EMPTY: Summary = {
 };
 
 /**
- * Total Payable Days = Present + Paid Holiday + Week Off + On Duty/WFH + Comp-off.
- * Late arrivals and casual leave are tracked but not payable.
+ * Total Payable Days = Present + Paid Holiday + Week Off + On Duty/WFH + Comp-off + Casual Leave.
+ * Late arrivals and excess unaccrued leave are docked via Loss of Pay.
  */
 export function summarize(shortCodes: string[]): Summary {
   const result: Summary = { ...EMPTY };

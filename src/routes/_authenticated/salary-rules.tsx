@@ -156,9 +156,8 @@ function SalaryRulesPage() {
   return (
     <AppShell title="Salary Rules">
       <p className="mb-5 text-sm text-muted-foreground">
-        Payable Days = Present + Paid Holiday + Week Off + OD/WFH + Comp-off − Loss of Pay. Loss of
-        Pay = unmarked days + casual leave beyond the allowance + late arrivals ÷ the ratio below.
-        Changes never affect a payroll run that already exists.
+        Payable Days = Period Days − Loss of Pay. Loss of Pay = unmarked days + casual leave beyond
+        allowance + late arrivals ÷ ratio below. Changes never affect a payroll run that already exists.
       </p>
 
       <section className="rounded-md border bg-card p-4 text-card-foreground">

@@ -168,3 +168,34 @@ export function canEditReport(roles: Role[]): boolean {
   return roles.includes("team_lead") || roles.includes("manager") || roles.includes("hr_admin");
 }
 
+/** Determine whether an authenticated caller can edit attendance cells for a specific employee. */
+export function canEditEmployeeAttendance({
+  roles,
+  myEmployeeId,
+  targetEmployee,
+  teams,
+  managedTeamIds,
+}: {
+  roles: Role[];
+  myEmployeeId: string | null;
+  targetEmployee: { id: string; team_id: string | null; skip_level_manager_id?: string | null };
+  teams: { id: string; lead_employee_id: string | null }[];
+  managedTeamIds?: string[] | Set<string>;
+}): boolean {
+  if (roles.includes("hr_admin")) return true;
+  if (!myEmployeeId) return false;
+  if (targetEmployee.skip_level_manager_id === myEmployeeId) return true;
+
+  if (roles.includes("team_lead") && targetEmployee.team_id) {
+    const team = teams.find((t) => t.id === targetEmployee.team_id);
+    if (team && team.lead_employee_id === myEmployeeId) return true;
+  }
+
+  if (roles.includes("manager") && targetEmployee.team_id && managedTeamIds) {
+    const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+    if (set.has(targetEmployee.team_id)) return true;
+  }
+
+  return false;
+}
+

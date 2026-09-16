@@ -7,8 +7,9 @@
  *                    + Casual Leave beyond the accrued allowance
  *                    + floor(Late Arrivals / late_arrivals_per_lop)
  *
- *   Payable Days     = Present + Paid Holiday + Week Off + OD/WFH + Comp-off
- *                    - Loss of Pay days
+ *   Payable Days     = scopedDays - Loss of Pay days
+ *                    = (Present + Paid Holiday + Week Off + OD/WFH + Comp-off + Allowed CL)
+ *                      - Late LOP
  *
  *   Gross            = base_salary / standard_days_per_period * Payable Days
  *   Basic Wage       = Gross * (basic_percentage / 100)
@@ -152,7 +153,7 @@ export function computePayslip(input: {
   const lateLop = Math.floor(summary.late / Math.max(1, rule.late_arrivals_per_lop));
 
   const lossOfPay = round2(absentDays + casualExcess + lateLop);
-  const payable = Math.max(0, round2(summary.payable - lossOfPay));
+  const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
 
   const baseSalary = round2(input.baseSalary || 0);
   const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);

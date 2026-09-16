@@ -20,10 +20,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
-import { canEditReport } from "@/lib/nav";
-import { isSkipLevelOverrider } from "@/lib/approval";
+import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/report")({
@@ -65,7 +64,8 @@ function ReportPage() {
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: entries = [] } = useQuery(monthEntriesQuery(month));
   const { data: me } = useQuery(meQuery);
-  const editable = canEditReport(me?.roles ?? []);
+  const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
+  const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -291,8 +291,13 @@ function ReportPage() {
                   const state = cellValue?.state ?? null;
                   const future = date > today;
                   const canEditCell =
-                    (editable || isSkipLevelOverrider(employee, me?.employee?.id ?? null)) &&
-                    !future;
+                    canEditEmployeeAttendance({
+                      roles: me?.roles ?? [],
+                      myEmployeeId: me?.employee?.id ?? null,
+                      targetEmployee: employee,
+                      teams,
+                      managedTeamIds,
+                    }) && !future;
                   return (
                     <td key={date} className="border-r border-border p-0">
                       <button

@@ -19,7 +19,7 @@ Any period or unapproved absence that directly reduces an employee's payable day
 _Avoid_: Unpaid leave, penalty days
 
 **Payable Days**:
-The count of approved days in a payroll period for which an employee is entitled to receive wages.
+The count of approved days in a payroll period for which an employee is entitled to receive wages, evaluated as scoped calendar days minus Loss of Pay (unmarked days, casual leave exceeding available balance, and late arrival penalties).
 _Avoid_: Paid days, billable days
 
 **Company Holiday**:
