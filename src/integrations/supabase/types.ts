@@ -711,29 +711,42 @@ export type Database = {
       payroll_run_overrides: {
         Row: {
           created_at: string
+          employee_id: string | null
           id: string
-          leave_request_id: string
+          kind: string
+          leave_request_id: string | null
           note: string | null
           overridden_by: string | null
           payroll_run_id: string
         }
         Insert: {
           created_at?: string
+          employee_id?: string | null
           id?: string
-          leave_request_id: string
+          kind?: string
+          leave_request_id?: string | null
           note?: string | null
           overridden_by?: string | null
           payroll_run_id: string
         }
         Update: {
           created_at?: string
+          employee_id?: string | null
           id?: string
-          leave_request_id?: string
+          kind?: string
+          leave_request_id?: string | null
           note?: string | null
           overridden_by?: string | null
           payroll_run_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "payroll_run_overrides_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "payroll_run_overrides_leave_request_id_fkey"
             columns: ["leave_request_id"]
