@@ -32,16 +32,12 @@ export function renderEmail(
   vars: EmailVars,
 ): { subject: string; body: string } {
   if (template === "welcome") {
+    // The invitation itself is sent by the platform's own sign-in mail, which
+    // carries the secure set-password link. This text is only what we record
+    // in the send log so HR can see what went out and to whom.
     return {
-      subject: "Set up your Attendance account",
-      body: [
-        `Hi ${vars.name},`,
-        "",
-        "An account has been created for you in Attendance.",
-        "Use the invitation link in this email to choose your password and sign in.",
-        "",
-        vars.appUrl,
-      ].join("\n"),
+      subject: "Account setup invitation sent",
+      body: `Invitation to set up an Attendance account sent to ${vars.name} (${vars.appUrl}).`,
     };
   }
 

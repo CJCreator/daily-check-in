@@ -73,7 +73,11 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
   return { ok: true };
 }
 
-const APPROVING_ACTIONS = new Set(["approved", "auto_approved", "skipped"]);
+/**
+ * A skipped stage is *not* an approval — nobody decided anything. Only a real
+ * decision (manual or by timeout) can colour the day in.
+ */
+const APPROVING_ACTIONS = new Set(["approved", "auto_approved"]);
 
 /** Out-of-band actions a skip-level manager can take, outside the configured route. */
 export const SKIP_OVERRIDE_APPROVE = "skip_level_override";
@@ -101,6 +105,8 @@ export function resolveVisibleStatus(
 ): VisibleStatus {
   if (status === "rejected") return "rejected";
   if (status === "withdrawn") return "withdrawn";
+  // The route only reaches "approved" once every stage has been decided.
+  if (status === "approved") return "approved";
   const finalized = events.some(
     (e) =>
       // A skip-level override always signs a request off, whatever stage it sat on.
@@ -126,6 +132,7 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   withdrawn: "Withdrawn",
   [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
+  escalated_to_admin: "Escalated to HR / Admin (no active approver on the route)",
 };
 
 /** Neutral treatment used for every non-approved state — never the code colour. */
