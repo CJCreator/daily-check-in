@@ -52,16 +52,41 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           return Response.json({ ok: true, advanced, startedAt, finishedAt });
         } catch (err: any) {
           const finishedAt = new Date().toISOString();
+          const errorMsg = String(err?.message ?? err);
           await supabaseAdmin.from("cron_job_runs").insert({
             job_name: "approval_timeouts",
             status: "failure",
-            error_message: String(err?.message ?? err),
+            error_message: errorMsg,
             items_processed: 0,
             started_at: startedAt,
             completed_at: finishedAt,
           });
 
-          return Response.json({ ok: false, error: String(err?.message ?? err) }, { status: 500 });
+          // In-app failure alerting for all HR Admins
+          try {
+            const { notify } = await import("@/lib/notify.server");
+            const { data: hrAdmins } = await supabaseAdmin
+              .from("user_roles")
+              .select("user_id")
+              .eq("role", "hr_admin");
+            const hrUserIds = (hrAdmins ?? []).map((r: any) => r.user_id as string).filter(Boolean);
+            if (hrUserIds.length > 0) {
+              await notify(
+                supabaseAdmin,
+                hrUserIds.map((uid) => ({
+                  userId: uid,
+                  type: "approval_escalated",
+                  entityType: "system",
+                  entityId: "cron_approval_timeouts",
+                  message: `Scheduled approval timeout sweep failed: ${errorMsg}`,
+                })),
+              );
+            }
+          } catch (notifyErr) {
+            console.error("Failed to notify HR of cron failure:", notifyErr);
+          }
+
+          return Response.json({ ok: false, error: errorMsg }, { status: 500 });
         }
       },
     },

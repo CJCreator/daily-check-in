@@ -12,10 +12,10 @@ How should the database migration be structured to revoke `manager` write access
 
 ### Specification & Resolution
 
-A new migration `0014_restrict_attendance_codes_to_hr.sql` will drop the legacy `0000` policy `"codes managed by admins"` which calls `public.is_admin()` and replace it with an `hr_admin`-only policy:
+A new migration `0016_security_cleanup_and_scoping.sql` drops the legacy `0000` policy `"codes managed by admins"` which calls `public.is_admin()` and replaces it with an `hr_admin`-only policy:
 
 ```sql
--- Migration 0014: Confine attendance_codes write privileges exclusively to hr_admin
+-- Migration 0016: Confine attendance_codes write privileges exclusively to hr_admin
 DROP POLICY IF EXISTS "codes managed by admins" ON public.attendance_codes;
 
 CREATE POLICY "codes managed by hr admin" ON public.attendance_codes

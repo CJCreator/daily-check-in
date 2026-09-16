@@ -113,6 +113,13 @@
       "when": 1789548272322,
       "tag": "0015_payroll_run_overrides_missing_salary",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1789552000000,
+      "tag": "0016_security_cleanup_and_scoping",
+      "breakpoints": true
     }
   ]
 }

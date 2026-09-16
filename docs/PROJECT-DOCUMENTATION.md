@@ -55,12 +55,12 @@ is ergonomics. The authoritative layer is RLS.
 | Employee | view own payslip | scoped: only when run is `published` | `payslips` policy + `run_is_published` |
 | Employee | see other employees | no | `can_view_employee` |
 | Team Lead | `/approvals`, act on `team_lead` stages for own team | scoped | `canActOnStage` (server) + `is_team_lead_of` |
-| Team Lead | `/report` | view only in UI | `canEditReport` (nav.ts:164) — **DB still permits writes** via `is_team_lead_of` in `can_edit_attendance` **[DIVERGENCE]** |
+| Team Lead | `/report` | edit for own team | `canEditReport` (nav.ts) + `can_edit_attendance` (scoped to team) + server verification |
 | Team Lead | salary / payroll / codes / chains | no | `canReachPath` + `has_role('hr_admin')` policies; bulk-salary upload revoked (ticket 13) |
 | Manager | `/employees`, `/onboard`, bulk upload | scoped to managed teams | `can_manage_team`, `can_manage_employee` |
 | Manager | edit attendance in managed teams | scoped | `can_edit_attendance` → `can_manage_team` |
 | Manager | act on `team_lead` and `manager` stages | scoped | `canActOnStage` |
-| Manager | `attendance_codes` write | **yes at DB level** (unintended) | policy `codes managed by admins` uses `is_admin()` = hr_admin OR manager **[DIVERGENCE with ticket 12, whose migration is not live]** |
+| Manager | `attendance_codes` write | no | restricted to `has_role('hr_admin')` in migration 0016 |
 | Manager | payroll, salary rules, chains | no | `has_role('hr_admin')` |
 | Skip-Level Mgr | `/approvals` even without a role | yes | `skipLevelOverride` flag (route.tsx:22) |
 | Skip-Level Mgr | override approve/reject, edit attendance for skip-level reports | scoped to `skip_level_manager_id` matches | `can_override` (additive `OR` in RLS) + server check |
@@ -74,19 +74,18 @@ is ergonomics. The authoritative layer is RLS.
 | attendance_entries | `can_view_employee` | `can_edit_attendance(employee_id, date)` | includes payroll-period lock |
 | leave_requests | `can_view_employee` | INSERT owner only; UPDATE/DELETE denied to clients | server functions do all transitions |
 | leave_request_events | `can_view_request` | denied | append-only via server |
-| attendance_codes | all authenticated | `is_admin()` (hr_admin **or manager**) | see divergence above |
+| attendance_codes | all authenticated | `has_role('hr_admin')` | policy `codes managed by hr admin` (migration 0016) |
 | approval_chains / _stages | all authenticated | `has_role('hr_admin')` | open read is intentional (route display) |
 | teams | all authenticated | hr_admin; UPDATE also `can_manage_team` | |
 | manager_teams | all authenticated | hr_admin | |
-| user_roles | `user_id = auth.uid() OR is_admin()` | hr_admin | managers can read all role rows **[DIVERGENCE]** |
+| user_roles | `user_id = auth.uid() OR has_role('hr_admin')` | hr_admin | policy `roles readable by self or hr_admin` (migration 0016) |
 | payroll_runs, payslips, salary_rules, payroll_run_overrides | hr_admin (payslips also owner-when-published) | hr_admin | plus immutability triggers |
 | company_holidays | all authenticated | hr_admin | |
 | leave_balances | hr_admin or owner | hr_admin | |
 | notifications | own rows | own rows (read flag) | |
 | cron_job_runs, notification_emails_sent, bulk_upload_* | hr_admin / uploader | denied to clients | written by server functions only |
 
-Duplicate legacy SELECT policies with identical effect exist on `company_holidays`,
-`cron_job_runs` and `leave_balances` — redundant, not harmful.
+Duplicate legacy SELECT policies on `company_holidays`, `cron_job_runs`, and `leave_balances` were removed in migration 0016.
 
 ---
 
@@ -361,21 +360,21 @@ Full domain glossary lives in `CONTEXT.md`. The terms most often confused:
 | Mid-period joiner / leaver pro-ration | Resolved and implemented | ADR 0002 |
 | Historical data migration / cutover | Resolved as "clean month cutover"; no import tooling built | ADR 0003 |
 | Central holiday calendar | Resolved and implemented (auto-credit of mandatory holidays) | ADR 0004 |
-| Admin recovery / zero-admin guardrail | Decision accepted; break-glass runbook exists, no in-app guardrail preventing removal of the last admin | ADR 0005, runbook |
-| Job monitoring / dead-man's snitch | Decided, **not built** — runs are logged but nothing alerts, and no screen shows the log | ADR 0006 |
+| Admin recovery / zero-admin guardrail | Resolved and implemented — DB trigger `trg_guard_last_hr_admin` (migration 0016) + UI disable/alert in employees.tsx | ADR 0005, runbook, migration 0016 |
+| Job monitoring / dead-man's snitch | Resolved and implemented — `/system-health` screen displays cron log and manual run trigger; in-app alerts on failure | ADR 0006, `/system-health` |
 | Announcements without email | Resolved for prototype: in-app + Cliq only | ADR 0007 |
 | Notification channels / Zoho Cliq | Implemented for two notification types | ADR 0008 |
 | Operational timezone (Asia/Kolkata) + future marking | Resolved and implemented | ADR 0009 |
-| Leave accrual and year-end rollover | Implemented in code; **rollover has no scheduled trigger** | ADR 0010 |
-| Backups and payroll register export | Decided, **not built** | ADR 0011 |
-| Account security hygiene / session policy | Constants exist (`security.ts`); idle-timeout enforcement not wired | ADR 0012 |
+| Leave accrual and year-end rollover | Implemented in code + manual management UI in `/system-health`; **rollover has no scheduled trigger** | ADR 0010, `/system-health` |
+| Backups and payroll register export | Resolved in UI (`.xlsx` register & attendance exports); automated DB backup cadence flagged for decision | ADR 0011 |
+| Account security hygiene / session policy | Resolved and wired in `AppShell.tsx` (30m privileged idle timeout listener) | ADR 0012, `AppShell.tsx` |
 | Post-publish immutability | Resolved and implemented via DB triggers | ADR 0013 |
 | Past-attendance lockout + auto-LOP | Resolved and implemented | ADR 0014 |
-| `attendance_codes` writable by managers | **Open** — ticket 12 specifies the fix, migration is not live | ticket 12 |
-| `user_roles` readable by managers via `is_admin()` | Open | tickets 01, 02 |
+| `attendance_codes` writable by managers | **Resolved** — restricted to `has_role('hr_admin')` via migration 0016 | ticket 12, migration 0016 |
+| `user_roles` readable by managers via `is_admin()` | **Resolved** — restricted to `auth.uid() OR has_role('hr_admin')` via migration 0016 | tickets 01, 02, migration 0016 |
 | Production role spot-check; no elevated test accounts | Open | tickets 10, 11 |
-| Legacy published run with blank statutory fields and a zero-salary payslip | Open — historical data, guarded going forward by the `missing_salary` blocker | flow review |
-| Team-lead report editing: UI read-only, DB writable | Open | this document |
+| Legacy published run with blank statutory fields and a zero-salary payslip | Open decision — DB triggers guard immutability; adjustment/arrears in next open run recommended | flow review, ADR 0013 |
+| Team-lead report editing: UI read-only, DB writable | **Resolved** — UI permission aligned in `canEditReport`, server scoping verified for team leads | this document, `nav.ts` |
 
 ---
 

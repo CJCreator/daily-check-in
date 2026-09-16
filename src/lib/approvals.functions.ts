@@ -626,6 +626,53 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     const db = await admin();
     const { syncRequest } = await flow();
 
+    // Enforce role-based scoping boundaries for non-HR callers
+    if (!roles.includes("hr_admin")) {
+      const { data: targetEmp } = await db
+        .from("employees")
+        .select("team_id, skip_level_manager_id")
+        .eq("id", data.employeeId)
+        .maybeSingle();
+
+      let allowed = false;
+      if (roles.includes("manager") && targetEmp?.team_id) {
+        const { data: link } = await db
+          .from("manager_teams")
+          .select("id")
+          .eq("team_id", targetEmp.team_id)
+          .eq("manager_employee_id", employee?.id)
+          .maybeSingle();
+        if (link) allowed = true;
+      }
+      if (!allowed && roles.includes("team_lead") && targetEmp?.team_id) {
+        const { data: team } = await db
+          .from("teams")
+          .select("id")
+          .eq("id", targetEmp.team_id)
+          .eq("lead_employee_id", employee?.id)
+          .maybeSingle();
+        if (team) allowed = true;
+      }
+      if (!allowed && employee?.id && targetEmp?.skip_level_manager_id === employee.id) {
+        allowed = true;
+      }
+      if (!allowed) {
+        throw new Error("You do not have permission to edit attendance for this employee.");
+      }
+    }
+
+    // Disallow edits if locked by a finalized or published payroll run
+    const { data: lockedRun } = await db
+      .from("payroll_runs")
+      .select("id")
+      .lte("period_start", data.date)
+      .gte("period_end", data.date)
+      .in("status", ["finalized", "published"])
+      .maybeSingle();
+    if (lockedRun) {
+      throw new Error("Cannot edit attendance for a finalized or published payroll period.");
+    }
+
     // If there is an existing leave request attached, close and supersede it
     if (data.leaveRequestId) {
       const actorRole: Role = roles.includes("hr_admin")

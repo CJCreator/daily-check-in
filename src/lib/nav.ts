@@ -20,7 +20,8 @@ export type NavPath =
   | "/chains"
   | "/salary-rules"
   | "/payroll-runs"
-  | "/holidays";
+  | "/holidays"
+  | "/system-health";
 
 export type NavSubItem = { to: NavPath; label: string };
 export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
@@ -60,6 +61,7 @@ const HR_SETTINGS: NavItem = {
     { to: "/holidays", label: "Holidays" },
     { to: "/codes", label: "Attendance Codes" },
     { to: "/salary-rules", label: "Salary Rules" },
+    { to: "/system-health", label: "System Health & Balances" },
   ],
 };
 
@@ -152,7 +154,8 @@ export function canReachPath(
     cleanPath === "/chains" ||
     cleanPath === "/codes" ||
     cleanPath === "/salary-rules" ||
-    cleanPath === "/employees/bulk-salaries"
+    cleanPath === "/employees/bulk-salaries" ||
+    cleanPath === "/system-health"
   ) {
     return has("hr_admin");
   }
@@ -160,7 +163,8 @@ export function canReachPath(
   return true;
 }
 
-/** Team leads see the report but never edit it; managers and HR edit in scope. */
+/** Team leads, managers, and HR edit attendance reports in their respective scopes. */
 export function canEditReport(roles: Role[]): boolean {
-  return roles.includes("manager") || roles.includes("hr_admin");
+  return roles.includes("team_lead") || roles.includes("manager") || roles.includes("hr_admin");
 }
+

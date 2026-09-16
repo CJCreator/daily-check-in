@@ -177,8 +177,9 @@ export function requestsAwaiting<T extends AwaitableRequest>(
     if (request.status !== "pending") continue;
     if (myEmployeeId && request.employee_id === myEmployeeId) continue;
     const chain = request.chain_id ? chainById.get(request.chain_id) : undefined;
-    const stage = chain?.stages.find((s) => s.stage_order === request.current_stage);
-    if (!stage || !roles.includes(stage.approver_role)) continue;
+    if (!stage) continue;
+    const isHr = roles.includes("hr_admin");
+    if (!isHr && !roles.includes(stage.approver_role)) continue;
     result.push({ request, stage });
   }
   return result;

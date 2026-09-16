@@ -386,10 +386,45 @@ export const latestCronRunQuery = queryOptions({
       .from("cron_job_runs")
       .select("*")
       .eq("job_name", "approval_timeouts")
-      .order("finished_at", { ascending: false })
+      .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (error) return null;
     return data as CronRun | null;
+  },
+});
+
+export const cronRunsQuery = queryOptions({
+  queryKey: ["cron-runs"],
+  queryFn: async (): Promise<CronRun[]> => {
+    const { data, error } = await supabase
+      .from("cron_job_runs")
+      .select("*")
+      .order("started_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return (data ?? []) as CronRun[];
+  },
+});
+
+export type LeaveBalance = {
+  id: string;
+  employee_id: string;
+  year: number;
+  carried_forward_days: number;
+  accrued_days: number;
+  used_days: number;
+  updated_at?: string | null;
+};
+
+export const leaveBalancesQuery = queryOptions({
+  queryKey: ["leave-balances"],
+  queryFn: async (): Promise<LeaveBalance[]> => {
+    const { data, error } = await supabase
+      .from("leave_balances")
+      .select("*")
+      .order("year", { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as LeaveBalance[];
   },
 });

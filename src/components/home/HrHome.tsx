@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
-import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, CheckCircle2, Play } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,7 @@ import { ChainIssues } from "@/components/home/ChainIssues";
 import { Empty, Panel, Stat, StatRow } from "@/components/home/HomeBits";
 import { HomeHero } from "@/components/home/HomeHero";
 import { TodayStatus } from "@/components/home/TodayStatus";
+import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import {
   employeesQuery,
   latestCronRunQuery,
@@ -20,6 +23,10 @@ import { monthLabel } from "@/lib/month";
 import { RUN_STATUS_LABEL } from "@/lib/payroll";
 
 export function HrHome() {
+  const queryClient = useQueryClient();
+  const runSweepServer = useServerFn(runApprovalTimeouts);
+  const [sweeping, setSweeping] = useState(false);
+
   const { data: requests = [] } = useQuery(scopedRequestsQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: runs = [] } = useQuery(payrollRunsQuery);
@@ -30,14 +37,41 @@ export function HrHome() {
   const pendingOnboarding = employees.filter((e) => e.status === "pending");
   const inProgress = runs.filter((r) => r.status !== "published");
 
-  const cronIssue = useMemo(() => {
-    if (!latestCron) return null;
-    if (latestCron.status === "failure") {
-      return `Daily approval sweep failed on ${new Date(latestCron.finished_at).toLocaleString()}: ${latestCron.error_message || "Unknown error"}`;
+  const handleManualSweep = async () => {
+    setSweeping(true);
+    try {
+      const res = await runSweepServer({});
+      queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
+      queryClient.invalidateQueries({ queryKey: ["cron-runs"] });
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      toast.success(`Sweep complete. Advanced ${res?.advanced ?? 0} request(s).`);
+    } catch (err: any) {
+      toast.error(`Sweep failed: ${err.message}`);
+    } finally {
+      setSweeping(false);
     }
-    const hoursSince = (Date.now() - new Date(latestCron.finished_at).getTime()) / (1000 * 60 * 60);
+  };
+
+  const cronIssue = useMemo(() => {
+    if (!latestCron) {
+      return {
+        severity: "warning" as const,
+        message: "The nightly approval sweep has not recorded any executions yet. Trigger a manual sweep or inspect scheduler status.",
+      };
+    }
+    const timestamp = latestCron.started_at || latestCron.finished_at;
+    if (latestCron.status === "failure") {
+      return {
+        severity: "error" as const,
+        message: `Daily approval sweep failed on ${new Date(timestamp).toLocaleString()}: ${latestCron.error_message || "Unknown error"}`,
+      };
+    }
+    const hoursSince = (Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60);
     if (hoursSince > 26) {
-      return `Daily approval sweep has not completed successfully in over ${Math.floor(hoursSince)} hours (last run: ${new Date(latestCron.finished_at).toLocaleString()}). Check cron configuration.`;
+      return {
+        severity: "warning" as const,
+        message: `Daily approval sweep has not run in over ${Math.floor(hoursSince)} hours (last run: ${new Date(timestamp).toLocaleString()}).`,
+      };
     }
     return null;
   }, [latestCron]);
@@ -46,13 +80,55 @@ export function HrHome() {
     <div className="space-y-4">
       <HomeHero />
 
-      {cronIssue && (
-        <div className="flex items-start gap-2.5 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
-          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <span className="font-semibold">Approval Sweep Notice: </span>
-            <span>{cronIssue}</span>
+      {cronIssue ? (
+        <div
+          className={`flex flex-col gap-2 rounded-md border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+            cronIssue.severity === "error"
+              ? "border-destructive/40 bg-destructive/10 text-destructive"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">Approval Sweep Notice: </span>
+              <span>{cronIssue.message}</span>
+            </div>
           </div>
+          <div className="flex items-center gap-2 pl-6 sm:pl-0 shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={sweeping}
+              onClick={handleManualSweep}
+              className="h-7 text-[11px] gap-1 px-2.5 bg-background text-foreground"
+            >
+              <Play className="size-3 text-primary" />
+              {sweeping ? "Sweeping..." : "Run Sweep Now"}
+            </Button>
+            <Link
+              to="/system-health"
+              className="text-[11px] font-medium underline hover:text-foreground"
+            >
+              Logs & Balances
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between rounded-md border bg-card px-3 py-2 text-xs">
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <CheckCircle2 className="size-3.5 text-emerald-500" />
+            <span>
+              Nightly approval sweep healthy — last run{" "}
+              {latestCron ? new Date(latestCron.started_at || latestCron.finished_at).toLocaleString() : ""}
+            </span>
+          </div>
+          <Link
+            to="/system-health"
+            className="text-[11px] text-muted-foreground hover:text-foreground font-medium"
+          >
+            System Health & Balances &rarr;
+          </Link>
         </div>
       )}
 

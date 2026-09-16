@@ -109,6 +109,19 @@ function EmployeesPage() {
   const setEmployeeRoleServer = useServerFn(setEmployeeRoleFn);
   const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
 
+  const activeHrAdminEmployees = useMemo(() => {
+    const hrUserIds = new Set(roleRows.filter((r) => r.role === "hr_admin").map((r) => r.user_id));
+    return employees.filter((e) => e.active && e.user_id && hrUserIds.has(e.user_id));
+  }, [roleRows, employees]);
+
+  const isSoleActiveAdmin = (empId?: string) => {
+    if (!empId) return false;
+    const emp = employees.find((e) => e.id === empId);
+    if (!emp || !emp.active || !emp.user_id) return false;
+    const isHrRole = roleRows.some((r) => r.user_id === emp.user_id && r.role === "hr_admin");
+    return isHrRole && activeHrAdminEmployees.length <= 1;
+  };
+
   const { data: salaries = {} } = useQuery({
     queryKey: ["base-salaries"],
     enabled: isHr,
@@ -424,7 +437,13 @@ function EmployeesPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={isSoleActiveAdmin(employee.id)}
+                          title={
+                            isSoleActiveAdmin(employee.id)
+                              ? "Cannot offboard the only active HR Admin."
+                              : undefined
+                          }
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                           onClick={() =>
                             setOffboardDraft({
                               id: employee.id,
@@ -775,9 +794,16 @@ function EmployeesPage() {
                 </ul>
               </div>
 
+              {isSoleActiveAdmin(offboardDraft.id) && (
+                <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive font-medium">
+                  Zero-Admin Safeguard: This employee is the sole active HR Admin. At least one active HR Admin is required to manage the organization. You must appoint or activate another HR Admin before offboarding this account.
+                </div>
+              )}
+
               <label className="flex items-start gap-2 pt-1 cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={isSoleActiveAdmin(offboardDraft.id)}
                   checked={offboardConsent}
                   onChange={(e) => setOffboardConsent(e.target.checked)}
                   className="mt-0.5 size-3.5 rounded border-input cursor-pointer"
@@ -803,7 +829,11 @@ function EmployeesPage() {
             <Button
               variant="destructive"
               size="sm"
-              disabled={offboard.isPending || !offboardConsent}
+              disabled={
+                offboard.isPending ||
+                !offboardConsent ||
+                isSoleActiveAdmin(offboardDraft?.id)
+              }
               onClick={() => offboardDraft && offboard.mutate(offboardDraft)}
             >
               Confirm Offboarding
