@@ -1,16 +1,16 @@
 # Daily Check-In
 
-Build a simple, clean attendance tracking web app. No AI features anywhere — 
+Build a simple, clean attendance tracking web app. No AI features anywhere —
 
 all logic should be plain, deterministic rules.
 
 CORE CONCEPT
 
-Employees mark their own daily attendance status. Admins see a live, 
+Employees mark their own daily attendance status. Admins see a live,
 
-spreadsheet-style report across all employees. This is Phase 1 of a larger 
+spreadsheet-style report across all employees. This is Phase 1 of a larger
 
-system — keep the data model extensible for leave approvals and payroll later, 
+system — keep the data model extensible for leave approvals and payroll later,
 
 but only build the attendance + reporting features now.
 
@@ -40,7 +40,7 @@ ATTENDANCE CODES (must be admin-editable, not hardcoded — seed with these)
 
 - OD = On Duty
 
-Each code has: short label, display color, and a boolean "requires_approval" 
+Each code has: short label, display color, and a boolean "requires_approval"
 
 (store this field now even though approval workflows aren't built yet).
 
@@ -58,17 +58,17 @@ SCREENS
 
 2. "Attendance Report" (Admin view)
 
-   - Spreadsheet-style grid: employees as rows, days of the selected month as 
+   - Spreadsheet-style grid: employees as rows, days of the selected month as
 
      columns, each cell showing the color-coded status code
 
-   - Summary columns per employee: Present Days, Paid Holidays, Week Offs, 
+   - Summary columns per employee: Present Days, Paid Holidays, Week Offs,
 
-     On Duty/WFH days, Comp-off Leave, Casual Leave, Late Arrivals, 
+     On Duty/WFH days, Comp-off Leave, Casual Leave, Late Arrivals,
 
-     Total Payable Days (Present + Paid Holiday + Week Off + On Duty/WFH + 
+     Total Payable Days (Present + Paid Holiday + Week Off + On Duty/WFH +
 
-     Comp-off — this formula should live in one place so it's easy to change 
+     Comp-off — this formula should live in one place so it's easy to change
 
      later)
 
@@ -86,7 +86,7 @@ SCREENS
 
 4. "Employees" (Admin view)
 
-   - Basic employee list: name, role (Employee/Admin), team (free text field 
+   - Basic employee list: name, role (Employee/Admin), team (free text field
 
      for now — team-based hierarchy comes in a later phase)
 
@@ -102,13 +102,13 @@ DATA MODEL (design tables for these; keep extensible for future phases)
 
 DESIGN
 
-- Clean, minimal, utility-first UI — think Google Sheets crossed with a 
+- Clean, minimal, utility-first UI — think Google Sheets crossed with a
 
   modern SaaS settings page, not a flashy dashboard
 
 - Color-coded cells for quick scanning, matching each code's assigned color
 
-- Mobile-friendly for the "Mark Attendance" screen since employees will use 
+- Mobile-friendly for the "Mark Attendance" screen since employees will use
 
   it daily; the report screen can be desktop-optimized
 

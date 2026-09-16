@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -118,10 +119,10 @@ function OnboardPage() {
 
   return (
     <AppShell title="Onboard users">
-      <div className="rounded-lg border bg-card p-5">
+      <div className="rounded-md border bg-card p-4 text-card-foreground">
         <p className="text-sm text-muted-foreground">
-          Create an account for a new joiner. They receive an email invitation and choose their own
-          password on first login.
+          Create an account for a new employee. An invitation email will be delivered to set up
+          their password.
         </p>
         <form
           className="mt-4 grid gap-3 sm:grid-cols-2"
@@ -141,7 +142,7 @@ function OnboardPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="on-email">Email</Label>
+            <Label htmlFor="on-email">Email address</Label>
             <Input
               id="on-email"
               type="email"
@@ -173,9 +174,8 @@ function OnboardPage() {
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
               className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-              required={!isHr}
             >
-              <option value="">{isHr ? "No team" : "Select a team"}</option>
+              <option value="">No team assigned</option>
               {availableTeams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -188,7 +188,8 @@ function OnboardPage() {
             <Input
               id="on-phone"
               value={phone}
-              maxLength={40}
+              maxLength={20}
+              placeholder="+91..."
               onChange={(e) => setPhone(e.target.value)}
             />
           </div>
@@ -233,35 +234,41 @@ function OnboardPage() {
               </select>
             </div>
           ))}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-2 pt-1">
             <Button type="submit" disabled={submit.isPending}>
-              {submit.isPending ? "Sending…" : "Create account & send invite"}
+              {submit.isPending ? "Sending invitation…" : "Send onboarding invitation"}
             </Button>
           </div>
         </form>
       </div>
 
-      <h2 className="mt-8 text-base font-semibold tracking-tight">Pending first login</h2>
-      <div className="mt-3 overflow-hidden rounded-lg border bg-card">
+      <h2 className="mt-8 text-base font-semibold tracking-tight text-foreground">
+        Pending first login
+      </h2>
+      <div className="mt-3 overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Name</th>
-              <th className="px-3 py-2 text-left font-medium">Email</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Name</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Email</th>
+              <th className="px-3 py-2 text-right font-medium text-foreground">Status</th>
             </tr>
           </thead>
           <tbody>
             {pending.length === 0 && (
               <tr>
-                <td colSpan={2} className="px-3 py-4 text-muted-foreground">
-                  Everyone invited has signed in.
+                <td colSpan={3} className="px-3 py-6 text-center text-xs text-muted-foreground">
+                  All invited employees have completed their first login.
                 </td>
               </tr>
             )}
             {pending.map((e) => (
-              <tr key={e.id} className="border-t">
+              <tr key={e.id} className="border-t hover:bg-muted/30 transition-colors">
                 <td className="px-3 py-2 font-medium">{e.name}</td>
                 <td className="px-3 py-2 text-muted-foreground">{e.email}</td>
+                <td className="px-3 py-2 text-right">
+                  <StatusChip status="pending_first_login" />
+                </td>
               </tr>
             ))}
           </tbody>

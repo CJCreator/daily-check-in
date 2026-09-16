@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import * as XLSX from "xlsx";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -262,37 +263,39 @@ export function HolidaysPage() {
         </div>
       }
     >
-      <div className="rounded-lg border bg-card p-4 mb-4">
+      <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground">
         <p className="text-xs text-muted-foreground">
           Mandatory company holidays are automatically recognized by the payroll engine. Employees
-          on regular working days during a mandatory holiday are credited as Paid Holiday (PH)
-          without penalizing their paid days.
+          on regular working days during a mandatory holiday are credited as Paid Holiday without
+          penalizing payable days.
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Date</th>
-              <th className="px-3 py-2 text-left font-medium">Day</th>
-              <th className="px-3 py-2 text-left font-medium">Holiday Name</th>
-              <th className="px-3 py-2 text-left font-medium">Type</th>
-              {isHr && <th className="px-3 py-2 text-right font-medium">Actions</th>}
+              <th className="px-3 py-2 text-left font-medium text-foreground">Date</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Day</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Holiday name</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Designation</th>
+              {isHr && (
+                <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
+              )}
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
                 <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  Loading holidays...
+                  Loading holidays…
                 </td>
               </tr>
             ) : holidays.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  No company holidays configured for {selectedYear}. Click "Add Holiday" or "Bulk
-                  Import" to get started.
+                  No company holidays configured for {selectedYear}. Use "Add Holiday" to register
+                  official dates.
                 </td>
               </tr>
             ) : (
@@ -300,20 +303,17 @@ export function HolidaysPage() {
                 const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
                 const dayName = dateObj.toLocaleDateString("en-US", { weekday: "short" });
                 return (
-                  <tr key={holiday.id} className="border-t">
-                    <td className="px-3 py-2 font-mono text-xs">{holiday.holiday_date}</td>
+                  <tr key={holiday.id} className="border-t hover:bg-muted/30 transition-colors">
+                    <td className="px-3 py-2 text-xs tabular-nums text-foreground">
+                      {holiday.holiday_date}
+                    </td>
                     <td className="px-3 py-2 text-muted-foreground text-xs">{dayName}</td>
-                    <td className="px-3 py-2 font-medium">{holiday.name}</td>
+                    <td className="px-3 py-2 font-medium text-foreground">{holiday.name}</td>
                     <td className="px-3 py-2">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
-                          holiday.is_optional
-                            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                            : "border-primary/40 bg-primary/10 text-primary"
-                        }`}
-                      >
-                        {holiday.is_optional ? "Optional / Restricted" : "Mandatory"}
-                      </span>
+                      <StatusChip
+                        status={holiday.is_optional ? "optional" : "mandatory"}
+                        label={holiday.is_optional ? "Optional holiday" : "Company holiday"}
+                      />
                     </td>
                     {isHr && (
                       <td className="px-3 py-2 text-right">
@@ -434,7 +434,7 @@ export function HolidaysPage() {
                 <tbody>
                   {importPreview.map((h, i) => (
                     <tr key={i} className="border-t">
-                      <td className="p-2 font-mono">{h.holiday_date}</td>
+                      <td className="p-2 tabular-nums">{h.holiday_date}</td>
                       <td className="p-2 font-medium">{h.name}</td>
                       <td className="p-2">{h.is_optional ? "Optional" : "Mandatory"}</td>
                     </tr>

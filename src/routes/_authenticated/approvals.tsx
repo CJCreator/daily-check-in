@@ -77,7 +77,7 @@ function ApprovalsPage() {
   const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
   const chainById = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
-  const roles = me?.roles ?? [];
+  const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const myEmployeeId = me?.employee?.id;
 
   const people: StagePeople = useMemo(() => {
@@ -169,42 +169,35 @@ function ApprovalsPage() {
   function codeChip(codeId: string) {
     const code = codeById.get(codeId);
     if (!code) return null;
-    return (
-      <span
-        className="inline-flex min-w-10 justify-center rounded px-1.5 py-0.5 text-xs font-semibold"
-        style={{ backgroundColor: code.color, color: contrastText(code.color) }}
-      >
-        {code.short_code}
-      </span>
-    );
+    return <StatusChip code={code.short_code} status={code.short_code} />;
   }
 
   return (
     <AppShell title="Approvals">
-      <p className="mb-4 text-sm text-muted-foreground">
-        Each request follows the route set for that leave type and the person's team. A stage with
-        no available approver is skipped, and a stage with an auto-escalation limit moves on by
-        itself once it is overdue.
+      <p className="mb-4 text-xs text-muted-foreground">
+        Leave requests follow the configured chain for the employee's team. If an approver is
+        unavailable, the request escalates after the configured timeout.
       </p>
 
-      <h2 className="mb-2 text-sm font-medium">Waiting for you</h2>
-      <div className="space-y-2">
+      <h2 className="mb-2 text-sm font-semibold tracking-tight text-foreground">
+        Waiting for your decision
+      </h2>
+      <div className="space-y-2.5">
         {waiting.map(({ request, stage }) => {
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
           const views = viewsFor(request);
           return (
-            <div key={request.id} className="rounded-lg border bg-card p-3">
+            <div key={request.id} className="rounded-md border bg-card p-3.5 text-card-foreground">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">
+                <span className="font-medium text-foreground">
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
-                <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
+                <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 <span className="text-xs text-muted-foreground">
-                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]} · your decision
-                  signs it off
+                  Stage {stage.stage_order} — {ROLE_LABEL[stage.approver_role]}
                 </span>
                 <div className="ml-auto flex gap-1.5">
                   <Button
@@ -212,7 +205,7 @@ function ApprovalsPage() {
                     size="sm"
                     onClick={() => setOpen(expanded ? null : request.id)}
                   >
-                    {expanded ? "Hide" : "Stages"}
+                    {expanded ? "Hide stages" : "View stages"}
                   </Button>
                   <Button
                     variant="outline"
@@ -220,14 +213,14 @@ function ApprovalsPage() {
                     disabled={act.isPending}
                     onClick={() => act.mutate({ requestId: request.id, action: "reject" })}
                   >
-                    Reject
+                    Reject request
                   </Button>
                   <Button
                     size="sm"
                     disabled={act.isPending}
                     onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
                   >
-                    Approve
+                    Approve request
                   </Button>
                 </div>
               </div>
@@ -261,30 +254,36 @@ function ApprovalsPage() {
           );
         })}
         {waiting.length === 0 && (
-          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            Nothing is waiting for your decision.
-          </p>
+          <div className="rounded-md border border-dashed p-8 text-center text-xs text-muted-foreground">
+            No leave requests waiting for your decision. New requests from your team will appear
+            here.
+          </div>
         )}
       </div>
 
       {skipLevel.length > 0 && (
         <>
-          <h2 className="mt-6 mb-2 text-sm font-medium">My skip-level employees</h2>
+          <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
+            Skip-level team members
+          </h2>
           <p className="mb-2 text-xs text-muted-foreground">
-            These people list you as their skip-level manager. You can step in and settle a request
-            at any stage — it is recorded as a skip-level override in the request history.
+            Team members listing you as their skip-level manager. You can step in to approve or
+            reject at any stage.
           </p>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {skipLevel.map((request) => (
-              <div key={request.id} className="rounded-lg border bg-card p-3">
+              <div
+                key={request.id}
+                className="rounded-md border bg-card p-3.5 text-card-foreground"
+              >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">
+                  <span className="font-medium text-foreground">
                     {nameById.get(request.employee_id) ?? "Employee"}
                   </span>
-                  <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
                   {codeChip(request.code_id)}
                   <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
-                  <span className="text-xs text-muted-foreground">Skip-level override</span>
+                  <StatusChip status="skip_level_override" />
                   <div className="ml-auto flex gap-1.5">
                     <Button
                       variant="outline"
@@ -294,7 +293,7 @@ function ApprovalsPage() {
                         actOverride.mutate({ requestId: request.id, action: "reject" })
                       }
                     >
-                      Reject
+                      Reject request
                     </Button>
                     <Button
                       size="sm"
@@ -303,7 +302,7 @@ function ApprovalsPage() {
                         actOverride.mutate({ requestId: request.id, action: "approve" })
                       }
                     >
-                      Approve
+                      Approve request
                     </Button>
                   </div>
                 </div>
@@ -331,15 +330,17 @@ function ApprovalsPage() {
 
       {others.length > 0 && (
         <>
-          <h2 className="mt-6 mb-2 text-sm font-medium">Other requests in progress</h2>
+          <h2 className="mt-6 mb-2 text-sm font-semibold tracking-tight text-foreground">
+            Other requests in progress
+          </h2>
           <div className="space-y-2">
             {others.map((request) => (
-              <div key={request.id} className="rounded-lg border bg-card p-3">
+              <div key={request.id} className="rounded-md border bg-card p-3 text-card-foreground">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">
                     {nameById.get(request.employee_id) ?? "Employee"}
                   </span>
-                  <span className="tabular-nums text-sm text-muted-foreground">{request.date}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
                   {codeChip(request.code_id)}
                   <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
                 </div>

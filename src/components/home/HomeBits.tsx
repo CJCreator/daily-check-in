@@ -12,30 +12,47 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-lg border bg-card", className)}>
-      <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <h2 className="text-sm font-medium">{title}</h2>
+    <section className={cn("rounded-md border bg-card text-card-foreground", className)}>
+      <header className="flex items-center justify-between gap-2 border-b px-3.5 py-2.5">
+        <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
         {action}
       </header>
-      <div className="p-3">{children}</div>
+      <div className="p-3.5">{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="min-w-24 border-r px-3 py-2 last:border-r-0">
-      <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className="text-lg font-semibold tabular-nums leading-tight">{value}</div>
-      {hint && <div className="text-[11px] text-muted-foreground">{hint}</div>}
+    <div className="min-w-24 border-r px-3.5 py-2.5 last:border-r-0">
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div className="mt-0.5 text-lg font-semibold tabular-nums leading-tight text-foreground">
+        {value}
+      </div>
+      {hint && <div className="mt-0.5 text-[11px] text-muted-foreground">{hint}</div>}
     </div>
   );
 }
 
 export function StatRow({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-wrap divide-y-0 rounded-lg border bg-card">{children}</div>;
+  return (
+    <div className="flex flex-wrap divide-y-0 rounded-md border bg-card text-card-foreground">
+      {children}
+    </div>
+  );
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="py-3 text-center text-sm text-muted-foreground">{children}</p>;
+export function Empty({
+  children,
+  action,
+}: {
+  children: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center py-6 text-center">
+      <p className="text-xs text-muted-foreground">{children}</p>
+      {action && <div className="mt-2.5">{action}</div>}
+    </div>
+  );
 }

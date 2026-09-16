@@ -74,7 +74,15 @@ export function EmployeeHome() {
             <StatusChip status={resolveVisibleStatus(latest.status, latest.events)} />
           </div>
         ) : (
-          <Empty>No leave requests yet.</Empty>
+          <Empty
+            action={
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/mark">Mark attendance today</Link>
+              </Button>
+            }
+          >
+            No leave requests yet. You can apply for leave or log attendance anytime.
+          </Empty>
         )}
       </Panel>
 
@@ -82,7 +90,7 @@ export function EmployeeHome() {
         title="Latest payslip"
         action={
           <Link to="/my-payslips" className="text-xs text-muted-foreground hover:text-foreground">
-            My payslips
+            View all payslips
           </Link>
         }
       >
@@ -90,12 +98,14 @@ export function EmployeeHome() {
           <div className="flex flex-wrap items-baseline gap-3 text-sm">
             <span className="font-medium">{monthLabel(payslip.period_start.slice(0, 7))}</span>
             <span className="text-muted-foreground">Net pay</span>
-            <span className="text-lg font-semibold tabular-nums">
+            <span className="text-lg font-semibold tabular-nums text-foreground">
               {formatMoney(payslip.net_pay)}
             </span>
           </div>
         ) : (
-          <Empty>No published payslip yet.</Empty>
+          <Empty>
+            No published payslips yet. Payslips appear here once payroll is published by HR.
+          </Empty>
         )}
       </Panel>
     </div>

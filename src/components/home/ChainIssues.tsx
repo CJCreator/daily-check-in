@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { StatusChip } from "@/components/StatusChip";
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { validateChain } from "@/lib/approval";
 import { chainsQuery, codesQuery, employeesQuery, rolesQuery, teamsQuery } from "@/lib/data";
@@ -66,18 +67,18 @@ export function ChainIssues() {
   }
 
   return (
-    <Panel title="Approval route warnings">
-      <ul className="space-y-1.5 text-sm">
+    <Panel title="Approval route diagnostics">
+      <ul className="space-y-2 text-sm">
         {issues.map((issue, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="rounded border px-1.5 text-[11px] font-semibold leading-5">
-              {issue.code}
-            </span>
-            <span className="text-muted-foreground">{issue.message}</span>
+          <li key={i} className="flex items-start gap-2">
+            <StatusChip variant="warning" label={issue.code} className="mt-0.5 shrink-0" />
+            <span className="text-xs text-muted-foreground">{issue.message}</span>
           </li>
         ))}
       </ul>
-      {issues.length === 0 && <Empty>Every approval route looks healthy.</Empty>}
+      {issues.length === 0 && (
+        <Empty>All approval chains are properly configured with active approvers.</Empty>
+      )}
     </Panel>
   );
 }

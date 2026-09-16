@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -69,16 +70,6 @@ function CodesPage() {
   const { data: usage = {} } = useQuery(codeUsageQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
 
-  if (!isHr) {
-    return (
-      <AppShell title="Manage Codes">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can configure attendance codes.
-        </p>
-      </AppShell>
-    );
-  }
-
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["codes"] });
     queryClient.invalidateQueries({ queryKey: ["code-usage"] });
@@ -133,47 +124,58 @@ function CodesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  if (!isHr) {
+    return (
+      <AppShell title="Manage Codes">
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin can configure attendance codes.
+        </p>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell
       title="Manage Codes"
       actions={
         <Button size="sm" onClick={() => setDraft({ ...BLANK })}>
-          <Plus className="mr-1.5 size-4" /> New code
+          <Plus className="mr-1.5 size-4" /> Add code
         </Button>
       }
     >
-      <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Code</th>
-              <th className="px-3 py-2 text-left font-medium">Label</th>
-              <th className="px-3 py-2 text-left font-medium">Approval</th>
-              <th className="px-3 py-2 text-left font-medium">Used</th>
-              <th className="px-3 py-2 text-right font-medium">Actions</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Code</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Label</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Approval policy</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Usage count</th>
+              <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
             </tr>
           </thead>
           <tbody>
             {codes.map((code) => {
               const used = usage[code.id] ?? 0;
               return (
-                <tr key={code.id} className="border-t">
+                <tr key={code.id} className="border-t hover:bg-muted/30 transition-colors">
                   <td className="px-3 py-2">
-                    <span
-                      className="inline-flex min-w-10 justify-center rounded px-1.5 py-0.5 text-xs font-semibold"
-                      style={{ backgroundColor: code.color, color: contrastText(code.color) }}
-                    >
-                      {code.short_code}
-                    </span>
-                    {code.archived && (
-                      <span className="ml-2 text-[11px] text-muted-foreground">archived</span>
+                    <div className="flex items-center gap-2">
+                      <StatusChip code={code.short_code} status={code.short_code} />
+                      {code.archived && <StatusChip variant="neutral" label="Archived" />}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 font-medium text-foreground">{code.label}</td>
+                  <td className="px-3 py-2 text-muted-foreground text-xs">
+                    {code.requires_approval ? (
+                      <StatusChip variant="warning" label="Approval required" />
+                    ) : (
+                      "Direct check-in"
                     )}
                   </td>
-                  <td className="px-3 py-2">{code.label}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {code.requires_approval ? "Required" : "—"}
+                  <td className="px-3 py-2 tabular-nums text-xs text-muted-foreground">
+                    {used} entries
                   </td>
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">{used}</td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-1.5">
                       <Button variant="outline" size="sm" onClick={() => setDraft({ ...code })}>
@@ -203,8 +205,9 @@ function CodesPage() {
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">
-        Codes already used in attendance entries can't be deleted — archive them instead.
+      <p className="mt-2.5 text-xs text-muted-foreground">
+        Attendance codes actively recorded in employee entries cannot be permanently deleted.
+        Archive them to prevent new entries.
       </p>
 
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>

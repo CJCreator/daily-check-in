@@ -93,8 +93,14 @@ export function AppShell({
             >
               {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
             </button>
-            <Link to="/home" className="text-sm font-semibold tracking-tight">
-              Attendance
+            <Link
+              to="/home"
+              className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
+            >
+              <span className="flex size-5 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground select-none">
+                AP
+              </span>
+              <span>Attendance &amp; Payroll</span>
             </Link>
             <nav className="hidden md:flex items-center gap-0.5">
               {nav.map((item) => (

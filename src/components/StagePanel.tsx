@@ -32,7 +32,7 @@ export function StagePanel({
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">
-                Stage {view.stage.stage_order} · {ROLE_LABEL[view.stage.approver_role]}
+                Stage {view.stage.stage_order} — {ROLE_LABEL[view.stage.approver_role]}
               </span>
               <span className="text-muted-foreground">
                 {view.approvers.length > 0 ? view.approvers.join(", ") : "No approver available"}
@@ -52,7 +52,7 @@ export function StagePanel({
               view.events.map((event) => (
                 <div key={event.id} className="mt-1 text-muted-foreground">
                   {EVENT_ACTION_LABEL[event.action] ?? event.action}
-                  {event.actor_employee_id ? ` by ${nameOf(event.actor_employee_id)}` : ""} ·{" "}
+                  {event.actor_employee_id ? ` by ${nameOf(event.actor_employee_id)}` : ""} —{" "}
                   {new Date(event.created_at).toLocaleString()}
                   {event.comment ? ` — ${event.comment}` : ""}
                 </div>

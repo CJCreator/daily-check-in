@@ -161,8 +161,8 @@ function SalaryRulesPage() {
         Changes never affect a payroll run that already exists.
       </p>
 
-      <section className="rounded-lg border bg-card p-4">
-        <h2 className="mb-3 text-sm font-semibold">Organisation default</h2>
+      <section className="rounded-md border bg-card p-4 text-card-foreground">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">Organisation default rule</h2>
         {orgRule ? (
           <>
             <RuleFields
@@ -175,28 +175,30 @@ function SalaryRulesPage() {
                 size="sm"
                 onClick={() => save.mutate({ rule: orgRule, value: valueOf(orgRule) })}
               >
-                Save default
+                Save organisation default
               </Button>
             </div>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">No default rule found.</p>
+          <p className="text-sm text-muted-foreground">No default rule configured.</p>
         )}
       </section>
 
-      <h2 className="mt-8 text-base font-semibold tracking-tight">Team overrides</h2>
+      <h2 className="mt-8 text-base font-semibold tracking-tight text-foreground">
+        Team overrides
+      </h2>
       <div className="mt-3 space-y-3">
         {teamRules.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No overrides — every team uses the default.
+            No team overrides configured. Every team uses the organisation default.
           </p>
         )}
         {teamRules.map((rule) => (
-          <section key={rule.id} className="rounded-lg border bg-card p-4">
+          <section key={rule.id} className="rounded-md border bg-card p-4 text-card-foreground">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">{teamName(rule.team_id)}</h3>
+              <h3 className="text-sm font-semibold text-foreground">{teamName(rule.team_id)}</h3>
               <Button variant="outline" size="sm" onClick={() => removeOverride.mutate(rule.id)}>
-                Remove
+                Remove override
               </Button>
             </div>
             <RuleFields
@@ -206,7 +208,7 @@ function SalaryRulesPage() {
             />
             <div className="mt-3">
               <Button size="sm" onClick={() => save.mutate({ rule, value: valueOf(rule) })}>
-                Save override
+                Save team override
               </Button>
             </div>
           </section>
@@ -231,7 +233,7 @@ function SalaryRulesPage() {
           disabled={!newTeamId}
           onClick={() => addOverride.mutate(newTeamId)}
         >
-          Add override
+          Add team override
         </Button>
       </div>
     </AppShell>

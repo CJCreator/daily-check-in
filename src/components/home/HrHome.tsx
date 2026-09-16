@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useMemo } from "react";
 
+import { StatusChip } from "@/components/StatusChip";
+import { Button } from "@/components/ui/button";
 import { ApprovalInbox } from "@/components/home/ApprovalInbox";
 import { ChainIssues } from "@/components/home/ChainIssues";
 import { Empty, Panel, Stat, StatRow } from "@/components/home/HomeBits";
@@ -45,10 +47,10 @@ export function HrHome() {
       <HomeHero />
 
       {cronIssue && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+        <div className="flex items-start gap-2.5 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
           <AlertTriangle className="size-4 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <span className="font-semibold">Cron Job Warning: </span>
+            <span className="font-semibold">Approval Sweep Notice: </span>
             <span>{cronIssue}</span>
           </div>
         </div>
@@ -68,47 +70,59 @@ export function HrHome() {
       <ApprovalInbox />
 
       <Panel
-        title="Payroll"
+        title="Payroll runs"
         action={
           <Link to="/payroll-runs" className="text-xs text-muted-foreground hover:text-foreground">
-            Payroll runs
+            View all runs
           </Link>
         }
       >
         <ul className="divide-y text-sm">
           {inProgress.map((run) => (
-            <li key={run.id} className="flex items-center justify-between gap-2 py-1.5 first:pt-0">
-              <span>{monthLabel(run.period_start.slice(0, 7))}</span>
-              <span className="text-muted-foreground">{RUN_STATUS_LABEL[run.status]}</span>
-              <Link to="/payroll-runs" className="text-xs underline-offset-2 hover:underline">
-                Resume
+            <li key={run.id} className="flex items-center justify-between gap-2 py-2 first:pt-0">
+              <span className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</span>
+              <StatusChip status={run.status} />
+              <Link to="/payroll-runs" className="text-xs font-medium text-primary hover:underline">
+                Review run
               </Link>
             </li>
           ))}
         </ul>
-        {inProgress.length === 0 && <Empty>No run in progress.</Empty>}
+        {inProgress.length === 0 && (
+          <Empty
+            action={
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/payroll-runs">Create payroll run</Link>
+              </Button>
+            }
+          >
+            No payroll run in progress. Create a run once attendance is reviewed.
+          </Empty>
+        )}
       </Panel>
 
       <Panel
         title="Pending onboarding"
         action={
           <Link to="/onboard" className="text-xs text-muted-foreground hover:text-foreground">
-            Onboard users
+            Onboard new employees
           </Link>
         }
       >
         <ul className="divide-y text-sm">
           {pendingOnboarding.map((person) => (
-            <li
-              key={person.id}
-              className="flex items-center justify-between gap-2 py-1.5 first:pt-0"
-            >
-              <span>{person.name}</span>
-              <span className="text-xs text-muted-foreground">{person.email}</span>
+            <li key={person.id} className="flex items-center justify-between gap-2 py-2 first:pt-0">
+              <div>
+                <div className="font-medium">{person.name}</div>
+                <div className="text-xs text-muted-foreground">{person.email}</div>
+              </div>
+              <StatusChip status="pending_first_login" />
             </li>
           ))}
         </ul>
-        {pendingOnboarding.length === 0 && <Empty>Everyone has signed in.</Empty>}
+        {pendingOnboarding.length === 0 && (
+          <Empty>All invited employees have completed initial setup.</Empty>
+        )}
       </Panel>
 
       <TodayStatus title="Org today" />

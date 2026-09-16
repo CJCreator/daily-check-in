@@ -92,12 +92,6 @@ _Avoid_: Chat alert, external ping, bot blast
 An authenticated user session holding the HR/Admin role, subject to strict security constraints including automatic termination after 30 minutes of user inactivity.
 _Avoid_: Admin login, manager session, elevated token
 
-
-
-
-
-
-
 ### Payroll & Compliance
 
 **Payroll Run**:
@@ -115,8 +109,6 @@ _Avoid_: Payroll dump, salary sheet, wage report
 **Payroll Adjustment**:
 A corrective credit or deduction applied within a subsequent payroll run to rectify attendance or earnings discrepancies from a previously published immutable run.
 _Avoid_: Retroactive edit, salary fix, retraction
-
-
 
 **Statutory Deductions**:
 Legally mandated employee withholdings comprising Provident Fund (PF), Employee State Insurance (ESI), Professional Tax (PT), and Tax Deducted at Source (TDS).
@@ -145,17 +137,22 @@ _Avoid_: Income tax withholding, PAYE
 ## Design System & UX Conventions
 
 ### Anti-Sprawl Layout
+
 A dense, utilitarian visual design rule forbidding multi-card dashboards, floating drop shadows, and oversized margins. All key metrics and collections must render in compact, bordered tabular rows (`Panel`, `StatRow`, data tables) with consistent single-pixel borders (`border bg-card`) and small corner radiuses (`rounded-md`, maximum 0.375rem).
 
 ### Typographic Scale
+
 A strict 4-step hierarchy for all operational workflows:
+
 - **Caption**: 11px (`text-[11px]`) for hints, timestamps, metadata labels, and statutory subtitles.
 - **Body**: 12px (`text-xs`) for table cells, descriptions, form input values, and interactive items.
 - **Subheading**: 14px (`text-sm font-medium`) for section headers, panel titles, and modal headers.
 - **Title**: 16px (`text-base font-semibold tracking-tight`) for page titles and high-level summaries.
 
 ### Core Primitives
+
 The standardized reusable interface building blocks:
+
 - **Button**: Compact action trigger (`size="sm"` by default in tables/action bars, `size="default"` for primary single-action forms).
 - **Input**: Standard single-line form entry (`h-9` or `h-8` in filters).
 - **StatusChip**: Normalized semantic indicator for lifecycle and workflow states.
@@ -163,7 +160,9 @@ The standardized reusable interface building blocks:
 - **DataTable**: Dense, horizontally scrollable tabular display with sticky headers and tabular numerals (`tabular-nums`).
 
 ### Unified Status Language
+
 All operational status representations across the application must use a unified visual schema:
+
 - **Geometry**: Boxed compact radius (`rounded`, 0.25rem), padding `px-1.5 py-0.5`, typography `text-[11px] font-medium leading-none`. Rounded pill shapes are prohibited.
 - **Semantic Intents**:
   - `neutral`: Muted outline (`bg-muted/50 border-border text-muted-foreground`) for Active account, Withdrawn leave, Optional holiday.
@@ -174,13 +173,15 @@ All operational status representations across the application must use a unified
 - **Attendance Code Passthrough**: Dynamic attendance codes (`P`, `WFH`, `CL`, etc.) retain their distinct hue while matching the exact same geometry and border density.
 
 ### Theme & Viewport Adaptation
+
 - **Theme Strategy**: Dual-mode OKLCH token mapping with system default (`prefers-color-scheme`), persistable user toggle (System / Light / Dark), and zero-FOUC initialization.
 - **Viewport Architecture**:
-  - *Mobile-First Persona* (Employee Home, Mark Attendance, My Requests, My Payslips): Constrained centered column (`max-w-xl sm:max-w-2xl`) with thumb-friendly touch targets.
-  - *Desktop Admin Persona* (Report, Payroll Runs, Employees & Teams, Holidays): Fluid widescreen (`max-w-[1600px]`) with horizontal scrolling tables and sticky primary keys.
-  - *Navigation Breakdown*: Below `md` (768px), navigation items must collapse into a clean slide-out drawer rather than wrapping across header lines.
+  - _Mobile-First Persona_ (Employee Home, Mark Attendance, My Requests, My Payslips): Constrained centered column (`max-w-xl sm:max-w-2xl`) with thumb-friendly touch targets.
+  - _Desktop Admin Persona_ (Report, Payroll Runs, Employees & Teams, Holidays): Fluid widescreen (`max-w-[1600px]`) with horizontal scrolling tables and sticky primary keys.
+  - _Navigation Breakdown_: Below `md` (768px), navigation items must collapse into a clean slide-out drawer rather than wrapping across header lines.
 
 ### Employee Interaction Minimization
+
 - **1-Tap Home Hero**: When today is un-marked, Employee Home must display direct instant-action buttons (`Mark Present (Office)`, `Work From Home`) requiring exactly 1 tap without navigating away or opening modal forms.
 - **Direct Leave Application**: My Requests and Employee Home must provide an immediate `Apply for Leave` trigger with pre-filled date and optional date range (Start/End Date) to prevent repetitive single-day submissions.
 - **Past Un-Marked Lockout & Manager Override**: Past un-marked calendar dates lock for employee self-service and display an explicit "Unmarked (Contact Manager)" state. Managers and HR Admins hold exclusive override permissions up until draft payroll generation, preventing late-month backfill abuse while avoiding unfair pay loss for genuine edge cases.
@@ -188,59 +189,57 @@ All operational status representations across the application must use a unified
 - **Post-Generation Payslip Ledger**: My Payslips strictly displays finalized data only after a payroll run is generated/published. Granular daily rate formulas and intermediate draft calculations are hidden from employee view. The ledger displays a clean row per period (`Period`, `Payable Days`, `Gross Pay`, `Deductions`, `Net Pay`, `Download PDF`), keeping managerial compensation inputs (hikes, bonuses, deductions) scoped to HR/admin workflows.
 
 ### Approver & Management Workflows
+
 - **Batch Routine Approval**: Approvers (Team Leads, Managers, HR Admins) can multi-select pending routine requests (e.g., standard WFH or single-day leaves) and approve them in a single atomic batch action.
 - **Batch Approval Safety Guardrails**: Prior to executing batch approvals, a modal summary scans and flags:
-  1. *Team Coverage Conflicts*: Multiple team members requesting time off on the identical calendar date.
-  2. *Attached Notes*: Requests containing contextual notes or explanations from the employee.
-  Approvers can approve unflagged routine items in one click while holding flagged items for individual review.
+  1. _Team Coverage Conflicts_: Multiple team members requesting time off on the identical calendar date.
+  2. _Attached Notes_: Requests containing contextual notes or explanations from the employee.
+     Approvers can approve unflagged routine items in one click while holding flagged items for individual review.
 - **Individual Rejection Accountability**: Mass-rejection is prohibited. Every rejection must be decided individually or accompanied by an explicit reason for employee transparency and audit compliance.
 - **Hierarchical Record Editing & Approval Escalation**:
   - Operational hierarchy follows `Team Lead -> Manager -> HR -> Admin`.
   - **Attendance Record Updates**:
-    - *Team Lead*: Authorized to verify and update/edit attendance records for direct reports in their assigned team until payroll generation.
-    - *Manager*: Authorized to verify and update/edit attendance records across all managed teams, with authority to adjust or override lead entries prior to payroll generation.
-    - *HR / Admin*: Holds global org-wide override authority over all attendance records until payroll generation.
+    - _Team Lead_: Authorized to verify and update/edit attendance records for direct reports in their assigned team until payroll generation.
+    - _Manager_: Authorized to verify and update/edit attendance records across all managed teams, with authority to adjust or override lead entries prior to payroll generation.
+    - _HR / Admin_: Holds global org-wide override authority over all attendance records until payroll generation.
   - **Approval Step-In & Override**:
     - If a lower tier is delayed or unavailable, a higher tier in the chain (`Manager` over `TL`, `HR/Admin` over `Manager`) can step in to act on or override decisions, with the explicit actor role preserved in the immutable audit history.
 
 ### Organizational Structure & Role Topology
+
 - **Universal Employee Persona**: Every user across all roles (Employee, Team Lead, Manager, HR Admin) is fundamentally an employee with self-attendance obligations. The 1-Tap Home Hero (`Mark Present`, `Work From Home`) is omnipresent on the Home screen across all roles when today is un-marked.
 - **Topology Cardinality**:
-  - *Admin Assignment*: Admins hold exclusive authority to define teams, appoint Team Leads, assign Reporting Managers, and allocate employee memberships.
-  - *Team Lead Constraint*: A Team Lead is assigned to strictly **one** team (1:1 cardinality).
-  - *Manager Span*: A Manager can oversee **multiple** teams and Team Leads (1:many cardinality).
-  - *Reporting Chain*: Every employee reports upward through their assigned Team Lead to their designated Reporting Manager.
+  - _Admin Assignment_: Admins hold exclusive authority to define teams, appoint Team Leads, assign Reporting Managers, and allocate employee memberships.
+  - _Team Lead Constraint_: A Team Lead is assigned to strictly **one** team (1:1 cardinality).
+  - _Manager Span_: A Manager can oversee **multiple** teams and Team Leads (1:many cardinality).
+  - _Reporting Chain_: Every employee reports upward through their assigned Team Lead to their designated Reporting Manager.
 
 ### Daily Operations Home Cockpit (Zero-Exit Execution)
+
 - Team Leads and Managers perform their entire routine daily responsibilities directly from the Home screen without navigating away:
-  1. *Self Check-In*: 1-tap instant action at the top.
-  2. *Actionable Approvals*: Inline batch-approve routine requests with conflict warning flags.
-  3. *Team Today Roster*: Real-time roster showing present, WFH, on leave, and un-marked members, with direct 1-click inline action to record attendance on behalf of an un-marked team member.
+  1. _Self Check-In_: 1-tap instant action at the top.
+  2. _Actionable Approvals_: Inline batch-approve routine requests with conflict warning flags.
+  3. _Team Today Roster_: Real-time roster showing present, WFH, on leave, and un-marked members, with direct 1-click inline action to record attendance on behalf of an un-marked team member.
 - Dedicated routes (`/report`, `/employees`, `/approvals`, `/payroll-runs`) are reserved strictly for deep historical auditing, monthly reporting, and system configuration.
 
 ### HR Administration & High-Stakes Safeguards
+
 - **Consolidated Administrative Workspaces**: To prevent top navigation sprawl (eliminating the 12-link header), administrative routes are grouped into 3 coherent functional hubs:
-  - *People*: Directory, team assignments, Team Lead appointments, and onboarding invitations.
-  - *Payroll*: Payroll runs, draft wage calculations, salary rules, and statutory register exports.
-  - *Policies*: Attendance codes, approval chain routing, and company holiday calendars.
+  - _People_: Directory, team assignments, Team Lead appointments, and onboarding invitations.
+  - _Payroll_: Payroll runs, draft wage calculations, salary rules, and statutory register exports.
+  - _Policies_: Attendance codes, approval chain routing, and company holiday calendars.
 - **Deliberate Friction on Irreversible Operations**:
-  - *Publishing Payroll*: Requires a 2-step verification modal surfacing total net disbursement, employee count, and attendance conflict audits, followed by a mandatory `type "PUBLISH" to confirm` input before activating the permanent database immutability lock.
-  - *Employee Offboarding*: Presents an explicit impact checklist detailing open leave auto-withdrawals, pending request rejections, and immediate authentication termination.
-  - *Frictionless Routine Actions*: Core daily workflows (attendance check-ins, routine approvals, and team status updates) remain 1-click instant actions.
+  - _Publishing Payroll_: Requires a 2-step verification modal surfacing total net disbursement, employee count, and attendance conflict audits, followed by a mandatory `type "PUBLISH" to confirm` input before activating the permanent database immutability lock.
+  - _Employee Offboarding_: Presents an explicit impact checklist detailing open leave auto-withdrawals, pending request rejections, and immediate authentication termination.
+  - _Frictionless Routine Actions_: Core daily workflows (attendance check-ins, routine approvals, and team status updates) remain 1-click instant actions.
 
 ### Role-Based Access Control & Edge Case Fallbacks
+
 - **Least-Privilege Role Boundaries**:
-  - *Codes Confined to HR*: Attendance code definitions, colors, and approval flags are exclusively administered under the HR Policies workspace; managers possess zero write privileges over org-wide codes.
-  - *Team Lead Scoped Write Access*: Team Leads hold database-enforced permissions to update attendance records strictly for direct reports in their assigned team prior to payroll run generation.
-  - *Database-Level Same-Day Lockout*: PostgreSQL RLS restricts employee self-service attendance entries strictly to `CURRENT_DATE` in Asia/Kolkata. All past-date entries lock for employees and require TL, Manager, or HR intervention.
+  - _Codes Confined to HR_: Attendance code definitions, colors, and approval flags are exclusively administered under the HR Policies workspace; managers possess zero write privileges over org-wide codes.
+  - _Team Lead Scoped Write Access_: Team Leads hold database-enforced permissions to update attendance records strictly for direct reports in their assigned team prior to payroll run generation.
+  - _Database-Level Same-Day Lockout_: PostgreSQL RLS restricts employee self-service attendance entries strictly to `CURRENT_DATE` in Asia/Kolkata. All past-date entries lock for employees and require TL, Manager, or HR intervention.
 - **Resilient Edge Case Handling**:
-  - *Unassigned Team Leads & Managers*: When a user holds a management role but lacks team assignments in `teams` or `manager_teams`, their Home cockpit renders an informative empty-state banner (`No teams assigned under your coverage yet. Please contact Admin.`) while preserving personal attendance, request tracking, and payslip access.
-  - *Unassigned Employees*: If an employee record has no `team_id`, leave requests seamlessly fallback to the Org-Wide Default Chain (defaulting directly to HR Admin sign-off).
-  - *Multi-Role Hierarchy*: Multi-role users inherit navigation and capabilities from their highest-ranked role (`hr_admin > manager > team_lead > employee`) without losing access to universal employee self-service.
-
-
-
-
-
-
-
+  - _Unassigned Team Leads & Managers_: When a user holds a management role but lacks team assignments in `teams` or `manager_teams`, their Home cockpit renders an informative empty-state banner (`No teams assigned under your coverage yet. Please contact Admin.`) while preserving personal attendance, request tracking, and payslip access.
+  - _Unassigned Employees_: If an employee record has no `team_id`, leave requests seamlessly fallback to the Org-Wide Default Chain (defaulting directly to HR Admin sign-off).
+  - _Multi-Role Hierarchy_: Multi-role users inherit navigation and capabilities from their highest-ranked role (`hr_admin > manager > team_lead > employee`) without losing access to universal employee self-service.

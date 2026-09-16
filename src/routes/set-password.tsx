@@ -68,13 +68,20 @@ function SetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4">
-      <div className="w-full max-w-sm rounded-lg border bg-card p-6 shadow-sm">
-        <h1 className="text-base font-semibold tracking-tight">Set your password</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+        <div className="flex items-center gap-2">
+          <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
+            AP
+          </span>
+          <h1 className="text-base font-semibold tracking-tight text-foreground">
+            Set your password
+          </h1>
+        </div>
+        <p className="mt-1.5 text-xs text-muted-foreground">
           {ready
-            ? "Choose a password to finish setting up your account."
-            : "Open this page from the invitation link in your email."}
+            ? "Create a secure password to complete setting up your account."
+            : "Please open this page from the invitation link delivered to your email."}
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 space-y-3">

@@ -78,13 +78,20 @@ function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4">
-      <div className="w-full max-w-sm rounded-lg border bg-card p-6 shadow-sm">
-        <h1 className="text-base font-semibold tracking-tight">Attendance</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+        <div className="flex items-center gap-2">
+          <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
+            AP
+          </span>
+          <h1 className="text-base font-semibold tracking-tight text-foreground">
+            Attendance &amp; Payroll
+          </h1>
+        </div>
+        <p className="mt-1.5 text-xs text-muted-foreground">
           {mode === "signin"
-            ? "Sign in to continue."
-            : "Create the first account — it becomes the HR / Admin account."}
+            ? "Sign in to record attendance or review payroll."
+            : "Set up the administrative owner account."}
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 space-y-3">

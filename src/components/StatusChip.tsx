@@ -1,42 +1,90 @@
-import { VISIBLE_STATUS_LABEL, type VisibleStatus } from "@/lib/approval";
+import * as React from "react";
+import { type VisibleStatus } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
 export type StatusIntent = "neutral" | "warning" | "info" | "success" | "danger";
 
-const INTENT_STYLES: Record<StatusIntent, string> = {
-  neutral: "bg-muted/50 border-border text-muted-foreground",
-  warning: "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400",
-  info: "bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-400",
-  success: "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400",
-  danger: "bg-destructive/10 border-destructive/30 text-destructive",
+export const INTENT_STYLES: Record<StatusIntent, string> = {
+  neutral:
+    "bg-slate-500/10 border-slate-500/25 text-slate-700 dark:text-slate-300 dark:border-slate-500/30",
+  warning:
+    "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 dark:border-amber-500/35",
+  info: "bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-300 dark:border-sky-500/35",
+  success:
+    "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300 dark:border-emerald-500/35",
+  danger: "bg-red-500/10 border-red-500/30 text-red-800 dark:text-red-300 dark:border-red-500/35",
 };
 
-const STATUS_TO_INTENT: Record<VisibleStatus, StatusIntent> = {
-  applied: "warning",
-  approved: "success",
-  rejected: "danger",
-  withdrawn: "neutral",
+export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label: string }> = {
+  // Leave request workflow statuses
+  applied: { intent: "warning", label: "Applied" },
+  approved: { intent: "success", label: "Approved" },
+  rejected: { intent: "danger", label: "Rejected" },
+  withdrawn: { intent: "neutral", label: "Withdrawn" },
+
+  // Payroll run lifecycle
+  draft: { intent: "warning", label: "Draft" },
+  finalized: { intent: "info", label: "Finalized" },
+  published: { intent: "success", label: "Published" },
+
+  // Account / Employee lifecycle
+  active: { intent: "neutral", label: "Active" },
+  pending_first_login: { intent: "warning", label: "Pending first login" },
+  offboarded: { intent: "danger", label: "Offboarded" },
+
+  // Holiday designations
+  mandatory: { intent: "success", label: "Company holiday" },
+  company: { intent: "success", label: "Company holiday" },
+  optional: { intent: "neutral", label: "Optional holiday" },
+
+  // Override markers
+  skip_level_override: { intent: "info", label: "Skip-level override" },
+
+  // Core attendance codes
+  P: { intent: "success", label: "Present" },
+  WFH: { intent: "info", label: "Work from home" },
+  CL: { intent: "warning", label: "Casual leave" },
+  WO: { intent: "neutral", label: "Week off" },
+  HD: { intent: "warning", label: "Half day" },
+  LOP: { intent: "danger", label: "Loss of pay" },
+  OD: { intent: "info", label: "On duty" },
+  CO: { intent: "info", label: "Comp off" },
+  unmarked: { intent: "neutral", label: "Unmarked" },
 };
 
-interface StatusChipProps {
-  status?: VisibleStatus;
+export interface StatusChipProps {
+  status?: VisibleStatus | string | null;
   variant?: StatusIntent;
   label?: string;
+  code?: string;
+  icon?: React.ReactNode;
+  title?: string;
   className?: string;
 }
 
-export function StatusChip({ status, variant, label, className }: StatusChipProps) {
-  const resolvedIntent = variant ?? (status ? STATUS_TO_INTENT[status] : "neutral");
-  const displayLabel = label ?? (status ? VISIBLE_STATUS_LABEL[status] : "");
+export function StatusChip({
+  status,
+  variant,
+  label,
+  code,
+  icon,
+  title,
+  className,
+}: StatusChipProps) {
+  const mapped = status ? CANONICAL_STATUS_MAP[status] : undefined;
+  const resolvedIntent: StatusIntent = variant ?? mapped?.intent ?? "neutral";
+  const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
 
   return (
     <span
+      title={title ?? (typeof displayLabel === "string" ? displayLabel : undefined)}
       className={cn(
-        "inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums",
+        "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums select-none",
         INTENT_STYLES[resolvedIntent],
         className,
       )}
     >
+      {icon}
       {displayLabel}
     </span>
   );

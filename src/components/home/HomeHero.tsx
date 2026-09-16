@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Briefcase, Building2, Calendar, CheckCircle2 } from "lucide-react";
+import { Briefcase, Building2, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -101,26 +102,35 @@ export function HomeHero() {
 
   return (
     <>
-      <div className="rounded-lg border bg-card p-4 transition-colors">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Today's Attendance · {today}
+      {/* Visual Confidence Centerpiece: The Daily Operational Masthead */}
+      <div className="rounded-md border border-l-4 border-l-primary bg-card p-4 text-card-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>Today</span>
+              <span className="tabular-nums text-foreground">{today}</span>
+              <span className="text-[11px] text-muted-foreground">(Asia/Kolkata)</span>
             </div>
+
             {myTodayEntry ? (
-              <div className="mt-1 flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-sm font-semibold">
+                <span className="text-sm font-semibold tracking-tight text-foreground">
                   Marked as {myCode?.label ?? myCode?.short_code ?? "Present"}
                 </span>
-                {myTodayEntry.approval_state !== "approved" && (
-                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                    Awaiting Approval
-                  </span>
+                {myTodayEntry.approval_state !== "approved" ? (
+                  <StatusChip status="applied" label="Awaiting Approval" />
+                ) : (
+                  <StatusChip status="approved" label="Confirmed" />
                 )}
               </div>
             ) : (
-              <div className="mt-1 text-sm font-semibold">You haven't marked attendance today.</div>
+              <div className="flex items-center gap-2">
+                <AlertCircle className="size-4 text-amber-600 dark:text-amber-400" />
+                <span className="text-sm font-medium text-foreground">
+                  Unmarked for today. Select your attendance status below.
+                </span>
+              </div>
             )}
           </div>
 
@@ -135,7 +145,7 @@ export function HomeHero() {
                     className="gap-1.5"
                   >
                     <Building2 className="size-3.5" />
-                    Mark Office
+                    Mark Present (Office)
                   </Button>
                 )}
                 {wfhCode && (
@@ -162,7 +172,7 @@ export function HomeHero() {
               className="gap-1.5"
             >
               <Calendar className="size-3.5" />
-              Apply Leave
+              Apply for Leave
             </Button>
           </div>
         </div>
@@ -216,17 +226,12 @@ export function HomeHero() {
                     onClick={() => setSelectedCodeId(code.id)}
                     className={`flex items-center justify-between rounded-md border p-2 text-left text-xs transition-colors ${
                       selectedCodeId === code.id
-                        ? "border-primary bg-primary/5 font-semibold"
-                        : "hover:bg-accent"
+                        ? "border-primary bg-primary/5 font-semibold text-foreground"
+                        : "hover:bg-accent text-foreground"
                     }`}
                   >
                     <span>{code.label}</span>
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-bold"
-                      style={{ backgroundColor: code.color, color: "#fff" }}
-                    >
-                      {code.short_code}
-                    </span>
+                    <StatusChip code={code.short_code} status={code.short_code} />
                   </button>
                 ))}
               </div>
@@ -234,14 +239,14 @@ export function HomeHero() {
 
             <div className="space-y-1">
               <Label htmlFor="leave-note" className="text-xs">
-                Reason / Note (optional)
+                Reason (optional)
               </Label>
               <Input
                 id="leave-note"
                 maxLength={200}
                 value={leaveNote}
                 onChange={(e) => setLeaveNote(e.target.value)}
-                placeholder="E.g., Doctor appointment or family travel"
+                placeholder="Brief context for your manager"
                 className="h-8 text-xs"
               />
             </div>

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -51,12 +52,6 @@ export const Route = createFileRoute("/_authenticated/payroll-runs")({
   }),
   component: PayrollRunsPage,
 });
-
-const STATUS_CLASS: Record<PayrollRun["status"], string> = {
-  draft: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-  finalized: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400",
-  published: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-};
 
 function PayrollRunsPage() {
   const queryClient = useQueryClient();
@@ -201,10 +196,10 @@ function PayrollRunsPage() {
 
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="space-y-1">
-          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            History
-          </h2>
-          {runs.length === 0 && <p className="text-sm text-muted-foreground">No runs yet.</p>}
+          <h2 className="mb-2 text-xs font-semibold text-muted-foreground">History</h2>
+          {runs.length === 0 && (
+            <p className="text-xs text-muted-foreground">No payroll runs recorded yet.</p>
+          )}
           {runs.map((run) => (
             <button
               key={run.id}
@@ -214,11 +209,9 @@ function PayrollRunsPage() {
               }`}
             >
               <div className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</div>
-              <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+              <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                 <span>{teamName(run.team_id)}</span>
-                <span className={`rounded-full border px-1.5 py-0.5 ${STATUS_CLASS[run.status]}`}>
-                  {RUN_STATUS_LABEL[run.status]}
-                </span>
+                <StatusChip status={run.status} />
               </div>
             </button>
           ))}
@@ -226,15 +219,19 @@ function PayrollRunsPage() {
 
         <div className="min-w-0">
           {!selected && (
-            <p className="text-sm text-muted-foreground">Create a run to get started.</p>
+            <p className="text-sm text-muted-foreground">
+              Select a payroll run from the history or generate a new batch.
+            </p>
           )}
 
           {selected && (
             <>
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <h2 className="mr-auto text-base font-semibold tracking-tight">
-                  {monthLabel(selected.period_start.slice(0, 7))} · {teamName(selected.team_id)}
-                </h2>
+                <div className="mr-auto">
+                  <h2 className="text-base font-semibold tracking-tight text-foreground">
+                    {monthLabel(selected.period_start.slice(0, 7))} — {teamName(selected.team_id)}
+                  </h2>
+                </div>
                 {selected.status === "draft" && (
                   <>
                     <Button
@@ -243,14 +240,14 @@ function PayrollRunsPage() {
                       onClick={() => action.mutate("calculate")}
                       disabled={action.isPending}
                     >
-                      Calculate
+                      Recalculate wages
                     </Button>
                     <Button
                       size="sm"
                       onClick={() => action.mutate("finalize")}
                       disabled={action.isPending || payslips.length === 0}
                     >
-                      Finalize
+                      Finalize payroll run
                     </Button>
                   </>
                 )}
@@ -260,13 +257,14 @@ function PayrollRunsPage() {
                     onClick={() => setPublishModalOpen(true)}
                     disabled={action.isPending}
                   >
-                    Publish
+                    Publish payslips
                   </Button>
                 )}
                 {selected.status === "published" && (
-                  <span className="text-xs text-muted-foreground">
-                    Published {selected.published_at?.slice(0, 10)}
-                  </span>
+                  <StatusChip
+                    status="published"
+                    label={`Published on ${selected.published_at?.slice(0, 10)}`}
+                  />
                 )}
                 {payslips.length > 0 && (
                   <Button
@@ -335,25 +333,26 @@ function PayrollRunsPage() {
               </div>
 
               {selected.status === "draft" && blockers.length > 0 && (
-                <section className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
-                  <h3 className="text-sm font-semibold">
-                    {blockers.length} leave request(s) still awaiting approval
+                <section className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {blockers.length} leave request(s) awaiting approval
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Resolve them in Approvals, or count a day as loss of pay for this run only.
+                    Approve or reject them in Approvals, or mark as Loss of Pay for this payroll
+                    run.
                   </p>
                   <ul className="mt-3 space-y-1.5">
                     {blockers.map((blocker: any) => (
-                      <li key={blocker.id} className="flex items-center gap-3 text-sm">
-                        <span className="font-medium">{blocker.employee_name}</span>
-                        <span className="text-muted-foreground">{blocker.date}</span>
+                      <li key={blocker.id} className="flex items-center gap-3 text-xs">
+                        <span className="font-medium text-foreground">{blocker.employee_name}</span>
+                        <span className="tabular-nums text-muted-foreground">{blocker.date}</span>
                         <Button
                           className="ml-auto"
                           variant="outline"
                           size="sm"
                           onClick={() => forceLop.mutate(blocker.id)}
                         >
-                          Count as loss of pay
+                          Record as Loss of Pay
                         </Button>
                       </li>
                     ))}
@@ -361,7 +360,7 @@ function PayrollRunsPage() {
                 </section>
               )}
 
-              <div className="overflow-x-auto rounded-lg border bg-card">
+              <div className="overflow-x-auto rounded-md border bg-card text-card-foreground">
                 <table className="w-full border-collapse text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
@@ -429,7 +428,8 @@ function PayrollRunsPage() {
                           colSpan={PAYSLIP_DAY_COLUMNS.length + 5}
                           className="px-3 py-6 text-center text-muted-foreground"
                         >
-                          No payslips yet — run Calculate.
+                          No payslips calculated yet — select "Recalculate wages" to compute payable
+                          days and deductions.
                         </td>
                       </tr>
                     )}

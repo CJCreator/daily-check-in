@@ -111,14 +111,14 @@ function BulkUploadPage() {
       />
 
       {justAdded.length > 0 && (
-        <div className="mt-6 rounded-lg border bg-card p-4">
+        <div className="mt-6 rounded-md border bg-card p-4">
           <h2 className="text-sm font-semibold">{justAdded.length} accounts added</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             They show as “Pending first login” until they sign in. Send them their set-up email now
             if you like.
           </p>
           <Button className="mt-3" size="sm" onClick={() => setNotifyOpen(true)}>
-            Notify them
+            Send onboarding invitation
           </Button>
         </div>
       )}

@@ -39,7 +39,9 @@ async function main() {
   const user = userData.users.find((u) => u.email?.toLowerCase() === email);
 
   if (!user) {
-    console.error(`Error: No auth user found with email "${email}". Please onboard or sign up first.`);
+    console.error(
+      `Error: No auth user found with email "${email}". Please onboard or sign up first.`,
+    );
     process.exit(1);
   }
 
@@ -86,7 +88,10 @@ async function main() {
   } else if (employee) {
     if (!employee.active) {
       console.log(`[Admin Recovery] Reactivating employee record for ${employee.name}...`);
-      await supabase.from("employees").update({ active: true, exit_date: null }).eq("id", employee.id);
+      await supabase
+        .from("employees")
+        .update({ active: true, exit_date: null })
+        .eq("id", employee.id);
       console.log(`[Admin Recovery] Employee record reactivated.`);
     } else {
       console.log(`[Admin Recovery] Employee record is active (${employee.name}).`);

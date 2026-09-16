@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -243,19 +244,19 @@ function ReportPage() {
         </div>
       }
     >
-      <div className="max-h-[70vh] overflow-auto rounded-lg border bg-card">
+      <div className="max-h-[72vh] overflow-auto rounded-md border bg-card text-card-foreground">
         <table className="w-max border-collapse text-xs">
           <thead>
             <tr className="bg-muted/60">
-              <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium">
+              <th className="sticky left-0 top-0 z-30 min-w-48 border-r bg-muted/95 px-3 py-2 text-left font-medium text-foreground">
                 Employee
               </th>
               {days.map((d) => (
                 <th
                   key={isoDate(d)}
                   className={cn(
-                    "sticky top-0 z-20 w-8 border-r bg-muted/95 px-0 py-2 text-center font-medium",
-                    [0, 6].includes(d.getDay()) && "bg-muted",
+                    "sticky top-0 z-20 w-8 border-r bg-muted/95 px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
+                    [0, 6].includes(d.getDay()) && "bg-muted text-muted-foreground",
                   )}
                 >
                   {d.getDate()}
@@ -264,7 +265,7 @@ function ReportPage() {
               {SUMMARY_COLUMNS.map((c) => (
                 <th
                   key={c.key}
-                  className="sticky top-0 z-20 min-w-20 border-r bg-muted/95 px-2 py-2 text-center font-medium"
+                  className="sticky top-0 z-20 min-w-20 border-r bg-muted/90 px-2 py-2 text-center text-[11px] font-semibold text-foreground"
                 >
                   {c.label}
                 </th>
@@ -273,9 +274,9 @@ function ReportPage() {
           </thead>
           <tbody>
             {rows.map(({ employee, byDate, summary }) => (
-              <tr key={employee.id} className="border-t">
+              <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
                 <td className="sticky left-0 z-10 border-r bg-card px-3 py-1.5">
-                  <div className="font-medium">{employee.name}</div>
+                  <div className="font-medium text-foreground">{employee.name}</div>
                   <div className="text-[10px] text-muted-foreground">
                     {employee.team_id ? teamById.get(employee.team_id) : "No team"}
                   </div>
@@ -293,7 +294,11 @@ function ReportPage() {
                     <td key={date} className="border-r p-0">
                       <button
                         type="button"
-                        title={state && state !== "approved" ? state : undefined}
+                        title={
+                          state && state !== "approved"
+                            ? `${code?.label ?? "Status"} (${state})`
+                            : code?.label
+                        }
                         disabled={!canEditCell}
                         onClick={() =>
                           canEditCell &&
@@ -301,10 +306,10 @@ function ReportPage() {
                         }
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
-                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold",
-                          canEditCell ? "hover:opacity-80" : "cursor-default",
+                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                          canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
                           code && neutralCellClass(state),
-                          !code && future && "bg-muted/40",
+                          !code && future && "bg-muted/30",
                         )}
                       >
                         {code?.short_code ?? ""}
@@ -316,8 +321,8 @@ function ReportPage() {
                   <td
                     key={c.key}
                     className={cn(
-                      "border-r px-2 py-1.5 text-center tabular-nums",
-                      c.key === "payable" && "font-semibold",
+                      "border-r bg-muted/15 px-2 py-1.5 text-center tabular-nums text-xs text-foreground",
+                      c.key === "payable" && "font-semibold text-primary",
                     )}
                   >
                     {formatDays(summary[c.key])}
@@ -327,8 +332,11 @@ function ReportPage() {
             ))}
             {rows.length === 0 && (
               <tr>
-                <td className="px-3 py-6 text-muted-foreground" colSpan={2 + days.length}>
-                  No employees match this filter.
+                <td
+                  className="px-3 py-8 text-center text-xs text-muted-foreground"
+                  colSpan={2 + days.length + SUMMARY_COLUMNS.length}
+                >
+                  No employees match this filter. Adjust your search or team selector.
                 </td>
               </tr>
             )}
@@ -336,12 +344,14 @@ function ReportPage() {
         </table>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-3">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {activeCodes.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span className="size-3 rounded-sm" style={{ backgroundColor: c.color }} />
-            {c.short_code} · {c.label}
-          </span>
+          <StatusChip
+            key={c.id}
+            code={c.short_code}
+            status={c.short_code}
+            label={`${c.short_code} — ${c.label}`}
+          />
         ))}
       </div>
 

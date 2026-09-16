@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -155,15 +156,13 @@ function ChainsPage() {
           const unusedTeams = teams.filter((t) => !overrides.some((o) => o.team_id === t.id));
 
           return (
-            <div key={code.id} className="overflow-hidden rounded-lg border bg-card">
+            <div
+              key={code.id}
+              className="overflow-hidden rounded-md border bg-card text-card-foreground"
+            >
               <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
-                <span
-                  className="inline-flex min-w-10 justify-center rounded px-1.5 py-0.5 text-xs font-semibold"
-                  style={{ backgroundColor: code.color, color: contrastText(code.color) }}
-                >
-                  {code.short_code}
-                </span>
-                <span className="text-sm font-medium">{code.label}</span>
+                <StatusChip code={code.short_code} status={code.short_code} />
+                <span className="text-sm font-semibold text-foreground">{code.label}</span>
                 {unusedTeams.length > 0 && (
                   <select
                     className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
@@ -189,18 +188,28 @@ function ChainsPage() {
                     const stages = chain?.stages ?? [];
                     const valid = validateChain(stages);
                     return (
-                      <tr key={teamId ?? "default"} className="border-t">
-                        <td className="w-48 px-3 py-2 align-top">{teamName(teamId)}</td>
+                      <tr
+                        key={teamId ?? "default"}
+                        className="border-t hover:bg-muted/30 transition-colors"
+                      >
+                        <td className="w-48 px-3 py-2 align-top font-medium text-foreground">
+                          {teamName(teamId)}
+                        </td>
                         <td className="px-3 py-2">
                           {stages.length === 0 ? (
-                            <span className="text-muted-foreground">No route configured</span>
+                            <span className="text-xs text-muted-foreground">
+                              Default org route active
+                            </span>
                           ) : (
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
                               {stages.map((s, i) => (
-                                <span key={s.id ?? i} className="rounded border px-1.5 py-0.5">
+                                <span
+                                  key={s.id ?? i}
+                                  className="rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                                >
                                   {i + 1}. {ROLE_LABEL[s.approver_role]}
-                                  {s.timeout_days ? ` · ${s.timeout_days}d` : ""}
-                                  {i === stages.length - 1 ? " · signs off" : ""}
+                                  {s.timeout_days ? ` (${s.timeout_days}d timeout)` : ""}
+                                  {i === stages.length - 1 ? " (Final sign-off)" : ""}
                                 </span>
                               ))}
                             </div>
@@ -238,7 +247,7 @@ function ChainsPage() {
           );
         })}
         {approvalCodes.length === 0 && (
-          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+          <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
             No status codes are marked as requiring approval yet.
           </p>
         )}

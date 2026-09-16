@@ -12,6 +12,7 @@ import {
   type BulkSpec,
 } from "@/lib/bulk-upload";
 import { cn } from "@/lib/utils";
+import { StatusChip } from "@/components/StatusChip";
 
 type Props = {
   spec: BulkSpec;
@@ -123,7 +124,7 @@ export function BulkUploadFlow({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-4">
         <Button variant="outline" onClick={() => downloadTemplate(spec, notes)}>
           <Download className="mr-1.5 size-4" /> Download template
         </Button>
@@ -144,7 +145,7 @@ export function BulkUploadFlow({
         <Button onClick={() => fileRef.current?.click()} disabled={busy}>
           <Upload className="mr-1.5 size-4" /> Upload filled file
         </Button>
-        {filename && <span className="text-sm text-muted-foreground">{filename}</span>}
+        {filename && <span className="text-sm font-mono text-muted-foreground">{filename}</span>}
       </div>
 
       {notes.length > 0 && rows.length === 0 && (
@@ -157,9 +158,17 @@ export function BulkUploadFlow({
 
       {rows.length > 0 && (
         <>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-muted-foreground">
-              {validCount} ready · {invalidCount} need fixing · {committed.size} added
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="tabular-nums text-muted-foreground">
+              <strong className="text-foreground">{validCount}</strong> ready
+            </span>
+            <span className="text-muted-foreground">/</span>
+            <span className="tabular-nums text-muted-foreground">
+              <strong className="text-foreground">{invalidCount}</strong> need fixing
+            </span>
+            <span className="text-muted-foreground">/</span>
+            <span className="tabular-nums text-muted-foreground">
+              <strong className="text-foreground">{committed.size}</strong> added
             </span>
             <div className="ml-auto flex gap-2">
               <Button
@@ -181,31 +190,34 @@ export function BulkUploadFlow({
             </div>
           </div>
 
-          <div className="overflow-auto rounded-lg border bg-card">
+          <div className="overflow-auto rounded-md border bg-card">
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead className="bg-muted/60">
                 <tr>
-                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2 py-2 text-left font-medium">
+                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2.5 py-2 text-left font-medium">
                     #
                   </th>
                   {spec.columns.map((column) => (
                     <th
                       key={column.key}
-                      className="whitespace-nowrap border-b px-2 py-2 text-left font-medium"
+                      className="whitespace-nowrap border-b px-2.5 py-2 text-left font-medium"
                     >
                       {column.label}
                       {column.required && <span className="text-destructive"> *</span>}
                     </th>
                   ))}
-                  <th className="border-b px-2 py-2 text-left font-medium">Status</th>
+                  <th className="border-b px-2.5 py-2 text-left font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
                   const done = committed.has(row.row_number);
                   return (
-                    <tr key={row.row_number} className={cn(done && "opacity-60")}>
-                      <td className="sticky left-0 z-10 border-b bg-card px-2 py-1 text-muted-foreground">
+                    <tr
+                      key={row.row_number}
+                      className={cn("hover:bg-muted/30 transition-colors", done && "opacity-60")}
+                    >
+                      <td className="sticky left-0 z-10 border-b bg-card px-2.5 py-1.5 tabular-nums text-muted-foreground">
                         {row.row_number}
                       </td>
                       {spec.columns.map((column) => {
@@ -218,25 +230,28 @@ export function BulkUploadFlow({
                               onChange={(e) => patch(row.row_number, column.key, e.target.value)}
                               title={error ?? undefined}
                               className={cn(
-                                "h-8 w-full min-w-28 bg-transparent px-2 outline-none focus:bg-accent/40",
+                                "h-8 w-full min-w-28 bg-transparent px-2.5 outline-none focus:bg-accent/40 font-mono text-xs",
                                 error && "bg-destructive/10 text-destructive",
                               )}
                             />
                             {error && (
-                              <div className="px-2 pb-1 text-[11px] text-destructive">{error}</div>
+                              <div className="px-2.5 pb-1 text-[11px] text-destructive">
+                                {error}
+                              </div>
                             )}
                           </td>
                         );
                       })}
-                      <td className="whitespace-nowrap border-b px-2 py-1">
+                      <td className="whitespace-nowrap border-b px-2.5 py-1.5">
                         {done ? (
-                          <span className="text-muted-foreground">Added</span>
+                          <StatusChip variant="neutral" label="Added" />
                         ) : row.status === "valid" ? (
-                          <span className="text-emerald-600 dark:text-emerald-400">Ready</span>
+                          <StatusChip variant="success" label="Ready" />
                         ) : (
-                          <span className="flex items-center gap-2 text-destructive">
-                            Needs fixing {renderRowAction?.(row)}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <StatusChip variant="danger" label="Needs fixing" />
+                            {renderRowAction?.(row)}
+                          </div>
                         )}
                       </td>
                     </tr>

@@ -4,6 +4,7 @@ import { Edit2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { StatusChip } from "@/components/StatusChip";
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { Button } from "@/components/ui/button";
 import {
@@ -96,7 +97,7 @@ export function TodayStatus({
   return (
     <>
       <Panel
-        title={`${title} · ${today}`}
+        title={`${title} — ${today}`}
         action={
           <Link to="/report" className="text-xs text-muted-foreground hover:text-foreground">
             Open report
@@ -142,22 +143,19 @@ export function TodayStatus({
                         <td className="py-2 text-right">
                           <div className="flex items-center justify-end gap-2">
                             {code ? (
-                              <span
-                                className="inline-flex min-w-9 justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                                style={
-                                  entry!.approval_state === "approved"
-                                    ? {
-                                        backgroundColor: code.color,
-                                        color: contrastText(code.color),
-                                      }
-                                    : undefined
+                              <StatusChip
+                                code={code.short_code}
+                                status={
+                                  entry!.approval_state === "approved" ? code.short_code : "applied"
                                 }
-                              >
-                                {code.short_code}
-                                {entry!.approval_state !== "approved" ? " · applied" : ""}
-                              </span>
+                                label={
+                                  entry!.approval_state === "approved"
+                                    ? code.short_code
+                                    : `${code.short_code} (Applied)`
+                                }
+                              />
                             ) : (
-                              <span className="text-muted-foreground text-[11px]">Not marked</span>
+                              <StatusChip variant="neutral" label="Unmarked" />
                             )}
 
                             {canEditOthers && (
@@ -170,7 +168,7 @@ export function TodayStatus({
                                       "",
                                   );
                                 }}
-                                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                                className="rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                                 title={`Update attendance for ${person.name}`}
                               >
                                 <Edit2 className="size-3.5" />
@@ -210,17 +208,12 @@ export function TodayStatus({
                     onClick={() => setSelectedCodeId(c.id)}
                     className={`flex items-center justify-between rounded-md border p-2 text-xs transition-colors ${
                       selectedCodeId === c.id
-                        ? "border-primary bg-primary/5 font-semibold"
-                        : "hover:bg-accent"
+                        ? "border-primary bg-primary/5 font-semibold text-foreground"
+                        : "hover:bg-accent text-foreground"
                     }`}
                   >
                     <span>{c.label}</span>
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-bold"
-                      style={{ backgroundColor: c.color, color: "#fff" }}
-                    >
-                      {c.short_code}
-                    </span>
+                    <StatusChip code={c.short_code} status={c.short_code} />
                   </button>
                 ))}
             </div>
@@ -235,7 +228,7 @@ export function TodayStatus({
               disabled={recordAttendance.isPending || !selectedCodeId}
               onClick={() => recordAttendance.mutate()}
             >
-              Save Attendance
+              Record Attendance
             </Button>
           </DialogFooter>
         </DialogContent>

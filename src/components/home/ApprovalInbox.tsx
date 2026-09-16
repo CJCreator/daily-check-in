@@ -4,6 +4,7 @@ import { AlertCircle, CheckCheck, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { StatusChip } from "@/components/StatusChip";
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { Button } from "@/components/ui/button";
 import {
@@ -160,26 +161,15 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">{request.date}</span>
 
-                {code && (
-                  <span
-                    className="inline-flex min-w-9 justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                    style={{
-                      backgroundColor: code.color,
-                      color: contrastText(code.color),
-                    }}
-                  >
-                    {code.short_code}
-                  </span>
-                )}
+                {code && <StatusChip code={code.short_code} status={code.short_code} />}
 
                 {hasConflict && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+                  <StatusChip
+                    variant="warning"
+                    icon={<AlertCircle className="size-3" />}
+                    label="Team overlap"
                     title="Multiple team members requested time off on this date"
-                  >
-                    <AlertCircle className="size-3" />
-                    Overlap
-                  </span>
+                  />
                 )}
 
                 {request.note && (
@@ -193,8 +183,8 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 )}
 
                 <span className="text-[11px] text-muted-foreground">
-                  Stage {stage.stage_order} · {ROLE_LABEL[stage.approver_role]}
-                  {isFinalizingRole(stage.approver_role) ? " · final" : " · passes on"}
+                  Stage {stage.stage_order} — {ROLE_LABEL[stage.approver_role]}
+                  {isFinalizingRole(stage.approver_role) ? " (Final)" : " (Passes on)"}
                 </span>
 
                 <div className="ml-auto flex gap-1.5">
@@ -210,14 +200,14 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                       })
                     }
                   >
-                    Reject
+                    Reject request
                   </Button>
                   <Button
                     size="sm"
                     disabled={act.isPending}
                     onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
                   >
-                    Approve
+                    Approve request
                   </Button>
                 </div>
               </li>
@@ -225,10 +215,14 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           })}
         </ul>
 
-        {waiting.length === 0 && <Empty>Nothing is waiting for your decision.</Empty>}
+        {waiting.length === 0 && (
+          <Empty>
+            No pending requests to review. When team members apply for leave, they will appear here.
+          </Empty>
+        )}
         {waiting.length > limit && (
           <p className="pt-2 text-xs text-muted-foreground">
-            {waiting.length - limit} more in Approvals.
+            {waiting.length - limit} more pending in Approvals.
           </p>
         )}
       </Panel>

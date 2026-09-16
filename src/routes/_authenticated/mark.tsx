@@ -197,8 +197,8 @@ function MarkPage() {
         </p>
       )}
 
-      <div className="rounded-lg border bg-card p-3">
-        <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[11px] font-medium text-muted-foreground">
+      <div className="rounded-md border bg-card p-3">
+        <div className="grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-medium text-muted-foreground">
           {WEEKDAYS.map((d) => (
             <div key={d}>{d}</div>
           ))}
@@ -220,14 +220,14 @@ function MarkPage() {
                 onClick={() => openDay(date)}
                 style={code ? cellStyle(state, code.color, contrastText) : undefined}
                 className={cn(
-                  "flex aspect-square flex-col items-center justify-center rounded-md border text-xs transition-colors",
-                  !code && "bg-background hover:bg-accent",
+                  "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  !code && "bg-background hover:bg-muted/50",
                   code && neutralCellClass(state),
-                  future && !code && "opacity-60 border-dashed",
-                  date === today && !code && "border-foreground/40",
+                  future && !code && "opacity-50 border-dashed bg-muted/20",
+                  date === today && !code && "border-primary font-semibold ring-1 ring-primary/40",
                 )}
               >
-                <span className="text-[11px] font-medium">{day.getDate()}</span>
+                <span className="text-[11px] font-medium tabular-nums">{day.getDate()}</span>
                 {code && (
                   <span className="mt-0.5 text-[10px] font-semibold">{code.short_code}</span>
                 )}
@@ -241,26 +241,27 @@ function MarkPage() {
         {SUMMARY_COLUMNS.map((col) => (
           <div key={col.key} className="rounded-md border bg-card px-3 py-2">
             <div className="text-[11px] text-muted-foreground">{col.label}</div>
-            <div className="text-base font-semibold tabular-nums">
+            <div className="text-base font-semibold tabular-nums text-foreground">
               {formatDays(summary[col.key])}
             </div>
           </div>
         ))}
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         {activeCodes.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span className="size-3 rounded-sm" style={{ backgroundColor: c.color }} />
-            {c.short_code} · {c.label}
-            {c.requires_approval && " (needs approval)"}
-          </span>
+          <StatusChip
+            key={c.id}
+            code={c.short_code}
+            status={c.short_code}
+            label={`${c.short_code} — ${c.label}${c.requires_approval ? " (Approval required)" : ""}`}
+          />
         ))}
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
-        Days awaiting approval stay grey until a manager or HR / Admin signs off —{" "}
-        <Link to="/requests" className="underline">
-          see My Requests
+        Days awaiting managerial approval remain neutral outline until approved.{" "}
+        <Link to="/requests" className="underline underline-offset-2 hover:text-foreground">
+          View your requests
         </Link>
         .
       </p>

@@ -64,10 +64,11 @@ export const meQuery = queryOptions({
     const user = userData.user;
     if (!user) return null;
 
-    let [{ data: employee }, { data: roleRows }] = await Promise.all([
+    const [{ data: employeeInitial }, { data: roleRows }] = await Promise.all([
       supabase.from("employees").select(EMPLOYEE_COLUMNS).eq("user_id", user.id).maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
+    let employee = employeeInitial;
 
     if (employee && (employee as Employee).status === "pending") {
       await supabase.rpc("mark_first_login");

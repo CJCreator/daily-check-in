@@ -159,14 +159,16 @@ function RequestsPage() {
         </Button>
       }
     >
-      <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-xs">
           <thead className="bg-muted/60">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Date</th>
-              <th className="px-3 py-2 text-left font-medium">Type</th>
-              <th className="px-3 py-2 text-left font-medium">Status &amp; Stage</th>
-              <th className="px-3 py-2 text-right font-medium">Actions</th>
+              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">Date</th>
+              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">Leave type</th>
+              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                Status &amp; Stage
+              </th>
+              <th className="px-3.5 py-2.5 text-right font-medium text-foreground">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -177,27 +179,22 @@ function RequestsPage() {
 
               return (
                 <tr key={request.id} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-3 py-2.5 tabular-nums font-medium">{request.date}</td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-1.5">
-                      {code && (
-                        <span
-                          className="inline-flex min-w-9 justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                          style={{ backgroundColor: code.color, color: contrastText(code.color) }}
-                        >
-                          {code.short_code}
-                        </span>
-                      )}
+                  <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
+                    {request.date}
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <div className="flex items-center gap-2">
+                      {code && <StatusChip code={code.short_code} status={code.short_code} />}
                       <span className="text-muted-foreground">{code?.label}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
-                    <div className="space-y-0.5">
+                  <td className="px-3.5 py-3">
+                    <div className="space-y-1">
                       <StatusChip status={visible} />
                       <div className="text-[11px] text-muted-foreground">{stageSummary}</div>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 text-right">
+                  <td className="px-3.5 py-3 text-right">
                     <div className="flex justify-end gap-1.5">
                       <Button
                         variant="ghost"
@@ -212,7 +209,7 @@ function RequestsPage() {
                         }
                       >
                         <History className="size-3.5" />
-                        Audit
+                        View history
                       </Button>
                       {request.status === "pending" && (
                         <Button
@@ -222,7 +219,7 @@ function RequestsPage() {
                           disabled={cancel.isPending}
                           onClick={() => cancel.mutate(request.id)}
                         >
-                          Withdraw
+                          Withdraw request
                         </Button>
                       )}
                     </div>
@@ -232,8 +229,9 @@ function RequestsPage() {
             })}
             {requests.length === 0 && (
               <tr>
-                <td className="px-3 py-6 text-center text-muted-foreground" colSpan={4}>
-                  You haven't applied for any leaves yet.
+                <td className="px-3.5 py-8 text-center text-xs text-muted-foreground" colSpan={4}>
+                  No leave requests submitted yet. Use the "Apply for Leave" button above to request
+                  planned time off.
                 </td>
               </tr>
             )}
@@ -245,7 +243,7 @@ function RequestsPage() {
       <Dialog open={!!activeHistory} onOpenChange={(open) => !open && setActiveHistory(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Sign-off History · {activeHistory?.date}</DialogTitle>
+            <DialogTitle>Sign-off History — {activeHistory?.date}</DialogTitle>
             <DialogDescription>
               Complete event timeline and approver sign-offs for this request.
             </DialogDescription>

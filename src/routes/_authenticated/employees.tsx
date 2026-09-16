@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { NotifyDialog } from "@/components/NotifyDialog";
+import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -258,7 +259,7 @@ function EmployeesPage() {
         </div>
       }
     >
-      <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
@@ -286,7 +287,7 @@ function EmployeesPage() {
             {employees.map((employee) => {
               const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
               return (
-                <tr key={employee.id} className="border-t">
+                <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
@@ -303,7 +304,7 @@ function EmployeesPage() {
                   </td>
                   <td className="px-3 py-2 font-medium">{employee.name}</td>
                   <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
+                  <td className="px-3 py-2 tabular-nums text-xs text-muted-foreground">
                     {employee.employee_code ?? "—"}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
@@ -325,7 +326,7 @@ function EmployeesPage() {
                       </select>
                     ) : (
                       <span className="text-muted-foreground">
-                        {roles.map((r) => ROLE_LABEL[r]).join(", ") || "No login yet"}
+                        {roles.map((r) => ROLE_LABEL[r]).join(", ") || "Employee"}
                       </span>
                     )}
                   </td>
@@ -340,19 +341,20 @@ function EmployeesPage() {
                     </span>
                   </td>
                   <td className="px-3 py-2">
-                    {!employee.active ? (
-                      <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
-                        Offboarded{employee.exit_date ? ` (${employee.exit_date})` : ""}
-                      </span>
-                    ) : employee.status === "pending" ? (
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
-                        Pending first login
-                      </span>
-                    ) : (
-                      <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-                        Active
-                      </span>
-                    )}
+                    <StatusChip
+                      status={
+                        !employee.active
+                          ? "offboarded"
+                          : employee.status === "pending"
+                            ? "pending_first_login"
+                            : "active"
+                      }
+                      label={
+                        !employee.active
+                          ? `Offboarded${employee.exit_date ? ` (${employee.exit_date})` : ""}`
+                          : undefined
+                      }
+                    />
                   </td>
                   {isHr && (
                     <td className="px-3 py-2 text-right tabular-nums">
@@ -581,8 +583,8 @@ function EmployeesPage() {
               ))}
 
               <div className="pt-3 border-t space-y-3">
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Indian Statutory & Tax Details
+                <p className="text-xs font-semibold text-foreground">
+                  Statutory Deductions &amp; Tax Details
                 </p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">

@@ -17,8 +17,8 @@ export function RequestHistory({
         <li key={e.id} className="flex flex-wrap items-baseline gap-x-2 border-l pl-3">
           <span className="font-medium">{EVENT_ACTION_LABEL[e.action] ?? e.action}</span>
           <span className="text-muted-foreground">
-            {e.stage_order ? `stage ${e.stage_order} · ` : ""}
-            {e.actor_role ? `${ROLE_LABEL[e.actor_role]} · ` : ""}
+            {e.stage_order ? `stage ${e.stage_order} — ` : ""}
+            {e.actor_role ? `${ROLE_LABEL[e.actor_role]} — ` : ""}
             {nameOf(e.actor_employee_id)}
           </span>
           <span className="text-muted-foreground">{new Date(e.created_at).toLocaleString()}</span>

@@ -55,7 +55,7 @@ export function NotificationBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-80 rounded-lg border bg-card shadow-md">
+          <div className="absolute right-0 z-50 mt-2 w-80 rounded-md border bg-card shadow-sm">
             <div className="flex items-center justify-between border-b px-3 py-2">
               <span className="text-sm font-medium">Notifications</span>
               <button
@@ -77,18 +77,20 @@ export function NotificationBell() {
                       if (!item.read_at) markRead.mutate([item.id]);
                     }}
                     className={cn(
-                      "block px-3 py-2 text-sm hover:bg-accent",
-                      !item.read_at && "bg-muted/50",
+                      "block px-3 py-2 text-sm hover:bg-accent transition-colors",
+                      !item.read_at && "bg-muted/40",
                     )}
                   >
                     <div className={cn(!item.read_at && "font-medium")}>{item.message}</div>
-                    <div className="text-[11px] text-muted-foreground">{when(item.created_at)}</div>
+                    <div className="text-[11px] tabular-nums text-muted-foreground">
+                      {when(item.created_at)}
+                    </div>
                   </Link>
                 </li>
               ))}
               {items.length === 0 && (
-                <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-                  Nothing yet.
+                <li className="px-3 py-6 text-center text-xs text-muted-foreground">
+                  No notifications yet.
                 </li>
               )}
             </ul>

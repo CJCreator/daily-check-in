@@ -4,24 +4,26 @@ A clean, spreadsheet-style attendance app: everyone marks their own days, leads 
 
 ## Roles and access
 
-| Role | Mark own attendance | Report scope | Edit others' entries | Manage codes & employees |
-|---|---|---|---|---|
-| Employee | Yes | Own history only | No | No |
-| Team Lead | Yes | Their own team | Yes, within their team | No |
-| Manager | Yes | Teams assigned to them | Yes, within those teams | Yes |
-| HR/Admin | Yes | All employees | Yes, everyone | Yes |
+| Role      | Mark own attendance | Report scope           | Edit others' entries    | Manage codes & employees |
+| --------- | ------------------- | ---------------------- | ----------------------- | ------------------------ |
+| Employee  | Yes                 | Own history only       | No                      | No                       |
+| Team Lead | Yes                 | Their own team         | Yes, within their team  | No                       |
+| Manager   | Yes                 | Teams assigned to them | Yes, within those teams | Yes                      |
+| HR/Admin  | Yes                 | All employees          | Yes, everyone           | Yes                      |
 
 Sign-in is email + password. After login everyone lands on Mark Attendance; leads, managers and HR/Admin also see Report, and managers/HR see Codes and Employees.
 
 ## What gets built
 
 **1. Mark Attendance (everyone, mobile-friendly)**
+
 - Month calendar with arrows to move between months
 - Tap a day, pick a colour-coded status code, add an optional short note
 - Edit or clear today or any past day; future days are not markable
 - Month-to-date summary strip: present days, leaves taken, payable days
 
 **2. Attendance Report (lead / manager / HR, desktop-optimised)**
+
 - Grid: employees down the left, days of the month across the top, each cell showing the colour-coded code
 - Sticky first column and header row so it scrolls like a spreadsheet
 - Summary columns per employee: Present Days, Paid Holidays, Week Offs, On Duty/WFH, Comp-off Leave, Casual Leave, Late Arrivals, Total Payable Days
@@ -30,10 +32,12 @@ Sign-in is email + password. After login everyone lands on Mark Attendance; lead
 - Export the current view to CSV
 
 **3. Manage Codes (manager / HR)**
+
 - Add, edit, archive codes: short code, label, colour, requires-approval flag
 - A code already used in an entry cannot be deleted — only archived (archived codes stop appearing in pickers but still render in history)
 
 **4. Employees & Teams (manager / HR)**
+
 - Employee list with name, email, role, team, join date; add and edit records
 - Teams list: team name and assigned lead; managers are linked to the teams they oversee
 
