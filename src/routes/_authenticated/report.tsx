@@ -541,7 +541,62 @@ function ReportPage() {
             label={`${c.short_code} — ${c.label}`}
           />
         ))}
+        <span className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground">
+          <span className="relative inline-block size-3 rounded-sm bg-muted">
+            <span className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent" />
+          </span>
+          Manually edited by an approver
+        </span>
       </div>
+
+      {bulkMode && (
+        <div className="sticky bottom-3 z-40 mt-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">
+              {selected.size} {selected.size === 1 ? "day" : "days"} selected
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Click cells, a date header, or “Row” to select. Then pick a status below.
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              {bulkProgress && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  Updating {bulkProgress.done}/{bulkProgress.total}…
+                </span>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </Button>
+              <Button size="sm" variant="ghost" onClick={exitBulk}>
+                <X className="mr-1 size-4" /> Done
+              </Button>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {activeCodes.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                disabled={selected.size === 0 || !!bulkProgress}
+                onClick={() => void applyBulk(c.id)}
+                style={{ borderColor: c.color }}
+                className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
+              >
+                <span className="font-semibold">{c.short_code}</span>
+                <span className="ml-1.5 text-[10px] text-muted-foreground">{c.label}</span>
+              </button>
+            ))}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={selected.size === 0 || !!bulkProgress}
+              onClick={() => void applyBulk(null)}
+            >
+              <Pencil className="mr-1.5 size-4" /> Clear entries
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Dialog
         open={!!cell}
