@@ -46,10 +46,15 @@ function WorkHoursPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
   const { data: sessions = [] } = useQuery(workSessionsQuery(date));
+  const { data: breaks = [] } = useQuery(workBreaksQuery(date, sessions.map((s) => s.id)));
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
   const sessionByEmployee = new Map(sessions.map((s) => [s.employee_id, s]));
+  const breaksBySession = new Map<string, typeof breaks>();
+  for (const b of breaks) {
+    breaksBySession.set(b.session_id, [...(breaksBySession.get(b.session_id) ?? []), b]);
+  }
 
   const people = employees
     .filter((e) => e.active && e.offboarding_status !== "settled_and_archived")
