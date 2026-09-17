@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
