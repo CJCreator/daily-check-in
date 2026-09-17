@@ -112,7 +112,8 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       ? existingQuery.eq("team_id", data.teamId)
       : existingQuery.is("team_id", null);
     const { data: existing } = await existingQuery.maybeSingle();
-    if (existing) throw new Error("A run already exists for that period and team.");
+    // A run for this period/team already exists — hand it back instead of erroring.
+    if (existing) return { ok: true as const, runId: existing.id as string, existed: true as const };
 
     const { data: rules } = await db.from("salary_rules").select("*");
     const snapshot = buildSnapshot(
@@ -142,7 +143,7 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error) throw new Error(error.message);
-    return { ok: true as const, runId: run.id as string };
+    return { ok: true as const, runId: run.id as string, existed: false as const };
   });
 
 export const listRunBlockers = createServerFn({ method: "POST" })

@@ -95,7 +95,9 @@ function PayrollRunsPage() {
     onSuccess: (result) => {
       setSelectedId(result.runId);
       refresh();
-      toast.success("Draft run created");
+      toast.success(
+        result.existed ? "That run already exists — opened it for you" : "Draft run created",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
