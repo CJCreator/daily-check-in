@@ -308,6 +308,7 @@ function ReportPage() {
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
                   const future = date > today;
+                  const locked = isLockedDate(date);
                   const canEditCell =
                     canEditEmployeeAttendance({
                       roles: me?.roles ?? [],
@@ -315,7 +316,9 @@ function ReportPage() {
                       targetEmployee: employee,
                       teams,
                       managedTeamIds,
-                    }) && !future;
+                    }) &&
+                    !future &&
+                    !locked;
                   return (
                     <td key={date} className="border-r border-border p-0">
                       <button
