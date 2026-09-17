@@ -358,6 +358,14 @@ function ReportPage() {
           <Button variant="outline" size="sm" onClick={exportExcel}>
             <Download className="mr-1.5 size-4" /> Excel
           </Button>
+          <Button
+            variant={bulkMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => (bulkMode ? exitBulk() : setBulkMode(true))}
+          >
+            <CheckSquare className="mr-1.5 size-4" />
+            {bulkMode ? "Exit bulk edit" : "Bulk edit"}
+          </Button>
         </div>
       }
     >
@@ -373,17 +381,31 @@ function ReportPage() {
               <th className="sticky left-0 top-0 z-30 min-w-48 border-r border-b border-border bg-muted px-3 py-2 text-left font-medium text-foreground">
                 Employee
               </th>
-              {days.map((d) => (
-                <th
-                  key={isoDate(d)}
-                  className={cn(
-                    "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
-                    [0, 6].includes(d.getDay()) && "text-muted-foreground",
-                  )}
-                >
-                  {d.getDate()}
-                </th>
-              ))}
+              {days.map((d) => {
+                const date = isoDate(d);
+                return (
+                  <th
+                    key={date}
+                    className={cn(
+                      "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
+                      [0, 6].includes(d.getDay()) && "text-muted-foreground",
+                    )}
+                  >
+                    {bulkMode ? (
+                      <button
+                        type="button"
+                        title={`Select ${date} for everyone shown`}
+                        onClick={() => selectColumn(date)}
+                        className="w-full rounded px-1 py-0.5 hover:bg-primary/15"
+                      >
+                        {d.getDate()}
+                      </button>
+                    ) : (
+                      d.getDate()
+                    )}
+                  </th>
+                );
+              })}
               {SUMMARY_COLUMNS.map((c) => (
                 <th
                   key={c.key}
@@ -398,9 +420,23 @@ function ReportPage() {
             {rows.map(({ employee, byDate, summary }) => (
               <tr key={employee.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                 <td className="sticky left-0 z-10 border-r border-border bg-card px-3 py-1.5">
-                  <div className="font-medium text-foreground">{employee.name}</div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {employee.team_id ? teamById.get(employee.team_id) : "No team"}
+                  <div className="flex items-center gap-2">
+                    {bulkMode && (
+                      <button
+                        type="button"
+                        title="Select every editable day in this row"
+                        onClick={() => selectRow(employee)}
+                        className="rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent"
+                      >
+                        Row
+                      </button>
+                    )}
+                    <div>
+                      <div className="font-medium text-foreground">{employee.name}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {employee.team_id ? teamById.get(employee.team_id) : "No team"}
+                      </div>
+                    </div>
                   </div>
                 </td>
                 {days.map((d) => {
