@@ -17,7 +17,10 @@ import {
   istClock,
   shiftSettingsQuery,
   shortTime,
+  totalBreakMinutes,
+  workBreaksQuery,
   workSessionsQuery,
+  type WorkBreak,
 } from "@/lib/worktime";
 
 export const Route = createFileRoute("/_authenticated/work-hours")({
@@ -51,7 +54,7 @@ function WorkHoursPage() {
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
   const sessionByEmployee = new Map(sessions.map((s) => [s.employee_id, s]));
-  const breaksBySession = new Map<string, typeof breaks>();
+  const breaksBySession = new Map<string, WorkBreak[]>();
   for (const b of breaks) {
     breaksBySession.set(b.session_id, [...(breaksBySession.get(b.session_id) ?? []), b]);
   }
