@@ -141,6 +141,13 @@
       "when": 1789580000000,
       "tag": "0019_fnf_settlement_and_offboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1789639317085,
+      "tag": "0020_apply_0016_security_cleanup_and_scoping",
+      "breakpoints": true
     }
   ]
 }

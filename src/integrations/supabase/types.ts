@@ -95,6 +95,7 @@ export type Database = {
           created_at: string
           id: string
           label: string
+          payroll_treatment: string
           requires_approval: boolean
           short_code: string
           sort_order: number
@@ -105,6 +106,7 @@ export type Database = {
           created_at?: string
           id?: string
           label: string
+          payroll_treatment?: string
           requires_approval?: boolean
           short_code: string
           sort_order?: number
@@ -115,6 +117,7 @@ export type Database = {
           created_at?: string
           id?: string
           label?: string
+          payroll_treatment?: string
           requires_approval?: boolean
           short_code?: string
           sort_order?: number
@@ -257,6 +260,33 @@ export type Database = {
           },
         ]
       }
+      clearance_checkpoints_catalog: {
+        Row: {
+          created_at: string
+          department: string
+          description: string | null
+          id: string
+          sort_order: number
+          title: string
+        }
+        Insert: {
+          created_at?: string
+          department: string
+          description?: string | null
+          id?: string
+          sort_order?: number
+          title: string
+        }
+        Update: {
+          created_at?: string
+          department?: string
+          description?: string | null
+          id?: string
+          sort_order?: number
+          title?: string
+        }
+        Relationships: []
+      }
       company_holidays: {
         Row: {
           created_at: string
@@ -281,6 +311,78 @@ export type Database = {
           is_optional?: boolean
           name?: string
           year?: number
+        }
+        Relationships: []
+      }
+      company_profile: {
+        Row: {
+          address_line1: string | null
+          address_line2: string | null
+          brand_name: string | null
+          cin: string | null
+          city: string | null
+          display_aliases: Json
+          gstin: string | null
+          id: number
+          legal_name: string
+          logo_url: string | null
+          other_deductions_label: string
+          pan: string | null
+          payslip_disclaimer: string | null
+          payslip_title: string
+          pincode: string | null
+          show_comp_off: boolean
+          show_late_arrivals: boolean
+          signatory_designation: string | null
+          signatory_name: string | null
+          state: string | null
+          updated_at: string
+        }
+        Insert: {
+          address_line1?: string | null
+          address_line2?: string | null
+          brand_name?: string | null
+          cin?: string | null
+          city?: string | null
+          display_aliases?: Json
+          gstin?: string | null
+          id?: number
+          legal_name?: string
+          logo_url?: string | null
+          other_deductions_label?: string
+          pan?: string | null
+          payslip_disclaimer?: string | null
+          payslip_title?: string
+          pincode?: string | null
+          show_comp_off?: boolean
+          show_late_arrivals?: boolean
+          signatory_designation?: string | null
+          signatory_name?: string | null
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address_line1?: string | null
+          address_line2?: string | null
+          brand_name?: string | null
+          cin?: string | null
+          city?: string | null
+          display_aliases?: Json
+          gstin?: string | null
+          id?: number
+          legal_name?: string
+          logo_url?: string | null
+          other_deductions_label?: string
+          pan?: string | null
+          payslip_disclaimer?: string | null
+          payslip_title?: string
+          pincode?: string | null
+          show_comp_off?: boolean
+          show_late_arrivals?: boolean
+          signatory_designation?: string | null
+          signatory_name?: string | null
+          state?: string | null
+          updated_at?: string
         }
         Relationships: []
       }
@@ -344,18 +446,23 @@ export type Database = {
           employee_code: string | null
           esi_number: string | null
           exit_date: string | null
+          exit_reason: string | null
           first_login_at: string | null
           hr_contact_id: string | null
           id: string
           is_esi_eligible: boolean
           is_pf_eligible: boolean
           join_date: string
+          last_working_day: string | null
           monthly_tds: number
           name: string
+          notice_period_days: number | null
+          offboarding_status: string
           pan: string | null
           pf_capped: boolean
           phone_number: string | null
           reporting_manager_id: string | null
+          resignation_date: string | null
           skip_level_manager_id: string | null
           status: string
           team_id: string | null
@@ -370,18 +477,23 @@ export type Database = {
           employee_code?: string | null
           esi_number?: string | null
           exit_date?: string | null
+          exit_reason?: string | null
           first_login_at?: string | null
           hr_contact_id?: string | null
           id?: string
           is_esi_eligible?: boolean
           is_pf_eligible?: boolean
           join_date?: string
+          last_working_day?: string | null
           monthly_tds?: number
           name: string
+          notice_period_days?: number | null
+          offboarding_status?: string
           pan?: string | null
           pf_capped?: boolean
           phone_number?: string | null
           reporting_manager_id?: string | null
+          resignation_date?: string | null
           skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
@@ -396,18 +508,23 @@ export type Database = {
           employee_code?: string | null
           esi_number?: string | null
           exit_date?: string | null
+          exit_reason?: string | null
           first_login_at?: string | null
           hr_contact_id?: string | null
           id?: string
           is_esi_eligible?: boolean
           is_pf_eligible?: boolean
           join_date?: string
+          last_working_day?: string | null
           monthly_tds?: number
           name?: string
+          notice_period_days?: number | null
+          offboarding_status?: string
           pan?: string | null
           pf_capped?: boolean
           phone_number?: string | null
           reporting_manager_id?: string | null
+          resignation_date?: string | null
           skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
@@ -445,10 +562,212 @@ export type Database = {
           },
         ]
       }
+      fnf_clearances: {
+        Row: {
+          checkpoint_name: string
+          cleared_by: string | null
+          department: string
+          id: string
+          notes: string | null
+          recovery_amount: number
+          settlement_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          checkpoint_name: string
+          cleared_by?: string | null
+          department: string
+          id?: string
+          notes?: string | null
+          recovery_amount?: number
+          settlement_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          checkpoint_name?: string
+          cleared_by?: string | null
+          department?: string
+          id?: string
+          notes?: string | null
+          recovery_amount?: number
+          settlement_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fnf_clearances_cleared_by_fkey"
+            columns: ["cleared_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fnf_clearances_settlement_id_fkey"
+            columns: ["settlement_id"]
+            isOneToOne: false
+            referencedRelation: "fnf_settlements"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fnf_settings: {
+        Row: {
+          alumni_portal_days: number
+          default_notice_days: number
+          encashment_divisor: string
+          encashment_wage_basis: string
+          gratuity_days_multiplier: number
+          gratuity_min_years: number
+          gratuity_month_divisor: number
+          gratuity_statutory_cap: number
+          id: number
+          updated_at: string
+        }
+        Insert: {
+          alumni_portal_days?: number
+          default_notice_days?: number
+          encashment_divisor?: string
+          encashment_wage_basis?: string
+          gratuity_days_multiplier?: number
+          gratuity_min_years?: number
+          gratuity_month_divisor?: number
+          gratuity_statutory_cap?: number
+          id?: number
+          updated_at?: string
+        }
+        Update: {
+          alumni_portal_days?: number
+          default_notice_days?: number
+          encashment_divisor?: string
+          encashment_wage_basis?: string
+          gratuity_days_multiplier?: number
+          gratuity_min_years?: number
+          gratuity_month_divisor?: number
+          gratuity_statutory_cap?: number
+          id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      fnf_settlements: {
+        Row: {
+          approved_by: string | null
+          asset_recovery_amount: number
+          created_at: string
+          employee_id: string
+          encashed_days: number
+          exit_reason: string | null
+          gratuity_amount: number
+          gratuity_waived: boolean
+          gratuity_years: number
+          gross_settlement: number
+          id: string
+          last_working_day: string
+          leave_encashment_amount: number
+          net_settlement: number
+          notes: string | null
+          notice_recovery_amount: number
+          notice_required_days: number
+          notice_served_days: number
+          notice_shortfall_days: number
+          notice_waived: boolean
+          notice_waiver_reason: string | null
+          prorated_payable_days: number
+          prorated_salary_amount: number
+          recovery_demand_amount: number
+          resignation_date: string
+          settled_at: string | null
+          settlement_tds: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          approved_by?: string | null
+          asset_recovery_amount?: number
+          created_at?: string
+          employee_id: string
+          encashed_days?: number
+          exit_reason?: string | null
+          gratuity_amount?: number
+          gratuity_waived?: boolean
+          gratuity_years?: number
+          gross_settlement?: number
+          id?: string
+          last_working_day: string
+          leave_encashment_amount?: number
+          net_settlement?: number
+          notes?: string | null
+          notice_recovery_amount?: number
+          notice_required_days?: number
+          notice_served_days?: number
+          notice_shortfall_days?: number
+          notice_waived?: boolean
+          notice_waiver_reason?: string | null
+          prorated_payable_days?: number
+          prorated_salary_amount?: number
+          recovery_demand_amount?: number
+          resignation_date: string
+          settled_at?: string | null
+          settlement_tds?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          approved_by?: string | null
+          asset_recovery_amount?: number
+          created_at?: string
+          employee_id?: string
+          encashed_days?: number
+          exit_reason?: string | null
+          gratuity_amount?: number
+          gratuity_waived?: boolean
+          gratuity_years?: number
+          gross_settlement?: number
+          id?: string
+          last_working_day?: string
+          leave_encashment_amount?: number
+          net_settlement?: number
+          notes?: string | null
+          notice_recovery_amount?: number
+          notice_required_days?: number
+          notice_served_days?: number
+          notice_shortfall_days?: number
+          notice_waived?: boolean
+          notice_waiver_reason?: string | null
+          prorated_payable_days?: number
+          prorated_salary_amount?: number
+          recovery_demand_amount?: number
+          resignation_date?: string
+          settled_at?: string | null
+          settlement_tds?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fnf_settlements_approved_by_fkey"
+            columns: ["approved_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fnf_settlements_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: true
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       leave_balances: {
         Row: {
           accrued_days: number
           carried_forward_days: number
+          code_id: string | null
           created_at: string
           employee_id: string
           id: string
@@ -459,6 +778,7 @@ export type Database = {
         Insert: {
           accrued_days?: number
           carried_forward_days?: number
+          code_id?: string | null
           created_at?: string
           employee_id: string
           id?: string
@@ -469,6 +789,7 @@ export type Database = {
         Update: {
           accrued_days?: number
           carried_forward_days?: number
+          code_id?: string | null
           created_at?: string
           employee_id?: string
           id?: string
@@ -477,6 +798,13 @@ export type Database = {
           year?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "leave_balances_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "leave_balances_employee_id_fkey"
             columns: ["employee_id"]
@@ -601,6 +929,60 @@ export type Database = {
           },
         ]
       }
+      leave_rules: {
+        Row: {
+          annual_quota: number | null
+          code_id: string
+          created_at: string
+          id: string
+          max_carry_forward: number
+          monthly_allowance: number
+          policy_warning_threshold: number | null
+          requires_balance_check: boolean
+          team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          annual_quota?: number | null
+          code_id: string
+          created_at?: string
+          id?: string
+          max_carry_forward?: number
+          monthly_allowance?: number
+          policy_warning_threshold?: number | null
+          requires_balance_check?: boolean
+          team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          annual_quota?: number | null
+          code_id?: string
+          created_at?: string
+          id?: string
+          max_carry_forward?: number
+          monthly_allowance?: number
+          policy_warning_threshold?: number | null
+          requires_balance_check?: boolean
+          team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leave_rules_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leave_rules_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       manager_teams: {
         Row: {
           id: string
@@ -674,6 +1056,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      notification_templates: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          subject: string
+          template_type: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          subject: string
+          template_type?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          subject?: string
+          template_type?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       notifications: {
         Row: {
@@ -943,43 +1355,61 @@ export type Database = {
       }
       salary_rules: {
         Row: {
-          basic_percentage: number
-          cl_monthly_allowance: number
+          basic_percentage: number | null
+          cl_monthly_allowance: number | null
           created_at: string
+          custom_week_off_days: number[] | null
+          esi_rate_percentage: number | null
+          esi_wage_ceiling: number | null
           id: string
-          late_arrivals_per_lop: number
-          max_cl_carry_forward: number
-          pt_amount: number
-          pt_threshold_gross: number
-          standard_days_per_period: number
+          late_arrivals_per_lop: number | null
+          max_cl_carry_forward: number | null
+          pf_rate_percentage: number | null
+          pf_wage_ceiling: number | null
+          pt_amount: number | null
+          pt_threshold_gross: number | null
+          standard_days_per_period: number | null
           team_id: string | null
           updated_at: string
+          week_off_pattern: string | null
         }
         Insert: {
-          basic_percentage?: number
-          cl_monthly_allowance?: number
+          basic_percentage?: number | null
+          cl_monthly_allowance?: number | null
           created_at?: string
+          custom_week_off_days?: number[] | null
+          esi_rate_percentage?: number | null
+          esi_wage_ceiling?: number | null
           id?: string
-          late_arrivals_per_lop?: number
-          max_cl_carry_forward?: number
-          pt_amount?: number
-          pt_threshold_gross?: number
-          standard_days_per_period?: number
+          late_arrivals_per_lop?: number | null
+          max_cl_carry_forward?: number | null
+          pf_rate_percentage?: number | null
+          pf_wage_ceiling?: number | null
+          pt_amount?: number | null
+          pt_threshold_gross?: number | null
+          standard_days_per_period?: number | null
           team_id?: string | null
           updated_at?: string
+          week_off_pattern?: string | null
         }
         Update: {
-          basic_percentage?: number
-          cl_monthly_allowance?: number
+          basic_percentage?: number | null
+          cl_monthly_allowance?: number | null
           created_at?: string
+          custom_week_off_days?: number[] | null
+          esi_rate_percentage?: number | null
+          esi_wage_ceiling?: number | null
           id?: string
-          late_arrivals_per_lop?: number
-          max_cl_carry_forward?: number
-          pt_amount?: number
-          pt_threshold_gross?: number
-          standard_days_per_period?: number
+          late_arrivals_per_lop?: number | null
+          max_cl_carry_forward?: number | null
+          pf_rate_percentage?: number | null
+          pf_wage_ceiling?: number | null
+          pt_amount?: number | null
+          pt_threshold_gross?: number | null
+          standard_days_per_period?: number | null
           team_id?: string | null
           updated_at?: string
+          week_off_pattern?: string | null
         }
         Relationships: [
           {
@@ -1043,6 +1473,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_access_payslip_file: {
+        Args: { _object_name: string; _user_id: string }
+        Returns: boolean
+      }
       can_edit_attendance:
         | { Args: { _employee_id: string }; Returns: boolean }
         | {
@@ -1068,6 +1502,7 @@ export type Database = {
       is_admin: { Args: never; Returns: boolean }
       is_team_lead_of: { Args: { _team_id: string }; Returns: boolean }
       mark_first_login: { Args: never; Returns: undefined }
+      purge_stale_bulk_uploads: { Args: never; Returns: number }
       run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
     }
