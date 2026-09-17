@@ -28,6 +28,7 @@ import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
 import { Route as AuthenticatedSystemHealthRouteImport } from './routes/_authenticated/system-health'
+import { Route as AuthenticatedWorkHoursRouteImport } from './routes/_authenticated/work-hours'
 import { Route as AuthenticatedEmployeesBulkSalariesRouteImport } from './routes/_authenticated/employees_.bulk-salaries'
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
 import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
@@ -132,6 +133,11 @@ const AuthenticatedSystemHealthRoute =
     path: '/system-health',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedWorkHoursRoute = AuthenticatedWorkHoursRouteImport.update({
+  id: '/work-hours',
+  path: '/work-hours',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedEmployeesBulkSalariesRoute =
   AuthenticatedEmployeesBulkSalariesRouteImport.update({
     id: '/employees_/bulk-salaries',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/system-health': typeof AuthenticatedSystemHealthRoute
+  '/work-hours': typeof AuthenticatedWorkHoursRoute
   '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
@@ -214,6 +221,7 @@ export interface FileRoutesByTo {
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/system-health': typeof AuthenticatedSystemHealthRoute
+  '/work-hours': typeof AuthenticatedWorkHoursRoute
   '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
   '/_authenticated/system-health': typeof AuthenticatedSystemHealthRoute
+  '/_authenticated/work-hours': typeof AuthenticatedWorkHoursRoute
   '/_authenticated/employees_/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
@@ -270,6 +279,7 @@ export interface FileRouteTypes {
     | '/requests'
     | '/salary-rules'
     | '/system-health'
+    | '/work-hours'
     | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
     | '/employees/offboarding'
@@ -296,6 +306,7 @@ export interface FileRouteTypes {
     | '/requests'
     | '/salary-rules'
     | '/system-health'
+    | '/work-hours'
     | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
     | '/employees/offboarding'
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
     | '/_authenticated/system-health'
+    | '/_authenticated/work-hours'
     | '/_authenticated/employees_/bulk-salaries'
     | '/_authenticated/employees_/bulk-upload'
     | '/_authenticated/employees_/offboarding'
@@ -475,6 +487,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemHealthRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/work-hours': {
+      id: '/_authenticated/work-hours'
+      path: '/work-hours'
+      fullPath: '/work-hours'
+      preLoaderRoute: typeof AuthenticatedWorkHoursRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/employees_/bulk-salaries': {
       id: '/_authenticated/employees_/bulk-salaries'
       path: '/employees/bulk-salaries'
@@ -536,6 +555,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
   AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
   AuthenticatedSystemHealthRoute: typeof AuthenticatedSystemHealthRoute
+  AuthenticatedWorkHoursRoute: typeof AuthenticatedWorkHoursRoute
   AuthenticatedEmployeesBulkSalariesRoute: typeof AuthenticatedEmployeesBulkSalariesRoute
   AuthenticatedEmployeesBulkUploadRoute: typeof AuthenticatedEmployeesBulkUploadRoute
   AuthenticatedEmployeesOffboardingRoute: typeof AuthenticatedEmployeesOffboardingRoute
@@ -558,6 +578,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
   AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,
   AuthenticatedSystemHealthRoute: AuthenticatedSystemHealthRoute,
+  AuthenticatedWorkHoursRoute: AuthenticatedWorkHoursRoute,
   AuthenticatedEmployeesBulkSalariesRoute:
     AuthenticatedEmployeesBulkSalariesRoute,
   AuthenticatedEmployeesBulkUploadRoute: AuthenticatedEmployeesBulkUploadRoute,

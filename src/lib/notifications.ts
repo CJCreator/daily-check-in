@@ -24,6 +24,8 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   payslip_published: "/my-payslips",
   payroll_ready: "/payroll-runs",
   account_first_login: "/employees",
+  work_checkin_reminder: "/mark",
+  work_checkout_reminder: "/mark",
 };
 
 export const notificationsQuery = queryOptions({
