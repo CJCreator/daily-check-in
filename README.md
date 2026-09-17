@@ -148,3 +148,20 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Enterprise Demonstration & Seed Data
+
+To populate the application with a realistic 26-member organization hierarchy, Indian-market salary structures, leave rules, and 2026 holiday calendars:
+
+```sh
+# Run the seed engine
+bun run seed
+
+# Run verification suite (11 automated integrity checks)
+bun run seed:verify
+
+# Rollback demo data safely
+bun run seed:rollback
+```
+
+For complete documentation on credentials, personas, statutory salary breakdown, leave workflows, and guided demo walkthroughs, see [SEEDED-ONBOARDING-GUIDE.md](docs/SEEDED-ONBOARDING-GUIDE.md).
