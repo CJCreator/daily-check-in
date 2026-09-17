@@ -176,6 +176,13 @@
       "when": 1789643929522,
       "tag": "0024_attendance_lock_scoped_to_payslips",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1789645161522,
+      "tag": "0025_work_sessions_and_shift_settings",
+      "breakpoints": true
     }
   ]
 }
