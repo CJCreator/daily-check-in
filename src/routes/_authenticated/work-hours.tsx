@@ -188,6 +188,7 @@ function WorkHoursPage() {
               <th className="px-3 py-2 font-medium">Shift</th>
               <th className="px-3 py-2 font-medium">Logged in</th>
               <th className="px-3 py-2 font-medium">Logged out</th>
+              <th className="px-3 py-2 text-right font-medium">Break / lunch</th>
               <th className="px-3 py-2 text-right font-medium">Hours worked</th>
               {isHr && <th className="px-3 py-2 font-medium">Personal timings</th>}
             </tr>
@@ -196,6 +197,13 @@ function WorkHoursPage() {
             {people.map((p) => {
               const s = sessionByEmployee.get(p.id);
               const shift = effectiveShift(p, settings);
+              const rowBreaks = s ? (breaksBySession.get(s.id) ?? []) : [];
+              const endRef = s?.check_out_at ?? new Date().toISOString();
+              const breakMinutes = s ? totalBreakMinutes(rowBreaks, endRef) : 0;
+              const netMinutes = s
+                ? (s.worked_minutes ??
+                  cappedWorkedMinutes(s.check_in_at, endRef, settings.max_daily_hours, breakMinutes))
+                : 0;
               return (
                 <tr key={p.id} className="border-t hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{p.name}</td>
