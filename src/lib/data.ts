@@ -312,7 +312,7 @@ export const payrollRunsQuery = queryOptions({
 
 /** Keys of `${payroll_run_id}:${employee_id}` for every payslip the viewer can read. */
 export const payslipRunEmployeeKeysQuery = queryOptions({
-  queryKey: ["payslips", "run-employee-keys"],
+  queryKey: ["payslips", "run-employee-keys"] as const,
   queryFn: async (): Promise<string[]> => {
     const { data, error } = await supabase
       .from("payslips")

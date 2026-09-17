@@ -68,7 +68,7 @@ function ReportPage() {
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
-  const { data: payslipKeys = [] } = useQuery<string[]>(payslipRunEmployeeKeysQuery);
+  const { data: payslipKeys } = useQuery(payslipRunEmployeeKeysQuery);
   /**
    * A date is locked for an employee only when a finalized or published run
    * covering that date actually produced a payslip for them.
