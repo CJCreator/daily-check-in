@@ -33,6 +33,7 @@ import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_
 import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
 import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings_.organization'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
+import { Route as ApiPublicCronWorkSessionsRouteImport } from './routes/api/public/cron/work-sessions'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -161,6 +162,12 @@ const ApiPublicCronApprovalTimeoutsRoute =
     path: '/api/public/cron/approval-timeouts',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronWorkSessionsRoute =
+  ApiPublicCronWorkSessionsRouteImport.update({
+    id: '/api/public/cron/work-sessions',
+    path: '/api/public/cron/work-sessions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -186,6 +193,7 @@ export interface FileRoutesByFullPath {
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -211,6 +219,7 @@ export interface FileRoutesByTo {
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -238,6 +247,7 @@ export interface FileRoutesById {
   '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/_authenticated/settings_/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -265,6 +275,7 @@ export interface FileRouteTypes {
     | '/employees/offboarding'
     | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/work-sessions'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -290,6 +301,7 @@ export interface FileRouteTypes {
     | '/employees/offboarding'
     | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/work-sessions'
   id:
     | '__root__'
     | '/'
@@ -316,6 +328,7 @@ export interface FileRouteTypes {
     | '/_authenticated/employees_/offboarding'
     | '/_authenticated/settings_/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/work-sessions'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -324,6 +337,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   SetPasswordRoute: typeof SetPasswordRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
+  ApiPublicCronWorkSessionsRoute: typeof ApiPublicCronWorkSessionsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -496,6 +510,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronApprovalTimeoutsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/work-sessions': {
+      id: '/api/public/cron/work-sessions'
+      path: '/api/public/cron/work-sessions'
+      fullPath: '/api/public/cron/work-sessions'
+      preLoaderRoute: typeof ApiPublicCronWorkSessionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -555,6 +576,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   SetPasswordRoute: SetPasswordRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
+  ApiPublicCronWorkSessionsRoute: ApiPublicCronWorkSessionsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
