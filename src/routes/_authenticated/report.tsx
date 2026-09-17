@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { CheckSquare, ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -56,6 +56,9 @@ function ReportPage() {
     leaveRequestId: string | null;
   } | null>(null);
   const [pendingOverrideCode, setPendingOverrideCode] = useState<string | null | "CLEAR">(null);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
@@ -91,7 +94,12 @@ function ReportPage() {
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const days = daysInMonth(month);
 
-  type Cell = { codeId: string; state: VisibleStatus; leaveRequestId: string | null };
+  type Cell = {
+    codeId: string;
+    state: VisibleStatus;
+    leaveRequestId: string | null;
+    createdBy: string | null;
+  };
 
   const grid = useMemo(() => {
     const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
@@ -101,6 +109,7 @@ function ReportPage() {
         codeId: e.code_id,
         state: (e.approval_state ?? "approved") as VisibleStatus,
         leaveRequestId: (e as any).leave_request_id ?? null,
+        createdBy: (e as any).created_by ?? null,
       });
     }
     return map;
@@ -215,6 +224,88 @@ function ReportPage() {
   const activeCodes = codes.filter((c) => !c.archived);
   const today = isoDate(new Date());
 
+  const canEdit = (employee: (typeof employees)[number], date: string) =>
+    canEditEmployeeAttendance({
+      roles: me?.roles ?? [],
+      myEmployeeId: me?.employee?.id ?? null,
+      targetEmployee: employee,
+      teams,
+      managedTeamIds,
+    }) &&
+    date <= today &&
+    !isLockedDate(date, employee.id);
+
+  const keyOf = (employeeId: string, date: string) => `${employeeId}|${date}`;
+
+  function toggleKeys(keys: string[], force?: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const add = force ?? !keys.every((k) => next.has(k));
+      for (const k of keys) {
+        if (add) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+  }
+
+  function selectRow(employee: (typeof employees)[number]) {
+    const keys = days
+      .map((d) => isoDate(d))
+      .filter((date) => canEdit(employee, date))
+      .map((date) => keyOf(employee.id, date));
+    toggleKeys(keys);
+  }
+
+  function selectColumn(date: string) {
+    const keys = rows
+      .filter(({ employee }) => canEdit(employee, date))
+      .map(({ employee }) => keyOf(employee.id, date));
+    toggleKeys(keys);
+  }
+
+  function exitBulk() {
+    setBulkMode(false);
+    setSelected(new Set());
+    setBulkProgress(null);
+  }
+
+  /** Apply one code (or clear) to every selected cell, one call per cell. */
+  async function applyBulk(codeId: string | null) {
+    const keys = Array.from(selected);
+    if (keys.length === 0) return;
+    setBulkProgress({ done: 0, total: keys.length });
+    let ok = 0;
+    let failed = 0;
+    let lastError = "";
+    for (const [i, key] of keys.entries()) {
+      const [employeeId, date] = key.split("|") as [string, string];
+      const existing = grid.get(employeeId)?.get(date) ?? null;
+      try {
+        await overrideFn({
+          data: {
+            employeeId,
+            date,
+            codeId,
+            leaveRequestId: existing?.leaveRequestId ?? null,
+          },
+        });
+        ok += 1;
+      } catch (e) {
+        failed += 1;
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+      setBulkProgress({ done: i + 1, total: keys.length });
+    }
+    await queryClient.invalidateQueries({ queryKey: ["entries"] });
+    await queryClient.invalidateQueries({ queryKey: ["requests"] });
+    setBulkProgress(null);
+    setSelected(new Set());
+    if (failed === 0) toast.success(`Updated ${ok} ${ok === 1 ? "day" : "days"}`);
+    else toast.error(`${ok} updated, ${failed} failed. ${lastError}`);
+  }
+
+
   return (
     <AppShell
       wide
@@ -267,6 +358,14 @@ function ReportPage() {
           <Button variant="outline" size="sm" onClick={exportExcel}>
             <Download className="mr-1.5 size-4" /> Excel
           </Button>
+          <Button
+            variant={bulkMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => (bulkMode ? exitBulk() : setBulkMode(true))}
+          >
+            <CheckSquare className="mr-1.5 size-4" />
+            {bulkMode ? "Exit bulk edit" : "Bulk edit"}
+          </Button>
         </div>
       }
     >
@@ -282,17 +381,31 @@ function ReportPage() {
               <th className="sticky left-0 top-0 z-30 min-w-48 border-r border-b border-border bg-muted px-3 py-2 text-left font-medium text-foreground">
                 Employee
               </th>
-              {days.map((d) => (
-                <th
-                  key={isoDate(d)}
-                  className={cn(
-                    "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
-                    [0, 6].includes(d.getDay()) && "text-muted-foreground",
-                  )}
-                >
-                  {d.getDate()}
-                </th>
-              ))}
+              {days.map((d) => {
+                const date = isoDate(d);
+                return (
+                  <th
+                    key={date}
+                    className={cn(
+                      "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
+                      [0, 6].includes(d.getDay()) && "text-muted-foreground",
+                    )}
+                  >
+                    {bulkMode ? (
+                      <button
+                        type="button"
+                        title={`Select ${date} for everyone shown`}
+                        onClick={() => selectColumn(date)}
+                        className="w-full rounded px-1 py-0.5 hover:bg-primary/15"
+                      >
+                        {d.getDate()}
+                      </button>
+                    ) : (
+                      d.getDate()
+                    )}
+                  </th>
+                );
+              })}
               {SUMMARY_COLUMNS.map((c) => (
                 <th
                   key={c.key}
@@ -307,9 +420,23 @@ function ReportPage() {
             {rows.map(({ employee, byDate, summary }) => (
               <tr key={employee.id} className="border-t border-border hover:bg-muted/30 transition-colors">
                 <td className="sticky left-0 z-10 border-r border-border bg-card px-3 py-1.5">
-                  <div className="font-medium text-foreground">{employee.name}</div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {employee.team_id ? teamById.get(employee.team_id) : "No team"}
+                  <div className="flex items-center gap-2">
+                    {bulkMode && (
+                      <button
+                        type="button"
+                        title="Select every editable day in this row"
+                        onClick={() => selectRow(employee)}
+                        className="rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent"
+                      >
+                        Row
+                      </button>
+                    )}
+                    <div>
+                      <div className="font-medium text-foreground">{employee.name}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {employee.team_id ? teamById.get(employee.team_id) : "No team"}
+                      </div>
+                    </div>
                   </div>
                 </td>
                 {days.map((d) => {
@@ -319,47 +446,60 @@ function ReportPage() {
                   const state = cellValue?.state ?? null;
                   const future = date > today;
                   const locked = isLockedDate(date, employee.id);
-                  const canEditCell =
-                    canEditEmployeeAttendance({
-                      roles: me?.roles ?? [],
-                      myEmployeeId: me?.employee?.id ?? null,
-                      targetEmployee: employee,
-                      teams,
-                      managedTeamIds,
-                    }) &&
-                    !future &&
-                    !locked;
+                  const canEditCell = canEdit(employee, date);
+                  const isSelected = selected.has(keyOf(employee.id, date));
+                  const manual =
+                    !!cellValue?.createdBy &&
+                    !!employee.user_id &&
+                    cellValue.createdBy !== employee.user_id;
                   return (
                     <td key={date} className="border-r border-border p-0">
                       <button
                         type="button"
-                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}`}
+                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
+                        aria-pressed={bulkMode ? isSelected : undefined}
                         data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
                           locked
                             ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
-                            : state && state !== "approved"
-                              ? `${code?.label ?? "Status"} (${state})`
-                              : code?.label
+                            : [
+                                code?.label ?? (future ? "Future date" : "Not marked"),
+                                state && state !== "approved" ? `(${state})` : "",
+                                manual ? "• manually edited" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")
                         }
                         disabled={!canEditCell}
-                        onClick={() =>
-                          canEditCell &&
+                        onClick={() => {
+                          if (!canEditCell) return;
+                          if (bulkMode) {
+                            toggleKeys([keyOf(employee.id, date)]);
+                            return;
+                          }
                           setCell({
                             employeeId: employee.id,
                             date,
                             name: employee.name,
                             leaveRequestId: cellValue?.leaveRequestId ?? null,
-                          })
-                        }
+                          });
+                        }}
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
-                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
+                          "relative flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
                           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
                           code && neutralCellClass(state),
                           !code && future && "bg-muted/30",
+                          bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
+                          isSelected && "outline outline-2 -outline-offset-2 outline-primary",
                         )}
                       >
+                        {manual && (
+                          <span
+                            aria-hidden
+                            className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
+                          />
+                        )}
                         {code?.short_code ?? (!future ? <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">·</span> : "")}
                       </button>
                     </td>
@@ -401,7 +541,62 @@ function ReportPage() {
             label={`${c.short_code} — ${c.label}`}
           />
         ))}
+        <span className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground">
+          <span className="relative inline-block size-3 rounded-sm bg-muted">
+            <span className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent" />
+          </span>
+          Manually edited by an approver
+        </span>
       </div>
+
+      {bulkMode && (
+        <div className="sticky bottom-3 z-40 mt-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">
+              {selected.size} {selected.size === 1 ? "day" : "days"} selected
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Click cells, a date header, or “Row” to select. Then pick a status below.
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              {bulkProgress && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  Updating {bulkProgress.done}/{bulkProgress.total}…
+                </span>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </Button>
+              <Button size="sm" variant="ghost" onClick={exitBulk}>
+                <X className="mr-1 size-4" /> Done
+              </Button>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {activeCodes.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                disabled={selected.size === 0 || !!bulkProgress}
+                onClick={() => void applyBulk(c.id)}
+                style={{ borderColor: c.color }}
+                className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
+              >
+                <span className="font-semibold">{c.short_code}</span>
+                <span className="ml-1.5 text-[10px] text-muted-foreground">{c.label}</span>
+              </button>
+            ))}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={selected.size === 0 || !!bulkProgress}
+              onClick={() => void applyBulk(null)}
+            >
+              <Pencil className="mr-1.5 size-4" /> Clear entries
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Dialog
         open={!!cell}

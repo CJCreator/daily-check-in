@@ -150,7 +150,7 @@ export function monthEntriesQuery(month: string, employeeId?: string) {
     queryFn: async (): Promise<AttendanceEntry[]> => {
       let q = supabase
         .from("attendance_entries")
-        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id")
+        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by")
         .gte("date", from)
         .lte("date", to);
       if (employeeId) q = q.eq("employee_id", employeeId);
