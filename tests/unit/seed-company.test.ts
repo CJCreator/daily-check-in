@@ -171,7 +171,7 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     const verification = await verifyCompanyData(db);
 
     expect(verification.passed).toBe(true);
-    expect(verification.checks.length).toBe(11);
+    expect(verification.checks.length).toBe(14);
     for (const check of verification.checks) {
       expect(check.passed).toBe(true);
     }

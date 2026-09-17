@@ -152,6 +152,25 @@ export const SEED_IDS = {
     orgDefault: "60000000-0000-4000-8000-000000000001",
     devopsOverride: "60000000-0000-4000-8000-000000000002",
   },
+
+  fnf: {
+    checkpointIt: "70000000-0000-4000-8000-000000000001",
+    checkpointSecurity: "70000000-0000-4000-8000-000000000002",
+    checkpointFinance: "70000000-0000-4000-8000-000000000003",
+    checkpointAdmin: "70000000-0000-4000-8000-000000000004",
+    checkpointHandover: "70000000-0000-4000-8000-000000000005",
+
+    settlementGratuity: "80000000-0000-4000-8000-000000000001",
+    settlementShortfall: "80000000-0000-4000-8000-000000000002",
+  },
+
+  requests: {
+    pendingLead: "c0000000-0000-4000-8000-000000000001",
+    pendingMgr: "c0000000-0000-4000-8000-000000000002",
+    rejected: "c0000000-0000-4000-8000-000000000003",
+    withdrawn: "c0000000-0000-4000-8000-000000000004",
+    escalated: "c0000000-0000-4000-8000-000000000005",
+  },
 };
 
 // =============================================================================
@@ -354,6 +373,15 @@ export interface EmployeeSeedSpec {
   esiNumber: string | null;
   phoneNumber: string;
   designation: string;
+  offboardingStatus?: "active" | "notice_period" | "clearance_pending" | "settlement_drafted" | "settled_and_archived";
+  resignationDate?: string | null;
+  lastWorkingDay?: string | null;
+  exitDate?: string | null;
+  exitReason?: string | null;
+  noticePeriodDays?: number;
+  active?: boolean;
+  status?: "active" | "pending" | "inactive";
+  firstLoginAt?: string | null;
 }
 
 export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
@@ -514,6 +542,8 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       esiNumber: null,
       phoneNumber: "+91 9845012314",
       designation: "Head of Product Design",
+      status: "pending",
+      firstLoginAt: null,
     },
 
     // -------------------------------------------------------------------------
@@ -848,6 +878,14 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       esiNumber: null,
       phoneNumber: "+91 9845012424",
       designation: "Associate Quality Analyst",
+      offboardingStatus: "notice_period",
+      resignationDate: "2026-08-15",
+      lastWorkingDay: "2026-10-15",
+      exitDate: "2026-10-15",
+      exitReason: "Career growth opportunity",
+      noticePeriodDays: 60,
+      active: true,
+      status: "active",
     },
     {
       id: SEED_IDS.employees.doMembers[4],
@@ -921,6 +959,14 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       esiNumber: null,
       phoneNumber: "+91 9845012432",
       designation: "UI/UX Interaction Designer",
+      offboardingStatus: "settlement_drafted",
+      resignationDate: "2026-08-20",
+      lastWorkingDay: "2026-08-31",
+      exitDate: "2026-08-31",
+      exitReason: "Higher education",
+      noticePeriodDays: 60,
+      active: true,
+      status: "active",
     },
     {
       id: SEED_IDS.employees.pdMembers[2],
@@ -944,6 +990,14 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       esiNumber: null,
       phoneNumber: "+91 9845012433",
       designation: "Associate Product Designer",
+      offboardingStatus: "clearance_pending",
+      resignationDate: "2026-07-15",
+      lastWorkingDay: "2026-09-15",
+      exitDate: "2026-09-15",
+      exitReason: "Relocating to home town",
+      noticePeriodDays: 60,
+      active: true,
+      status: "active",
     },
     {
       id: SEED_IDS.employees.pdMembers[3],
@@ -956,8 +1010,8 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       reportingManagerId: tlPd,
       skipLevelManagerId: mgrId,
       hrContactId: hrId,
-      joinDate: "2024-04-15",
-      baseSalary: 32000, // ₹3.84 LPA
+      joinDate: "2020-01-15", // Crossed 5-year threshold: 6.5 years -> 6 completed years for Gratuity
+      baseSalary: 50000, // ₹6.0 LPA (Basic = ₹25,000)
       isPfEligible: true,
       pfCapped: true,
       isEsiEligible: false,
@@ -967,6 +1021,14 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       esiNumber: null,
       phoneNumber: "+91 9845012434",
       designation: "Design Systems Associate",
+      offboardingStatus: "settled_and_archived",
+      resignationDate: "2026-04-30",
+      lastWorkingDay: "2026-06-30",
+      exitDate: "2026-06-30",
+      exitReason: "Personal sabbatical",
+      noticePeriodDays: 60,
+      active: false,
+      status: "inactive",
     },
     {
       id: SEED_IDS.employees.pdMembers[4],
@@ -1300,9 +1362,182 @@ export function getLeaveBalancesData(employees: EmployeeSeedSpec[]) {
 // =============================================================================
 
 export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
-  // Yesterday and today entries for team leads & members
+  // 1. Leave Requests across all distinct lifecycle states
+  const reqPendingLead = "c0000000-0000-4000-8000-000000000001";
+  const reqPendingMgr = "c0000000-0000-4000-8000-000000000002";
+  const reqRejected = "c0000000-0000-4000-8000-000000000003";
+  const reqWithdrawn = "c0000000-0000-4000-8000-000000000004";
+  const reqAutoEscalated = "c0000000-0000-4000-8000-000000000005";
+
+  const leaveRequests = [
+    // 1. Pending at Team Lead stage (Ananya Sharma - Frontend)
+    {
+      id: reqPendingLead,
+      employee_id: SEED_IDS.employees.feMembers[1],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: "2026-09-22",
+      note: "Personal family commitment",
+      chain_id: SEED_IDS.chains.teamFrontendCl,
+      current_stage: 1, // At Team Lead review
+      status: "pending",
+      visible_status: "applied",
+      stage_entered_at: "2026-09-17T09:00:00Z",
+    },
+
+    // 2. Pending at Manager stage (Rohan Joshi - Frontend, same date 2026-09-22 for coverage conflict testing!)
+    {
+      id: reqPendingMgr,
+      employee_id: SEED_IDS.employees.feMembers[0],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: "2026-09-22",
+      note: "Family wedding attendance",
+      chain_id: SEED_IDS.chains.teamFrontendCl,
+      current_stage: 2, // At Manager review (Stage 1 approved)
+      status: "pending",
+      visible_status: "applied",
+      stage_entered_at: "2026-09-17T11:00:00Z",
+    },
+
+    // 3. Rejected with a reason (Kabir Rao - Frontend)
+    {
+      id: reqRejected,
+      employee_id: SEED_IDS.employees.feMembers[2],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: "2026-09-24",
+      note: "Extended travel",
+      chain_id: SEED_IDS.chains.teamFrontendCl,
+      current_stage: 1,
+      status: "rejected",
+      visible_status: "rejected",
+      stage_entered_at: "2026-09-16T10:00:00Z",
+    },
+
+    // 4. Withdrawn by employee (Shreya Iyer - Frontend)
+    {
+      id: reqWithdrawn,
+      employee_id: SEED_IDS.employees.feMembers[3],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: "2026-09-25",
+      note: "Dentist appointment",
+      chain_id: SEED_IDS.chains.teamFrontendCl,
+      current_stage: 1,
+      status: "withdrawn",
+      visible_status: "withdrawn",
+      stage_entered_at: "2026-09-15T09:00:00Z",
+    },
+
+    // 5. Timed out and auto-escalated (Varun Reddy - Backend)
+    {
+      id: reqAutoEscalated,
+      employee_id: SEED_IDS.employees.beMembers[0],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: "2026-09-18",
+      note: "Urgent administrative work",
+      chain_id: SEED_IDS.chains.orgDefaultCl,
+      current_stage: 2, // Auto-progressed past TL stage to Manager
+      status: "pending",
+      visible_status: "applied",
+      stage_entered_at: "2026-09-17T08:00:00Z",
+    },
+  ];
+
+  // 2. Full event history establishing progression trails
+  const leaveRequestEvents = [
+    // Request 1 Events
+    {
+      id: "d0000000-0000-4000-8000-000000000001",
+      request_id: reqPendingLead,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.feMembers[1],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+
+    // Request 2 Events (Stage 1 approved by Arjun Mehta, waiting on Manager Vikram Singhania)
+    {
+      id: "d0000000-0000-4000-8000-000000000002",
+      request_id: reqPendingMgr,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.feMembers[0],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000003",
+      request_id: reqPendingMgr,
+      stage_order: 1,
+      action: "approved",
+      actor_employee_id: SEED_IDS.employees.tlFrontend,
+      actor_role: "team_lead" as const,
+      comment: "Approved by Team Lead; escalated to Engineering Manager for final signoff.",
+    },
+
+    // Request 3 Events (Rejected by Arjun Mehta with recorded business justification)
+    {
+      id: "d0000000-0000-4000-8000-000000000004",
+      request_id: reqRejected,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.feMembers[2],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000005",
+      request_id: reqRejected,
+      stage_order: 1,
+      action: "rejected",
+      actor_employee_id: SEED_IDS.employees.tlFrontend,
+      actor_role: "team_lead" as const,
+      comment: "Sprint release freeze window — critical deployment scheduled for this date.",
+    },
+
+    // Request 4 Events (Withdrawn by employee Shreya Iyer)
+    {
+      id: "d0000000-0000-4000-8000-000000000006",
+      request_id: reqWithdrawn,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.feMembers[3],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000007",
+      request_id: reqWithdrawn,
+      stage_order: 1,
+      action: "withdrawn",
+      actor_employee_id: SEED_IDS.employees.feMembers[3],
+      actor_role: "employee" as const,
+      comment: "Appointment rescheduled to weekend; withdrawing request.",
+    },
+
+    // Request 5 Events (Auto-escalated after 2-day timeout at TL stage)
+    {
+      id: "d0000000-0000-4000-8000-000000000008",
+      request_id: reqAutoEscalated,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.beMembers[0],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000009",
+      request_id: reqAutoEscalated,
+      stage_order: 1,
+      action: "auto_approved",
+      actor_employee_id: null,
+      actor_role: "team_lead" as const,
+      comment: "No decision within 2 day(s). Auto-escalated to Engineering Manager stage.",
+    },
+  ];
+
+  // 3. Corresponding Attendance Entries
   const attendanceEntries = [
-    // Admin marked Present
+    // Today entries
     {
       id: "b0000000-0000-4000-8000-000000000001",
       employee_id: SEED_IDS.employees.hrAdmin,
@@ -1311,7 +1546,6 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       approval_state: "approved",
       note: "Office check-in (HR Ops)",
     },
-    // Manager marked Present
     {
       id: "b0000000-0000-4000-8000-000000000002",
       employee_id: SEED_IDS.employees.manager,
@@ -1320,7 +1554,6 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       approval_state: "approved",
       note: "Executive sync & sprint reviews",
     },
-    // Frontend Lead marked WFH
     {
       id: "b0000000-0000-4000-8000-000000000003",
       employee_id: SEED_IDS.employees.tlFrontend,
@@ -1329,7 +1562,6 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       approval_state: "approved",
       note: "Remote sprint planning",
     },
-    // Frontend Member 1 marked Present
     {
       id: "b0000000-0000-4000-8000-000000000004",
       employee_id: SEED_IDS.employees.feMembers[0],
@@ -1338,38 +1570,206 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       approval_state: "approved",
       note: "Onsite feature implementation",
     },
-  ];
 
-  // A pending leave request with workflow events to demo the Approval Inbox
-  const sampleRequestId = "c0000000-0000-4000-8000-000000000001";
-  const leaveRequests = [
+    // Attendance entries linked to the sample leave requests
     {
-      id: sampleRequestId,
-      employee_id: SEED_IDS.employees.feMembers[1], // Ananya Sharma
-      code_id: SEED_IDS.codes.casualLeave,
+      id: "b0000000-0000-4000-8000-000000000011",
+      employee_id: SEED_IDS.employees.feMembers[1],
       date: "2026-09-22",
+      code_id: SEED_IDS.codes.casualLeave,
+      approval_state: "applied",
       note: "Personal family commitment",
-      chain_id: SEED_IDS.chains.teamFrontendCl,
-      current_stage: 1, // At Team Lead review
-      status: "pending",
-      visible_status: "applied",
-      stage_entered_at: new Date().toISOString(),
     },
-  ];
-
-  const leaveRequestEvents = [
     {
-      id: "d0000000-0000-4000-8000-000000000001",
-      request_id: sampleRequestId,
-      stage_order: 1,
-      action: "applied",
-      actor_employee_id: SEED_IDS.employees.feMembers[1],
-      actor_role: "employee" as const,
-      comment: "Applied for 1 day Casual Leave",
+      id: "b0000000-0000-4000-8000-000000000012",
+      employee_id: SEED_IDS.employees.feMembers[0],
+      date: "2026-09-22",
+      code_id: SEED_IDS.codes.casualLeave,
+      approval_state: "applied",
+      note: "Family wedding attendance",
+    },
+    {
+      id: "b0000000-0000-4000-8000-000000000013",
+      employee_id: SEED_IDS.employees.feMembers[2],
+      date: "2026-09-24",
+      code_id: SEED_IDS.codes.casualLeave,
+      approval_state: "rejected",
+      note: "Extended travel",
+    },
+    {
+      id: "b0000000-0000-4000-8000-000000000014",
+      employee_id: SEED_IDS.employees.feMembers[3],
+      date: "2026-09-25",
+      code_id: SEED_IDS.codes.casualLeave,
+      approval_state: "withdrawn",
+      note: "Dentist appointment",
+    },
+    {
+      id: "b0000000-0000-4000-8000-000000000015",
+      employee_id: SEED_IDS.employees.beMembers[0],
+      date: "2026-09-18",
+      code_id: SEED_IDS.codes.casualLeave,
+      approval_state: "applied",
+      note: "Urgent administrative work",
     },
   ];
 
   return { attendanceEntries, leaveRequests, leaveRequestEvents };
+}
+
+export function getFnfSettingsData() {
+  return {
+    id: 1,
+    default_notice_days: 60,
+    alumni_portal_days: 180,
+    encashment_divisor: "fixed_30_days",
+    encashment_wage_basis: "basic_only",
+    gratuity_min_years: 5.0,
+    gratuity_statutory_cap: 2000000,
+    gratuity_days_multiplier: 15,
+    gratuity_month_divisor: 26,
+  };
+}
+
+export function getClearanceCheckpointsCatalogData() {
+  return [
+    {
+      id: SEED_IDS.fnf.checkpointIt,
+      title: "IT Asset Return (Laptop, Monitor, Peripherals)",
+      department: "IT",
+      sort_order: 1,
+      description: "Ensure company laptop, charging brick, monitors, and security keys are surrendered in good working condition.",
+    },
+    {
+      id: SEED_IDS.fnf.checkpointSecurity,
+      title: "Identity & Access Revocation (Slack, GitHub, VPN, Email)",
+      department: "Security",
+      sort_order: 2,
+      description: "Revoke single sign-on tokens, VPN credentials, and sensitive internal repository access.",
+    },
+    {
+      id: SEED_IDS.fnf.checkpointFinance,
+      title: "Finance Dues & Travel Expense Reconciliation",
+      department: "Finance",
+      sort_order: 3,
+      description: "Reconcile corporate card expenses, pending travel claims, and employee loan advances.",
+    },
+    {
+      id: SEED_IDS.fnf.checkpointAdmin,
+      title: "ID Card & Physical Access Badge Return",
+      department: "Operations",
+      sort_order: 4,
+      description: "Collect physical office RFID badge, pedestal keys, and parking access permit.",
+    },
+    {
+      id: SEED_IDS.fnf.checkpointHandover,
+      title: "Knowledge Transfer & Project Documentation Handover",
+      department: "Engineering",
+      sort_order: 5,
+      description: "Signoff by Team Lead / Engineering Manager confirming clean repository handoff and sprint continuity.",
+    },
+  ];
+}
+
+export function getFnfSettlementsData() {
+  return [
+    // 1. Gratuity-Eligible Finalized Case (Harish Pillai: 6.5 years tenure -> 6 completed years)
+    {
+      id: SEED_IDS.fnf.settlementGratuity,
+      employee_id: SEED_IDS.employees.pdMembers[3],
+      status: "settled",
+      resignation_date: "2026-04-30",
+      last_working_day: "2026-06-30",
+      exit_reason: "Personal sabbatical",
+      notice_required_days: 60,
+      notice_served_days: 60,
+      notice_shortfall_days: 0,
+      notice_recovery_amount: 0.0,
+      notice_waived: false,
+      notice_waiver_reason: null,
+      prorated_payable_days: 15,
+      prorated_salary_amount: 25000.0, // (50,000 / 30) * 15
+      encashed_days: 8,
+      leave_encashment_amount: 6666.67, // (25,000 / 30) * 8
+      gratuity_years: 6,
+      gratuity_amount: 86538.46, // (15 * 25,000 * 6) / 26 = 86,538.46
+      gratuity_waived: false,
+      asset_recovery_amount: 0.0,
+      settlement_tds: 2000.0,
+      gross_settlement: 118205.13, // 25,000 + 6,666.67 + 86,538.46
+      net_settlement: 116205.13, // Gross - TDS (2,000)
+      recovery_demand_amount: 0.0, // Mutually exclusive (Property 4)
+      notes: "Clean 5+ year tenure completion. Gratuity computed under Payment of Gratuity Act, 1972.",
+      settled_at: "2026-06-30T17:00:00Z",
+    },
+
+    // 2. Recovery Demand Shortfall Scenario (Rahul Deshmukh: 12 days served, 48 days shortfall + unreturned asset)
+    {
+      id: SEED_IDS.fnf.settlementShortfall,
+      employee_id: SEED_IDS.employees.pdMembers[1],
+      status: "draft",
+      resignation_date: "2026-08-20",
+      last_working_day: "2026-08-31",
+      exit_reason: "Higher education",
+      notice_required_days: 60,
+      notice_served_days: 12,
+      notice_shortfall_days: 48,
+      notice_recovery_amount: 72000.0, // (45,000 / 30) * 48 days shortfall = ₹72,000
+      notice_waived: false,
+      notice_waiver_reason: null,
+      prorated_payable_days: 12,
+      prorated_salary_amount: 18000.0, // (45,000 / 30) * 12 = ₹18,000
+      encashed_days: 2,
+      leave_encashment_amount: 1500.0, // (22,500 / 30) * 2 = ₹1,500
+      gratuity_years: 2,
+      gratuity_amount: 0.0, // Ineligible (< 5 years)
+      gratuity_waived: false,
+      asset_recovery_amount: 8500.0, // External monitor unreturned
+      settlement_tds: 0.0,
+      gross_settlement: 19500.0, // Total earnings: ₹19,500
+      net_settlement: 0.0, // Floored at 0 per Property 4
+      recovery_demand_amount: 61000.0, // (72,000 + 8,500) - 19,500 = ₹61,000
+      notes: "Early exit without serving complete 60-day notice. Recovery demand issued with unreturned hardware penalty.",
+      settled_at: null,
+    },
+  ];
+}
+
+export function getFnfClearancesData() {
+  const checkpoints = getClearanceCheckpointsCatalogData();
+  const gratuityId = SEED_IDS.fnf.settlementGratuity;
+  const shortfallId = SEED_IDS.fnf.settlementShortfall;
+
+  const rows: any[] = [];
+
+  // All completed clearances for Harish Pillai
+  for (let i = 0; i < checkpoints.length; i++) {
+    rows.push({
+      id: `f0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      settlement_id: gratuityId,
+      checkpoint_name: checkpoints[i].title,
+      department: checkpoints[i].department,
+      status: "completed",
+      recovery_amount: 0.0,
+      notes: "Verified and approved.",
+    });
+  }
+
+  // Clearances for Rahul Deshmukh: IT has unreturned monitor with 8,500 recovery
+  for (let i = 0; i < checkpoints.length; i++) {
+    const isIt = checkpoints[i].department === "IT";
+    rows.push({
+      id: `f0000000-0000-4000-8000-${String(i + 11).padStart(12, "0")}`,
+      settlement_id: shortfallId,
+      checkpoint_name: checkpoints[i].title,
+      department: checkpoints[i].department,
+      status: isIt ? "completed_with_recovery" : "completed",
+      recovery_amount: isIt ? 8500.0 : 0.0,
+      notes: isIt ? "External 4K monitor damaged/unreturned — cost recovery applied." : "Cleared.",
+    });
+  }
+
+  return rows;
 }
 
 // =============================================================================
@@ -1451,17 +1851,29 @@ export function generateSqlScript(): string {
 
   sql.push(``, `-- 4. Employees & Compensation`);
   for (const emp of employees) {
+    const offboardingStatusSql = escapeStr(emp.offboardingStatus ?? "active");
+    const resignationDateSql = escapeStr(emp.resignationDate);
+    const lastWorkingDaySql = escapeStr(emp.lastWorkingDay);
+    const exitDateSql = escapeStr(emp.exitDate);
+    const exitReasonSql = escapeStr(emp.exitReason);
+    const noticePeriodDaysSql = emp.noticePeriodDays ?? 60;
+    const activeSql = emp.active !== undefined ? emp.active : true;
+    const statusSql = escapeStr(emp.status ?? "active");
+    const firstLoginSql = emp.firstLoginAt === null ? "NULL" : "now()";
+
     sql.push(
       `INSERT INTO public.employees (`,
       `  id, user_id, name, email, employee_code, team_id,`,
       `  reporting_manager_id, skip_level_manager_id, hr_contact_id,`,
       `  join_date, active, status, base_salary, is_pf_eligible, pf_capped,`,
-      `  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at`,
+      `  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,`,
+      `  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at`,
       `) VALUES (`,
       `  '${emp.id}', '${emp.userId}', ${escapeStr(emp.name)}, ${escapeStr(emp.email)}, ${escapeStr(emp.employeeCode)}, ${emp.teamId ? `'${emp.teamId}'` : "NULL"},`,
       `  ${emp.reportingManagerId ? `'${emp.reportingManagerId}'` : "NULL"}, ${emp.skipLevelManagerId ? `'${emp.skipLevelManagerId}'` : "NULL"}, ${emp.hrContactId ? `'${emp.hrContactId}'` : "NULL"},`,
-      `  '${emp.joinDate}', true, 'active', ${emp.baseSalary}, ${emp.isPfEligible}, ${emp.pfCapped},`,
-      `  ${emp.isEsiEligible}, ${emp.monthlyTds}, ${escapeStr(emp.pan)}, ${escapeStr(emp.uan)}, ${escapeStr(emp.esiNumber)}, ${escapeStr(emp.phoneNumber)}, now()`,
+      `  '${emp.joinDate}', ${activeSql}, ${statusSql}, ${emp.baseSalary}, ${emp.isPfEligible}, ${emp.pfCapped},`,
+      `  ${emp.isEsiEligible}, ${emp.monthlyTds}, ${escapeStr(emp.pan)}, ${escapeStr(emp.uan)}, ${escapeStr(emp.esiNumber)}, ${escapeStr(emp.phoneNumber)},`,
+      `  ${offboardingStatusSql}, ${resignationDateSql}, ${lastWorkingDaySql}, ${exitDateSql}, ${exitReasonSql}, ${noticePeriodDaysSql}, ${firstLoginSql}`,
       `) ON CONFLICT (id) DO UPDATE SET`,
       `  name = EXCLUDED.name,`,
       `  email = EXCLUDED.email,`,
@@ -1478,7 +1890,16 @@ export function generateSqlScript(): string {
       `  pan = EXCLUDED.pan,`,
       `  uan = EXCLUDED.uan,`,
       `  esi_number = EXCLUDED.esi_number,`,
-      `  phone_number = EXCLUDED.phone_number;`,
+      `  phone_number = EXCLUDED.phone_number,`,
+      `  offboarding_status = EXCLUDED.offboarding_status,`,
+      `  resignation_date = EXCLUDED.resignation_date,`,
+      `  last_working_day = EXCLUDED.last_working_day,`,
+      `  exit_date = EXCLUDED.exit_date,`,
+      `  exit_reason = EXCLUDED.exit_reason,`,
+      `  notice_period_days = EXCLUDED.notice_period_days,`,
+      `  active = EXCLUDED.active,`,
+      `  status = EXCLUDED.status,`,
+      `  first_login_at = EXCLUDED.first_login_at;`,
     );
   }
 
@@ -1600,6 +2021,53 @@ export function generateSqlScript(): string {
     );
   }
 
+  const fnfSettings = getFnfSettingsData();
+  const catalog = getClearanceCheckpointsCatalogData();
+  const settlements = getFnfSettlementsData();
+  const clearances = getFnfClearancesData();
+
+  sql.push(``, `-- 14. F&F Settings & Checkpoint Catalog`);
+  sql.push(
+    `INSERT INTO public.fnf_settings (id, default_notice_days, alumni_portal_days, encashment_divisor, encashment_wage_basis, gratuity_min_years, gratuity_statutory_cap, gratuity_days_multiplier, gratuity_month_divisor)`,
+    `VALUES (${fnfSettings.id}, ${fnfSettings.default_notice_days}, ${fnfSettings.alumni_portal_days}, '${fnfSettings.encashment_divisor}', '${fnfSettings.encashment_wage_basis}', ${fnfSettings.gratuity_min_years}, ${fnfSettings.gratuity_statutory_cap}, ${fnfSettings.gratuity_days_multiplier}, ${fnfSettings.gratuity_month_divisor})`,
+    `ON CONFLICT (id) DO UPDATE SET default_notice_days = EXCLUDED.default_notice_days, encashment_divisor = EXCLUDED.encashment_divisor;`,
+  );
+
+  for (const c of catalog) {
+    sql.push(
+      `INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)`,
+      `VALUES ('${c.id}', ${escapeStr(c.title)}, ${escapeStr(c.department)}, ${c.sort_order}, ${escapeStr(c.description)})`,
+      `ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;`,
+    );
+  }
+
+  sql.push(``, `-- 15. F&F Settlements & Clearances`);
+  for (const s of settlements) {
+    sql.push(
+      `INSERT INTO public.fnf_settlements (`,
+      `  id, employee_id, status, resignation_date, last_working_day, exit_reason,`,
+      `  notice_required_days, notice_served_days, notice_shortfall_days, notice_recovery_amount, notice_waived,`,
+      `  prorated_payable_days, prorated_salary_amount, encashed_days, leave_encashment_amount,`,
+      `  gratuity_years, gratuity_amount, gratuity_waived, asset_recovery_amount, settlement_tds,`,
+      `  gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at`,
+      `) VALUES (`,
+      `  '${s.id}', '${s.employee_id}', '${s.status}', '${s.resignation_date}', '${s.last_working_day}', ${escapeStr(s.exit_reason)},`,
+      `  ${s.notice_required_days}, ${s.notice_served_days}, ${s.notice_shortfall_days}, ${s.notice_recovery_amount}, ${s.notice_waived},`,
+      `  ${s.prorated_payable_days}, ${s.prorated_salary_amount}, ${s.encashed_days}, ${s.leave_encashment_amount},`,
+      `  ${s.gratuity_years}, ${s.gratuity_amount}, ${s.gratuity_waived}, ${s.asset_recovery_amount}, ${s.settlement_tds},`,
+      `  ${s.gross_settlement}, ${s.net_settlement}, ${s.recovery_demand_amount}, ${escapeStr(s.notes)}, ${s.settled_at ? `'${s.settled_at}'` : "NULL"}`,
+      `) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;`,
+    );
+  }
+
+  for (const cl of clearances) {
+    sql.push(
+      `INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)`,
+      `VALUES ('${cl.id}', '${cl.settlement_id}', ${escapeStr(cl.checkpoint_name)}, ${escapeStr(cl.department)}, '${cl.status}', ${cl.recovery_amount}, ${escapeStr(cl.notes)})`,
+      `ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;`,
+    );
+  }
+
   sql.push(``, `COMMIT;`, ``);
   return sql.join("\n");
 }
@@ -1675,8 +2143,8 @@ export async function runSeed(options: {
       skip_level_manager_id: e.skipLevelManagerId,
       hr_contact_id: e.hrContactId,
       join_date: e.joinDate,
-      active: true,
-      status: "active",
+      active: e.active !== undefined ? e.active : true,
+      status: e.status ?? "active",
       base_salary: e.baseSalary,
       is_pf_eligible: e.isPfEligible,
       pf_capped: e.pfCapped,
@@ -1686,8 +2154,13 @@ export async function runSeed(options: {
       uan: e.uan,
       esi_number: e.esiNumber,
       phone_number: e.phoneNumber,
-      offboarding_status: "active",
-      first_login_at: new Date().toISOString(),
+      offboarding_status: e.offboardingStatus ?? "active",
+      resignation_date: e.resignationDate ?? null,
+      last_working_day: e.lastWorkingDay ?? null,
+      exit_date: e.exitDate ?? null,
+      exit_reason: e.exitReason ?? null,
+      notice_period_days: e.noticePeriodDays ?? 60,
+      first_login_at: e.firstLoginAt !== undefined ? e.firstLoginAt : new Date().toISOString(),
     }));
 
     db.tables.user_roles = employees.map((e, idx) => ({
@@ -1711,6 +2184,10 @@ export async function runSeed(options: {
     db.tables.attendance_entries = demoOps.attendanceEntries;
     db.tables.leave_requests = demoOps.leaveRequests;
     db.tables.leave_request_events = demoOps.leaveRequestEvents;
+    db.tables.fnf_settings = [getFnfSettingsData()];
+    db.tables.clearance_checkpoints_catalog = getClearanceCheckpointsCatalogData();
+    db.tables.fnf_settlements = getFnfSettlementsData();
+    db.tables.fnf_clearances = getFnfClearancesData();
 
     return {
       success: true,
@@ -1833,8 +2310,8 @@ export async function runSeed(options: {
       skip_level_manager_id: e.skipLevelManagerId,
       hr_contact_id: e.hrContactId,
       join_date: e.joinDate,
-      active: true,
-      status: "active",
+      active: e.active !== undefined ? e.active : true,
+      status: e.status ?? "active",
       base_salary: e.baseSalary,
       is_pf_eligible: e.isPfEligible,
       pf_capped: e.pfCapped,
@@ -1844,6 +2321,13 @@ export async function runSeed(options: {
       uan: e.uan,
       esi_number: e.esiNumber,
       phone_number: e.phoneNumber,
+      offboarding_status: e.offboardingStatus ?? "active",
+      resignation_date: e.resignationDate ?? null,
+      last_working_day: e.lastWorkingDay ?? null,
+      exit_date: e.exitDate ?? null,
+      exit_reason: e.exitReason ?? null,
+      notice_period_days: e.noticePeriodDays ?? 60,
+      first_login_at: e.firstLoginAt !== undefined ? e.firstLoginAt : new Date().toISOString(),
     }));
     await supabase.from("employees").upsert(employeeRows);
 
@@ -1878,6 +2362,12 @@ export async function runSeed(options: {
     await supabase.from("attendance_entries").upsert(demoOps.attendanceEntries);
     await supabase.from("leave_requests").upsert(demoOps.leaveRequests);
     await supabase.from("leave_request_events").upsert(demoOps.leaveRequestEvents);
+
+    // F&F Settings, Catalog, Settlements and Clearances
+    await supabase.from("fnf_settings").upsert(getFnfSettingsData());
+    await supabase.from("clearance_checkpoints_catalog").upsert(getClearanceCheckpointsCatalogData());
+    await supabase.from("fnf_settlements").upsert(getFnfSettlementsData());
+    await supabase.from("fnf_clearances").upsert(getFnfClearancesData());
 
     return {
       success: true,
@@ -2068,6 +2558,69 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
     details: `${holidays.length} holidays configured for 2026`,
   });
 
+  // 12. Check Leave Requests Across Distinct States
+  const leaveReqs = await readTable("leave_requests");
+  const leaveEvents = await readTable("leave_request_events");
+  const hasPendingLead = leaveReqs.some((r: any) => r.current_stage === 1 && r.status === "pending");
+  const hasPendingMgr = leaveReqs.some(
+    (r: any) =>
+      r.current_stage === 2 &&
+      r.status === "pending" &&
+      leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "approved"),
+  );
+  const hasRejected = leaveReqs.some(
+    (r: any) =>
+      r.status === "rejected" &&
+      leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "rejected" && ev.comment),
+  );
+  const hasWithdrawn = leaveReqs.some(
+    (r: any) =>
+      r.status === "withdrawn" &&
+      leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "withdrawn"),
+  );
+  const hasAutoEscalated = leaveReqs.some((r: any) =>
+    leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "auto_approved"),
+  );
+
+  checks.push({
+    name: "Leave Request Lifecycle (Pending TL/Mgr, Rejected, Withdrawn, Escalated)",
+    passed: hasPendingLead && hasPendingMgr && hasRejected && hasWithdrawn && hasAutoEscalated,
+    details: `${leaveReqs.length} requests covering all approval states and audit trails`,
+  });
+
+  // 13. Check Offboarding Lifecycle States (Notice, Clearance, Drafted, Settled)
+  const noticeCount = seededEmps.filter((e: any) => e.offboarding_status === "notice_period").length;
+  const clearanceCount = seededEmps.filter((e: any) => e.offboarding_status === "clearance_pending").length;
+  const draftedCount = seededEmps.filter((e: any) => e.offboarding_status === "settlement_drafted").length;
+  const settledCount = seededEmps.filter((e: any) => e.offboarding_status === "settled_and_archived").length;
+
+  checks.push({
+    name: "Offboarding Lifecycle States (Notice, Clearance, Drafted, Settled)",
+    passed: noticeCount >= 1 && clearanceCount >= 1 && draftedCount >= 1 && settledCount >= 1,
+    details: `Notice: ${noticeCount}, Clearance: ${clearanceCount}, Drafted: ${draftedCount}, Settled: ${settledCount}`,
+  });
+
+  // 14. Check F&F Settlement Calculations & Property 4 Invariant
+  const settlements = await readTable("fnf_settlements");
+  const gratuitySettlement = settlements.find(
+    (s: any) => Number(s.gratuity_amount) > 0 && Number(s.gratuity_years) >= 5,
+  );
+  const recoverySettlement = settlements.find(
+    (s: any) => Number(s.recovery_demand_amount) > 0 && Number(s.net_settlement) === 0,
+  );
+  const property4Holds = settlements.every(
+    (s: any) =>
+      Math.min(Number(s.net_settlement), Number(s.recovery_demand_amount)) === 0 &&
+      Number(s.net_settlement) >= 0 &&
+      Number(s.recovery_demand_amount) >= 0,
+  );
+
+  checks.push({
+    name: "F&F Settlement Compliance & Property 4 Mutual Exclusivity",
+    passed: !!gratuitySettlement && !!recoverySettlement && property4Holds,
+    details: `Gratuity Case: ₹${gratuitySettlement?.gratuity_amount}, Recovery Demand: ₹${recoverySettlement?.recovery_demand_amount}, Property 4: Verified`,
+  });
+
   const allPassed = checks.every((c) => c.passed);
   return { passed: allPassed, checks };
 }
@@ -2084,6 +2637,13 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     const demoUserIds = new Set(getEmployeesSeedSpecs().map((e) => e.userId));
     const demoTeamIds = new Set(Object.values(SEED_IDS.teams));
 
+    dbInstance.tables.fnf_clearances = [];
+    dbInstance.tables.fnf_settlements = [];
+    dbInstance.tables.clearance_checkpoints_catalog = [];
+    dbInstance.tables.fnf_settings = [];
+    dbInstance.tables.leave_request_events = [];
+    dbInstance.tables.leave_requests = [];
+    dbInstance.tables.attendance_entries = [];
     dbInstance.tables.employees = dbInstance.tables.employees.filter((e: any) => !demoEmpIds.has(e.id));
     dbInstance.tables.user_roles = dbInstance.tables.user_roles.filter((r: any) => !demoUserIds.has(r.user_id));
     dbInstance.tables.manager_teams = dbInstance.tables.manager_teams.filter((mt: any) => !demoTeamIds.has(mt.team_id));
@@ -2104,6 +2664,9 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     const demoTeamIds = Object.values(SEED_IDS.teams);
 
     // Delete in reverse foreign key order
+    await supabase.from("fnf_clearances").delete().in("settlement_id", [SEED_IDS.fnf.settlementGratuity, SEED_IDS.fnf.settlementShortfall]);
+    await supabase.from("fnf_settlements").delete().in("employee_id", demoEmpIds);
+    await supabase.from("clearance_checkpoints_catalog").delete().in("id", Object.values(SEED_IDS.fnf));
     await supabase.from("leave_request_events").delete().in("actor_employee_id", demoEmpIds);
     await supabase.from("leave_requests").delete().in("employee_id", demoEmpIds);
     await supabase.from("attendance_entries").delete().in("employee_id", demoEmpIds);
@@ -2153,7 +2716,19 @@ async function main() {
 
   if (isVerify) {
     console.log("[CLI] Running verification suite...\n");
-    const result = await verifyCompanyData();
+    let testDb: any;
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const dbUrl = process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
+
+    if (!serviceRoleKey && !dbUrl) {
+      console.log("[CLI] No remote database credentials (SUPABASE_SERVICE_ROLE_KEY / DATABASE_URL) — initializing in-memory test database for validation...");
+      const { InMemoryTestDatabase } = await import("../tests/fixtures/test-db");
+      testDb = new InMemoryTestDatabase();
+      await runSeed({ dbInstance: testDb });
+    }
+
+    const result = await verifyCompanyData(testDb);
     for (const check of result.checks) {
       const mark = check.passed ? "✓ PASS" : "✗ FAIL";
       console.log(`[${mark}] ${check.name} ${check.details ? `— ${check.details}` : ""}`);
