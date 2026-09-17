@@ -326,9 +326,11 @@ function ReportPage() {
                         aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}`}
                         data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
-                          state && state !== "approved"
-                            ? `${code?.label ?? "Status"} (${state})`
-                            : code?.label
+                          locked
+                            ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
+                            : state && state !== "approved"
+                              ? `${code?.label ?? "Status"} (${state})`
+                              : code?.label
                         }
                         disabled={!canEditCell}
                         onClick={() =>
