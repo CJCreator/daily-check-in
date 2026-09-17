@@ -379,21 +379,21 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
 
 export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { requestIds: string[]; action: "approve"; comment?: string | null }) => {
-    if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
-      throw new Error("No requests selected.");
-    }
-    if (input.action !== "approve") {
-      throw new Error(
-        "Only approvals can be processed in batch. Rejections require individual review.",
-      );
-    }
-    return {
-      requestIds: input.requestIds.map(String),
-      action: input.action,
-      comment: input.comment ? String(input.comment).slice(0, 300) : null,
-    };
-  })
+  .inputValidator(
+    (input: { requestIds: string[]; action: "approve" | "reject"; comment?: string | null }) => {
+      if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
+        throw new Error("No requests selected.");
+      }
+      if (input.action !== "approve" && input.action !== "reject") {
+        throw new Error("Action must be either 'approve' or 'reject'.");
+      }
+      return {
+        requestIds: input.requestIds.map(String),
+        action: input.action,
+        comment: input.comment ? String(input.comment).slice(0, 300) : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { roles, employee } = await myContext(supabase, userId);
@@ -414,7 +414,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       );
       results.push(res);
     }
-    return { ok: true as const, count: results.length };
+    return { ok: true as const, count: results.length, action: data.action };
   });
 
 /* -------------------------------------------------------------- withdraw */

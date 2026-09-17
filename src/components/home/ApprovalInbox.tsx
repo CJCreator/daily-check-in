@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertCircle, CheckCheck, FileText } from "lucide-react";
+import { AlertCircle, CheckCheck, CheckSquare, FileText, Square, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -17,13 +17,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { contrastText } from "@/lib/attendance";
 import { isFinalizingRole, requestsAwaiting } from "@/lib/approval";
 import { batchDecideLeaveRequests, decideLeaveRequest } from "@/lib/approvals.functions";
 import { chainsQuery, codesQuery, employeesQuery, meQuery, scopedRequestsQuery } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 
-/** Pending requests waiting on this viewer, actionable inline with batch approvals. */
+/** Pending requests waiting on this viewer, actionable inline with bulk edit mode. */
 export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -35,8 +34,12 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   const decide = useServerFn(decideLeaveRequest);
   const batchDecide = useServerFn(batchDecideLeaveRequests);
 
+  const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchRejectModalOpen, setBatchRejectModalOpen] = useState(false);
+  const [batchRejectReason, setBatchRejectReason] = useState("");
+  const [batchApproveComment, setBatchApproveComment] = useState("");
   const [rejectItem, setRejectItem] = useState<{ id: string; name: string; date: string } | null>(
     null,
   );
@@ -77,13 +80,23 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   });
 
   const batchAct = useMutation({
-    mutationFn: async (requestIds: string[]) =>
-      batchDecide({ data: { requestIds, action: "approve" } }),
+    mutationFn: async (input: {
+      requestIds: string[];
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => batchDecide({ data: input }),
     onSuccess: (result) => {
       refresh();
       setSelectedIds(new Set());
       setBatchModalOpen(false);
-      toast.success(`Successfully approved ${result.count} request(s).`);
+      setBatchRejectModalOpen(false);
+      setBatchRejectReason("");
+      setBatchApproveComment("");
+      toast.success(
+        result.action === "reject"
+          ? `Successfully rejected ${result.count} request(s).`
+          : `Successfully approved ${result.count} request(s).`,
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -95,6 +108,10 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
     setSelectedIds(next);
   }
 
+  function selectAll() {
+    setSelectedIds(new Set(waiting.map(({ request }) => request.id)));
+  }
+
   function selectAllRoutine() {
     // Routine = no notes and no date conflict (count === 1)
     const routineIds = waiting
@@ -103,11 +120,17 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
     setSelectedIds(new Set(routineIds));
   }
 
+  function deselectAll() {
+    setSelectedIds(new Set());
+  }
+
   const selectedList = waiting.filter(({ request }) => selectedIds.has(request.id));
   const hasSelectedConflicts = selectedList.some(
     ({ request }) => (dateCounts.get(request.date) ?? 0) > 1,
   );
   const hasSelectedNotes = selectedList.some(({ request }) => !!request.note);
+
+  const displayedRequests = waiting.slice(0, limit);
 
   return (
     <>
@@ -115,47 +138,125 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
         title="Waiting for you"
         action={
           <div className="flex items-center gap-2">
-            {waiting.length > 1 && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={selectAllRoutine}
-                  className="h-7 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Select routine
-                </Button>
-                {selectedIds.size > 0 && (
-                  <Button
-                    size="sm"
-                    onClick={() => setBatchModalOpen(true)}
-                    className="h-7 text-xs gap-1"
-                  >
-                    <CheckCheck className="size-3.5" />
-                    Approve ({selectedIds.size})
-                  </Button>
-                )}
-              </>
+            {waiting.length > 0 && (
+              <Button
+                variant={bulkMode ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => {
+                  const next = !bulkMode;
+                  setBulkMode(next);
+                  if (!next) setSelectedIds(new Set());
+                }}
+                className="h-7 text-xs gap-1.5"
+              >
+                <CheckSquare className="size-3.5" />
+                {bulkMode ? "Exit bulk mode" : "Bulk edit"}
+              </Button>
             )}
             <span className="text-xs text-muted-foreground">{waiting.length} pending</span>
           </div>
         }
       >
+        {/* Bulk Action Bar (when Bulk Edit Mode is Active) */}
+        {bulkMode && waiting.length > 0 && (
+          <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-semibold text-foreground">Bulk Edit Mode</span>
+                <span className="text-muted-foreground">
+                  ({selectedIds.size} of {waiting.length} selected)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button variant="ghost" size="sm" onClick={selectAll} className="h-7 text-xs px-2">
+                  Select all
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={selectAllRoutine}
+                  className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+                >
+                  Select routine
+                </Button>
+                {selectedIds.size > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={deselectAll}
+                    className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+                  >
+                    Clear
+                  </Button>
+                )}
+                <div className="h-4 w-px bg-border mx-1" />
+                <Button
+                  size="sm"
+                  disabled={selectedIds.size === 0 || batchAct.isPending}
+                  onClick={() => setBatchModalOpen(true)}
+                  className="h-7 text-xs gap-1"
+                >
+                  <CheckCheck className="size-3.5" />
+                  Approve ({selectedIds.size})
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={selectedIds.size === 0 || batchAct.isPending}
+                  onClick={() => setBatchRejectModalOpen(true)}
+                  className="h-7 text-xs gap-1"
+                >
+                  <XCircle className="size-3.5" />
+                  Reject ({selectedIds.size})
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <ul className="divide-y">
-          {waiting.slice(0, limit).map(({ request, stage }) => {
+          {displayedRequests.map(({ request, stage }) => {
             const hasConflict = (dateCounts.get(request.date) ?? 0) > 1;
             const code = codeById.get(request.code_id);
             const isChecked = selectedIds.has(request.id);
 
             return (
-              <li key={request.id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0">
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={() => toggleSelect(request.id)}
-                  aria-label={`Select request for ${nameById.get(request.employee_id)}`}
-                  className="size-3.5 rounded border-input cursor-pointer"
-                />
+              <li
+                key={request.id}
+                className={`flex flex-wrap items-center gap-2 py-2 first:pt-0 transition-colors rounded px-1.5 ${
+                  bulkMode && isChecked
+                    ? "bg-primary/5 border border-primary/20"
+                    : "hover:bg-muted/40"
+                }`}
+                onClick={(e) => {
+                  // In bulk mode, clicking the item row toggles selection
+                  if (bulkMode && (e.target as HTMLElement).tagName !== "BUTTON") {
+                    toggleSelect(request.id);
+                  }
+                }}
+              >
+                {bulkMode ? (
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => toggleSelect(request.id)}
+                    aria-label={`Select request for ${nameById.get(request.employee_id)}`}
+                    className="size-4 rounded border-input cursor-pointer accent-primary"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkMode(true);
+                      toggleSelect(request.id);
+                    }}
+                    title="Enter bulk edit mode"
+                    className="text-muted-foreground/40 hover:text-foreground transition-colors p-0.5"
+                  >
+                    <Square className="size-3.5" />
+                  </button>
+                )}
+
                 <span className="text-sm font-medium">
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
@@ -187,29 +288,31 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                   {isFinalizingRole(stage.approver_role) ? " (Final)" : " (Passes on)"}
                 </span>
 
-                <div className="ml-auto flex gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={act.isPending}
-                    onClick={() =>
-                      setRejectItem({
-                        id: request.id,
-                        name: nameById.get(request.employee_id) ?? "Employee",
-                        date: request.date,
-                      })
-                    }
-                  >
-                    Reject request
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={act.isPending}
-                    onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
-                  >
-                    Approve request
-                  </Button>
-                </div>
+                {!bulkMode && (
+                  <div className="ml-auto flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={act.isPending}
+                      onClick={() =>
+                        setRejectItem({
+                          id: request.id,
+                          name: nameById.get(request.employee_id) ?? "Employee",
+                          date: request.date,
+                        })
+                      }
+                    >
+                      Reject request
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={act.isPending}
+                      onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
+                    >
+                      Approve request
+                    </Button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -227,7 +330,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
         )}
       </Panel>
 
-      {/* Batch Approval Confirmation Dialog */}
+      {/* Bulk Approval Confirmation Dialog */}
       <Dialog open={batchModalOpen} onOpenChange={setBatchModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -259,6 +362,20 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 </div>
               ))}
             </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="batch-approve-comment" className="text-xs">
+                Optional Approval Comment
+              </Label>
+              <Input
+                id="batch-approve-comment"
+                value={batchApproveComment}
+                maxLength={250}
+                onChange={(e) => setBatchApproveComment(e.target.value)}
+                placeholder="E.g., Approved across department"
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
 
           <DialogFooter>
@@ -268,9 +385,75 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
             <Button
               size="sm"
               disabled={batchAct.isPending}
-              onClick={() => batchAct.mutate(Array.from(selectedIds))}
+              onClick={() =>
+                batchAct.mutate({
+                  requestIds: Array.from(selectedIds),
+                  action: "approve",
+                  comment: batchApproveComment.trim() || null,
+                })
+              }
             >
               Confirm Batch Approval
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Rejection Confirmation Dialog */}
+      <Dialog open={batchRejectModalOpen} onOpenChange={setBatchRejectModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">
+              Reject {selectedIds.size} Requests
+            </DialogTitle>
+            <DialogDescription>
+              Provide a reason for rejecting all selected leave requests. Each employee will be
+              notified.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="max-h-40 overflow-y-auto divide-y border rounded">
+              {selectedList.map(({ request }) => (
+                <div key={request.id} className="flex items-center justify-between p-2">
+                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                  <span className="text-muted-foreground">{request.date}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="batch-reject-reason" className="text-xs">
+                Reason for Rejection (required)
+              </Label>
+              <Input
+                id="batch-reject-reason"
+                value={batchRejectReason}
+                maxLength={250}
+                onChange={(e) => setBatchRejectReason(e.target.value)}
+                placeholder="E.g., Operational coverage constraints / Q3 release freeze"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setBatchRejectModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={batchAct.isPending || !batchRejectReason.trim()}
+              onClick={() =>
+                batchAct.mutate({
+                  requestIds: Array.from(selectedIds),
+                  action: "reject",
+                  comment: batchRejectReason.trim(),
+                })
+              }
+            >
+              Confirm Bulk Rejection
             </Button>
           </DialogFooter>
         </DialogContent>

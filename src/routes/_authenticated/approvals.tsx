@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { CheckCheck, CheckSquare, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,7 +10,16 @@ import { RequestHistory } from "@/components/RequestHistory";
 import { StagePanel } from "@/components/StagePanel";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { contrastText } from "@/lib/attendance";
 import {
   isSkipLevelOverrider,
@@ -18,6 +28,7 @@ import {
   resolveVisibleStatus,
 } from "@/lib/approval";
 import {
+  batchDecideLeaveRequests,
   decideLeaveRequest,
   overrideLeaveRequest,
   runApprovalTimeouts,
@@ -61,10 +72,17 @@ function ApprovalsPage() {
   const { data: requests = [] } = useQuery(scopedRequestsQuery);
   const [open, setOpen] = useState<string | null>(null);
   const [comment, setComment] = useState("");
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchRejectModalOpen, setBatchRejectModalOpen] = useState(false);
+  const [batchRejectReason, setBatchRejectReason] = useState("");
+  const [batchApproveComment, setBatchApproveComment] = useState("");
 
   const sweep = useServerFn(runApprovalTimeouts);
   const decide = useServerFn(decideLeaveRequest);
   const override = useServerFn(overrideLeaveRequest);
+  const batchDecide = useServerFn(batchDecideLeaveRequests);
 
   useEffect(() => {
     sweep({})
@@ -202,11 +220,63 @@ function ApprovalsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const batchAct = useMutation({
+    mutationFn: async (input: {
+      requestIds: string[];
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => batchDecide({ data: input }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      setSelectedIds(new Set());
+      setBatchModalOpen(false);
+      setBatchRejectModalOpen(false);
+      setBatchRejectReason("");
+      setBatchApproveComment("");
+      toast.success(
+        result.action === "reject"
+          ? `Successfully rejected ${result.count} request(s).`
+          : `Successfully approved ${result.count} request(s).`,
+      );
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  function toggleSelect(id: string) {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  }
+
+  function selectAll() {
+    setSelectedIds(new Set(waiting.map(({ request }) => request.id)));
+  }
+
+  function selectAllRoutine() {
+    const counts = new Map<string, number>();
+    for (const { request } of waiting) {
+      counts.set(request.date, (counts.get(request.date) ?? 0) + 1);
+    }
+    const routineIds = waiting
+      .filter(({ request }) => !request.note && (counts.get(request.date) ?? 0) <= 1)
+      .map(({ request }) => request.id);
+    setSelectedIds(new Set(routineIds));
+  }
+
+  function deselectAll() {
+    setSelectedIds(new Set());
+  }
+
   function codeChip(codeId: string) {
     const code = codeById.get(codeId);
     if (!code) return null;
     return <StatusChip code={code.short_code} status={code.short_code} />;
   }
+
+  const selectedList = waiting.filter(({ request }) => selectedIds.has(request.id));
 
   return (
     <AppShell title="Approvals">
@@ -215,20 +285,112 @@ function ApprovalsPage() {
         unavailable, the request escalates after the configured timeout.
       </p>
 
-      <h2 className="mb-2 text-sm font-semibold tracking-tight text-foreground">
-        Waiting for your decision
-      </h2>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold tracking-tight text-foreground">
+          Waiting for your decision
+        </h2>
+        {waiting.length > 0 && (
+          <Button
+            variant={bulkMode ? "secondary" : "outline"}
+            size="sm"
+            onClick={() => {
+              const next = !bulkMode;
+              setBulkMode(next);
+              if (!next) setSelectedIds(new Set());
+            }}
+            className="h-7 text-xs gap-1.5"
+          >
+            <CheckSquare className="size-3.5" />
+            {bulkMode ? "Exit bulk mode" : "Bulk edit"}
+          </Button>
+        )}
+      </div>
+
+      {/* Bulk Action Toolbar */}
+      {bulkMode && waiting.length > 0 && (
+        <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-semibold text-foreground">Bulk Edit Mode</span>
+              <span className="text-muted-foreground">
+                ({selectedIds.size} of {waiting.length} selected)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant="ghost" size="sm" onClick={selectAll} className="h-7 text-xs px-2">
+                Select all
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={selectAllRoutine}
+                className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+              >
+                Select routine
+              </Button>
+              {selectedIds.size > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={deselectAll}
+                  className="h-7 text-xs px-2 text-muted-foreground hover:text-foreground"
+                >
+                  Clear
+                </Button>
+              )}
+              <div className="h-4 w-px bg-border mx-1" />
+              <Button
+                size="sm"
+                disabled={selectedIds.size === 0 || batchAct.isPending}
+                onClick={() => setBatchModalOpen(true)}
+                className="h-7 text-xs gap-1"
+              >
+                <CheckCheck className="size-3.5" />
+                Approve ({selectedIds.size})
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={selectedIds.size === 0 || batchAct.isPending}
+                onClick={() => setBatchRejectModalOpen(true)}
+                className="h-7 text-xs gap-1"
+              >
+                <XCircle className="size-3.5" />
+                Reject ({selectedIds.size})
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2.5">
         {waiting.map(({ request, stage }) => {
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
           const views = viewsFor(request);
+          const isChecked = selectedIds.has(request.id);
           return (
             <div
               key={request.id}
-              className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none transition-all duration-150"
+              className={`rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 ${
+                bulkMode && isChecked ? "border-primary/40 bg-primary/5" : "border-border bg-card"
+              }`}
+              onClick={(e) => {
+                if (bulkMode && (e.target as HTMLElement).tagName !== "BUTTON") {
+                  toggleSelect(request.id);
+                }
+              }}
             >
               <div className="flex flex-wrap items-center gap-2">
+                {bulkMode && (
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => toggleSelect(request.id)}
+                    aria-label={`Select request for ${nameById.get(request.employee_id)}`}
+                    className="size-4 rounded border-input cursor-pointer accent-primary"
+                  />
+                )}
                 <span className="font-medium text-foreground">
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
@@ -238,30 +400,32 @@ function ApprovalsPage() {
                 <span className="text-xs text-muted-foreground">
                   Step {stage.stage_order}: {ROLE_LABEL[stage.approver_role]} review
                 </span>
-                <div className="ml-auto flex gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setOpen(expanded ? null : request.id)}
-                  >
-                    {expanded ? "Hide steps" : "View steps"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={act.isPending}
-                    onClick={() => act.mutate({ requestId: request.id, action: "reject" })}
-                  >
-                    Reject request
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={act.isPending}
-                    onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
-                  >
-                    Approve request
-                  </Button>
-                </div>
+                {!bulkMode && (
+                  <div className="ml-auto flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setOpen(expanded ? null : request.id)}
+                    >
+                      {expanded ? "Hide steps" : "View steps"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={act.isPending}
+                      onClick={() => act.mutate({ requestId: request.id, action: "reject" })}
+                    >
+                      Reject request
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={act.isPending}
+                      onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
+                    >
+                      Approve request
+                    </Button>
+                  </div>
+                )}
               </div>
               {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
               <div className="mt-2">
@@ -300,6 +464,121 @@ function ApprovalsPage() {
           </div>
         )}
       </div>
+
+      {/* Bulk Approval Dialog */}
+      <Dialog open={batchModalOpen} onOpenChange={setBatchModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Approve {selectedIds.size} Requests</DialogTitle>
+            <DialogDescription>
+              Review the batch summary before approving all selected requests.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="max-h-48 overflow-y-auto divide-y border rounded">
+              {selectedList.map(({ request }) => (
+                <div key={request.id} className="flex items-center justify-between p-2">
+                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                  <span className="text-muted-foreground">{request.date}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="approvals-batch-approve-comment" className="text-xs">
+                Optional Approval Comment
+              </Label>
+              <Input
+                id="approvals-batch-approve-comment"
+                value={batchApproveComment}
+                maxLength={250}
+                onChange={(e) => setBatchApproveComment(e.target.value)}
+                placeholder="E.g., Approved by management"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setBatchModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={batchAct.isPending}
+              onClick={() =>
+                batchAct.mutate({
+                  requestIds: Array.from(selectedIds),
+                  action: "approve",
+                  comment: batchApproveComment.trim() || null,
+                })
+              }
+            >
+              Confirm Batch Approval
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Rejection Dialog */}
+      <Dialog open={batchRejectModalOpen} onOpenChange={setBatchRejectModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">
+              Reject {selectedIds.size} Requests
+            </DialogTitle>
+            <DialogDescription>
+              Provide a reason for rejecting all selected leave requests.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="max-h-40 overflow-y-auto divide-y border rounded">
+              {selectedList.map(({ request }) => (
+                <div key={request.id} className="flex items-center justify-between p-2">
+                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                  <span className="text-muted-foreground">{request.date}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="approvals-batch-reject-reason" className="text-xs">
+                Reason for Rejection (required)
+              </Label>
+              <Input
+                id="approvals-batch-reject-reason"
+                value={batchRejectReason}
+                maxLength={250}
+                onChange={(e) => setBatchRejectReason(e.target.value)}
+                placeholder="E.g., Team coverage conflict / Q3 freeze"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setBatchRejectModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={batchAct.isPending || !batchRejectReason.trim()}
+              onClick={() =>
+                batchAct.mutate({
+                  requestIds: Array.from(selectedIds),
+                  action: "reject",
+                  comment: batchRejectReason.trim(),
+                })
+              }
+            >
+              Confirm Bulk Rejection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {skipLevel.length > 0 && (
         <>
@@ -375,7 +654,10 @@ function ApprovalsPage() {
           </h2>
           <div className="space-y-2">
             {others.map((request) => (
-              <div key={request.id} className="rounded-md border border-border bg-card p-3 text-card-foreground shadow-none">
+              <div
+                key={request.id}
+                className="rounded-md border border-border bg-card p-3 text-card-foreground shadow-none"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">
                     {nameById.get(request.employee_id) ?? "Employee"}

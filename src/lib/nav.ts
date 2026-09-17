@@ -82,6 +82,7 @@ const HR_PEOPLE: NavItem = {
   label: "People",
   children: [
     { to: "/employees", label: "Directory & Teams" },
+    { to: "/work-hours", label: "Daily Hours Dashboard" },
     { to: "/onboard", label: "Onboard Employee" },
     { to: "/employees/offboarding", label: "Offboarding & F&F" },
   ],
@@ -234,4 +235,3 @@ export function canEditEmployeeAttendance({
 
   return false;
 }
-

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, CheckCircle2, Play } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Coffee, Play, Utensils } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,9 +18,19 @@ import {
   latestCronRunQuery,
   payrollRunsQuery,
   scopedRequestsQuery,
+  teamsQuery,
 } from "@/lib/data";
+import { buildDailyHoursDashboard } from "@/lib/departments";
 import { monthLabel } from "@/lib/month";
 import { RUN_STATUS_LABEL } from "@/lib/payroll";
+import { getTodayInIst } from "@/lib/timezone";
+import {
+  DEFAULT_SHIFT,
+  formatMinutes,
+  shiftSettingsQuery,
+  workBreaksQuery,
+  workSessionsQuery,
+} from "@/lib/worktime";
 
 export function HrHome() {
   const queryClient = useQueryClient();
@@ -29,8 +39,30 @@ export function HrHome() {
 
   const { data: requests = [] } = useQuery(scopedRequestsQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: teams = [] } = useQuery(teamsQuery);
   const { data: runs = [] } = useQuery(payrollRunsQuery);
   const { data: latestCron } = useQuery(latestCronRunQuery);
+
+  const today = getTodayInIst();
+  const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
+  const { data: todaySessions = [] } = useQuery(workSessionsQuery(today));
+  const { data: todayBreaks = [] } = useQuery(
+    workBreaksQuery(
+      today,
+      todaySessions.map((s) => s.id),
+    ),
+  );
+
+  const todayDashboard = useMemo(() => {
+    return buildDailyHoursDashboard({
+      date: today,
+      employees,
+      teams,
+      sessions: todaySessions,
+      breaks: todayBreaks,
+      settings,
+    });
+  }, [today, employees, teams, todaySessions, todayBreaks, settings]);
 
   const pending = requests.filter((r) => r.status === "pending");
   const oldest = [...pending].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
@@ -60,17 +92,21 @@ export function HrHome() {
     if (!latestCron) {
       return {
         severity: "warning" as const,
-        message: "The nightly approval sweep has not recorded any executions yet. Trigger a manual check or inspect scheduler status.",
+        message:
+          "The nightly approval sweep has not recorded any executions yet. Trigger a manual check or inspect scheduler status.",
       };
     }
-    const timestamp = latestCron.started_at || latestCron.finished_at || latestCron.completed_at || "";
+    const timestamp =
+      latestCron.started_at || latestCron.finished_at || latestCron.completed_at || "";
     if (latestCron.status === "failure") {
       return {
         severity: "error" as const,
         message: `Daily approval check failed on ${timestamp ? new Date(timestamp).toLocaleString() : "last run"}: ${latestCron.error_message || "Unknown error"}`,
       };
     }
-    const hoursSince = timestamp ? (Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60) : 0;
+    const hoursSince = timestamp
+      ? (Date.now() - new Date(timestamp).getTime()) / (1000 * 60 * 60)
+      : 0;
     if (hoursSince > 26) {
       return {
         severity: "warning" as const,
@@ -124,8 +160,14 @@ export function HrHome() {
             <CheckCircle2 className="size-3.5 text-emerald-500" />
             <span>
               Nightly approval check healthy — last run{" "}
-              {latestCron && (latestCron.started_at || latestCron.finished_at || latestCron.completed_at)
-                ? new Date(latestCron.started_at || latestCron.finished_at || latestCron.completed_at || "").toLocaleString()
+              {latestCron &&
+              (latestCron.started_at || latestCron.finished_at || latestCron.completed_at)
+                ? new Date(
+                    latestCron.started_at ||
+                      latestCron.finished_at ||
+                      latestCron.completed_at ||
+                      "",
+                  ).toLocaleString()
                 : "recently"}
             </span>
           </div>
@@ -150,6 +192,99 @@ export function HrHome() {
       </StatRow>
 
       <ApprovalInbox />
+
+      <Panel
+        title="Daily Hours, Breaks & Lunch"
+        action={
+          <Link
+            to="/work-hours"
+            className="text-xs text-primary font-medium hover:underline flex items-center gap-1"
+          >
+            <span>Open full dashboard</span>
+            <span>&rarr;</span>
+          </Link>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-center">
+            <div className="rounded border bg-muted/20 p-2.5">
+              <div className="text-[10px] text-muted-foreground uppercase font-medium">
+                Logged In Today
+              </div>
+              <div className="text-base font-bold mt-0.5 text-foreground">
+                {todayDashboard.checkedInCount} / {todayDashboard.totalEmployees}
+              </div>
+              <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                {todayDashboard.workingCount} actively working
+              </div>
+            </div>
+            <div className="rounded border bg-muted/20 p-2.5">
+              <div className="text-[10px] text-muted-foreground uppercase font-medium">
+                Productive Hours
+              </div>
+              <div className="text-base font-bold text-primary mt-0.5">
+                {formatMinutes(todayDashboard.totalWorkedMinutes)}
+              </div>
+              <div className="text-[10px] text-muted-foreground">Net worked time</div>
+            </div>
+            <div className="rounded border bg-amber-500/10 border-amber-500/20 p-2.5">
+              <div className="text-[10px] text-amber-800 dark:text-amber-400 uppercase font-medium">
+                Breaks
+              </div>
+              <div className="text-base font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                {formatMinutes(todayDashboard.totalBreakMinutes)}
+              </div>
+              <div className="text-[10px] text-amber-800 dark:text-amber-400">
+                {todayDashboard.onBreakCount} on break now
+              </div>
+            </div>
+            <div className="rounded border bg-purple-500/10 border-purple-500/20 p-2.5">
+              <div className="text-[10px] text-purple-800 dark:text-purple-400 uppercase font-medium">
+                Lunch
+              </div>
+              <div className="text-base font-bold text-purple-700 dark:text-purple-300 mt-0.5">
+                {formatMinutes(todayDashboard.totalLunchMinutes)}
+              </div>
+              <div className="text-[10px] text-purple-800 dark:text-purple-400">
+                {todayDashboard.onLunchCount} at lunch now
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded border text-xs">
+            <table className="w-full border-collapse">
+              <thead className="bg-muted/40 text-muted-foreground border-b">
+                <tr className="text-left">
+                  <th className="px-3 py-1.5 font-medium">Department</th>
+                  <th className="px-3 py-1.5 font-medium">Logged In</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Worked Hours</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Breaks</th>
+                  <th className="px-3 py-1.5 text-right font-medium">Lunch</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {todayDashboard.departments.map((dept) => (
+                  <tr key={dept.department} className="hover:bg-muted/20">
+                    <td className="px-3 py-1.5 font-medium text-foreground">{dept.department}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground">
+                      {dept.checkedInCount} / {dept.totalEmployees}
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-foreground">
+                      {formatMinutes(dept.totalWorkedMinutes)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
+                      {formatMinutes(dept.totalBreakMinutes)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-purple-700 dark:text-purple-400">
+                      {formatMinutes(dept.totalLunchMinutes)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Panel>
 
       <Panel
         title="Payroll runs"
