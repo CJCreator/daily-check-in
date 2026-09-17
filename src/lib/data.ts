@@ -38,11 +38,13 @@ export type Employee = {
   last_working_day?: string | null;
   resignation_date?: string | null;
   exit_reason?: string | null;
+  shift_start_time?: string | null;
+  shift_end_time?: string | null;
 };
 
 /** base_salary is deliberately excluded — it is not readable over the data API. */
 export const EMPLOYEE_COLUMNS =
-  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day, resignation_date, exit_reason";
+  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 
