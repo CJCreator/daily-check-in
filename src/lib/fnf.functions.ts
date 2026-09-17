@@ -409,11 +409,11 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
 
     const { data: leaveBal } = await db
       .from("leave_balances")
-      .select("balance")
+      .select("accrued_days, used_days, carried_forward_days")
       .eq("employee_id", employee.id);
 
     const totalLeaveBalance = (leaveBal ?? []).reduce(
-      (sum, b) => sum + Number(b.balance || 0),
+      (sum, b) => sum + Number(b.accrued_days || 0) + Number(b.carried_forward_days || 0) - Number(b.used_days || 0),
       0
     );
 
@@ -652,6 +652,7 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
     await verifyHrOrSelf(context, settlement.employee_id);
 
     const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    if (!employee) throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
 
     const lines: PdfLine[] = [
@@ -720,6 +721,7 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     await verifyHrOrSelf(context, settlement.employee_id);
 
     const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    if (!employee) throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
 
     const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -794,6 +796,7 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
     await verifyHrOrSelf(context, settlement.employee_id);
 
     const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    if (!employee) throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
     const { data: clearances } = await db.from("fnf_clearances").select("*").eq("settlement_id", settlement.id);
 
