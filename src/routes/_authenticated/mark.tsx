@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
+import { WorkClock } from "@/components/WorkClock";
 import { Button } from "@/components/ui/button";
 import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
@@ -197,6 +198,8 @@ function MarkPage() {
         </div>
       }
     >
+      <WorkClock />
+
       {me && !employeeId && (
         <p className="mb-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
           Your account isn't linked to an employee record yet. Ask HR to add you.
