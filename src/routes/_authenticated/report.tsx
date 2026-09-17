@@ -446,47 +446,60 @@ function ReportPage() {
                   const state = cellValue?.state ?? null;
                   const future = date > today;
                   const locked = isLockedDate(date, employee.id);
-                  const canEditCell =
-                    canEditEmployeeAttendance({
-                      roles: me?.roles ?? [],
-                      myEmployeeId: me?.employee?.id ?? null,
-                      targetEmployee: employee,
-                      teams,
-                      managedTeamIds,
-                    }) &&
-                    !future &&
-                    !locked;
+                  const canEditCell = canEdit(employee, date);
+                  const isSelected = selected.has(keyOf(employee.id, date));
+                  const manual =
+                    !!cellValue?.createdBy &&
+                    !!employee.user_id &&
+                    cellValue.createdBy !== employee.user_id;
                   return (
                     <td key={date} className="border-r border-border p-0">
                       <button
                         type="button"
-                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}`}
+                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
+                        aria-pressed={bulkMode ? isSelected : undefined}
                         data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
                           locked
                             ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
-                            : state && state !== "approved"
-                              ? `${code?.label ?? "Status"} (${state})`
-                              : code?.label
+                            : [
+                                code?.label ?? (future ? "Future date" : "Not marked"),
+                                state && state !== "approved" ? `(${state})` : "",
+                                manual ? "• manually edited" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")
                         }
                         disabled={!canEditCell}
-                        onClick={() =>
-                          canEditCell &&
+                        onClick={() => {
+                          if (!canEditCell) return;
+                          if (bulkMode) {
+                            toggleKeys([keyOf(employee.id, date)]);
+                            return;
+                          }
                           setCell({
                             employeeId: employee.id,
                             date,
                             name: employee.name,
                             leaveRequestId: cellValue?.leaveRequestId ?? null,
-                          })
-                        }
+                          });
+                        }}
                         style={code ? cellStyle(state, code.color, contrastText) : undefined}
                         className={cn(
-                          "flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
+                          "relative flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
                           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
                           code && neutralCellClass(state),
                           !code && future && "bg-muted/30",
+                          bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
+                          isSelected && "outline outline-2 -outline-offset-2 outline-primary",
                         )}
                       >
+                        {manual && (
+                          <span
+                            aria-hidden
+                            className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
+                          />
+                        )}
                         {code?.short_code ?? (!future ? <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">·</span> : "")}
                       </button>
                     </td>
