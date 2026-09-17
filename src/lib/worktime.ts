@@ -77,17 +77,35 @@ export function istInstant(date: string, time: string): Date {
   return new Date(`${date}T${shortTime(time)}:00+05:30`);
 }
 
-/** Minutes worked between two instants, capped at the daily maximum. */
+/** Gross minutes between check-in and check-out (no cap, no breaks removed). */
+export function grossMinutes(checkInAt: string | Date, checkOutAt: string | Date): number {
+  const start = new Date(checkInAt).getTime();
+  const end = new Date(checkOutAt).getTime();
+  if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
+  return Math.floor((end - start) / 60000);
+}
+
+/** Total break/lunch minutes, counting any break still running up to `now`. */
+export function totalBreakMinutes(breaks: WorkBreak[], now: string | Date = new Date()): number {
+  return breaks.reduce((sum, b) => {
+    if (b.ended_at) return sum + (b.minutes ?? grossMinutes(b.started_at, b.ended_at));
+    return sum + grossMinutes(b.started_at, now);
+  }, 0);
+}
+
+/**
+ * Minutes actually worked: time between check-in and check-out, minus breaks
+ * and lunch, capped at the daily maximum.
+ */
 export function cappedWorkedMinutes(
   checkInAt: string | Date,
   checkOutAt: string | Date,
   maxDailyHours: number,
+  breakMinutes = 0,
 ): number {
-  const start = new Date(checkInAt).getTime();
-  const end = new Date(checkOutAt).getTime();
-  if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
-  const minutes = Math.floor((end - start) / 60000);
-  return Math.min(minutes, Math.round(maxDailyHours * 60));
+  const net = grossMinutes(checkInAt, checkOutAt) - Math.max(0, breakMinutes);
+  if (net <= 0) return 0;
+  return Math.min(net, Math.round(maxDailyHours * 60));
 }
 
 /** 512 → "8h 32m" */
