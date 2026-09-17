@@ -67,6 +67,16 @@ function ReportPage() {
   const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
+  const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
+  /** Dates covered by a finalized or published run can no longer be edited. */
+  const isLockedDate = useMemo(() => {
+    const locked = payrollRuns.filter(
+      (r) => r.status === "finalized" || r.status === "published",
+    );
+    return (date: string) =>
+      locked.some((r) => date >= r.period_start && date <= r.period_end);
+  }, [payrollRuns]);
+
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const days = daysInMonth(month);
