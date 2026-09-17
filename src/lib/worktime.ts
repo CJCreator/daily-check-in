@@ -24,7 +24,26 @@ export type WorkSession = {
   check_out_at: string | null;
   auto_checked_out: boolean;
   worked_minutes: number | null;
+  break_minutes: number | null;
   note: string | null;
+};
+
+export type BreakKind = "break" | "lunch";
+
+export type WorkBreak = {
+  id: string;
+  session_id: string;
+  employee_id: string;
+  kind: BreakKind;
+  started_at: string;
+  ended_at: string | null;
+  minutes: number | null;
+  note: string | null;
+};
+
+export const BREAK_LABEL: Record<BreakKind, string> = {
+  break: "Break",
+  lunch: "Lunch",
 };
 
 export const DEFAULT_SHIFT: ShiftSettings = {
