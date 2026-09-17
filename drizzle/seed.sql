@@ -87,12 +87,14 @@ INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'Kavita Rao', 'kavita.rao@kirotech.in', 'KRO-001', NULL,
   NULL, NULL, '20000000-0000-4000-8000-000000000001',
   '2023-04-01', true, 'active', 120000, true, true,
-  false, 10000, 'AAAPR1234K', '101004561001', NULL, '+91 9845012301', now()
+  false, 10000, 'AAAPR1234K', '101004561001', NULL, '+91 9845012301',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -109,17 +111,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000002', 'Vikramaditya Singhania', 'vikram.singhania@kirotech.in', 'KRO-002', NULL,
   '20000000-0000-4000-8000-000000000001', NULL, '20000000-0000-4000-8000-000000000001',
   '2023-05-15', true, 'active', 180000, true, true,
-  false, 22000, 'BCEPS5678M', '101004561002', NULL, '+91 9845012302', now()
+  false, 22000, 'BCEPS5678M', '101004561002', NULL, '+91 9845012302',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -136,17 +149,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000011', '30000000-0000-4000-8000-000000000011', 'Arjun Mehta', 'arjun.mehta@kirotech.in', 'KRO-011', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
   '2023-08-01', true, 'active', 95000, true, true,
-  false, 6000, 'CPTAM9012N', '101004561011', NULL, '+91 9845012311', now()
+  false, 6000, 'CPTAM9012N', '101004561011', NULL, '+91 9845012311',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -163,17 +187,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000012', '30000000-0000-4000-8000-000000000012', 'Deepika Raman', 'deepika.raman@kirotech.in', 'KRO-012', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
   '2023-09-01', true, 'active', 100000, true, false,
-  false, 7500, 'DRPMR3456P', '101004561012', NULL, '+91 9845012312', now()
+  false, 7500, 'DRPMR3456P', '101004561012', NULL, '+91 9845012312',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -190,17 +225,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000013', '30000000-0000-4000-8000-000000000013', 'Siddharth Sen', 'siddharth.sen@kirotech.in', 'KRO-013', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
   '2023-10-15', true, 'active', 90000, true, true,
-  false, 5500, 'ESSPS7890Q', '101004561013', NULL, '+91 9845012313', now()
+  false, 5500, 'ESSPS7890Q', '101004561013', NULL, '+91 9845012313',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -217,17 +263,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000014', '30000000-0000-4000-8000-000000000014', 'Meenakshi Sundaram', 'meenakshi.sundaram@kirotech.in', 'KRO-014', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
-  '2023-11-01', true, 'active', 88000, true, true,
-  false, 5000, 'FTPMS2345R', '101004561014', NULL, '+91 9845012314', now()
+  '2023-11-01', true, 'pending', 88000, true, true,
+  false, 5000, 'FTPMS2345R', '101004561014', NULL, '+91 9845012314',
+  'active', NULL, NULL, NULL, NULL, 60, NULL
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -244,17 +301,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000101', '30000000-0000-4000-8000-000000000101', 'Rohan Joshi', 'rohan.joshi@kirotech.in', 'KRO-101', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-01-10', true, 'active', 60000, true, true,
-  false, 2000, 'GUPRJ6789S', '101004561101', NULL, '+91 9845012401', now()
+  false, 2000, 'GUPRJ6789S', '101004561101', NULL, '+91 9845012401',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -271,17 +339,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000102', '30000000-0000-4000-8000-000000000102', 'Ananya Sharma', 'ananya.sharma@kirotech.in', 'KRO-102', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-02-15', true, 'active', 45000, true, true,
-  false, 800, 'HVQAS0123T', '101004561102', NULL, '+91 9845012402', now()
+  false, 800, 'HVQAS0123T', '101004561102', NULL, '+91 9845012402',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -298,17 +377,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000103', '30000000-0000-4000-8000-000000000103', 'Karthik Nair', 'karthik.nair@kirotech.in', 'KRO-103', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-03-01', true, 'active', 42000, true, true,
-  false, 500, 'IWCKN4567U', '101004561103', NULL, '+91 9845012403', now()
+  false, 500, 'IWCKN4567U', '101004561103', NULL, '+91 9845012403',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -325,17 +415,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000104', '30000000-0000-4000-8000-000000000104', 'Shreya Iyer', 'shreya.iyer@kirotech.in', 'KRO-104', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-04-15', true, 'active', 30000, true, true,
-  false, 0, 'JXESI8901V', '101004561104', NULL, '+91 9845012404', now()
+  false, 0, 'JXESI8901V', '101004561104', NULL, '+91 9845012404',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -352,17 +453,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000105', '30000000-0000-4000-8000-000000000105', 'Tushar Kulkarni', 'tushar.kulkarni@kirotech.in', 'KRO-105', '10000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-06-01', true, 'active', 20000, true, true,
-  true, 0, 'KYFTK2345W', '101004561105', '31001234567890105', '+91 9845012405', now()
+  true, 0, 'KYFTK2345W', '101004561105', '31001234567890105', '+91 9845012405',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -379,17 +491,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000201', 'Varun Reddy', 'varun.reddy@kirotech.in', 'KRO-201', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-01-15', true, 'active', 65000, true, true,
-  false, 2500, 'LZGVR6789X', '101004561201', NULL, '+91 9845012411', now()
+  false, 2500, 'LZGVR6789X', '101004561201', NULL, '+91 9845012411',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -406,17 +529,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000202', '30000000-0000-4000-8000-000000000202', 'Pooja Bhatt', 'pooja.bhatt@kirotech.in', 'KRO-202', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-02-01', true, 'active', 48000, true, true,
-  false, 1000, 'MAHPB0123Y', '101004561202', NULL, '+91 9845012412', now()
+  false, 1000, 'MAHPB0123Y', '101004561202', NULL, '+91 9845012412',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -433,17 +567,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000203', '30000000-0000-4000-8000-000000000203', 'Nikhil Verma', 'nikhil.verma@kirotech.in', 'KRO-203', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-03-15', true, 'active', 44000, true, true,
-  false, 600, 'NBINV4567Z', '101004561203', NULL, '+91 9845012413', now()
+  false, 600, 'NBINV4567Z', '101004561203', NULL, '+91 9845012413',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -460,17 +605,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000204', '30000000-0000-4000-8000-000000000204', 'Divya Menon', 'divya.menon@kirotech.in', 'KRO-204', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-04-01', true, 'active', 32000, true, true,
-  false, 0, 'OCJDM8901A', '101004561204', NULL, '+91 9845012414', now()
+  false, 0, 'OCJDM8901A', '101004561204', NULL, '+91 9845012414',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -487,17 +643,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000205', '30000000-0000-4000-8000-000000000205', 'Amitav Das', 'amitav.das@kirotech.in', 'KRO-205', '10000000-0000-4000-8000-000000000002',
   '20000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-06-15', true, 'active', 21000, true, true,
-  true, 0, 'PDKAD2345B', '101004561205', '31001234567890205', '+91 9845012415', now()
+  true, 0, 'PDKAD2345B', '101004561205', '31001234567890205', '+91 9845012415',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -514,17 +681,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000301', '30000000-0000-4000-8000-000000000301', 'Sneha Patil', 'sneha.patil@kirotech.in', 'KRO-301', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-01-20', true, 'active', 58000, true, true,
-  false, 1800, 'QELSP6789C', '101004561301', NULL, '+91 9845012421', now()
+  false, 1800, 'QELSP6789C', '101004561301', NULL, '+91 9845012421',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -541,17 +719,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000302', '30000000-0000-4000-8000-000000000302', 'Abhinav Saxena', 'abhinav.saxena@kirotech.in', 'KRO-302', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-02-10', true, 'active', 45000, true, true,
-  false, 800, 'RFMAS0123D', '101004561302', NULL, '+91 9845012422', now()
+  false, 800, 'RFMAS0123D', '101004561302', NULL, '+91 9845012422',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -568,17 +757,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000303', '30000000-0000-4000-8000-000000000303', 'Ritu Chakraborty', 'ritu.chakraborty@kirotech.in', 'KRO-303', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-03-01', true, 'active', 40000, true, true,
-  false, 400, 'SGNRC4567E', '101004561303', NULL, '+91 9845012423', now()
+  false, 400, 'SGNRC4567E', '101004561303', NULL, '+91 9845012423',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -595,17 +795,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000304', '30000000-0000-4000-8000-000000000304', 'Gaurav Tiwari', 'gaurav.tiwari@kirotech.in', 'KRO-304', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-04-10', true, 'active', 30000, true, true,
-  false, 0, 'THOGT8901F', '101004561304', NULL, '+91 9845012424', now()
+  false, 0, 'THOGT8901F', '101004561304', NULL, '+91 9845012424',
+  'notice_period', '2026-08-15', '2026-10-15', '2026-10-15', 'Career growth opportunity', 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -622,17 +833,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000305', '30000000-0000-4000-8000-000000000305', 'Pranav Hegde', 'pranav.hegde@kirotech.in', 'KRO-305', '10000000-0000-4000-8000-000000000003',
   '20000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-06-01', true, 'active', 20000, true, true,
-  true, 0, 'UIPPH2345G', '101004561305', '31001234567890305', '+91 9845012425', now()
+  true, 0, 'UIPPH2345G', '101004561305', '31001234567890305', '+91 9845012425',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -649,17 +871,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000401', '30000000-0000-4000-8000-000000000401', 'Aishwarya Nair', 'aishwarya.nair@kirotech.in', 'KRO-401', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-01-05', true, 'active', 55000, true, true,
-  false, 1500, 'VJQAN6789H', '101004561401', NULL, '+91 9845012431', now()
+  false, 1500, 'VJQAN6789H', '101004561401', NULL, '+91 9845012431',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -676,17 +909,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000402', '30000000-0000-4000-8000-000000000402', 'Rahul Deshmukh', 'rahul.deshmukh@kirotech.in', 'KRO-402', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-02-15', true, 'active', 45000, true, true,
-  false, 800, 'WKBRD0123I', '101004561402', NULL, '+91 9845012432', now()
+  false, 800, 'WKBRD0123I', '101004561402', NULL, '+91 9845012432',
+  'settlement_drafted', '2026-08-20', '2026-08-31', '2026-08-31', 'Higher education', 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -703,17 +947,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000403', '30000000-0000-4000-8000-000000000403', 'Tanya Kapoor', 'tanya.kapoor@kirotech.in', 'KRO-403', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-03-10', true, 'active', 35000, true, true,
-  false, 200, 'XLCTK4567J', '101004561403', NULL, '+91 9845012433', now()
+  false, 200, 'XLCTK4567J', '101004561403', NULL, '+91 9845012433',
+  'clearance_pending', '2026-07-15', '2026-09-15', '2026-09-15', 'Relocating to home town', 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -730,17 +985,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000404', '30000000-0000-4000-8000-000000000404', 'Harish Pillai', 'harish.pillai@kirotech.in', 'KRO-404', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
-  '2024-04-15', true, 'active', 32000, true, true,
-  false, 0, 'YMDHP8901K', '101004561404', NULL, '+91 9845012434', now()
+  '2020-01-15', false, 'inactive', 50000, true, true,
+  false, 0, 'YMDHP8901K', '101004561404', NULL, '+91 9845012434',
+  'settled_and_archived', '2026-04-30', '2026-06-30', '2026-06-30', 'Personal sabbatical', 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -757,17 +1023,28 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 INSERT INTO public.employees (
   id, user_id, name, email, employee_code, team_id,
   reporting_manager_id, skip_level_manager_id, hr_contact_id,
   join_date, active, status, base_salary, is_pf_eligible, pf_capped,
-  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number, first_login_at
+  is_esi_eligible, monthly_tds, pan, uan, esi_number, phone_number,
+  offboarding_status, resignation_date, last_working_day, exit_date, exit_reason, notice_period_days, first_login_at
 ) VALUES (
   '20000000-0000-4000-8000-000000000405', '30000000-0000-4000-8000-000000000405', 'Neha Gokhale', 'neha.gokhale@kirotech.in', 'KRO-405', '10000000-0000-4000-8000-000000000004',
   '20000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
   '2024-06-01', true, 'active', 19000, true, true,
-  true, 0, 'ZNEGN2345L', '101004561405', '31001234567890405', '+91 9845012435', now()
+  true, 0, 'ZNEGN2345L', '101004561405', '31001234567890405', '+91 9845012435',
+  'active', NULL, NULL, NULL, NULL, 60, now()
 ) ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   email = EXCLUDED.email,
@@ -784,7 +1061,16 @@ INSERT INTO public.employees (
   pan = EXCLUDED.pan,
   uan = EXCLUDED.uan,
   esi_number = EXCLUDED.esi_number,
-  phone_number = EXCLUDED.phone_number;
+  phone_number = EXCLUDED.phone_number,
+  offboarding_status = EXCLUDED.offboarding_status,
+  resignation_date = EXCLUDED.resignation_date,
+  last_working_day = EXCLUDED.last_working_day,
+  exit_date = EXCLUDED.exit_date,
+  exit_reason = EXCLUDED.exit_reason,
+  notice_period_days = EXCLUDED.notice_period_days,
+  active = EXCLUDED.active,
+  status = EXCLUDED.status,
+  first_login_at = EXCLUDED.first_login_at;
 
 -- 5. Link Teams to Team Leads
 UPDATE public.teams SET lead_employee_id = '20000000-0000-4000-8000-000000000011' WHERE id = '10000000-0000-4000-8000-000000000001';
@@ -1104,11 +1390,140 @@ ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approv
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
 VALUES ('b0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000101', '2026-09-17', '40000000-0000-4000-8000-000000000001', 'approved', 'Onsite feature implementation')
 ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
+VALUES ('b0000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000102', '2026-09-22', '40000000-0000-4000-8000-000000000004', 'applied', 'Personal family commitment')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
+VALUES ('b0000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000101', '2026-09-22', '40000000-0000-4000-8000-000000000004', 'applied', 'Family wedding attendance')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
+VALUES ('b0000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000103', '2026-09-24', '40000000-0000-4000-8000-000000000004', 'rejected', 'Extended travel')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
+VALUES ('b0000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000104', '2026-09-25', '40000000-0000-4000-8000-000000000004', 'withdrawn', 'Dentist appointment')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
+VALUES ('b0000000-0000-4000-8000-000000000015', '20000000-0000-4000-8000-000000000201', '2026-09-18', '40000000-0000-4000-8000-000000000004', 'applied', 'Urgent administrative work')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000102', '40000000-0000-4000-8000-000000000004', '2026-09-22', 'Personal family commitment', '50000000-0000-4000-8000-000000000002', 1, 'pending', 'applied', '2026-09-17T10:12:01.041Z')
+VALUES ('c0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000102', '40000000-0000-4000-8000-000000000004', '2026-09-22', 'Personal family commitment', '50000000-0000-4000-8000-000000000002', 1, 'pending', 'applied', '2026-09-17T09:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
+VALUES ('c0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000004', '2026-09-22', 'Family wedding attendance', '50000000-0000-4000-8000-000000000002', 2, 'pending', 'applied', '2026-09-17T11:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
+VALUES ('c0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000103', '40000000-0000-4000-8000-000000000004', '2026-09-24', 'Extended travel', '50000000-0000-4000-8000-000000000002', 1, 'rejected', 'rejected', '2026-09-16T10:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
+VALUES ('c0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000104', '40000000-0000-4000-8000-000000000004', '2026-09-25', 'Dentist appointment', '50000000-0000-4000-8000-000000000002', 1, 'withdrawn', 'withdrawn', '2026-09-15T09:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
+VALUES ('c0000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000201', '40000000-0000-4000-8000-000000000004', '2026-09-18', 'Urgent administrative work', '50000000-0000-4000-8000-000000000001', 2, 'pending', 'applied', '2026-09-17T08:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
 VALUES ('d0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 1, 'applied', '20000000-0000-4000-8000-000000000102', 'employee', 'Applied for 1 day Casual Leave')
 ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-000000000002', 1, 'applied', '20000000-0000-4000-8000-000000000101', 'employee', 'Applied for 1 day Casual Leave')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000003', 'c0000000-0000-4000-8000-000000000002', 1, 'approved', '20000000-0000-4000-8000-000000000011', 'team_lead', 'Approved by Team Lead; escalated to Engineering Manager for final signoff.')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000004', 'c0000000-0000-4000-8000-000000000003', 1, 'applied', '20000000-0000-4000-8000-000000000103', 'employee', 'Applied for 1 day Casual Leave')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000005', 'c0000000-0000-4000-8000-000000000003', 1, 'rejected', '20000000-0000-4000-8000-000000000011', 'team_lead', 'Sprint release freeze window — critical deployment scheduled for this date.')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000006', 'c0000000-0000-4000-8000-000000000004', 1, 'applied', '20000000-0000-4000-8000-000000000104', 'employee', 'Applied for 1 day Casual Leave')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000007', 'c0000000-0000-4000-8000-000000000004', 1, 'withdrawn', '20000000-0000-4000-8000-000000000104', 'employee', 'Appointment rescheduled to weekend; withdrawing request.')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000008', 'c0000000-0000-4000-8000-000000000005', 1, 'applied', '20000000-0000-4000-8000-000000000201', 'employee', 'Applied for 1 day Casual Leave')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000009', 'c0000000-0000-4000-8000-000000000005', 1, 'auto_approved', 'null', 'team_lead', 'No decision within 2 day(s). Auto-escalated to Engineering Manager stage.')
+ON CONFLICT (id) DO NOTHING;
+
+-- 14. F&F Settings & Checkpoint Catalog
+INSERT INTO public.fnf_settings (id, default_notice_days, alumni_portal_days, encashment_divisor, encashment_wage_basis, gratuity_min_years, gratuity_statutory_cap, gratuity_days_multiplier, gratuity_month_divisor)
+VALUES (1, 60, 180, 'fixed_30_days', 'basic_only', 5, 2000000, 15, 26)
+ON CONFLICT (id) DO UPDATE SET default_notice_days = EXCLUDED.default_notice_days, encashment_divisor = EXCLUDED.encashment_divisor;
+INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)
+VALUES ('70000000-0000-4000-8000-000000000001', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 1, 'Ensure company laptop, charging brick, monitors, and security keys are surrendered in good working condition.')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;
+INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)
+VALUES ('70000000-0000-4000-8000-000000000002', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 2, 'Revoke single sign-on tokens, VPN credentials, and sensitive internal repository access.')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;
+INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)
+VALUES ('70000000-0000-4000-8000-000000000003', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 3, 'Reconcile corporate card expenses, pending travel claims, and employee loan advances.')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;
+INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)
+VALUES ('70000000-0000-4000-8000-000000000004', 'ID Card & Physical Access Badge Return', 'Operations', 4, 'Collect physical office RFID badge, pedestal keys, and parking access permit.')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;
+INSERT INTO public.clearance_checkpoints_catalog (id, title, department, sort_order, description)
+VALUES ('70000000-0000-4000-8000-000000000005', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 5, 'Signoff by Team Lead / Engineering Manager confirming clean repository handoff and sprint continuity.')
+ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, department = EXCLUDED.department, sort_order = EXCLUDED.sort_order;
+
+-- 15. F&F Settlements & Clearances
+INSERT INTO public.fnf_settlements (
+  id, employee_id, status, resignation_date, last_working_day, exit_reason,
+  notice_required_days, notice_served_days, notice_shortfall_days, notice_recovery_amount, notice_waived,
+  prorated_payable_days, prorated_salary_amount, encashed_days, leave_encashment_amount,
+  gratuity_years, gratuity_amount, gratuity_waived, asset_recovery_amount, settlement_tds,
+  gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at
+) VALUES (
+  '80000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000404', 'settled', '2026-04-30', '2026-06-30', 'Personal sabbatical',
+  60, 60, 0, 0, false,
+  15, 25000, 8, 6666.67,
+  6, 86538.46, false, 0, 2000,
+  118205.13, 116205.13, 0, 'Clean 5+ year tenure completion. Gratuity computed under Payment of Gratuity Act, 1972.', '2026-06-30T17:00:00Z'
+) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;
+INSERT INTO public.fnf_settlements (
+  id, employee_id, status, resignation_date, last_working_day, exit_reason,
+  notice_required_days, notice_served_days, notice_shortfall_days, notice_recovery_amount, notice_waived,
+  prorated_payable_days, prorated_salary_amount, encashed_days, leave_encashment_amount,
+  gratuity_years, gratuity_amount, gratuity_waived, asset_recovery_amount, settlement_tds,
+  gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at
+) VALUES (
+  '80000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000402', 'draft', '2026-08-20', '2026-08-31', 'Higher education',
+  60, 12, 48, 72000, false,
+  12, 18000, 2, 1500,
+  2, 0, false, 8500, 0,
+  19500, 0, 61000, 'Early exit without serving complete 60-day notice. Recovery demand issued with unreturned hardware penalty.', NULL
+) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000001', '80000000-0000-4000-8000-000000000001', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'completed', 0, 'Verified and approved.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000002', '80000000-0000-4000-8000-000000000001', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'completed', 0, 'Verified and approved.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000001', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'completed', 0, 'Verified and approved.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000004', '80000000-0000-4000-8000-000000000001', 'ID Card & Physical Access Badge Return', 'Operations', 'completed', 0, 'Verified and approved.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000005', '80000000-0000-4000-8000-000000000001', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'completed', 0, 'Verified and approved.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000011', '80000000-0000-4000-8000-000000000002', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'completed_with_recovery', 8500, 'External 4K monitor damaged/unreturned — cost recovery applied.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000012', '80000000-0000-4000-8000-000000000002', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'completed', 0, 'Cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000013', '80000000-0000-4000-8000-000000000002', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'completed', 0, 'Cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000014', '80000000-0000-4000-8000-000000000002', 'ID Card & Physical Access Badge Return', 'Operations', 'completed', 0, 'Cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000015', '80000000-0000-4000-8000-000000000002', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'completed', 0, 'Cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 
 COMMIT;
