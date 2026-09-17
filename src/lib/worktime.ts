@@ -24,7 +24,26 @@ export type WorkSession = {
   check_out_at: string | null;
   auto_checked_out: boolean;
   worked_minutes: number | null;
+  break_minutes: number | null;
   note: string | null;
+};
+
+export type BreakKind = "break" | "lunch";
+
+export type WorkBreak = {
+  id: string;
+  session_id: string;
+  employee_id: string;
+  kind: BreakKind;
+  started_at: string;
+  ended_at: string | null;
+  minutes: number | null;
+  note: string | null;
+};
+
+export const BREAK_LABEL: Record<BreakKind, string> = {
+  break: "Break",
+  lunch: "Lunch",
 };
 
 export const DEFAULT_SHIFT: ShiftSettings = {
@@ -58,17 +77,35 @@ export function istInstant(date: string, time: string): Date {
   return new Date(`${date}T${shortTime(time)}:00+05:30`);
 }
 
-/** Minutes worked between two instants, capped at the daily maximum. */
+/** Gross minutes between check-in and check-out (no cap, no breaks removed). */
+export function grossMinutes(checkInAt: string | Date, checkOutAt: string | Date): number {
+  const start = new Date(checkInAt).getTime();
+  const end = new Date(checkOutAt).getTime();
+  if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
+  return Math.floor((end - start) / 60000);
+}
+
+/** Total break/lunch minutes, counting any break still running up to `now`. */
+export function totalBreakMinutes(breaks: WorkBreak[], now: string | Date = new Date()): number {
+  return breaks.reduce((sum, b) => {
+    if (b.ended_at) return sum + (b.minutes ?? grossMinutes(b.started_at, b.ended_at));
+    return sum + grossMinutes(b.started_at, now);
+  }, 0);
+}
+
+/**
+ * Minutes actually worked: time between check-in and check-out, minus breaks
+ * and lunch, capped at the daily maximum.
+ */
 export function cappedWorkedMinutes(
   checkInAt: string | Date,
   checkOutAt: string | Date,
   maxDailyHours: number,
+  breakMinutes = 0,
 ): number {
-  const start = new Date(checkInAt).getTime();
-  const end = new Date(checkOutAt).getTime();
-  if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
-  const minutes = Math.floor((end - start) / 60000);
-  return Math.min(minutes, Math.round(maxDailyHours * 60));
+  const net = grossMinutes(checkInAt, checkOutAt) - Math.max(0, breakMinutes);
+  if (net <= 0) return 0;
+  return Math.min(net, Math.round(maxDailyHours * 60));
 }
 
 /** 512 → "8h 32m" */
@@ -120,6 +157,24 @@ export function workSessionsQuery(date: string) {
       const { data, error } = await supabase.from("work_sessions").select("*").eq("date", date);
       if (error) throw error;
       return (data ?? []) as unknown as WorkSession[];
+    },
+  });
+}
+
+/** Break and lunch entries for the sessions of one day. */
+export function workBreaksQuery(date: string, sessionIds: string[]) {
+  return queryOptions({
+    queryKey: ["work-breaks", date, [...sessionIds].sort().join(",")],
+    enabled: sessionIds.length > 0,
+    queryFn: async (): Promise<WorkBreak[]> => {
+      if (sessionIds.length === 0) return [];
+      const { data, error } = await supabase
+        .from("work_breaks")
+        .select("*")
+        .in("session_id", sessionIds)
+        .order("started_at");
+      if (error) throw error;
+      return (data ?? []) as unknown as WorkBreak[];
     },
   });
 }

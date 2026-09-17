@@ -183,6 +183,13 @@
       "when": 1789645161522,
       "tag": "0025_work_sessions_and_shift_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1789645629652,
+      "tag": "0026_work_breaks",
+      "breakpoints": true
     }
   ]
 }

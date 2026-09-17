@@ -11,13 +11,17 @@ import { supabase } from "@/integrations/supabase/client";
 import { employeesQuery, meQuery, teamsQuery } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import {
+  cappedWorkedMinutes,
   DEFAULT_SHIFT,
   effectiveShift,
   formatMinutes,
   istClock,
   shiftSettingsQuery,
   shortTime,
+  totalBreakMinutes,
+  workBreaksQuery,
   workSessionsQuery,
+  type WorkBreak,
 } from "@/lib/worktime";
 
 export const Route = createFileRoute("/_authenticated/work-hours")({
@@ -46,10 +50,15 @@ function WorkHoursPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
   const { data: sessions = [] } = useQuery(workSessionsQuery(date));
+  const { data: breaks = [] } = useQuery(workBreaksQuery(date, sessions.map((s) => s.id)));
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
   const sessionByEmployee = new Map(sessions.map((s) => [s.employee_id, s]));
+  const breaksBySession = new Map<string, WorkBreak[]>();
+  for (const b of breaks) {
+    breaksBySession.set(b.session_id, [...(breaksBySession.get(b.session_id) ?? []), b]);
+  }
 
   const people = employees
     .filter((e) => e.active && e.offboarding_status !== "settled_and_archived")
@@ -180,6 +189,7 @@ function WorkHoursPage() {
               <th className="px-3 py-2 font-medium">Shift</th>
               <th className="px-3 py-2 font-medium">Logged in</th>
               <th className="px-3 py-2 font-medium">Logged out</th>
+              <th className="px-3 py-2 text-right font-medium">Break / lunch</th>
               <th className="px-3 py-2 text-right font-medium">Hours worked</th>
               {isHr && <th className="px-3 py-2 font-medium">Personal timings</th>}
             </tr>
@@ -188,6 +198,13 @@ function WorkHoursPage() {
             {people.map((p) => {
               const s = sessionByEmployee.get(p.id);
               const shift = effectiveShift(p, settings);
+              const rowBreaks = s ? (breaksBySession.get(s.id) ?? []) : [];
+              const endRef = s?.check_out_at ?? new Date().toISOString();
+              const breakMinutes = s ? totalBreakMinutes(rowBreaks, endRef) : 0;
+              const netMinutes = s
+                ? (s.worked_minutes ??
+                  cappedWorkedMinutes(s.check_in_at, endRef, settings.max_daily_hours, breakMinutes))
+                : 0;
               return (
                 <tr key={p.id} className="border-t hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{p.name}</td>
@@ -214,8 +231,14 @@ function WorkHoursPage() {
                       "—"
                     )}
                   </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                    {breakMinutes > 0 ? formatMinutes(breakMinutes) : "—"}
+                    {rowBreaks.length > 0 && (
+                      <span className="ml-1 text-[10px]">({rowBreaks.length})</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">
-                    {formatMinutes(s?.worked_minutes ?? 0)}
+                    {formatMinutes(netMinutes)}
                   </td>
                   {isHr && (
                     <td className="px-3 py-2">
