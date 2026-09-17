@@ -231,8 +231,14 @@ function WorkHoursPage() {
                       "—"
                     )}
                   </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                    {breakMinutes > 0 ? formatMinutes(breakMinutes) : "—"}
+                    {rowBreaks.length > 0 && (
+                      <span className="ml-1 text-[10px]">({rowBreaks.length})</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">
-                    {formatMinutes(s?.worked_minutes ?? 0)}
+                    {formatMinutes(netMinutes)}
                   </td>
                   {isHr && (
                     <td className="px-3 py-2">
