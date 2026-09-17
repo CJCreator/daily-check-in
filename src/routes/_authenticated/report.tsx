@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, payslipRunEmployeeKeysQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -68,14 +68,24 @@ function ReportPage() {
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
-  /** Dates covered by a finalized or published run can no longer be edited. */
+  const { data: payslipKeys } = useQuery(payslipRunEmployeeKeysQuery);
+  /**
+   * A date is locked for an employee only when a finalized or published run
+   * covering that date actually produced a payslip for them.
+   */
   const isLockedDate = useMemo(() => {
     const locked = payrollRuns.filter(
       (r) => r.status === "finalized" || r.status === "published",
     );
-    return (date: string) =>
-      locked.some((r) => date >= r.period_start && date <= r.period_end);
-  }, [payrollRuns]);
+    const keys = new Set<string>(payslipKeys ?? []);
+    return (date: string, employeeId: string) =>
+      locked.some(
+        (r) =>
+          date >= r.period_start &&
+          date <= r.period_end &&
+          keys.has(`${r.id}:${employeeId}`),
+      );
+  }, [payrollRuns, payslipKeys]);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -308,7 +318,7 @@ function ReportPage() {
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
                   const future = date > today;
-                  const locked = isLockedDate(date);
+                  const locked = isLockedDate(date, employee.id);
                   const canEditCell =
                     canEditEmployeeAttendance({
                       roles: me?.roles ?? [],

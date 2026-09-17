@@ -662,16 +662,27 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       }
     }
 
-    // Disallow edits if locked by a finalized or published payroll run
-    const { data: lockedRun } = await db
+    // Disallow edits only if this employee is actually covered by a
+    // finalized or published payroll run for that date.
+    const { data: lockedRuns } = await db
       .from("payroll_runs")
       .select("id")
       .lte("period_start", data.date)
       .gte("period_end", data.date)
-      .in("status", ["finalized", "published"])
-      .maybeSingle();
-    if (lockedRun) {
-      throw new Error("Cannot edit attendance for a finalized or published payroll period.");
+      .in("status", ["finalized", "published"]);
+    if (lockedRuns && lockedRuns.length > 0) {
+      const { data: lockedSlip } = await db
+        .from("payslips")
+        .select("id")
+        .eq("employee_id", data.employeeId)
+        .in(
+          "payroll_run_id",
+          lockedRuns.map((r) => r.id),
+        )
+        .maybeSingle();
+      if (lockedSlip) {
+        throw new Error("Cannot edit attendance for a finalized or published payroll period.");
+      }
     }
 
     // If there is an existing leave request attached, close and supersede it
