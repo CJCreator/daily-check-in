@@ -240,6 +240,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     const created: { row_number: number; employeeId: string; name: string }[] = [];
     const failed: { row_number: number; error: string }[] = [];
 
+    const validRows: { row: any; resolved: Resolved }[] = [];
     for (const row of rows as any[]) {
       const { errors, resolved } = checkRow(
         row.raw_data as Record<string, string>,
@@ -249,25 +250,39 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       );
       if (!resolved) {
         failed.push({ row_number: row.row_number, error: Object.values(errors).join("; ") });
-        continue;
+      } else {
+        validRows.push({ row, resolved });
       }
-      const { error: updateError } = await supabaseAdmin
-        .from("employees")
-        .update({ base_salary: resolved.baseSalary })
-        .eq("id", resolved.employeeId);
-      if (updateError) {
-        failed.push({ row_number: row.row_number, error: updateError.message });
-        continue;
-      }
-      await supabaseAdmin
-        .from("bulk_upload_rows")
-        .update({ committed_employee_id: resolved.employeeId })
-        .eq("id", row.id);
-      created.push({
-        row_number: row.row_number,
-        employeeId: resolved.employeeId,
-        name: resolved.name,
-      });
+    }
+
+    const CHUNK_SIZE = 15;
+    for (let i = 0; i < validRows.length; i += CHUNK_SIZE) {
+      const chunk = validRows.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map(async ({ row, resolved }) => {
+          try {
+            const { error: updateError } = await supabaseAdmin
+              .from("employees")
+              .update({ base_salary: resolved.baseSalary })
+              .eq("id", resolved.employeeId);
+            if (updateError) {
+              failed.push({ row_number: row.row_number, error: updateError.message });
+              return;
+            }
+            await supabaseAdmin
+              .from("bulk_upload_rows")
+              .update({ committed_employee_id: resolved.employeeId })
+              .eq("id", row.id);
+            created.push({
+              row_number: row.row_number,
+              employeeId: resolved.employeeId,
+              name: resolved.name,
+            });
+          } catch (err: any) {
+            failed.push({ row_number: row.row_number, error: err?.message ?? String(err) });
+          }
+        }),
+      );
     }
 
     const { count: remaining } = await supabaseAdmin

@@ -140,13 +140,58 @@ function MarkPage() {
       if (error) throw error;
       return "approved" as const;
     },
-    onSuccess: (result) => {
-      refresh();
+    onMutate: async ({ date, codeId }) => {
+      if (!employeeId) return;
+      const code = codeById.get(codeId);
+      const queryKey = ["entries", month, employeeId];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
+
+      if (previous) {
+        const approvalState = code?.requires_approval ? "applied" : "approved";
+        const idx = previous.findIndex((e) => e.date === date);
+        let updated: AttendanceEntry[];
+        if (idx >= 0) {
+          updated = [...previous];
+          updated[idx] = {
+            ...updated[idx],
+            code_id: codeId,
+            note: note.trim() || null,
+            approval_state: approvalState,
+          };
+        } else {
+          updated = [
+            ...previous,
+            {
+              id: `opt-${employeeId}-${date}`,
+              employee_id: employeeId,
+              date,
+              code_id: codeId,
+              note: note.trim() || null,
+              approval_state: approvalState,
+              leave_request_id: null,
+              created_by: me?.userId ?? null,
+            },
+          ];
+        }
+        queryClient.setQueryData(queryKey, updated);
+      }
       setSelectedDay(null);
       setNote("");
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSuccess: (result) => {
       toast.success(result === "applied" ? "Request sent for approval" : "Attendance saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      refresh();
+    },
   });
 
   const clear = useMutation({
@@ -163,13 +208,34 @@ function MarkPage() {
         .eq("date", date);
       if (error) throw error;
     },
-    onSuccess: () => {
-      refresh();
+    onMutate: async (date) => {
+      if (!employeeId) return;
+      const queryKey = ["entries", month, employeeId];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
+
+      if (previous) {
+        queryClient.setQueryData(
+          queryKey,
+          previous.filter((e) => e.date !== date),
+        );
+      }
       setSelectedDay(null);
       setNote("");
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSuccess: () => {
       toast.success("Entry cleared");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      refresh();
+    },
   });
 
   const days = daysInMonth(month);
@@ -249,11 +315,7 @@ function MarkPage() {
 
       <StatRow className="mt-4">
         {SUMMARY_COLUMNS.map((col) => (
-          <Stat
-            key={col.key}
-            label={col.label}
-            value={formatDays(summary[col.key])}
-          />
+          <Stat key={col.key} label={col.label} value={formatDays(summary[col.key])} />
         ))}
       </StatRow>
 

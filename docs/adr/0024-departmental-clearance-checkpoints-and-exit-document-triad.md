@@ -34,9 +34,11 @@ Prior to disbursing final dues, organizations conduct departmental clearances (I
 ## Consequences
 
 ### Positive
+
 - Prevents banking transfer failures caused by negative settlement amounts while establishing a legally enforceable debt claim.
 - Full accountability for physical asset recovery before final financial lock.
 - Instantaneous self-service generation of all three primary separation artifacts.
 
 ### Negative / Trade-offs
+
 - Clearance checkpoints require administrative updating before F&F can be finalized.

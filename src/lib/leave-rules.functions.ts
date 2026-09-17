@@ -56,28 +56,36 @@ export const listLeaveRules = createServerFn({ method: "GET" })
 
 export const saveLeaveRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
-    id?: string;
-    code_id: string;
-    team_id?: string | null;
-    monthly_allowance: number;
-    annual_quota?: number | null;
-    max_carry_forward: number;
-    requires_balance_check?: boolean;
-    policy_warning_threshold?: number | null;
-  }) => {
-    if (!input?.code_id) throw new Error("Attendance code is required.");
-    return {
-      id: input.id ? String(input.id) : undefined,
-      code_id: String(input.code_id),
-      team_id: input.team_id ? String(input.team_id) : null,
-      monthly_allowance: Math.max(0, Number(input.monthly_allowance || 0)),
-      annual_quota: input.annual_quota !== undefined && input.annual_quota !== null ? Math.max(0, Number(input.annual_quota)) : null,
-      max_carry_forward: Math.max(0, Number(input.max_carry_forward || 0)),
-      requires_balance_check: input.requires_balance_check !== false,
-      policy_warning_threshold: input.policy_warning_threshold !== undefined && input.policy_warning_threshold !== null ? Math.max(0, Number(input.policy_warning_threshold)) : null,
-    };
-  })
+  .inputValidator(
+    (input: {
+      id?: string;
+      code_id: string;
+      team_id?: string | null;
+      monthly_allowance: number;
+      annual_quota?: number | null;
+      max_carry_forward: number;
+      requires_balance_check?: boolean;
+      policy_warning_threshold?: number | null;
+    }) => {
+      if (!input?.code_id) throw new Error("Attendance code is required.");
+      return {
+        id: input.id ? String(input.id) : undefined,
+        code_id: String(input.code_id),
+        team_id: input.team_id ? String(input.team_id) : null,
+        monthly_allowance: Math.max(0, Number(input.monthly_allowance || 0)),
+        annual_quota:
+          input.annual_quota !== undefined && input.annual_quota !== null
+            ? Math.max(0, Number(input.annual_quota))
+            : null,
+        max_carry_forward: Math.max(0, Number(input.max_carry_forward || 0)),
+        requires_balance_check: input.requires_balance_check !== false,
+        policy_warning_threshold:
+          input.policy_warning_threshold !== undefined && input.policy_warning_threshold !== null
+            ? Math.max(0, Number(input.policy_warning_threshold))
+            : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();

@@ -99,9 +99,7 @@ function computePayslip(input) {
   const excessCl = Math.max(0, summary.casual_leave - clAllowed);
 
   const lateLop =
-    rule.late_arrivals_per_lop > 0
-      ? Math.floor(summary.late / rule.late_arrivals_per_lop)
-      : 0;
+    rule.late_arrivals_per_lop > 0 ? Math.floor(summary.late / rule.late_arrivals_per_lop) : 0;
 
   const lossOfPayDays = unapprovedOrUnmarked + excessCl + lateLop;
   const payableDays = Math.max(0, scopedDays - lossOfPayDays);
@@ -137,7 +135,7 @@ function computePayslip(input) {
   const deduction_other = round2(input.deductionOther ?? 0);
 
   const total_deductions = round2(
-    deduction_pf + deduction_esi + deduction_pt + deduction_tds + deduction_other
+    deduction_pf + deduction_esi + deduction_pt + deduction_tds + deduction_other,
   );
   const netPay = Math.max(0, round2(grossPay - total_deductions));
 
@@ -193,7 +191,7 @@ test("Property-Based Invariants: Payroll Calculation Consistency (Design Propert
     assert.equal(
       payslip.payableDays + payslip.lossOfPayDays,
       scopedDays,
-      `Scoped days conservation failed for seed ${seed}`
+      `Scoped days conservation failed for seed ${seed}`,
     );
 
     // Invariant 2: Non-negativity
@@ -202,11 +200,7 @@ test("Property-Based Invariants: Payroll Calculation Consistency (Design Propert
 
     // Invariant 3: Net pay arithmetic consistency
     const expectedNet = Math.max(0, round2(payslip.grossPay - payslip.total_deductions));
-    assert.equal(
-      payslip.netPay,
-      expectedNet,
-      `Net pay arithmetic failed for seed ${seed}`
-    );
+    assert.equal(payslip.netPay, expectedNet, `Net pay arithmetic failed for seed ${seed}`);
   }
 });
 
@@ -231,14 +225,14 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
       assert.equal(
         gratuity,
         0,
-        `Gratuity should be 0 for completedYears < 5 without waiver (seed ${seed})`
+        `Gratuity should be 0 for completedYears < 5 without waiver (seed ${seed})`,
       );
     } else if (completedYears >= 5) {
       const unconstrained = round2((15 * basicWage * completedYears) / 26);
       assert.equal(
         gratuity,
         Math.min(2000000, unconstrained),
-        `Gratuity formula mismatch for seed ${seed}`
+        `Gratuity formula mismatch for seed ${seed}`,
       );
     }
 
@@ -259,13 +253,16 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
 
     // Invariant 1: Non-negativity
     assert.ok(settlement.netSettlement >= 0, `netSettlement negative for seed ${seed}`);
-    assert.ok(settlement.recoveryDemandAmount >= 0, `recoveryDemandAmount negative for seed ${seed}`);
+    assert.ok(
+      settlement.recoveryDemandAmount >= 0,
+      `recoveryDemandAmount negative for seed ${seed}`,
+    );
 
     // Invariant 2: Mutual exclusivity (min(netSettlement, recoveryDemandAmount) = 0)
     assert.equal(
       Math.min(settlement.netSettlement, settlement.recoveryDemandAmount),
       0,
-      `Mutual exclusivity failed for seed ${seed}: net=${settlement.netSettlement}, recovery=${settlement.recoveryDemandAmount}`
+      `Mutual exclusivity failed for seed ${seed}: net=${settlement.netSettlement}, recovery=${settlement.recoveryDemandAmount}`,
     );
 
     // Invariant 3: Conservation (netSettlement - recoveryDemandAmount = totalEarnings - totalRecoveries)
@@ -274,7 +271,7 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
     assert.equal(
       actualDiff,
       expectedDiff,
-      `Conservation equation failed for seed ${seed}: ${actualDiff} != ${expectedDiff}`
+      `Conservation equation failed for seed ${seed}: ${actualDiff} != ${expectedDiff}`,
     );
   }
 });

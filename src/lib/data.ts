@@ -150,7 +150,9 @@ export function monthEntriesQuery(month: string, employeeId?: string) {
     queryFn: async (): Promise<AttendanceEntry[]> => {
       let q = supabase
         .from("attendance_entries")
-        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by")
+        .select(
+          "id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by",
+        )
         .gte("date", from)
         .lte("date", to);
       if (employeeId) q = q.eq("employee_id", employeeId);
@@ -313,16 +315,25 @@ export const payrollRunsQuery = queryOptions({
 });
 
 /** Keys of `${payroll_run_id}:${employee_id}` for every payslip the viewer can read. */
-export const payslipRunEmployeeKeysQuery = queryOptions({
-  queryKey: ["payslips", "run-employee-keys"] as const,
-  queryFn: async (): Promise<string[]> => {
-    const { data, error } = await supabase
-      .from("payslips")
-      .select("payroll_run_id,employee_id");
-    if (error) return [];
-    return (data ?? []).map((r: any) => `${r.payroll_run_id}:${r.employee_id}`);
-  },
-});
+export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
+  return queryOptions({
+    queryKey: [
+      "payslips",
+      "run-employee-keys",
+      runIds ? [...runIds].sort().join(",") : "all",
+    ] as const,
+    queryFn: async (): Promise<string[]> => {
+      if (runIds !== undefined && runIds.length === 0) return [];
+      let q = supabase.from("payslips").select("payroll_run_id,employee_id");
+      if (runIds && runIds.length > 0) {
+        q = q.in("payroll_run_id", runIds);
+      }
+      const { data, error } = await q;
+      if (error) return [];
+      return (data ?? []).map((r: any) => `${r.payroll_run_id}:${r.employee_id}`);
+    },
+  });
+}
 
 function mapPayslips(rows: any[]): Payslip[] {
   return rows.map((row) => ({
@@ -422,7 +433,7 @@ export const cronRunsQuery = queryOptions({
       .order("started_at", { ascending: false })
       .limit(50);
     if (error) throw error;
-    return ((data ?? []) as unknown as CronRun[]);
+    return (data ?? []) as unknown as CronRun[];
   },
 });
 

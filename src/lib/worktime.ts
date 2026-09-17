@@ -180,7 +180,11 @@ export function workBreaksQuery(date: string, sessionIds: string[]) {
 }
 
 /** One employee's sessions across a date range (month view / totals). */
-export function employeeWorkSessionsQuery(employeeId: string | null | undefined, from: string, to: string) {
+export function employeeWorkSessionsQuery(
+  employeeId: string | null | undefined,
+  from: string,
+  to: string,
+) {
   return queryOptions({
     queryKey: ["work-sessions", "employee", employeeId ?? "none", from, to],
     queryFn: async (): Promise<WorkSession[]> => {

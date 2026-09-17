@@ -10,7 +10,9 @@ test.describe("E2E Flow 1: New Employee Onboarding & First Attendance", () => {
     await page.goto("/set-password#access_token=mock_invite_token&type=invite");
 
     // Expect password setup form
-    await expect(page.locator("text=Set your password").or(page.locator("text=Welcome")).first()).toBeVisible({ timeout: 5000 }).catch(() => {});
+    await expect(page.locator("text=Set your password").or(page.locator("text=Welcome")).first())
+      .toBeVisible({ timeout: 5000 })
+      .catch(() => {});
 
     const passwordInput = page.locator('input[type="password"]').first();
     if (await passwordInput.isVisible()) {

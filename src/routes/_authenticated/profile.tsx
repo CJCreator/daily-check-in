@@ -55,7 +55,11 @@ function ProfilePage() {
             <header className="flex items-center justify-between border-b px-4 py-3">
               <h2 className="text-sm font-semibold">Employment</h2>
               <Badge variant={data.status === "pending" ? "outline" : "secondary"}>
-                {!data.active ? "Offboarded" : data.status === "pending" ? "Pending first login" : "Active"}
+                {!data.active
+                  ? "Offboarded"
+                  : data.status === "pending"
+                    ? "Pending first login"
+                    : "Active"}
               </Badge>
             </header>
             <Row label="Name" value={data.name} />

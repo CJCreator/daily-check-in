@@ -231,6 +231,7 @@ _Avoid_: Multi-currency switch, floating locale
 ### Anti-Sprawl Layout & Decorative Restraint
 
 A dense, utilitarian visual design rule forbidding multi-card dashboards, decorative gradients, floating drop shadows, and oversized margins:
+
 - **Hairline Boundaries**: All key metrics, panels, and collections must render in compact tabular containers (`Panel`, `StatRow`, data tables) bounded exclusively by single-pixel hairlines (`border border-border bg-card`).
 - **Drop Shadow Purge**: In-page cards, tables, panels, and action strips must have zero drop shadows (`shadow-none`). Elevated floating overlays (modals, dialogs, popovers, dropdown menus) are restricted to at most a subtle `shadow-xs` / `shadow-sm` purely for visual layer separation; heavy default shadows (`shadow-md`, `shadow-lg`, `shadow-xl`) are prohibited.
 - **Corner Radius Normalization**: Corner radiuses are clamped uniformly across the entire application to `rounded-md` (0.25rem / 4px default, maximum 0.375rem / 6px). Larger radiuses (`rounded-lg`, `rounded-xl`, `rounded-2xl`) and pill-shaped containers are strictly forbidden.

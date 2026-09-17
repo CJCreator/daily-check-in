@@ -92,9 +92,7 @@ export function toParams(
       rule?.standard_days_per_period ?? fallback.standard_days_per_period,
     ),
     cl_monthly_allowance: Number(rule?.cl_monthly_allowance ?? fallback.cl_monthly_allowance),
-    late_arrivals_per_lop: Number(
-      rule?.late_arrivals_per_lop ?? fallback.late_arrivals_per_lop,
-    ),
+    late_arrivals_per_lop: Number(rule?.late_arrivals_per_lop ?? fallback.late_arrivals_per_lop),
     basic_percentage: Number(rule?.basic_percentage ?? fallback.basic_percentage),
     pt_amount: Number(rule?.pt_amount ?? fallback.pt_amount),
     pt_threshold_gross: Number(rule?.pt_threshold_gross ?? fallback.pt_threshold_gross),

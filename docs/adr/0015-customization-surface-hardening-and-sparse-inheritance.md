@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 The initial settings surface provided basic CRUD interfaces for attendance codes, approval chains, salary rules, and company holidays, but suffered from several architectural gaps:
+
 1. Team salary rule overrides cloned the entire organization parameter set into concrete row values at insert time. When the organization standard later changed, team overrides remained silently frozen at old values. Additionally, four parameters (`basic_percentage`, `pt_amount`, `pt_threshold_gross`, `max_cl_carry_forward`) existed in the database and engine but were omitted from the user interface.
 2. Attendance codes could be created with `requires_approval = true` without an associated chain, causing subsequent leave submissions to fail with unroutable errors. Furthermore, custom codes had no wage classification, causing them to be ignored or miscalculated in payroll.
 3. Approval chain modifications wiped and re-inserted stages with new IDs while leave requests tracked current progress via a raw integer `stage_order`, risking invalid states for in-flight requests.

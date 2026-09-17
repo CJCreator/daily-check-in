@@ -52,19 +52,19 @@ function toParams(row, fallback = DEFAULT_RULE) {
     pf_rate_percentage:
       row.pf_rate_percentage !== null && row.pf_rate_percentage !== undefined
         ? Number(row.pf_rate_percentage)
-        : fallback.pf_rate_percentage ?? 12.0,
+        : (fallback.pf_rate_percentage ?? 12.0),
     pf_wage_ceiling:
       row.pf_wage_ceiling !== null && row.pf_wage_ceiling !== undefined
         ? Number(row.pf_wage_ceiling)
-        : fallback.pf_wage_ceiling ?? 15000,
+        : (fallback.pf_wage_ceiling ?? 15000),
     esi_rate_percentage:
       row.esi_rate_percentage !== null && row.esi_rate_percentage !== undefined
         ? Number(row.esi_rate_percentage)
-        : fallback.esi_rate_percentage ?? 0.75,
+        : (fallback.esi_rate_percentage ?? 0.75),
     esi_wage_ceiling:
       row.esi_wage_ceiling !== null && row.esi_wage_ceiling !== undefined
         ? Number(row.esi_wage_ceiling)
-        : fallback.esi_wage_ceiling ?? 21000,
+        : (fallback.esi_wage_ceiling ?? 21000),
   };
 }
 

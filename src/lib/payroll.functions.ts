@@ -89,9 +89,9 @@ async function loadRun(db: AdminClient, runId: string) {
   return data as any;
 }
 
-async function blockersFor(db: AdminClient, run: any) {
+async function blockersFor(db: AdminClient, run: any, preloadedEmployees?: any[]) {
   const mod = await import("@/lib/blockers.server");
-  return mod.runBlockers(db, run);
+  return mod.runBlockers(db, run, preloadedEmployees);
 }
 
 /* -------------------------------------------------------- payroll runs */
@@ -113,7 +113,8 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       : existingQuery.is("team_id", null);
     const { data: existing } = await existingQuery.maybeSingle();
     // A run for this period/team already exists — hand it back instead of erroring.
-    if (existing) return { ok: true as const, runId: existing.id as string, existed: true as const };
+    if (existing)
+      return { ok: true as const, runId: existing.id as string, existed: true as const };
 
     const { data: rules } = await db.from("salary_rules").select("*");
     const snapshot = buildSnapshot(
@@ -222,7 +223,10 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft") throw new Error("Only a draft run can be recalculated.");
 
-    const blockers = await blockersFor(db, run);
+    const employees = await scopeEmployees(db, run.team_id, run.period_start);
+    if (employees.length === 0) throw new Error("No active or eligible employees in this scope.");
+
+    const blockers = await blockersFor(db, run, employees);
     if (blockers.length > 0) {
       const leaveBlockers = blockers.filter((b: any) => b.kind === "pending_leave");
       const salaryBlockers = blockers.filter((b: any) => b.kind === "missing_salary");
@@ -240,9 +244,6 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
     const { getTodayInIst } = await import("@/lib/timezone");
     const today = getTodayInIst();
-
-    const employees = await scopeEmployees(db, run.team_id, run.period_start);
-    if (employees.length === 0) throw new Error("No active or eligible employees in this scope.");
 
     const { data: codes } = await db.from("attendance_codes").select("id, short_code");
     const shortById = new Map(
@@ -265,11 +266,16 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       if (entry.approval_state !== "approved") continue;
       const code = shortById.get(entry.code_id);
       if (!code) continue;
-      byEmployee.set(entry.employee_id, [...(byEmployee.get(entry.employee_id) ?? []), code]);
-      if (!datesMarkedByEmployee.has(entry.employee_id)) {
-        datesMarkedByEmployee.set(entry.employee_id, new Set());
+      const list = byEmployee.get(entry.employee_id);
+      if (list) list.push(code);
+      else byEmployee.set(entry.employee_id, [code]);
+
+      let dateSet = datesMarkedByEmployee.get(entry.employee_id);
+      if (!dateSet) {
+        dateSet = new Set();
+        datesMarkedByEmployee.set(entry.employee_id, dateSet);
       }
-      datesMarkedByEmployee.get(entry.employee_id)!.add(entry.date);
+      dateSet.add(entry.date);
     }
 
     // Fetch mandatory company holidays in this period to auto-credit
@@ -320,6 +326,16 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
     const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
 
+    // Precompute all ISO date strings in this period once
+    const periodDates: string[] = [];
+    const pStart = new Date(run.period_start + "T00:00:00Z");
+    const pEnd = new Date(run.period_end + "T00:00:00Z");
+    const pCur = new Date(pStart);
+    while (pCur <= pEnd) {
+      periodDates.push(pCur.toISOString().slice(0, 10));
+      pCur.setUTCDate(pCur.getUTCDate() + 1);
+    }
+
     const rows = employees.map((employee) => {
       const start = employee.join_date > run.period_start ? employee.join_date : run.period_start;
       const effectiveEnd =
@@ -342,16 +358,13 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
       // Auto-apply scheduled week-offs within scopedDays if not marked and not holiday
       if (start <= countUntil) {
-        const cur = new Date(start + "T00:00:00Z");
-        const stop = new Date(countUntil + "T00:00:00Z");
-        while (cur <= stop) {
-          const dStr = cur.toISOString().slice(0, 10);
+        for (const dStr of periodDates) {
+          if (dStr < start || dStr > countUntil) continue;
           if (!markedDates.has(dStr) && !holidayDates.has(dStr)) {
             if (isWeekOff(dStr, employeeRule.week_off_pattern, employeeRule.custom_week_off_days)) {
               codes.push("WO");
             }
           }
-          cur.setUTCDate(cur.getUTCDate() + 1);
         }
       }
 
@@ -524,7 +537,9 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
     companyProfile?.address_line1,
     companyProfile?.address_line2,
     companyProfile?.city,
-    companyProfile?.state ? `${companyProfile.state} ${companyProfile.pincode ?? ""}`.trim() : companyProfile?.pincode,
+    companyProfile?.state
+      ? `${companyProfile.state} ${companyProfile.pincode ?? ""}`.trim()
+      : companyProfile?.pincode,
   ].filter(Boolean);
   if (addressParts.length > 0) {
     lines.push({ kind: "text", text: addressParts.join(", "), size: 9 });
@@ -540,7 +555,12 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   }
 
   lines.push({ kind: "gap", height: 4 });
-  lines.push({ kind: "text", text: companyProfile?.payslip_title || "PAYSLIP", size: 14, bold: true });
+  lines.push({
+    kind: "text",
+    text: companyProfile?.payslip_title || "PAYSLIP",
+    size: 14,
+    bold: true,
+  });
   lines.push({ kind: "text", text: period, size: 10 });
   lines.push({ kind: "rule" });
   lines.push({ kind: "text", text: payslip.employee_name, size: 13, bold: true });
@@ -625,7 +645,10 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
     });
   }
   if (Number(payslip.deduction_other ?? 0) > 0) {
-    const otherLabel = (companyProfile?.other_deductions_label || "Other Deductions").padEnd(24, " ");
+    const otherLabel = (companyProfile?.other_deductions_label || "Other Deductions").padEnd(
+      24,
+      " ",
+    );
     lines.push({
       kind: "text",
       text: `${otherLabel} ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
@@ -662,7 +685,8 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   lines.push({ kind: "gap", height: 8 });
   lines.push({
     kind: "text",
-    text: companyProfile?.payslip_disclaimer || "Computer generated payslip. No signature required.",
+    text:
+      companyProfile?.payslip_disclaimer || "Computer generated payslip. No signature required.",
     size: 8,
   });
   return buildPdf(lines);
@@ -695,26 +719,37 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
       ((employees ?? []) as any[]).map((e) => [e.id as string, e.team_id as string | null]),
     );
 
-    // Generate every PDF first; only flip the run once they all exist.
+    // Generate and upload PDFs concurrently in batches of 10
     const uploaded: { id: string; path: string }[] = [];
-    for (const payslip of payslips as any[]) {
-      const teamId = teamOf.get(payslip.employee_id) ?? null;
-      const bytes = await renderPayslipPdf(
-        payslip,
-        teamId ? (teamById.get(teamId) ?? null) : null,
-        profile,
+    const UPLOAD_CHUNK = 10;
+    for (let i = 0; i < payslips.length; i += UPLOAD_CHUNK) {
+      const chunk = payslips.slice(i, i + UPLOAD_CHUNK);
+      const chunkResults = await Promise.all(
+        chunk.map(async (payslip: any) => {
+          const teamId = teamOf.get(payslip.employee_id) ?? null;
+          const bytes = await renderPayslipPdf(
+            payslip,
+            teamId ? (teamById.get(teamId) ?? null) : null,
+            profile,
+          );
+          const path = `${payslip.employee_id}/${run.id}.pdf`;
+          const { error } = await db.storage.from("payslips").upload(path, bytes, {
+            contentType: "application/pdf",
+            upsert: true,
+          });
+          if (error) throw new Error(`Could not generate payslip PDFs: ${error.message}`);
+          return { id: payslip.id, path };
+        }),
       );
-      const path = `${payslip.employee_id}/${run.id}.pdf`;
-      const { error } = await db.storage.from("payslips").upload(path, bytes, {
-        contentType: "application/pdf",
-        upsert: true,
-      });
-      if (error) throw new Error(`Could not generate payslip PDFs: ${error.message}`);
-      uploaded.push({ id: payslip.id, path });
+      uploaded.push(...chunkResults);
     }
 
-    for (const item of uploaded) {
-      await db.from("payslips").update({ pdf_url: item.path }).eq("id", item.id);
+    // Update payslip records in parallel chunks of 15
+    for (let i = 0; i < uploaded.length; i += 15) {
+      const chunk = uploaded.slice(i, i + 15);
+      await Promise.all(
+        chunk.map((item) => db.from("payslips").update({ pdf_url: item.path }).eq("id", item.id)),
+      );
     }
 
     const { error } = await db
@@ -725,19 +760,24 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
 
     const period = monthLabel(run.period_start.slice(0, 7));
-    const { notify, employeeUserId } = await import("@/lib/notify.server");
-    for (const payslip of payslips as any[]) {
-      const userId = await employeeUserId(db, payslip.employee_id);
-      await notify(db, [
-        {
-          userId,
-          type: "payslip_published",
-          entityType: "payslip",
-          entityId: payslip.id as string,
-          message: `Your payslip for ${period} has been published.`,
-        },
-      ]);
-    }
+    const { notify } = await import("@/lib/notify.server");
+
+    // Batch query employee user IDs to eliminate N+1 queries
+    const empIds = Array.from(new Set((payslips as any[]).map((p) => p.employee_id)));
+    const { data: empUsers } = await db.from("employees").select("id, user_id").in("id", empIds);
+    const userIdByEmp = new Map(
+      ((empUsers ?? []) as any[]).map((u) => [u.id as string, u.user_id as string | null]),
+    );
+
+    const notifications = (payslips as any[]).map((payslip) => ({
+      userId: userIdByEmp.get(payslip.employee_id) ?? null,
+      type: "payslip_published",
+      entityType: "payslip",
+      entityId: payslip.id as string,
+      message: `Your payslip for ${period} has been published.`,
+    }));
+
+    await notify(db, notifications);
 
     return { ok: true as const, count: uploaded.length, period };
   });

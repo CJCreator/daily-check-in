@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 As the administrative configuration surface expands beyond attendance codes and approval chains to include statutory rates, company profiles, payslip templates, week-off schedules, multi-code leave rules, notification templates, and display terminology aliases:
+
 1. Some settings represent legal entity identity and national compliance standards that must be strictly uniform across the organization, while other settings reflect operational shift rosters, state taxes, and department policies requiring team-level overrides.
 2. In-flight and historical payroll runs must remain immutable; modifying an organization setting (such as updating the PF wage ceiling or revising standard days per period) must never retrospectively alter finalized payslips or active draft calculations.
 3. Access to configuration settings must remain strictly aligned with the least-privilege role model without leaking compensation or structural policy control to departmental Managers or Team Leads.

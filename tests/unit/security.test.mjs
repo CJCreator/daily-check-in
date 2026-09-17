@@ -53,5 +53,7 @@ test("Sensitive statutory PII access logging records actor, target, fields, and 
   assert.ok(log.timestamp);
 
   const recents = getRecentPiiAccessLogs(10);
-  assert.ok(recents.some((r) => r.actorUserId === "user-hr-123" && r.targetEmployeeId === "emp-456"));
+  assert.ok(
+    recents.some((r) => r.actorUserId === "user-hr-123" && r.targetEmployeeId === "emp-456"),
+  );
 });

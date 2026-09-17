@@ -65,7 +65,9 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
 
   const { data: employees } = await db
     .from("employees")
-    .select("id, name, user_id, active, status, offboarding_status, shift_start_time, shift_end_time")
+    .select(
+      "id, name, user_id, active, status, offboarding_status, shift_start_time, shift_end_time",
+    )
     .eq("active", true);
 
   const people = ((employees ?? []) as any[]).filter(
@@ -87,9 +89,15 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
         .like("related_entity_id", `%:${date}`),
     ]);
 
-  const codeById = new Map(((codes ?? []) as any[]).map((c) => [c.id as string, c.short_code as string]));
-  const entryByEmployee = new Map(((entries ?? []) as any[]).map((e) => [e.employee_id as string, e]));
-  const sessionByEmployee = new Map(((sessions ?? []) as any[]).map((s) => [s.employee_id as string, s]));
+  const codeById = new Map(
+    ((codes ?? []) as any[]).map((c) => [c.id as string, c.short_code as string]),
+  );
+  const entryByEmployee = new Map(
+    ((entries ?? []) as any[]).map((e) => [e.employee_id as string, e]),
+  );
+  const sessionByEmployee = new Map(
+    ((sessions ?? []) as any[]).map((s) => [s.employee_id as string, s]),
+  );
   const alreadySent = new Set(
     ((sentToday ?? []) as any[]).map((n) => `${n.type}|${n.related_entity_id}`),
   );

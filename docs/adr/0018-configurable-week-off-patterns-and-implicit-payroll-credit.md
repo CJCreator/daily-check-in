@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 In the initial implementation, `WO` (Week Off) was seeded simply as an ordinary attendance status code in `attendance_codes`. There was no scheduled week-off logic:
+
 1. `scopedDays` in `payroll.functions.ts` counted every calendar date between an employee's period start and end date.
 2. While company holidays were auto-credited in memory via `codes.push("PH")`, no corresponding logic existed for week-offs.
 3. Unless an employee manually logged in on Saturday and Sunday to punch `WO`, or a manager retrospectively recorded 8 weekend entries per employee per month, all un-marked weekend days were automatically converted to Loss of Pay (LOP), docking up to 8 days of pay per month.

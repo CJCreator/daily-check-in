@@ -4,11 +4,7 @@
  */
 
 export type OffboardingStatus =
-  | "active"
-  | "notice_period"
-  | "clearance_pending"
-  | "settlement_drafted"
-  | "settled_and_archived";
+  "active" | "notice_period" | "clearance_pending" | "settlement_drafted" | "settled_and_archived";
 
 export type FnfStatus = "draft" | "approved" | "settled";
 

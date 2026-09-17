@@ -8,6 +8,9 @@ import {
   DEFAULT_RULE,
   toParams,
   ruleFor,
+  isWeekOff,
+  formatMoney,
+  buildSnapshot,
   type RuleParams,
 } from "../../src/lib/payroll";
 
@@ -330,8 +333,6 @@ test("Payroll Property 1: Invariants (fast-check: payable <= scoped, deductions,
 });
 
 test("Payroll: isWeekOff accurately calculates 5-day, 6-day, alternate Saturday, and custom patterns", () => {
-  const { isWeekOff, formatMoney, buildSnapshot, ruleFor } = require("../../src/lib/payroll");
-
   // 2026-09-12 is Saturday (2nd Saturday), 2026-09-13 is Sunday, 2026-09-14 is Monday
   // 5-day: Sat and Sun are week-offs
   assert.equal(isWeekOff("2026-09-12", "five_day"), true);

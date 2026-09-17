@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 During the expansion of administrative self-service capabilities, whether currency and date formatting should be parameterized in organizational settings was evaluated.
+
 1. All statutory payroll deduction mechanisms (EPFO ₹15,000 basic wage ceiling, ESIC ₹21,000 gross threshold, state-level Professional Tax slabs, and Income Tax TDS) are established under Indian statutory acts defined strictly in Indian Rupees (INR).
 2. The operational timezone is already permanently standardized to `Asia/Kolkata` (IST) under ADR 0009 to prevent calendar day boundary shifts.
 3. Multi-currency systems introduce currency symbol switching, exchange rate fluctuation risks, and decimal rounding discrepancies into immutable statutory payslip registers without delivering value to a domestic single-tenant deployment.

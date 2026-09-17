@@ -16,7 +16,13 @@ import {
 } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { isHrAdmin, meQuery, salaryRulesQuery, teamsQuery } from "@/lib/data";
-import { DEFAULT_RULE, toParams, type RuleParams, type SalaryRule, type WeekOffPattern } from "@/lib/payroll";
+import {
+  DEFAULT_RULE,
+  toParams,
+  type RuleParams,
+  type SalaryRule,
+  type WeekOffPattern,
+} from "@/lib/payroll";
 
 export const Route = createFileRoute("/_authenticated/salary-rules")({
   head: () => ({
@@ -58,7 +64,9 @@ function RuleFields({
             min={1}
             step="0.5"
             value={value.standard_days_per_period}
-            onChange={(e) => onChange({ ...value, standard_days_per_period: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({ ...value, standard_days_per_period: Number(e.target.value) })
+            }
           />
         </div>
         <div className="space-y-1.5">
@@ -140,7 +148,9 @@ function RuleFields({
             <SelectContent>
               <SelectItem value="five_day">5-Day Week (Saturday & Sunday off)</SelectItem>
               <SelectItem value="six_day">6-Day Week (Sunday only off)</SelectItem>
-              <SelectItem value="alternate_saturday">Alternate Saturdays (2nd & 4th Sat + all Sundays)</SelectItem>
+              <SelectItem value="alternate_saturday">
+                Alternate Saturdays (2nd & 4th Sat + all Sundays)
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -184,7 +194,9 @@ function RuleFields({
                 max={10}
                 step="0.05"
                 value={value.esi_rate_percentage}
-                onChange={(e) => onChange({ ...value, esi_rate_percentage: Number(e.target.value) })}
+                onChange={(e) =>
+                  onChange({ ...value, esi_rate_percentage: Number(e.target.value) })
+                }
               />
             </div>
             <div className="space-y-1.5">
@@ -220,7 +232,8 @@ export function SalaryRulesPage() {
 
   const resolvedOrgRule = toParams(orgRule, DEFAULT_RULE);
   const keyOf = (rule: SalaryRule) => rule.id;
-  const valueOf = (rule: SalaryRule): RuleParams => drafts[keyOf(rule)] ?? toParams(rule, resolvedOrgRule);
+  const valueOf = (rule: SalaryRule): RuleParams =>
+    drafts[keyOf(rule)] ?? toParams(rule, resolvedOrgRule);
 
   const save = useMutation({
     mutationFn: async ({ rule, value }: { rule: SalaryRule; value: RuleParams }) => {
@@ -317,7 +330,8 @@ export function SalaryRulesPage() {
             <div>
               <h3 className="font-semibold text-foreground">Organisation Default Rule</h3>
               <p className="text-xs text-muted-foreground">
-                Baseline pay parameters and statutory rates applied to all teams lacking an override.
+                Baseline pay parameters and statutory rates applied to all teams lacking an
+                override.
               </p>
             </div>
             {orgRule && (
@@ -347,7 +361,8 @@ export function SalaryRulesPage() {
             <div>
               <h3 className="font-semibold text-foreground">Team Overrides</h3>
               <p className="text-xs text-muted-foreground">
-                Custom parameters for specific teams. Statutory PF and ESI rates remain locked to the organisation standard.
+                Custom parameters for specific teams. Statutory PF and ESI rates remain locked to
+                the organisation standard.
               </p>
             </div>
             {teamsWithoutOverride.length > 0 && (
@@ -377,7 +392,8 @@ export function SalaryRulesPage() {
 
           {teamRules.length === 0 ? (
             <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
-              No team overrides configured. All teams currently inherit the organisation default rule.
+              No team overrides configured. All teams currently inherit the organisation default
+              rule.
             </div>
           ) : (
             <div className="space-y-4">

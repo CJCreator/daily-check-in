@@ -1,13 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-function canEditEmployeeAttendance({
-  roles,
-  myEmployeeId,
-  targetEmployee,
-  teams,
-  managedTeamIds,
-}) {
+function canEditEmployeeAttendance({ roles, myEmployeeId, targetEmployee, teams, managedTeamIds }) {
   if (roles.includes("hr_admin")) return true;
   if (!myEmployeeId) return false;
   if (targetEmployee.skip_level_manager_id === myEmployeeId) return true;

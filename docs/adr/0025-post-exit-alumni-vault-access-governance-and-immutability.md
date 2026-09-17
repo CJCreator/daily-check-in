@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 Once an employee departs and their F&F settlement is finalized:
+
 1. Security hygiene dictates that they must no longer possess operational rights (marking attendance, viewing internal employee directories, submitting leave requests).
 2. Human resources teams suffer repetitive administrative overhead when ex-employees email months later requesting lost payslips or tax certificates for new employers.
 3. Settled separation records must be legally and historically tamper-proof against accidental edits or retroactive tampering.
@@ -28,9 +29,11 @@ Once an employee departs and their F&F settlement is finalized:
 ## Consequences
 
 ### Positive
+
 - Zero ex-employee access to internal operations while self-serving post-separation documents.
 - Permanent compliance and audit immutability for statutory settlement records.
 - Prevents post-exit security vulnerabilities or unauthorized data inspection.
 
 ### Negative / Trade-offs
+
 - Ex-employees retain active authentication tokens for 90 days, requiring tight RLS query scoping.

@@ -28,23 +28,25 @@ graph TD
 ### Group 1: Foundation & Setup (Weeks 1-2)
 
 #### [x] Task 1.1: Project Setup
+
 - **Status**: Completed
 - **Description**: Initialize project structure with React 19, TypeScript, TanStack Router, and Tailwind CSS
 - **Complexity**: Medium
 - **Priority**: High
 - **Dependencies**: None
 - **Acceptance Criteria**:
-  - Project builds successfully with 
-pm run build
+  - Project builds successfully with
+    pm run build
   - TypeScript configuration validates all types
   - ESLint and Prettier configured for code quality
   - Basic routing structure in place
 
 #### [x] Task 1.2: Supabase Configuration
+
 - **Status**: Completed
 - **Description**: Set up Supabase project, database connection, and authentication
 - **Complexity**: Medium
-- **Priority**: High  
+- **Priority**: High
 - **Dependencies**: Task 1.1
 - **Acceptance Criteria**:
   - Supabase project created with PostgreSQL database
@@ -53,6 +55,7 @@ pm run build
   - Database connection tested successfully
 
 #### [x] Task 1.3: Development Environment
+
 - **Status**: Completed
 - **Description**: Configure development tools, hot reload, and debugging setup
 - **Complexity**: Small
@@ -67,6 +70,7 @@ pm run build
 ### Group 2: Database Schema & RLS (Week 2-3)
 
 #### [x] Task 2.1: Core Tables Creation
+
 - **Status**: Completed
 - **Description**: Create all database tables defined in the design document
 - **Complexity**: Large
@@ -83,6 +87,7 @@ pm run build
   - All tables indexed for query performance and relational integrity
 
 #### [x] Task 2.2: Row Level Security Policies
+
 - **Status**: Completed
 - **Description**: Implement comprehensive RLS policies for all tables
 - **Complexity**: Large
@@ -96,6 +101,7 @@ pm run build
   - All policies tested with different user roles
 
 #### [x] Task 2.3: Database Functions
+
 - **Status**: Completed
 - **Description**: Create stored procedures and functions for complex operations
 - **Complexity**: Medium
@@ -108,6 +114,7 @@ pm run build
   - All functions return correct results for test cases
 
 #### [x] Task 2.4: Sensitive PII Access Logging Engine (NFR-4.1)
+
 - **Status**: Completed
 - **Description**: Implement database-level and application-level access logging for sensitive employee PII
 - **Complexity**: Small
@@ -122,6 +129,7 @@ pm run build
 ### Group 3: Core Domain Models (Week 3-4)
 
 #### [x] Task 3.1: Employee Module Implementation
+
 - **Status**: Completed
 - **Description**: Implement employee lifecycle management
 - **Complexity**: Large
@@ -135,6 +143,7 @@ pm run build
   - Validation for all business rules
 
 #### [x] Task 3.2: Attendance Module Implementation
+
 - **Status**: Completed
 - **Description**: Implement daily attendance tracking system
 - **Complexity**: Large
@@ -148,6 +157,7 @@ pm run build
   - Manager override functionality
 
 #### [x] Task 3.3: Leave Balance Management
+
 - **Status**: Completed
 - **Description**: Implement leave accrual, consumption, and rollover
 - **Complexity**: Medium
@@ -161,6 +171,7 @@ pm run build
   - Policy threshold warnings
 
 #### [x] Task 3.4: Bulk Employee Onboarding via Excel
+
 - **Status**: Completed
 - **Description**: Implement bulk employee onboarding workflow via Excel spreadsheet upload
 - **Complexity**: Medium
@@ -174,6 +185,7 @@ pm run build
   - Automated dispatch of onboarding invitation emails with password setup tokens for all committed employees
 
 #### [x] Task 3.5: Central Company Holiday Calendar & Payroll Auto-Credit
+
 - **Status**: Completed
 - **Description**: Implement centralized company holiday management with Excel import and implicit payroll credit
 - **Complexity**: Medium
@@ -189,6 +201,7 @@ pm run build
 ### Group 4: Workflow & Approval System (Week 4-5)
 
 #### [x] Task 4.1: Approval Chain Configuration
+
 - **Status**: Completed
 - **Description**: Implement configurable multi-stage approval workflows
 - **Complexity**: Medium
@@ -202,6 +215,7 @@ pm run build
   - Chain validation logic
 
 #### [x] Task 4.2: Leave Request Workflow
+
 - **Status**: Completed
 - **Description**: Implement complete leave request submission and approval
 - **Complexity**: Large
@@ -216,6 +230,7 @@ pm run build
   - Comprehensive audit trail
 
 #### [x] Task 4.3: Notification System
+
 - **Status**: Completed
 - **Description**: Implement email, Zoho Cliq, and in-app notification center with user preferences
 - **Complexity**: Medium
@@ -231,6 +246,7 @@ pm run build
 ### Group 5: Payroll & Compensation (Week 5-6)
 
 #### [x] Task 5.1: Payroll Calculation Engine
+
 - **Status**: Completed
 - **Description**: Implement payroll calculation with statutory deductions
 - **Complexity**: Large
@@ -244,6 +260,7 @@ pm run build
   - Validation of all mathematical invariants
 
 #### [x] Task 5.2: Payroll Run Management
+
 - **Status**: Completed
 - **Description**: Implement payroll batch creation, finalization, and publishing
 - **Complexity**: Medium
@@ -257,6 +274,7 @@ pm run build
   - Payroll register export functionality
 
 #### [x] Task 5.3: PDF Generation
+
 - **Status**: Completed
 - **Description**: Implement server-side PDF generation for payslips
 - **Complexity**: Medium
@@ -272,6 +290,7 @@ pm run build
 ### Group 6: F&F Settlements (Week 6)
 
 #### [x] Task 6.1: F&F Calculation Engine
+
 - **Status**: Completed
 - **Description**: Implement Full & Final settlement calculations adhering to statutory compliance
 - **Complexity**: Medium
@@ -286,6 +305,7 @@ pm run build
   - Formal Recovery Demand Notice generation when total recoveries exceed total earnings (`recoveryDemandAmount > 0`)
 
 #### [x] Task 6.2: Offboarding Workflow
+
 - **Status**: Completed
 - **Description**: Implement complete employee offboarding process
 - **Complexity**: Medium
@@ -301,6 +321,7 @@ pm run build
 ### Group 7: UI Components & Navigation (Week 6-7)
 
 #### [x] Task 7.1: AppShell & Navigation
+
 - **Status**: Completed
 - **Description**: Implement main application layout with role-based navigation
 - **Complexity**: Medium
@@ -314,6 +335,7 @@ pm run build
   - Session management and timeout
 
 #### [x] Task 7.2: Home Cockpit Implementation
+
 - **Status**: Completed
 - **Description**: Implement the primary dashboard for all roles
 - **Complexity**: Large
@@ -327,6 +349,7 @@ pm run build
   - Performance optimization for quick loading
 
 #### [x] Task 7.3: Report Grid Implementation
+
 - **Status**: Completed
 - **Description**: Implement spreadsheet-style attendance reporting
 - **Complexity**: Medium
@@ -341,6 +364,7 @@ pm run build
   - Team Lead attendance editing enabled directly within Report view for assigned direct reports prior to payroll freeze, matching database `can_edit_attendance` RLS
 
 #### [x] Task 7.4: Payslip & Document Views
+
 - **Status**: Completed
 - **Description**: Implement payslip viewing and document management
 - **Complexity**: Small
@@ -356,6 +380,7 @@ pm run build
 ### Group 8: Testing & Quality Assurance (Week 7-8)
 
 #### [x] Task 8.1: Unit Test Implementation
+
 - **Status**: Completed
 - **Description**: Implement comprehensive unit tests for all modules
 - **Complexity**: Large
@@ -369,6 +394,7 @@ pm run build
   - Fast test execution (< 30 seconds)
 
 #### [x] Task 8.2: Integration Test Implementation
+
 - **Status**: Completed
 - **Description**: Implement end-to-end integration tests
 - **Complexity**: Medium
@@ -382,6 +408,7 @@ pm run build
   - Test data setup and teardown
 
 #### [x] Task 8.3: Property-Based Testing
+
 - **Status**: Completed
 - **Description**: Implement property-based tests for critical business and financial algorithms
 - **Complexity**: Medium
@@ -395,6 +422,7 @@ pm run build
   - Random input generation and edge-case fuzz testing with fast-check
 
 #### [x] Task 8.4: Performance Testing
+
 - **Status**: Completed
 - **Description**: Implement performance tests for critical paths
 - **Complexity**: Small
@@ -410,6 +438,7 @@ pm run build
 ### Group 9: Deployment & Documentation (Week 8)
 
 #### [x] Task 9.1: Production Deployment
+
 - **Status**: Completed
 - **Description**: Deploy application to production environment
 - **Complexity**: Medium
@@ -423,6 +452,7 @@ pm run build
   - Monitoring and logging setup
 
 #### [x] Task 9.2: Database Migration Scripts
+
 - **Status**: Completed
 - **Description**: Create and test database migration scripts
 - **Complexity**: Small
@@ -436,6 +466,7 @@ pm run build
   - Documentation of migration process
 
 #### [x] Task 9.3: User Documentation
+
 - **Status**: Completed
 - **Description**: Create comprehensive user documentation
 - **Complexity**: Medium
@@ -449,6 +480,7 @@ pm run build
   - Troubleshooting and FAQ
 
 #### [x] Task 9.4: System Documentation
+
 - **Status**: Completed
 - **Description**: Create technical documentation for maintenance
 - **Complexity**: Small
@@ -462,6 +494,7 @@ pm run build
   - Security and compliance documentation
 
 #### [x] Task 9.5: Statutory Data Retention & Archival Automation (NFR-6)
+
 - **Status**: Completed
 - **Description**: Implement statutory data retention, archival pipelines, and database immutability
 - **Complexity**: Medium
@@ -492,11 +525,13 @@ pm run build
 ## Risk Assessment
 
 ### High Risk Tasks
+
 1. **Task 5.1 (Payroll Calculation Engine)**: Complex business logic with statutory compliance requirements
 2. **Task 2.2 (RLS Policies)**: Security-critical implementation with potential for data leakage
 3. **Task 4.2 (Leave Request Workflow)**: Complex state management with multiple approval paths
 
 ### Mitigation Strategies
+
 1. Early prototyping of calculation engines
 2. Comprehensive security testing and code review
 3. Gradual rollout with pilot groups

@@ -798,7 +798,9 @@ function EmployeesPage() {
 
               {isSoleActiveAdmin(offboardDraft.id) && (
                 <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive font-medium">
-                  Zero-Admin Safeguard: This employee is the sole active HR Admin. At least one active HR Admin is required to manage the organization. You must appoint or activate another HR Admin before offboarding this account.
+                  Zero-Admin Safeguard: This employee is the sole active HR Admin. At least one
+                  active HR Admin is required to manage the organization. You must appoint or
+                  activate another HR Admin before offboarding this account.
                 </div>
               )}
 
@@ -832,9 +834,7 @@ function EmployeesPage() {
               variant="destructive"
               size="sm"
               disabled={
-                offboard.isPending ||
-                !offboardConsent ||
-                isSoleActiveAdmin(offboardDraft?.id)
+                offboard.isPending || !offboardConsent || isSoleActiveAdmin(offboardDraft?.id)
               }
               onClick={() => offboardDraft && offboard.mutate(offboardDraft)}
             >

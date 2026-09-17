@@ -349,9 +349,12 @@ export function OrganizationSettingsPage() {
           <TabsContent value="profile" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Legal &amp; Statutory Identity</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Legal &amp; Statutory Identity
+                </h3>
                 <p className="text-xs text-muted-foreground">
-                  Authoritative company credentials printed at the top of every generated payslip PDF letterhead.
+                  Authoritative company credentials printed at the top of every generated payslip
+                  PDF letterhead.
                 </p>
               </div>
 
@@ -529,7 +532,9 @@ export function OrganizationSettingsPage() {
           <TabsContent value="payslip" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Payslip Document Parameters</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Payslip Document Parameters
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   Customizable labels and footnote disclaimers on employee payslips.
                 </p>
@@ -584,14 +589,17 @@ export function OrganizationSettingsPage() {
               </div>
 
               <div className="border-t pt-4 space-y-3">
-                <h4 className="text-xs font-semibold text-foreground">Line-Item Visibility Toggles</h4>
+                <h4 className="text-xs font-semibold text-foreground">
+                  Line-Item Visibility Toggles
+                </h4>
                 <div className="flex items-center justify-between rounded-md border p-3">
                   <div>
                     <Label htmlFor="toggle-late" className="text-sm font-normal">
                       Show Late Arrivals Count
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Displays employee late check-in count and deduction calculation on the payslip.
+                      Displays employee late check-in count and deduction calculation on the
+                      payslip.
                     </p>
                   </div>
                   <Switch
@@ -609,15 +617,14 @@ export function OrganizationSettingsPage() {
                       Show Comp-Off Leave Balances
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Displays earned compensatory off balance alongside casual leave on the payslip.
+                      Displays earned compensatory off balance alongside casual leave on the
+                      payslip.
                     </p>
                   </div>
                   <Switch
                     id="toggle-comp"
                     checked={profileDraft.show_comp_off}
-                    onCheckedChange={(v) =>
-                      setProfileDraft({ ...profileDraft, show_comp_off: v })
-                    }
+                    onCheckedChange={(v) => setProfileDraft({ ...profileDraft, show_comp_off: v })}
                   />
                 </div>
               </div>
@@ -628,7 +635,8 @@ export function OrganizationSettingsPage() {
               <div className="border-b pb-3">
                 <h3 className="text-sm font-semibold text-foreground">Live Letterhead Preview</h3>
                 <p className="text-xs text-muted-foreground">
-                  Authoritative typographic preview of how your company letterhead renders on generated PDF payslips.
+                  Authoritative typographic preview of how your company letterhead renders on
+                  generated PDF payslips.
                 </p>
               </div>
 
@@ -685,9 +693,12 @@ export function OrganizationSettingsPage() {
           <TabsContent value="aliases" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Role &amp; Team Terminology</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Role &amp; Team Terminology
+                </h3>
                 <p className="text-xs text-muted-foreground">
-                  Customize the display labels for roles and organizational units across UI cards and tables.
+                  Customize the display labels for roles and organizational units across UI cards
+                  and tables.
                 </p>
               </div>
 
@@ -805,7 +816,8 @@ export function OrganizationSettingsPage() {
                     {templates.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="p-4 text-center text-xs text-muted-foreground">
-                          No notification templates configured. Click &quot;Add Template&quot; to create one.
+                          No notification templates configured. Click &quot;Add Template&quot; to
+                          create one.
                         </td>
                       </tr>
                     ) : (
@@ -850,9 +862,12 @@ export function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Leave Rules &amp; Allowances</h3>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Leave Rules &amp; Allowances
+                  </h3>
                   <p className="text-xs text-muted-foreground">
-                    Define monthly accruals, annual limits, carry-forward caps, and policy thresholds for each leave code.
+                    Define monthly accruals, annual limits, carry-forward caps, and policy
+                    thresholds for each leave code.
                   </p>
                 </div>
                 <Button
@@ -891,7 +906,8 @@ export function OrganizationSettingsPage() {
                     {leaveRules.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="p-4 text-center text-xs text-muted-foreground">
-                          No customized leave rules configured yet. Default casual leave settings apply.
+                          No customized leave rules configured yet. Default casual leave settings
+                          apply.
                         </td>
                       </tr>
                     ) : (
@@ -973,8 +989,12 @@ export function OrganizationSettingsPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="basic_only">Basic Wage Only (Standard Corporate)</SelectItem>
-                        <SelectItem value="gross_salary">Gross Salary (Factories / Industrial Standard)</SelectItem>
+                        <SelectItem value="basic_only">
+                          Basic Wage Only (Standard Corporate)
+                        </SelectItem>
+                        <SelectItem value="gross_salary">
+                          Gross Salary (Factories / Industrial Standard)
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] text-muted-foreground">
@@ -994,13 +1014,18 @@ export function OrganizationSettingsPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="standard_days">Standard Rule Days (from Team Salary Rule)</SelectItem>
+                        <SelectItem value="standard_days">
+                          Standard Rule Days (from Team Salary Rule)
+                        </SelectItem>
                         <SelectItem value="fixed_30_days">Fixed 30 Days Basis</SelectItem>
-                        <SelectItem value="calendar_days">Actual Calendar Days in Exit Month</SelectItem>
+                        <SelectItem value="calendar_days">
+                          Actual Calendar Days in Exit Month
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] text-muted-foreground">
-                      Denominator used to derive per-day wage value for encashment and notice recovery.
+                      Denominator used to derive per-day wage value for encashment and notice
+                      recovery.
                     </p>
                   </div>
                 </div>
@@ -1009,9 +1034,12 @@ export function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Notice Period &amp; Gratuity Standards</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Notice Period &amp; Gratuity Standards
+                </h3>
                 <p className="text-xs text-muted-foreground">
-                  Statutory gratuity thresholds under Payment of Gratuity Act 1972 and separation notice defaults.
+                  Statutory gratuity thresholds under Payment of Gratuity Act 1972 and separation
+                  notice defaults.
                 </p>
               </div>
 
@@ -1062,7 +1090,10 @@ export function OrganizationSettingsPage() {
                       type="number"
                       value={fnfDraft.gratuity_days_multiplier}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, gratuity_days_multiplier: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          gratuity_days_multiplier: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
@@ -1097,9 +1128,12 @@ export function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Departmental Clearance Catalog</h3>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Departmental Clearance Catalog
+                  </h3>
                   <p className="text-xs text-muted-foreground">
-                    Checkpoints automatically scaffolded when an employee enters separation clearance.
+                    Checkpoints automatically scaffolded when an employee enters separation
+                    clearance.
                   </p>
                 </div>
                 <Button
@@ -1145,8 +1179,12 @@ export function OrganizationSettingsPage() {
                               {c.department}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">{c.description || "—"}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">{c.sort_order}</td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">
+                            {c.description || "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-xs">
+                            {c.sort_order}
+                          </td>
                           <td className="px-3 py-2 text-right">
                             <div className="flex justify-end gap-1.5">
                               <Button

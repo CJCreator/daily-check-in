@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 Final settlement computation in India encompasses four distinct financial engines:
+
 1. Prorated salary for days served in the exit month.
 2. Unavailed leave balance encashment.
 3. Notice period shortfall recovery or buyout.
@@ -22,7 +23,7 @@ Different organizations apply distinct corporate policies (e.g. encashing only o
    HR defines company-wide encashment policies in `fnf_settings`:
    - `encashment_wage_basis`: `basic_only` (default corporate standard) vs `gross_salary`.
    - `encashment_divisor`: `standard_days` (from team salary rule, e.g. 30 or 26) vs `calendar_days` vs `fixed_30_days`.
-   $$\text{Leave Encashment} = \text{Encashed Days} \times \left( \frac{\text{Wage Basis}}{\text{Divisor}} \right)$$
+     $$\text{Leave Encashment} = \text{Encashed Days} \times \left( \frac{\text{Wage Basis}}{\text{Divisor}} \right)$$
 
 2. **Notice Period Shortfall & Recovery**:
    - Every employee has an assigned `notice_period_days` (default configured in `fnf_settings`, overrideable per employee).
@@ -47,9 +48,11 @@ Different organizations apply distinct corporate policies (e.g. encashing only o
 ## Consequences
 
 ### Positive
+
 - Fully deterministic, self-service financial engine compliant with Indian labour statutes.
 - Pre-tax treatment of notice period shortfall prevents unfair employee taxation.
 - Complete audit transparency for notice waivers and gratuity exceptions.
 
 ### Negative / Trade-offs
+
 - Requires YTD aggregation across all past monthly runs in the active financial year.

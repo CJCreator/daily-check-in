@@ -17,7 +17,8 @@ async function requireHr(context: any) {
     .eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) throw new Error("Only HR / Admin can configure company profile.");
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can configure company profile.");
 }
 
 export type CompanyProfile = {
@@ -69,7 +70,8 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
         logo_url: null,
         payslip_title: "PAYSLIP",
         other_deductions_label: "Other deductions",
-        payslip_disclaimer: "This is a computer-generated document and does not require a physical signature.",
+        payslip_disclaimer:
+          "This is a computer-generated document and does not require a physical signature.",
         show_late_arrivals: true,
         show_comp_off: true,
         display_aliases: {},

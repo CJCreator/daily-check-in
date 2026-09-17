@@ -6,13 +6,13 @@ Where this document and an existing doc disagree, the disagreement is flagged in
 
 Companion documents (referenced, not duplicated here):
 
-| Document | Holds |
-| --- | --- |
-| `CONTEXT.md` | Domain glossary, design-system rules, UX conventions |
-| `docs/adr/0001`–`0014` | Accepted architecture decisions |
-| `docs/runbooks/admin-recovery.md` | Break-glass admin restore procedure |
-| `.scratch/role-based-access/` | Wayfinder access-model tickets (01–15) |
-| `.lovable/plan/end-to-end-review-findings-and-remediation-plan-2026-09-16.md` | 11-flow end-to-end review |
+| Document                                                                      | Holds                                                |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `CONTEXT.md`                                                                  | Domain glossary, design-system rules, UX conventions |
+| `docs/adr/0001`–`0014`                                                        | Accepted architecture decisions                      |
+| `docs/runbooks/admin-recovery.md`                                             | Break-glass admin restore procedure                  |
+| `.scratch/role-based-access/`                                                 | Wayfinder access-model tickets (01–15)               |
+| `.lovable/plan/end-to-end-review-findings-and-remediation-plan-2026-09-16.md` | 11-flow end-to-end review                            |
 
 ---
 
@@ -25,13 +25,13 @@ Postgres backend; all authorization is enforced by row-level security and
 
 Personas:
 
-| Persona | Source of the role | Core job |
-| --- | --- | --- |
-| Employee | default for every account | Mark own attendance, request leave, view payslips |
-| Team Lead | `teams.lead_employee_id` + `team_lead` role | Approve/edit for one assigned team |
-| Manager | `manager_teams` + `manager` role | Same across several teams, plus people admin |
-| Skip-Level Manager | `employees.skip_level_manager_id` (relationship, not a role) | Out-of-band override for their skip-level reports |
-| HR / Admin | `hr_admin` role | Org-wide everything: codes, chains, holidays, salary, payroll |
+| Persona            | Source of the role                                           | Core job                                                      |
+| ------------------ | ------------------------------------------------------------ | ------------------------------------------------------------- |
+| Employee           | default for every account                                    | Mark own attendance, request leave, view payslips             |
+| Team Lead          | `teams.lead_employee_id` + `team_lead` role                  | Approve/edit for one assigned team                            |
+| Manager            | `manager_teams` + `manager` role                             | Same across several teams, plus people admin                  |
+| Skip-Level Manager | `employees.skip_level_manager_id` (relationship, not a role) | Out-of-band override for their skip-level reports             |
+| HR / Admin         | `hr_admin` role                                              | Org-wide everything: codes, chains, holidays, salary, payroll |
 
 Core principle: self-service attendance, hierarchy-based configurable approval, and
 deterministic payroll. **No AI features anywhere** — every number is computed by explicit
@@ -47,43 +47,43 @@ is ergonomics. The authoritative layer is RLS.
 
 ### 2.1 Role × screen/action
 
-| Role | Screen / action | Allowed | Enforced by |
-| --- | --- | --- | --- |
-| all | `/home`, `/mark`, `/requests`, `/my-payslips`, `/profile`, `/holidays` | yes | `basePaths` (nav.ts:118) + per-table RLS |
-| Employee | mark own attendance | scoped: self, today only (Asia/Kolkata) | `can_edit_attendance` self-clause |
-| Employee | edit past day | no | `can_edit_attendance` (date clause) |
-| Employee | view own payslip | scoped: only when run is `published` | `payslips` policy + `run_is_published` |
-| Employee | see other employees | no | `can_view_employee` |
-| Team Lead | `/approvals`, act on `team_lead` stages for own team | scoped | `canActOnStage` (server) + `is_team_lead_of` |
-| Team Lead | `/report` | edit for own team | `canEditReport` (nav.ts) + `can_edit_attendance` (scoped to team) + server verification |
-| Team Lead | salary / payroll / codes / chains | no | `canReachPath` + `has_role('hr_admin')` policies; bulk-salary upload revoked (ticket 13) |
-| Manager | `/employees`, `/onboard`, bulk upload | scoped to managed teams | `can_manage_team`, `can_manage_employee` |
-| Manager | edit attendance in managed teams | scoped | `can_edit_attendance` → `can_manage_team` |
-| Manager | act on `team_lead` and `manager` stages | scoped | `canActOnStage` |
-| Manager | `attendance_codes` write | no | restricted to `has_role('hr_admin')` in migration 0016 |
-| Manager | payroll, salary rules, chains | no | `has_role('hr_admin')` |
-| Skip-Level Mgr | `/approvals` even without a role | yes | `skipLevelOverride` flag (route.tsx:22) |
-| Skip-Level Mgr | override approve/reject, edit attendance for skip-level reports | scoped to `skip_level_manager_id` matches | `can_override` (additive `OR` in RLS) + server check |
-| HR / Admin | everything | yes | `has_role(auth.uid(),'hr_admin')` is a bypass branch in every helper |
+| Role           | Screen / action                                                        | Allowed                                   | Enforced by                                                                              |
+| -------------- | ---------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| all            | `/home`, `/mark`, `/requests`, `/my-payslips`, `/profile`, `/holidays` | yes                                       | `basePaths` (nav.ts:118) + per-table RLS                                                 |
+| Employee       | mark own attendance                                                    | scoped: self, today only (Asia/Kolkata)   | `can_edit_attendance` self-clause                                                        |
+| Employee       | edit past day                                                          | no                                        | `can_edit_attendance` (date clause)                                                      |
+| Employee       | view own payslip                                                       | scoped: only when run is `published`      | `payslips` policy + `run_is_published`                                                   |
+| Employee       | see other employees                                                    | no                                        | `can_view_employee`                                                                      |
+| Team Lead      | `/approvals`, act on `team_lead` stages for own team                   | scoped                                    | `canActOnStage` (server) + `is_team_lead_of`                                             |
+| Team Lead      | `/report`                                                              | edit for own team                         | `canEditReport` (nav.ts) + `can_edit_attendance` (scoped to team) + server verification  |
+| Team Lead      | salary / payroll / codes / chains                                      | no                                        | `canReachPath` + `has_role('hr_admin')` policies; bulk-salary upload revoked (ticket 13) |
+| Manager        | `/employees`, `/onboard`, bulk upload                                  | scoped to managed teams                   | `can_manage_team`, `can_manage_employee`                                                 |
+| Manager        | edit attendance in managed teams                                       | scoped                                    | `can_edit_attendance` → `can_manage_team`                                                |
+| Manager        | act on `team_lead` and `manager` stages                                | scoped                                    | `canActOnStage`                                                                          |
+| Manager        | `attendance_codes` write                                               | no                                        | restricted to `has_role('hr_admin')` in migration 0016                                   |
+| Manager        | payroll, salary rules, chains                                          | no                                        | `has_role('hr_admin')`                                                                   |
+| Skip-Level Mgr | `/approvals` even without a role                                       | yes                                       | `skipLevelOverride` flag (route.tsx:22)                                                  |
+| Skip-Level Mgr | override approve/reject, edit attendance for skip-level reports        | scoped to `skip_level_manager_id` matches | `can_override` (additive `OR` in RLS) + server check                                     |
+| HR / Admin     | everything                                                             | yes                                       | `has_role(auth.uid(),'hr_admin')` is a bypass branch in every helper                     |
 
 ### 2.2 Table → policy → mechanism (live `pg_policies`)
 
-| Table | Read | Write | Mechanism |
-| --- | --- | --- | --- |
-| employees | `can_view_employee(id)` | `can_manage_employee` / `can_manage_team` | scoped helpers; `base_salary` column grant revoked from `authenticated` |
-| attendance_entries | `can_view_employee` | `can_edit_attendance(employee_id, date)` | includes payroll-period lock |
-| leave_requests | `can_view_employee` | INSERT owner only; UPDATE/DELETE denied to clients | server functions do all transitions |
-| leave_request_events | `can_view_request` | denied | append-only via server |
-| attendance_codes | all authenticated | `has_role('hr_admin')` | policy `codes managed by hr admin` (migration 0016) |
-| approval_chains / _stages | all authenticated | `has_role('hr_admin')` | open read is intentional (route display) |
-| teams | all authenticated | hr_admin; UPDATE also `can_manage_team` | |
-| manager_teams | all authenticated | hr_admin | |
-| user_roles | `user_id = auth.uid() OR has_role('hr_admin')` | hr_admin | policy `roles readable by self or hr_admin` (migration 0016) |
-| payroll_runs, payslips, salary_rules, payroll_run_overrides | hr_admin (payslips also owner-when-published) | hr_admin | plus immutability triggers |
-| company_holidays | all authenticated | hr_admin | |
-| leave_balances | hr_admin or owner | hr_admin | |
-| notifications | own rows | own rows (read flag) | |
-| cron_job_runs, notification_emails_sent, bulk_upload_* | hr_admin / uploader | denied to clients | written by server functions only |
+| Table                                                       | Read                                           | Write                                              | Mechanism                                                               |
+| ----------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| employees                                                   | `can_view_employee(id)`                        | `can_manage_employee` / `can_manage_team`          | scoped helpers; `base_salary` column grant revoked from `authenticated` |
+| attendance_entries                                          | `can_view_employee`                            | `can_edit_attendance(employee_id, date)`           | includes payroll-period lock                                            |
+| leave_requests                                              | `can_view_employee`                            | INSERT owner only; UPDATE/DELETE denied to clients | server functions do all transitions                                     |
+| leave_request_events                                        | `can_view_request`                             | denied                                             | append-only via server                                                  |
+| attendance_codes                                            | all authenticated                              | `has_role('hr_admin')`                             | policy `codes managed by hr admin` (migration 0016)                     |
+| approval_chains / _stages                                   | all authenticated                              | `has_role('hr_admin')`                             | open read is intentional (route display)                                |
+| teams                                                       | all authenticated                              | hr_admin; UPDATE also `can_manage_team`            |                                                                         |
+| manager_teams                                               | all authenticated                              | hr_admin                                           |                                                                         |
+| user_roles                                                  | `user_id = auth.uid() OR has_role('hr_admin')` | hr_admin                                           | policy `roles readable by self or hr_admin` (migration 0016)            |
+| payroll_runs, payslips, salary_rules, payroll_run_overrides | hr_admin (payslips also owner-when-published)  | hr_admin                                           | plus immutability triggers                                              |
+| company_holidays                                            | all authenticated                              | hr_admin                                           |                                                                         |
+| leave_balances                                              | hr_admin or owner                              | hr_admin                                           |                                                                         |
+| notifications                                               | own rows                                       | own rows (read flag)                               |                                                                         |
+| cron_job_runs, notification_emails_sent, bulk_upload_*      | hr_admin / uploader                            | denied to clients                                  | written by server functions only                                        |
 
 Duplicate legacy SELECT policies on `company_holidays`, `cron_job_runs`, and `leave_balances` were removed in migration 0016.
 
@@ -93,29 +93,29 @@ Duplicate legacy SELECT policies on `company_holidays`, `cron_job_runs`, and `le
 
 Relationships are all `uuid` FKs; timestamps are `timestamptz`.
 
-| Table | Key columns | Written by |
-| --- | --- | --- |
-| `employees` | user_id, name, email, team_id, join_date, exit_date, status(pending/active), active, base_salary, employee_code, phone_number, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds | `onboarding.server.ts`, `employee.functions.ts`, `bulk-salaries.functions.ts`, `handle_new_user()` |
-| `teams` | name, lead_employee_id | `employees.tsx` |
-| `manager_teams` | manager_employee_id, team_id | `employees.tsx` |
-| `user_roles` | user_id, role(app_role) | `onboarding.server.ts`, `handle_new_user()` |
-| `attendance_codes` | short_code, label, color, requires_approval, archived, sort_order | `codes.tsx` |
-| `attendance_entries` | employee_id, date, code_id, note, approval_state(applied/approved), leave_request_id | `mark.tsx`, `report.tsx`, `approvals.functions.ts`, `chain-flow.server.ts` |
-| `approval_chains` | code_id, team_id (null = org default) | `chains.tsx` |
-| `approval_chain_stages` | chain_id, stage_order, approver_role, timeout_days | `chains.tsx` |
-| `leave_requests` | employee_id, code_id, date, chain_id, current_stage, status, visible_status, stage_entered_at | `approvals.functions.ts`, `chain-flow.server.ts` |
-| `leave_request_events` | request_id, stage_order, action, actor_employee_id, actor_role, comment | same (append-only audit) |
-| `leave_balances` | employee_id, year, accrued_days, used_days, carried_forward_days | `leave-balance.server.ts` |
-| `company_holidays` | date, name, is_optional, year | `holidays.functions.ts` |
-| `salary_rules` | team_id (null = org), standard_days_per_period, cl_monthly_allowance, late_arrivals_per_lop, basic_percentage, pt_amount, pt_threshold_gross, max_cl_carry_forward | `salary-rules.tsx` |
-| `payroll_runs` | period_start/end, team_id, status(draft/finalized/published), rule_snapshot(jsonb), created_by, finalized_at, published_at | `payroll.functions.ts` |
-| `payslips` | run+employee, all day counts, base_salary, basic_wage, gross_pay, deduction_pf/esi/pt/tds/other, total_deductions, net_pay, pdf_url, pan/uan/esi_number | `payroll.functions.ts` |
-| `payroll_run_overrides` | payroll_run_id, kind(leave_request/missing_salary), leave_request_id, employee_id, overridden_by, note | `payroll.functions.ts` |
-| `notifications` | user_id, type, related_entity_*, message, read_at | `notify.server.ts`, `notify_first_login()` trigger |
-| `notification_emails_sent` | employee_id, template, subject, status, sent_by | `notify-email.functions.ts` |
-| `bulk_upload_batches` / `bulk_upload_rows` | batch metadata, raw_data jsonb, validation_status/errors, committed_employee_id | `bulk-onboarding.functions.ts` |
-| `cron_job_runs` | job_name, started_at, completed_at, status, items_processed, error_message | cron route + manual sweep |
-| `cron_secrets` | name, token | seeded by migration; no client access |
+| Table                                      | Key columns                                                                                                                                                                                                                                                              | Written by                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `employees`                                | user_id, name, email, team_id, join_date, exit_date, status(pending/active), active, base_salary, employee_code, phone_number, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds | `onboarding.server.ts`, `employee.functions.ts`, `bulk-salaries.functions.ts`, `handle_new_user()` |
+| `teams`                                    | name, lead_employee_id                                                                                                                                                                                                                                                   | `employees.tsx`                                                                                    |
+| `manager_teams`                            | manager_employee_id, team_id                                                                                                                                                                                                                                             | `employees.tsx`                                                                                    |
+| `user_roles`                               | user_id, role(app_role)                                                                                                                                                                                                                                                  | `onboarding.server.ts`, `handle_new_user()`                                                        |
+| `attendance_codes`                         | short_code, label, color, requires_approval, archived, sort_order                                                                                                                                                                                                        | `codes.tsx`                                                                                        |
+| `attendance_entries`                       | employee_id, date, code_id, note, approval_state(applied/approved), leave_request_id                                                                                                                                                                                     | `mark.tsx`, `report.tsx`, `approvals.functions.ts`, `chain-flow.server.ts`                         |
+| `approval_chains`                          | code_id, team_id (null = org default)                                                                                                                                                                                                                                    | `chains.tsx`                                                                                       |
+| `approval_chain_stages`                    | chain_id, stage_order, approver_role, timeout_days                                                                                                                                                                                                                       | `chains.tsx`                                                                                       |
+| `leave_requests`                           | employee_id, code_id, date, chain_id, current_stage, status, visible_status, stage_entered_at                                                                                                                                                                            | `approvals.functions.ts`, `chain-flow.server.ts`                                                   |
+| `leave_request_events`                     | request_id, stage_order, action, actor_employee_id, actor_role, comment                                                                                                                                                                                                  | same (append-only audit)                                                                           |
+| `leave_balances`                           | employee_id, year, accrued_days, used_days, carried_forward_days                                                                                                                                                                                                         | `leave-balance.server.ts`                                                                          |
+| `company_holidays`                         | date, name, is_optional, year                                                                                                                                                                                                                                            | `holidays.functions.ts`                                                                            |
+| `salary_rules`                             | team_id (null = org), standard_days_per_period, cl_monthly_allowance, late_arrivals_per_lop, basic_percentage, pt_amount, pt_threshold_gross, max_cl_carry_forward                                                                                                       | `salary-rules.tsx`                                                                                 |
+| `payroll_runs`                             | period_start/end, team_id, status(draft/finalized/published), rule_snapshot(jsonb), created_by, finalized_at, published_at                                                                                                                                               | `payroll.functions.ts`                                                                             |
+| `payslips`                                 | run+employee, all day counts, base_salary, basic_wage, gross_pay, deduction_pf/esi/pt/tds/other, total_deductions, net_pay, pdf_url, pan/uan/esi_number                                                                                                                  | `payroll.functions.ts`                                                                             |
+| `payroll_run_overrides`                    | payroll_run_id, kind(leave_request/missing_salary), leave_request_id, employee_id, overridden_by, note                                                                                                                                                                   | `payroll.functions.ts`                                                                             |
+| `notifications`                            | user_id, type, related_entity_*, message, read_at                                                                                                                                                                                                                        | `notify.server.ts`, `notify_first_login()` trigger                                                 |
+| `notification_emails_sent`                 | employee_id, template, subject, status, sent_by                                                                                                                                                                                                                          | `notify-email.functions.ts`                                                                        |
+| `bulk_upload_batches` / `bulk_upload_rows` | batch metadata, raw_data jsonb, validation_status/errors, committed_employee_id                                                                                                                                                                                          | `bulk-onboarding.functions.ts`                                                                     |
+| `cron_job_runs`                            | job_name, started_at, completed_at, status, items_processed, error_message                                                                                                                                                                                               | cron route + manual sweep                                                                          |
+| `cron_secrets`                             | name, token                                                                                                                                                                                                                                                              | seeded by migration; no client access                                                              |
 
 Schema-vs-screen mismatches:
 
@@ -149,7 +149,7 @@ payroll. An approver editing the same day from `/report` goes through
 On submission the app picks the approval chain for that code: a team-specific chain wins
 over the org-wide chain (`team_id is null`). Stages are ordered; validation requires the
 final stage to be `team_lead`, `manager` or `hr_admin`, and timeouts between 1 and 365 days.
-The request then lands on the first *actionable* stage. A stage is actionable when at least
+The request then lands on the first _actionable_ stage. A stage is actionable when at least
 one active, signed-in person holds that role for that employee's team; otherwise it is
 skipped and a `skipped` event is written. `hr_admin` stages are never skipped — they are the
 safety net. If every stage is skippable, the request is **not** auto-approved: an
@@ -264,15 +264,15 @@ netPay = gross − total deductions
 Rule parameters — org default row (`team_id is null`), overridable per team; a team row
 wins whole, field by field, over the org row:
 
-| Parameter | Default |
-| --- | --- |
-| standard_days_per_period | 30 |
-| cl_monthly_allowance | 1 / month |
-| late_arrivals_per_lop | 4 late arrivals = 1 LOP day |
-| basic_percentage | 50 |
-| pt_amount | 200 |
-| pt_threshold_gross | 15000 |
-| max_cl_carry_forward | 3 days |
+| Parameter                | Default                     |
+| ------------------------ | --------------------------- |
+| standard_days_per_period | 30                          |
+| cl_monthly_allowance     | 1 / month                   |
+| late_arrivals_per_lop    | 4 late arrivals = 1 LOP day |
+| basic_percentage         | 50                          |
+| pt_amount                | 200                         |
+| pt_threshold_gross       | 15000                       |
+| max_cl_carry_forward     | 3 days                      |
 
 Leave balance: `closing = carried_forward + accrued − used`; at year end
 `carried_forward(next) = min(closing, max_cl_carry_forward)`, surplus lapses, accrued/used reset.
@@ -300,18 +300,18 @@ privileged logic), React 19, Tailwind v4, Supabase Postgres + Auth + Storage.
 
 Shared modules:
 
-| Module | Responsibility |
-| --- | --- |
-| `src/lib/attendance.ts` | code → category map, weights, `summarize()` — single source of day counts |
-| `src/lib/payroll.ts` | pure formulas, rule snapshot/`ruleFor` resolution |
-| `src/lib/payroll.functions.ts` | run lifecycle, payslip persistence, PDF, download URLs |
-| `src/lib/blockers.server.ts` | `scopeEmployees`, `runBlockers` (`pending_leave`, `missing_salary`) |
-| `src/lib/approval.ts` | chain validation, `resolveVisibleStatus`, event labels, cell styling |
-| `src/lib/chain-flow.server.ts` | `findActionableStage`, `recordSkips`, `syncRequest`, `sweepApprovalTimeouts` |
-| `src/lib/notify.server.ts` | all notification inserts + Cliq mirror + `notifyRunsReady` |
-| `src/lib/nav.ts` | nav items, `canReachPath`, multi-role union |
-| `src/lib/leave-balance.server.ts` | accrual, consumption, year-end rollover |
-| `src/lib/pdf.server.ts` | dependency-free A4 payslip PDF writer |
+| Module                            | Responsibility                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `src/lib/attendance.ts`           | code → category map, weights, `summarize()` — single source of day counts    |
+| `src/lib/payroll.ts`              | pure formulas, rule snapshot/`ruleFor` resolution                            |
+| `src/lib/payroll.functions.ts`    | run lifecycle, payslip persistence, PDF, download URLs                       |
+| `src/lib/blockers.server.ts`      | `scopeEmployees`, `runBlockers` (`pending_leave`, `missing_salary`)          |
+| `src/lib/approval.ts`             | chain validation, `resolveVisibleStatus`, event labels, cell styling         |
+| `src/lib/chain-flow.server.ts`    | `findActionableStage`, `recordSkips`, `syncRequest`, `sweepApprovalTimeouts` |
+| `src/lib/notify.server.ts`        | all notification inserts + Cliq mirror + `notifyRunsReady`                   |
+| `src/lib/nav.ts`                  | nav items, `canReachPath`, multi-role union                                  |
+| `src/lib/leave-balance.server.ts` | accrual, consumption, year-end rollover                                      |
+| `src/lib/pdf.server.ts`           | dependency-free A4 payslip PDF writer                                        |
 
 Security-definer functions: `has_role`, `is_admin`, `current_employee_id`,
 `can_view_employee`, `can_view_request`, `can_manage_team`, `can_manage_employee`,
@@ -354,27 +354,27 @@ Full domain glossary lives in `CONTEXT.md`. The terms most often confused:
 
 ## 8. Known Gaps & Open Decisions
 
-| Topic | Status | Recorded in |
-| --- | --- | --- |
-| Statutory deductions (PF/ESI/PT/TDS) | Resolved and implemented; rates hardcoded, TDS manual | ADR 0001 |
-| Mid-period joiner / leaver pro-ration | Resolved and implemented | ADR 0002 |
-| Historical data migration / cutover | Resolved as "clean month cutover"; no import tooling built | ADR 0003 |
-| Central holiday calendar | Resolved and implemented (auto-credit of mandatory holidays) | ADR 0004 |
-| Admin recovery / zero-admin guardrail | Resolved and implemented — DB trigger `trg_guard_last_hr_admin` (migration 0016) + UI disable/alert in employees.tsx | ADR 0005, runbook, migration 0016 |
-| Job monitoring / dead-man's snitch | Resolved and implemented — `/system-health` screen displays cron log and manual run trigger; in-app alerts on failure | ADR 0006, `/system-health` |
-| Announcements without email | Resolved for prototype: in-app + Cliq only | ADR 0007 |
-| Notification channels / Zoho Cliq | Implemented for two notification types | ADR 0008 |
-| Operational timezone (Asia/Kolkata) + future marking | Resolved and implemented | ADR 0009 |
-| Leave accrual and year-end rollover | Implemented in code + manual management UI in `/system-health`; **rollover has no scheduled trigger** | ADR 0010, `/system-health` |
-| Backups and payroll register export | Resolved in UI (`.xlsx` register & attendance exports); automated DB backup cadence flagged for decision | ADR 0011 |
-| Account security hygiene / session policy | Resolved and wired in `AppShell.tsx` (30m privileged idle timeout listener) | ADR 0012, `AppShell.tsx` |
-| Post-publish immutability | Resolved and implemented via DB triggers | ADR 0013 |
-| Past-attendance lockout + auto-LOP | Resolved and implemented | ADR 0014 |
-| `attendance_codes` writable by managers | **Resolved** — restricted to `has_role('hr_admin')` via migration 0016 | ticket 12, migration 0016 |
-| `user_roles` readable by managers via `is_admin()` | **Resolved** — restricted to `auth.uid() OR has_role('hr_admin')` via migration 0016 | tickets 01, 02, migration 0016 |
-| Production role spot-check; no elevated test accounts | Open | tickets 10, 11 |
-| Legacy published run with blank statutory fields and a zero-salary payslip | Open decision — DB triggers guard immutability; adjustment/arrears in next open run recommended | flow review, ADR 0013 |
-| Team-lead report editing: UI read-only, DB writable | **Resolved** — UI permission aligned in `canEditReport`, server scoping verified for team leads | this document, `nav.ts` |
+| Topic                                                                      | Status                                                                                                                | Recorded in                       |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Statutory deductions (PF/ESI/PT/TDS)                                       | Resolved and implemented; rates hardcoded, TDS manual                                                                 | ADR 0001                          |
+| Mid-period joiner / leaver pro-ration                                      | Resolved and implemented                                                                                              | ADR 0002                          |
+| Historical data migration / cutover                                        | Resolved as "clean month cutover"; no import tooling built                                                            | ADR 0003                          |
+| Central holiday calendar                                                   | Resolved and implemented (auto-credit of mandatory holidays)                                                          | ADR 0004                          |
+| Admin recovery / zero-admin guardrail                                      | Resolved and implemented — DB trigger `trg_guard_last_hr_admin` (migration 0016) + UI disable/alert in employees.tsx  | ADR 0005, runbook, migration 0016 |
+| Job monitoring / dead-man's snitch                                         | Resolved and implemented — `/system-health` screen displays cron log and manual run trigger; in-app alerts on failure | ADR 0006, `/system-health`        |
+| Announcements without email                                                | Resolved for prototype: in-app + Cliq only                                                                            | ADR 0007                          |
+| Notification channels / Zoho Cliq                                          | Implemented for two notification types                                                                                | ADR 0008                          |
+| Operational timezone (Asia/Kolkata) + future marking                       | Resolved and implemented                                                                                              | ADR 0009                          |
+| Leave accrual and year-end rollover                                        | Implemented in code + manual management UI in `/system-health`; **rollover has no scheduled trigger**                 | ADR 0010, `/system-health`        |
+| Backups and payroll register export                                        | Resolved in UI (`.xlsx` register & attendance exports); automated DB backup cadence flagged for decision              | ADR 0011                          |
+| Account security hygiene / session policy                                  | Resolved and wired in `AppShell.tsx` (30m privileged idle timeout listener)                                           | ADR 0012, `AppShell.tsx`          |
+| Post-publish immutability                                                  | Resolved and implemented via DB triggers                                                                              | ADR 0013                          |
+| Past-attendance lockout + auto-LOP                                         | Resolved and implemented                                                                                              | ADR 0014                          |
+| `attendance_codes` writable by managers                                    | **Resolved** — restricted to `has_role('hr_admin')` via migration 0016                                                | ticket 12, migration 0016         |
+| `user_roles` readable by managers via `is_admin()`                         | **Resolved** — restricted to `auth.uid() OR has_role('hr_admin')` via migration 0016                                  | tickets 01, 02, migration 0016    |
+| Production role spot-check; no elevated test accounts                      | Open                                                                                                                  | tickets 10, 11                    |
+| Legacy published run with blank statutory fields and a zero-salary payslip | Open decision — DB triggers guard immutability; adjustment/arrears in next open run recommended                       | flow review, ADR 0013             |
+| Team-lead report editing: UI read-only, DB writable                        | **Resolved** — UI permission aligned in `canEditReport`, server scoping verified for team leads                       | this document, `nav.ts`           |
 
 ---
 
@@ -383,19 +383,19 @@ Full domain glossary lives in `CONTEXT.md`. The terms most often confused:
 From the 11-flow end-to-end review (plan file above), after the remediation batches A–G
 were applied:
 
-| Flow | Then | Now |
-| --- | --- | --- |
-| 1 New employee lifecycle | inconsistent | addressed — profile screen added, status read from the record |
-| 2 Bulk onboarding | inconsistent | partly addressed — send log now truthful; announcements still email-less by design |
-| 3 Standard leave approval | broken | fixed — collision guards on both write paths; bad day repaired |
-| 4 Stage with no approver | inconsistent | fixed — skips no longer approve; escalates to HR/Admin |
-| 5 Escalation / timeout | inconsistent | fixed in code — runs are logged; **a successful live nightly run still needs observing** |
-| 6 Skip-level override | clean | clean — actor role now recorded correctly |
-| 7 Rejected / withdrawn | clean | clean |
-| 8 Payroll cycle | inconsistent | fixed — missing salary is a blocker; legacy published run unchanged |
-| 9 Role day-to-day and direct URLs | inconsistent | addressed — menu entries added; direct-URL blocking verified |
-| 10 Multi-role person | inconsistent | fixed — menus are a true union |
-| 11 Mid-flight rule/code changes | clean | clean |
+| Flow                              | Then         | Now                                                                                      |
+| --------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
+| 1 New employee lifecycle          | inconsistent | addressed — profile screen added, status read from the record                            |
+| 2 Bulk onboarding                 | inconsistent | partly addressed — send log now truthful; announcements still email-less by design       |
+| 3 Standard leave approval         | broken       | fixed — collision guards on both write paths; bad day repaired                           |
+| 4 Stage with no approver          | inconsistent | fixed — skips no longer approve; escalates to HR/Admin                                   |
+| 5 Escalation / timeout            | inconsistent | fixed in code — runs are logged; **a successful live nightly run still needs observing** |
+| 6 Skip-level override             | clean        | clean — actor role now recorded correctly                                                |
+| 7 Rejected / withdrawn            | clean        | clean                                                                                    |
+| 8 Payroll cycle                   | inconsistent | fixed — missing salary is a blocker; legacy published run unchanged                      |
+| 9 Role day-to-day and direct URLs | inconsistent | addressed — menu entries added; direct-URL blocking verified                             |
+| 10 Multi-role person              | inconsistent | fixed — menus are a true union                                                           |
+| 11 Mid-flight rule/code changes   | clean        | clean                                                                                    |
 
 Not yet walked: leave-balance accrual and year-end rollover end to end; offboarding
 followed by a payroll run containing the leaver; bulk upload at realistic volume;

@@ -69,7 +69,11 @@ test("F&F: Leave encashment calculation across wage basis and divisors", () => {
   const unusedDays = 10;
 
   // Basic only with standard 30 days divisor
-  const div30 = resolveDivisor({ divisorType: "fixed_30_days", standardDays: 30, calendarDaysInMonth: 31 });
+  const div30 = resolveDivisor({
+    divisorType: "fixed_30_days",
+    standardDays: 30,
+    calendarDaysInMonth: 31,
+  });
   const encashBasic30 = computeLeaveEncashment({
     encashedDays: unusedDays,
     wageBasisAmount: basicWage,
@@ -78,7 +82,11 @@ test("F&F: Leave encashment calculation across wage basis and divisors", () => {
   assert.equal(encashBasic30, 10000); // (30000 / 30) * 10
 
   // Gross salary with calendar days divisor (31 days)
-  const divCal = resolveDivisor({ divisorType: "calendar_days", standardDays: 30, calendarDaysInMonth: 31 });
+  const divCal = resolveDivisor({
+    divisorType: "calendar_days",
+    standardDays: 30,
+    calendarDaysInMonth: 31,
+  });
   const encashGrossCal = computeLeaveEncashment({
     encashedDays: unusedDays,
     wageBasisAmount: grossSalary,
@@ -133,10 +141,10 @@ test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check
   fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 100000 }), // proratedSalary
-      fc.integer({ min: 0, max: 50000 }),  // leaveEncashment
+      fc.integer({ min: 0, max: 50000 }), // leaveEncashment
       fc.integer({ min: 0, max: 500000 }), // gratuity
       fc.integer({ min: 0, max: 100000 }), // noticeRecovery
-      fc.integer({ min: 0, max: 50000 }),  // assetRecovery
+      fc.integer({ min: 0, max: 50000 }), // assetRecovery
       (salary, leave, gratuity, notice, asset) => {
         const result = computeFnfSettlement({
           proratedSalary: salary,
@@ -149,7 +157,10 @@ test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check
 
         // Invariant 1: Non-negativity
         assert.ok(result.netSettlement >= 0, `netSettlement was negative: ${result.netSettlement}`);
-        assert.ok(result.recoveryDemandAmount >= 0, `recoveryDemandAmount was negative: ${result.recoveryDemandAmount}`);
+        assert.ok(
+          result.recoveryDemandAmount >= 0,
+          `recoveryDemandAmount was negative: ${result.recoveryDemandAmount}`,
+        );
 
         // Invariant 2: Mutual Exclusivity (Property 4)
         // netSettlement and recoveryDemandAmount are never both positive simultaneously

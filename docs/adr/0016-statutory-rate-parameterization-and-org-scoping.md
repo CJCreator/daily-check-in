@@ -9,6 +9,7 @@ Accepted (Amends ADR 0001)
 ## Context
 
 ADR 0001 intentionally hardcoded standard statutory rates for PF (12% of basic wage, ₹15,000 ceiling) and ESI (0.75% of gross pay, ₹21,000 threshold) in `src/lib/payroll.ts` to simplify the initial release. However:
+
 1. Statutory ceilings and rates periodically adjust (such as proposed increases to the EPFO ₹15,000 wage ceiling to ₹21,000, or historical ESI contribution rate reductions from 1.75% to 0.75%).
 2. Requiring an application code release and deployment to update statutory numbers violates the principle of administrative self-service.
 3. While Professional Tax (PT) is state-specific and legitimately varies by team or regional office, PF and ESI are Central Government statutory regulations that apply uniformly to all covered employees across the legal entity. Allowing per-team overrides for PF and ESI risks unintentional statutory non-compliance.

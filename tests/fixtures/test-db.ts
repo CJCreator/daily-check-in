@@ -91,14 +91,20 @@ export class InMemoryTestDatabase {
     return emp?.id ?? null;
   }
 
-  public isTeamLeadOf(teamId: string | null | undefined, userId: string | null | undefined): boolean {
+  public isTeamLeadOf(
+    teamId: string | null | undefined,
+    userId: string | null | undefined,
+  ): boolean {
     if (!teamId || !userId) return false;
     const empId = this.currentEmployeeId(userId);
     if (!empId) return false;
     return this.tables.teams.some((t) => t.id === teamId && t.lead_employee_id === empId);
   }
 
-  public canManageTeam(teamId: string | null | undefined, userId: string | null | undefined): boolean {
+  public canManageTeam(
+    teamId: string | null | undefined,
+    userId: string | null | undefined,
+  ): boolean {
     if (!teamId || !userId) return false;
     const empId = this.currentEmployeeId(userId);
     if (!empId) return false;
@@ -182,6 +188,7 @@ export class InMemoryTestDatabase {
     const isServiceRole = !session;
     const userId = session?.userId ?? null;
     const userRole = session?.role ?? null;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
     const db = this;
 
     return {
@@ -353,12 +360,13 @@ export class MockTableQuery {
       case "cron_job_runs":
         return this.db.hasRole(userId, "hr_admin");
 
-      case "payslips":
+      case "payslips": {
         if (this.db.hasRole(userId, "hr_admin")) return true;
         const myEmpId = this.db.currentEmployeeId(userId);
         if (row.employee_id !== myEmpId) return false;
         const run = this.db.tables.payroll_runs.find((r) => r.id === row.payroll_run_id);
         return run?.status === "published";
+      }
 
       case "leave_balances":
         return (
@@ -451,7 +459,8 @@ export class MockTableQuery {
 
         if (!this.isServiceRole) {
           const userId = this.session?.userId;
-          if (!userId) return { data: null, error: new Error("Unauthorized: authentication required") };
+          if (!userId)
+            return { data: null, error: new Error("Unauthorized: authentication required") };
 
           if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
             return { data: null, error: new Error("RLS: codes managed by hr admin only") };
@@ -459,7 +468,12 @@ export class MockTableQuery {
 
           if (this.tableName === "attendance_entries") {
             const currentIst = new Date().toISOString().slice(0, 10);
-            const allowed = this.db.canEditAttendance(row.employee_id, row.date, userId, currentIst);
+            const allowed = this.db.canEditAttendance(
+              row.employee_id,
+              row.date,
+              userId,
+              currentIst,
+            );
             if (!allowed) {
               return {
                 data: null,
@@ -482,7 +496,7 @@ export class MockTableQuery {
 
     if (this.pendingAction === "update") {
       const updates = this.pendingPayload;
-      let updatedRows: any[] = [];
+      const updatedRows: any[] = [];
       const currentIst = new Date().toISOString().slice(0, 10);
 
       const table = this.db.tables[this.tableName] || [];
@@ -492,13 +506,24 @@ export class MockTableQuery {
           if (!this.isServiceRole) {
             const userId = this.session?.userId;
             if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
-              return { data: null, error: new Error("RLS: Only HR Admin can update attendance codes") };
+              return {
+                data: null,
+                error: new Error("RLS: Only HR Admin can update attendance codes"),
+              };
             }
             if (this.tableName === "payroll_runs" && row.status === "published") {
-              return { data: null, error: new Error("Database-level guard: Published payroll run is immutable") };
+              return {
+                data: null,
+                error: new Error("Database-level guard: Published payroll run is immutable"),
+              };
             }
             if (this.tableName === "attendance_entries") {
-              const allowed = this.db.canEditAttendance(row.employee_id, row.date, userId, currentIst);
+              const allowed = this.db.canEditAttendance(
+                row.employee_id,
+                row.date,
+                userId,
+                currentIst,
+              );
               if (!allowed) return { data: null, error: new Error("RLS: Attendance edit denied") };
             }
           }

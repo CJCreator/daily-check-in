@@ -105,7 +105,9 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
   .validator((input: Partial<FnfSettings>) => {
     return {
       encashment_wage_basis:
-        input.encashment_wage_basis === "gross_salary" ? ("gross_salary" as const) : ("basic_only" as const),
+        input.encashment_wage_basis === "gross_salary"
+          ? ("gross_salary" as const)
+          : ("basic_only" as const),
       encashment_divisor: input.encashment_divisor || ("standard_days" as const),
       default_notice_days: Math.max(0, Number(input.default_notice_days || 60)),
       gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
@@ -143,19 +145,27 @@ export const listClearanceCatalog = createServerFn({ method: "GET" })
 
 export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { id?: string; title: string; department: string; description?: string | null; sort_order?: number }) => {
-    const title = String(input?.title ?? "").trim();
-    const department = String(input?.department ?? "").trim();
-    if (!title) throw new Error("Title is required.");
-    if (!department) throw new Error("Department is required.");
-    return {
-      id: input.id ? String(input.id) : undefined,
-      title,
-      department,
-      description: input.description ? String(input.description).trim() : null,
-      sort_order: Number(input.sort_order || 100),
-    };
-  })
+  .validator(
+    (input: {
+      id?: string;
+      title: string;
+      department: string;
+      description?: string | null;
+      sort_order?: number;
+    }) => {
+      const title = String(input?.title ?? "").trim();
+      const department = String(input?.department ?? "").trim();
+      if (!title) throw new Error("Title is required.");
+      if (!department) throw new Error("Department is required.");
+      return {
+        id: input.id ? String(input.id) : undefined,
+        title,
+        department,
+        description: input.description ? String(input.description).trim() : null,
+        sort_order: Number(input.sort_order || 100),
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
@@ -206,7 +216,9 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
 
     const { data: employees, error: empErr } = await db
       .from("employees")
-      .select("id, name, email, employee_code, team_id, join_date, exit_date, last_working_day, resignation_date, offboarding_status, notice_period_days, exit_reason, base_salary, active")
+      .select(
+        "id, name, email, employee_code, team_id, join_date, exit_date, last_working_day, resignation_date, offboarding_status, notice_period_days, exit_reason, base_salary, active",
+      )
       .or("offboarding_status.neq.active,exit_date.not.is.null")
       .order("created_at", { ascending: false });
 
@@ -231,24 +243,26 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
 
 export const initiateOffboarding = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: {
-    employee_id: string;
-    resignation_date: string;
-    last_working_day: string;
-    exit_reason?: string | null;
-    notice_period_days?: number;
-  }) => {
-    if (!input.employee_id) throw new Error("Employee ID is required.");
-    if (!input.resignation_date) throw new Error("Resignation date is required.");
-    if (!input.last_working_day) throw new Error("Last working day is required.");
-    return {
-      employee_id: String(input.employee_id),
-      resignation_date: String(input.resignation_date),
-      last_working_day: String(input.last_working_day),
-      exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
-      notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
-    };
-  })
+  .validator(
+    (input: {
+      employee_id: string;
+      resignation_date: string;
+      last_working_day: string;
+      exit_reason?: string | null;
+      notice_period_days?: number;
+    }) => {
+      if (!input.employee_id) throw new Error("Employee ID is required.");
+      if (!input.resignation_date) throw new Error("Resignation date is required.");
+      if (!input.last_working_day) throw new Error("Last working day is required.");
+      return {
+        employee_id: String(input.employee_id),
+        resignation_date: String(input.resignation_date),
+        last_working_day: String(input.last_working_day),
+        exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
+        notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
@@ -283,7 +297,7 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
           notice_required_days: data.notice_period_days,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "employee_id" }
+        { onConflict: "employee_id" },
       )
       .select("id")
       .single();
@@ -318,23 +332,25 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
 
 export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: {
-    clearance_id: string;
-    settlement_id: string;
-    status: ClearanceStatus;
-    recovery_amount: number;
-    notes?: string | null;
-  }) => {
-    if (!input.clearance_id) throw new Error("Clearance ID is required.");
-    if (!input.settlement_id) throw new Error("Settlement ID is required.");
-    return {
-      clearance_id: String(input.clearance_id),
-      settlement_id: String(input.settlement_id),
-      status: input.status,
-      recovery_amount: Math.max(0, Number(input.recovery_amount || 0)),
-      notes: input.notes ? String(input.notes).trim() : null,
-    };
-  })
+  .validator(
+    (input: {
+      clearance_id: string;
+      settlement_id: string;
+      status: ClearanceStatus;
+      recovery_amount: number;
+      notes?: string | null;
+    }) => {
+      if (!input.clearance_id) throw new Error("Clearance ID is required.");
+      if (!input.settlement_id) throw new Error("Settlement ID is required.");
+      return {
+        clearance_id: String(input.clearance_id),
+        settlement_id: String(input.settlement_id),
+        status: input.status,
+        recovery_amount: Math.max(0, Number(input.recovery_amount || 0)),
+        notes: input.notes ? String(input.notes).trim() : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
@@ -358,7 +374,7 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
 
     const totalAssetRecovery = (allClearances ?? []).reduce(
       (sum, c) => sum + Number(c.recovery_amount || 0),
-      0
+      0,
     );
 
     await db
@@ -413,8 +429,12 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       .eq("employee_id", employee.id);
 
     const totalLeaveBalance = (leaveBal ?? []).reduce(
-      (sum, b) => sum + Number(b.accrued_days || 0) + Number(b.carried_forward_days || 0) - Number(b.used_days || 0),
-      0
+      (sum, b) =>
+        sum +
+        Number(b.accrued_days || 0) +
+        Number(b.carried_forward_days || 0) -
+        Number(b.used_days || 0),
+      0,
     );
 
     const baseSalary = Number(employee.base_salary || 0);
@@ -424,7 +444,10 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     // 1. Notice period calculation
     const resDate = new Date(settlement.resignation_date + "T00:00:00Z");
     const lwdDate = new Date(settlement.last_working_day + "T00:00:00Z");
-    const servedDays = Math.max(0, Math.floor((lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+    const servedDays = Math.max(
+      0,
+      Math.floor((lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+    );
     const requiredDays = settlement.notice_required_days || settings.default_notice_days;
     const shortfallDays = computeNoticeShortfall(requiredDays, servedDays);
 
@@ -472,7 +495,7 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     // 5. Total clearances recovery
     const assetRecovery = (clearances ?? []).reduce(
       (sum, c) => sum + Number(c.recovery_amount || 0),
-      0
+      0,
     );
 
     // 6. TDS: current monthly TDS or 0
@@ -519,24 +542,31 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
 
 export const saveFnfDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: {
-    settlement_id: string;
-    notice_waived?: boolean;
-    notice_waiver_reason?: string | null;
-    gratuity_waived?: boolean;
-    settlement_tds?: number;
-    notes?: string | null;
-  }) => {
-    if (!input.settlement_id) throw new Error("Settlement ID is required.");
-    return {
-      settlement_id: String(input.settlement_id),
-      notice_waived: Boolean(input.notice_waived),
-      notice_waiver_reason: input.notice_waiver_reason ? String(input.notice_waiver_reason).trim() : null,
-      gratuity_waived: Boolean(input.gratuity_waived),
-      settlement_tds: input.settlement_tds !== undefined ? Math.max(0, Number(input.settlement_tds)) : undefined,
-      notes: input.notes ? String(input.notes).trim() : null,
-    };
-  })
+  .validator(
+    (input: {
+      settlement_id: string;
+      notice_waived?: boolean;
+      notice_waiver_reason?: string | null;
+      gratuity_waived?: boolean;
+      settlement_tds?: number;
+      notes?: string | null;
+    }) => {
+      if (!input.settlement_id) throw new Error("Settlement ID is required.");
+      return {
+        settlement_id: String(input.settlement_id),
+        notice_waived: Boolean(input.notice_waived),
+        notice_waiver_reason: input.notice_waiver_reason
+          ? String(input.notice_waiver_reason).trim()
+          : null,
+        gratuity_waived: Boolean(input.gratuity_waived),
+        settlement_tds:
+          input.settlement_tds !== undefined
+            ? Math.max(0, Number(input.settlement_tds))
+            : undefined,
+        notes: input.notes ? String(input.notes).trim() : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
@@ -647,58 +677,152 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db.from("fnf_settlements").select("*").eq("id", data.settlement_id).single();
+    const { data: settlement } = await db
+      .from("fnf_settlements")
+      .select("*")
+      .eq("id", data.settlement_id)
+      .single();
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id);
 
-    const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    const { data: employee } = await db
+      .from("employees")
+      .select("*")
+      .eq("id", settlement.employee_id)
+      .single();
     if (!employee) throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
+    const { data: companyProfile } = await db
+      .from("company_profile")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
 
     const lines: PdfLine[] = [
-      { kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 16, bold: true },
+      {
+        kind: "text",
+        text: companyProfile?.legal_name || "Company Legal Name",
+        size: 16,
+        bold: true,
+      },
     ];
     if (companyProfile?.brand_name) {
       lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
     }
-    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state].filter(Boolean).join(", ");
+    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state]
+      .filter(Boolean)
+      .join(", ");
     if (addr) lines.push({ kind: "text", text: addr, size: 9 });
 
     lines.push({ kind: "gap", height: 6 });
     lines.push({ kind: "text", text: "FULL & FINAL SETTLEMENT STATEMENT", size: 14, bold: true });
-    lines.push({ kind: "text", text: `Status: ${settlement.status.toUpperCase()}  |  Settled: ${settlement.settled_at?.slice(0, 10) || "DRAFT"}`, size: 9 });
+    lines.push({
+      kind: "text",
+      text: `Status: ${settlement.status.toUpperCase()}  |  Settled: ${settlement.settled_at?.slice(0, 10) || "DRAFT"}`,
+      size: 9,
+    });
     lines.push({ kind: "rule" });
 
-    lines.push({ kind: "text", text: `Employee: ${employee.name} (${employee.employee_code || "N/A"})`, size: 12, bold: true });
-    lines.push({ kind: "text", text: `Date of Joining: ${employee.join_date}   |   Last Working Day: ${settlement.last_working_day}`, size: 10 });
-    lines.push({ kind: "text", text: `Resignation Date: ${settlement.resignation_date}   |   Completed Tenure: ${settlement.gratuity_years} Years`, size: 10 });
+    lines.push({
+      kind: "text",
+      text: `Employee: ${employee.name} (${employee.employee_code || "N/A"})`,
+      size: 12,
+      bold: true,
+    });
+    lines.push({
+      kind: "text",
+      text: `Date of Joining: ${employee.join_date}   |   Last Working Day: ${settlement.last_working_day}`,
+      size: 10,
+    });
+    lines.push({
+      kind: "text",
+      text: `Resignation Date: ${settlement.resignation_date}   |   Completed Tenure: ${settlement.gratuity_years} Years`,
+      size: 10,
+    });
 
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: "1. EARNINGS & ACCRUALS", size: 11, bold: true });
-    lines.push({ kind: "text", text: `Prorated Salary (${settlement.prorated_payable_days} Days)............. ${formatMoney(Number(settlement.prorated_salary_amount))}`, size: 10, indent: 8 });
-    lines.push({ kind: "text", text: `Leave Encashment (${settlement.encashed_days} Days)............ ${formatMoney(Number(settlement.leave_encashment_amount))}`, size: 10, indent: 8 });
-    lines.push({ kind: "text", text: `Statutory Gratuity...................... ${formatMoney(Number(settlement.gratuity_amount))}`, size: 10, indent: 8 });
+    lines.push({
+      kind: "text",
+      text: `Prorated Salary (${settlement.prorated_payable_days} Days)............. ${formatMoney(Number(settlement.prorated_salary_amount))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Leave Encashment (${settlement.encashed_days} Days)............ ${formatMoney(Number(settlement.leave_encashment_amount))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Statutory Gratuity...................... ${formatMoney(Number(settlement.gratuity_amount))}`,
+      size: 10,
+      indent: 8,
+    });
 
     lines.push({ kind: "rule" });
     lines.push({ kind: "text", text: "2. RECOVERIES & DEDUCTIONS", size: 11, bold: true });
-    lines.push({ kind: "text", text: `Notice Shortfall (${settlement.notice_shortfall_days} Days)............ ${formatMoney(Number(settlement.notice_recovery_amount))}${settlement.notice_waived ? " (WAIVED)" : ""}`, size: 10, indent: 8 });
-    lines.push({ kind: "text", text: `Departmental Asset Recovery............. ${formatMoney(Number(settlement.asset_recovery_amount))}`, size: 10, indent: 8 });
-    lines.push({ kind: "text", text: `Tax Deducted at Source (TDS)............ ${formatMoney(Number(settlement.settlement_tds))}`, size: 10, indent: 8 });
+    lines.push({
+      kind: "text",
+      text: `Notice Shortfall (${settlement.notice_shortfall_days} Days)............ ${formatMoney(Number(settlement.notice_recovery_amount))}${settlement.notice_waived ? " (WAIVED)" : ""}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Departmental Asset Recovery............. ${formatMoney(Number(settlement.asset_recovery_amount))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Tax Deducted at Source (TDS)............ ${formatMoney(Number(settlement.settlement_tds))}`,
+      size: 10,
+      indent: 8,
+    });
 
     lines.push({ kind: "rule" });
-    lines.push({ kind: "text", text: `Gross Settlement: ${formatMoney(Number(settlement.gross_settlement))}`, size: 11, bold: true });
+    lines.push({
+      kind: "text",
+      text: `Gross Settlement: ${formatMoney(Number(settlement.gross_settlement))}`,
+      size: 11,
+      bold: true,
+    });
     if (Number(settlement.recovery_demand_amount) > 0) {
-      lines.push({ kind: "text", text: `NET PAYABLE TO EMPLOYEE: ${formatMoney(0)}`, size: 12, bold: true });
+      lines.push({
+        kind: "text",
+        text: `NET PAYABLE TO EMPLOYEE: ${formatMoney(0)}`,
+        size: 12,
+        bold: true,
+      });
       lines.push({ kind: "gap", height: 4 });
-      lines.push({ kind: "text", text: `OUTSTANDING COMPANY RECOVERY DUE: ${formatMoney(Number(settlement.recovery_demand_amount))}`, size: 12, bold: true });
-      lines.push({ kind: "text", text: "* Recoveries exceed earnings. Remit outstanding deficit to company account.", size: 9 });
+      lines.push({
+        kind: "text",
+        text: `OUTSTANDING COMPANY RECOVERY DUE: ${formatMoney(Number(settlement.recovery_demand_amount))}`,
+        size: 12,
+        bold: true,
+      });
+      lines.push({
+        kind: "text",
+        text: "* Recoveries exceed earnings. Remit outstanding deficit to company account.",
+        size: 9,
+      });
     } else {
-      lines.push({ kind: "text", text: `NET DISBURSEMENT PAYABLE: ${formatMoney(Number(settlement.net_settlement))}`, size: 13, bold: true });
+      lines.push({
+        kind: "text",
+        text: `NET DISBURSEMENT PAYABLE: ${formatMoney(Number(settlement.net_settlement))}`,
+        size: 13,
+        bold: true,
+      });
     }
 
     lines.push({ kind: "gap", height: 16 });
     lines.push({ kind: "text", text: "Authorized Signatory", size: 10, bold: true });
-    lines.push({ kind: "text", text: companyProfile?.signatory_name || "Head of People Operations", size: 9 });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.signatory_name || "Head of People Operations",
+      size: 9,
+    });
     lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
 
     const pdfBytes = buildPdf(lines);
@@ -716,21 +840,45 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db.from("fnf_settlements").select("*").eq("id", data.settlement_id).single();
+    const { data: settlement } = await db
+      .from("fnf_settlements")
+      .select("*")
+      .eq("id", data.settlement_id)
+      .single();
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id);
 
-    const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    const { data: employee } = await db
+      .from("employees")
+      .select("*")
+      .eq("id", settlement.employee_id)
+      .single();
     if (!employee) throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
+    const { data: companyProfile } = await db
+      .from("company_profile")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
 
-    const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+    const todayStr = new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
 
     const lines: PdfLine[] = [
-      { kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 16, bold: true },
+      {
+        kind: "text",
+        text: companyProfile?.legal_name || "Company Legal Name",
+        size: 16,
+        bold: true,
+      },
     ];
-    if (companyProfile?.brand_name) lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
-    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state].filter(Boolean).join(", ");
+    if (companyProfile?.brand_name)
+      lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
+    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state]
+      .filter(Boolean)
+      .join(", ");
     if (addr) lines.push({ kind: "text", text: addr, size: 9 });
 
     lines.push({ kind: "gap", height: 8 });
@@ -772,8 +920,17 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     lines.push({ kind: "gap", height: 24 });
     lines.push({ kind: "text", text: "Sincerely,", size: 10 });
     lines.push({ kind: "gap", height: 8 });
-    lines.push({ kind: "text", text: companyProfile?.signatory_name || "Authorized Signatory", size: 11, bold: true });
-    lines.push({ kind: "text", text: companyProfile?.signatory_designation || "Head of People Operations", size: 9 });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.signatory_name || "Authorized Signatory",
+      size: 11,
+      bold: true,
+    });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.signatory_designation || "Head of People Operations",
+      size: 9,
+    });
     lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
 
     const pdfBytes = buildPdf(lines);
@@ -791,36 +948,79 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db.from("fnf_settlements").select("*").eq("id", data.settlement_id).single();
+    const { data: settlement } = await db
+      .from("fnf_settlements")
+      .select("*")
+      .eq("id", data.settlement_id)
+      .single();
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id);
 
-    const { data: employee } = await db.from("employees").select("*").eq("id", settlement.employee_id).single();
+    const { data: employee } = await db
+      .from("employees")
+      .select("*")
+      .eq("id", settlement.employee_id)
+      .single();
     if (!employee) throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
-    const { data: clearances } = await db.from("fnf_clearances").select("*").eq("settlement_id", settlement.id);
+    const { data: companyProfile } = await db
+      .from("company_profile")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+    const { data: clearances } = await db
+      .from("fnf_clearances")
+      .select("*")
+      .eq("settlement_id", settlement.id);
 
-    const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+    const todayStr = new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
 
     const lines: PdfLine[] = [
-      { kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 16, bold: true },
+      {
+        kind: "text",
+        text: companyProfile?.legal_name || "Company Legal Name",
+        size: 16,
+        bold: true,
+      },
     ];
-    if (companyProfile?.brand_name) lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
+    if (companyProfile?.brand_name)
+      lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
 
     lines.push({ kind: "gap", height: 6 });
-    lines.push({ kind: "text", text: "DEPARTMENTAL NO DUES CLEARANCE CERTIFICATE", size: 13, bold: true });
+    lines.push({
+      kind: "text",
+      text: "DEPARTMENTAL NO DUES CLEARANCE CERTIFICATE",
+      size: 13,
+      bold: true,
+    });
     lines.push({ kind: "text", text: `Issued on: ${todayStr}`, size: 9 });
     lines.push({ kind: "rule" });
 
-    lines.push({ kind: "text", text: `Employee: ${employee.name} (${employee.employee_code || "N/A"})`, size: 11, bold: true });
-    lines.push({ kind: "text", text: `Last Working Day: ${settlement.last_working_day}   |   Settlement Ref: ${settlement.id.slice(0, 8)}`, size: 10 });
+    lines.push({
+      kind: "text",
+      text: `Employee: ${employee.name} (${employee.employee_code || "N/A"})`,
+      size: 11,
+      bold: true,
+    });
+    lines.push({
+      kind: "text",
+      text: `Last Working Day: ${settlement.last_working_day}   |   Settlement Ref: ${settlement.id.slice(0, 8)}`,
+      size: 10,
+    });
 
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: "Departmental Sign-off Status:", size: 11, bold: true });
 
     for (const c of clearances ?? []) {
-      const statusText = c.status === "cleared" ? "[CLEARED]" : c.status === "waived" ? "[WAIVED]" : "[PENDING]";
-      const recovery = Number(c.recovery_amount) > 0 ? ` (Deduction: ${formatMoney(Number(c.recovery_amount))})` : "";
+      const statusText =
+        c.status === "cleared" ? "[CLEARED]" : c.status === "waived" ? "[WAIVED]" : "[PENDING]";
+      const recovery =
+        Number(c.recovery_amount) > 0
+          ? ` (Deduction: ${formatMoney(Number(c.recovery_amount))})`
+          : "";
       lines.push({
         kind: "text",
         text: `${statusText.padEnd(10, " ")} ${c.department.padEnd(15, " ")} ${c.checkpoint_name}${recovery}`,
@@ -837,7 +1037,12 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
     });
 
     lines.push({ kind: "gap", height: 16 });
-    lines.push({ kind: "text", text: companyProfile?.signatory_name || "Authorized Signatory", size: 10, bold: true });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.signatory_name || "Authorized Signatory",
+      size: 10,
+      bold: true,
+    });
     lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
 
     const pdfBytes = buildPdf(lines);

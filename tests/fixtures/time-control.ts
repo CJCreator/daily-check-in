@@ -16,7 +16,7 @@ class MockDate extends RealDate {
     if (args.length === 0) {
       super(simulatedNowMs !== null ? simulatedNowMs : Date.now());
     } else {
-      // @ts-ignore
+      // @ts-expect-error MockDate constructor args
       super(...args);
     }
   }
@@ -42,7 +42,7 @@ export function setSimulatedTime(isoStringOrTimestamp: string | number) {
   }
 
   // Hook global Date
-  // @ts-ignore
+  // @ts-expect-error MockDate global assignment
   globalThis.Date = MockDate;
 }
 
@@ -52,9 +52,7 @@ export function setSimulatedTime(isoStringOrTimestamp: string | number) {
 export function advanceTime(duration: { days?: number; hours?: number; ms?: number }) {
   const current = simulatedNowMs !== null ? simulatedNowMs : RealDate.now();
   const addedMs =
-    (duration.days ?? 0) * 86_400_000 +
-    (duration.hours ?? 0) * 3_600_000 +
-    (duration.ms ?? 0);
+    (duration.days ?? 0) * 86_400_000 + (duration.hours ?? 0) * 3_600_000 + (duration.ms ?? 0);
   setSimulatedTime(current + addedMs);
 }
 
@@ -90,7 +88,10 @@ export function isSimulatedFutureDateInIst(dateStr: string): boolean {
 /**
  * Fast-forward / trigger the approval-timeout sweep directly with controlled timestamp.
  */
-export async function triggerApprovalTimeoutSweep(db: any, options?: { simulatedNow?: string | number }) {
+export async function triggerApprovalTimeoutSweep(
+  db: any,
+  options?: { simulatedNow?: string | number },
+) {
   if (options?.simulatedNow) {
     setSimulatedTime(options.simulatedNow);
   }

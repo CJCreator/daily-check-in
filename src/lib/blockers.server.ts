@@ -54,8 +54,12 @@ export type RunBlocker = {
   reason: string;
 };
 
-export async function runBlockers(db: Db, run: any): Promise<RunBlocker[]> {
-  const employees = await scopeEmployees(db, run.team_id, run.period_start);
+export async function runBlockers(
+  db: Db,
+  run: any,
+  preloadedEmployees?: ScopedEmployee[],
+): Promise<RunBlocker[]> {
+  const employees = preloadedEmployees ?? (await scopeEmployees(db, run.team_id, run.period_start));
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 

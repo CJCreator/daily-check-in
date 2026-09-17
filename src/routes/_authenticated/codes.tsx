@@ -350,13 +350,12 @@ function CodesPage() {
                     <SelectItem value="leave_deduction">
                       Leave Deduction (Deducts from Leave Balance)
                     </SelectItem>
-                    <SelectItem value="unpaid_loss_of_pay">
-                      Unpaid / Loss of Pay (LOP)
-                    </SelectItem>
+                    <SelectItem value="unpaid_loss_of_pay">Unpaid / Loss of Pay (LOP)</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  Determines how this code impacts monthly pay and attendance credit in payroll runs.
+                  Determines how this code impacts monthly pay and attendance credit in payroll
+                  runs.
                 </p>
               </div>
               <div className="space-y-1.5">

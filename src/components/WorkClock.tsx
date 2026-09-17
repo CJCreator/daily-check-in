@@ -170,8 +170,8 @@ export function WorkClock() {
             Work hours today
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            Shift {shortTime(shift.start)}–{shortTime(shift.end)} · max{" "}
-            {settings.max_daily_hours}h counted per day · breaks and lunch are deducted
+            Shift {shortTime(shift.start)}–{shortTime(shift.end)} · max {settings.max_daily_hours}h
+            counted per day · breaks and lunch are deducted
           </div>
         </div>
 

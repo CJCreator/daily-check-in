@@ -47,6 +47,7 @@ graph TD
 ```
 
 ### Hierarchy Cardinality & Rules
+
 1. **Universal Employee Persona**: Every individual across all roles (Admin, Manager, Team Lead, Member) is fundamentally an employee holding self-attendance obligations.
 2. **Team Lead Constraint (1:1)**: Each Team Lead is assigned strictly to **one** department (`teams.lead_employee_id`).
 3. **Manager Span (1:Many)**: The Engineering Manager oversees all 4 departments (`manager_teams`).
@@ -62,18 +63,18 @@ graph TD
 
 The seed script creates the canonical company profile (`company_profile`, singleton `id = 1`) anchoring payslip letterheads, tax registrations, and legal identity:
 
-| Field | Configured Value | Compliance Rationale |
-| :--- | :--- | :--- |
-| **Legal Entity Name** | `Kiro Technologies India Private Limited` | Registered legal corporate title |
-| **Brand Name** | `Kiro` | User-facing display trade name |
-| **CIN** | `U72200KA2024PTC189234` | Corporate Identity Number (Ministry of Corporate Affairs) |
-| **GSTIN** | `29AABCK1234A1Z6` | Karnataka Goods & Services Tax Identification Number |
-| **Company PAN** | `AABCK1234A` | Permanent Account Number for Income Tax compliance |
-| **Registered Address** | `Tower B, 7th Floor, RMZ Infinity, Old Madras Road, Bennigana Halli, Bengaluru, Karnataka 560016` | Corporate registered office |
-| **Authorized Signatory** | `Kavita Rao` | Director - People & Culture |
-| **Payslip Header** | `CONFIDENTIAL SALARY STATEMENT` | Typographic letterhead header |
-| **Custom Deduction Label** | `Voluntary / Welfare Deductions` | Explicit itemization on payslips |
-| **Legal Disclaimer** | `"This is a computer-generated salary slip and requires no signature..."` | Indian IT Act compliance |
+| Field                      | Configured Value                                                                                  | Compliance Rationale                                      |
+| :------------------------- | :------------------------------------------------------------------------------------------------ | :-------------------------------------------------------- |
+| **Legal Entity Name**      | `Kiro Technologies India Private Limited`                                                         | Registered legal corporate title                          |
+| **Brand Name**             | `Kiro`                                                                                            | User-facing display trade name                            |
+| **CIN**                    | `U72200KA2024PTC189234`                                                                           | Corporate Identity Number (Ministry of Corporate Affairs) |
+| **GSTIN**                  | `29AABCK1234A1Z6`                                                                                 | Karnataka Goods & Services Tax Identification Number      |
+| **Company PAN**            | `AABCK1234A`                                                                                      | Permanent Account Number for Income Tax compliance        |
+| **Registered Address**     | `Tower B, 7th Floor, RMZ Infinity, Old Madras Road, Bennigana Halli, Bengaluru, Karnataka 560016` | Corporate registered office                               |
+| **Authorized Signatory**   | `Kavita Rao`                                                                                      | Director - People & Culture                               |
+| **Payslip Header**         | `CONFIDENTIAL SALARY STATEMENT`                                                                   | Typographic letterhead header                             |
+| **Custom Deduction Label** | `Voluntary / Welfare Deductions`                                                                  | Explicit itemization on payslips                          |
+| **Legal Disclaimer**       | `"This is a computer-generated salary slip and requires no signature..."`                         | Indian IT Act compliance                                  |
 
 ---
 
@@ -89,16 +90,16 @@ $$\text{Basic Wage} = \text{Gross Pay} \times 50\% \quad \text{(Wage Code Statut
 
 $$\text{Provident Fund (PF)} = 12\% \times \min(\text{Basic Wage}, \text{PF Ceiling ₹15,000}) \quad \text{[or Uncapped if } pf\_capped = \text{false]}$$
 
-$$\text{Employee State Insurance (ESI)} = 
-\begin{cases} 
-0.75\% \times \text{Gross Pay} & \text{if Gross Pay} \le \text{₹21,000 and eligible} \\ 
-0 & \text{otherwise} 
+$$ \text{Employee State Insurance (ESI)} =
+\begin{cases}
+0.75\% \times \text{Gross Pay} & \text{if Gross Pay} \le \text{₹21,000 and eligible} \\
+0 & \text{otherwise}
 \end{cases}$$
 
-$$\text{Professional Tax (PT)} = 
-\begin{cases} 
-\text{₹200} & \text{if Gross Pay} \ge \text{₹15,000 (Karnataka slab)} \\ 
-0 & \text{otherwise} 
+$$\text{Professional Tax (PT)} =
+\begin{cases}
+\text{₹200} & \text{if Gross Pay} \ge \text{₹15,000 (Karnataka slab)} \\
+0 & \text{otherwise}
 \end{cases}$$
 
 $$\text{Net Pay} = \text{Gross Pay} - (\text{PF} + \text{ESI} + \text{PT} + \text{TDS} + \text{Other Deductions})$$
@@ -304,3 +305,4 @@ The seed process includes multi-layered safeguards:
 - **Idempotency**: All records are keyed by deterministic UUIDs and utilize `ON CONFLICT (...) DO UPDATE / DO NOTHING` clauses. Re-running the seed command will not duplicate rows or corrupt hierarchy links.
 - **Rollback Safety**: `bun run seed:rollback` strictly filters by the `@kirotech.in` domain and deterministic UUID sets, guaranteeing that pre-existing users or production records are never touched.
 - **Automated Test Coverage**: Run `bun test tests/unit/seed-company.test.ts` to execute 158 automated assertions validating schema constraints, Indian statutory rates, and hierarchy integrity.
+$$

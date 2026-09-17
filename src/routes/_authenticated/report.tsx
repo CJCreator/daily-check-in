@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CheckSquare, ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -17,13 +17,144 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
-import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
+import {
+  contrastText,
+  formatDays,
+  summarize,
+  SUMMARY_COLUMNS,
+  type AttendanceCode,
+  type AttendanceEntry,
+} from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
-import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, payslipRunEmployeeKeysQuery, teamsQuery } from "@/lib/data";
-import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
+import { batchOverrideAttendanceEntries, overrideAttendanceEntry } from "@/lib/approvals.functions";
+import {
+  codesQuery,
+  employeesQuery,
+  managedTeamsQuery,
+  meQuery,
+  monthEntriesQuery,
+  payrollRunsQuery,
+  payslipRunEmployeeKeysQuery,
+  teamsQuery,
+  type Employee,
+} from "@/lib/data";
+import {
+  currentMonthKey,
+  daysInMonth,
+  isoDate,
+  monthLabel,
+  monthRange,
+  shiftMonth,
+} from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
+
+type Cell = {
+  codeId: string;
+  state: VisibleStatus;
+  leaveRequestId: string | null;
+  createdBy: string | null;
+};
+
+type ReportCellProps = {
+  date: string;
+  employee: Employee;
+  cellValue: Cell | undefined;
+  code: AttendanceCode | undefined;
+  today: string;
+  locked: boolean;
+  canEditCell: boolean;
+  bulkMode: boolean;
+  isSelected: boolean;
+  onToggleKey: (key: string) => void;
+  onOpenCell: (cell: {
+    employeeId: string;
+    date: string;
+    name: string;
+    leaveRequestId: string | null;
+  }) => void;
+};
+
+const ReportCell = memo(function ReportCell({
+  date,
+  employee,
+  cellValue,
+  code,
+  today,
+  locked,
+  canEditCell,
+  bulkMode,
+  isSelected,
+  onToggleKey,
+  onOpenCell,
+}: ReportCellProps) {
+  const state = cellValue?.state ?? null;
+  const future = date > today;
+  const manual =
+    !!cellValue?.createdBy && !!employee.user_id && cellValue.createdBy !== employee.user_id;
+
+  const key = `${employee.id}|${date}`;
+
+  return (
+    <td className="border-r border-border p-0">
+      <button
+        type="button"
+        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
+        aria-pressed={bulkMode ? isSelected : undefined}
+        data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
+        title={
+          locked
+            ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
+            : [
+                code?.label ?? (future ? "Future date" : "Not marked"),
+                state && state !== "approved" ? `(${state})` : "",
+                manual ? "• manually edited" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+        }
+        disabled={!canEditCell}
+        onClick={() => {
+          if (!canEditCell) return;
+          if (bulkMode) {
+            onToggleKey(key);
+            return;
+          }
+          onOpenCell({
+            employeeId: employee.id,
+            date,
+            name: employee.name,
+            leaveRequestId: cellValue?.leaveRequestId ?? null,
+          });
+        }}
+        style={code ? cellStyle(state, code.color, contrastText) : undefined}
+        className={cn(
+          "relative flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
+          canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
+          code && neutralCellClass(state),
+          !code && future && "bg-muted/30",
+          bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
+          isSelected && "outline outline-2 -outline-offset-2 outline-primary",
+        )}
+      >
+        {manual && (
+          <span
+            aria-hidden
+            className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
+          />
+        )}
+        {code?.short_code ??
+          (!future ? (
+            <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">
+              ·
+            </span>
+          ) : (
+            ""
+          ))}
+      </button>
+    </td>
+  );
+});
 
 export const Route = createFileRoute("/_authenticated/report")({
   head: () => ({
@@ -62,6 +193,7 @@ function ReportPage() {
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
+  const batchOverrideFn = useServerFn(batchOverrideAttendanceEntries);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
@@ -70,36 +202,77 @@ function ReportPage() {
   const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
+  const { from, to } = useMemo(() => monthRange(month), [month]);
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
-  const { data: payslipKeys } = useQuery(payslipRunEmployeeKeysQuery);
-  /**
-   * A date is locked for an employee only when a finalized or published run
-   * covering that date actually produced a payslip for them.
-   */
-  const isLockedDate = useMemo(() => {
-    const locked = payrollRuns.filter(
-      (r) => r.status === "finalized" || r.status === "published",
-    );
-    const keys = new Set<string>(payslipKeys ?? []);
-    return (date: string, employeeId: string) =>
-      locked.some(
+
+  const finalizedRunIds = useMemo(() => {
+    return payrollRuns
+      .filter(
         (r) =>
-          date >= r.period_start &&
-          date <= r.period_end &&
-          keys.has(`${r.id}:${employeeId}`),
+          (r.status === "finalized" || r.status === "published") &&
+          r.period_start <= to &&
+          r.period_end >= from,
+      )
+      .map((r) => r.id);
+  }, [payrollRuns, from, to]);
+
+  const { data: payslipKeys } = useQuery(payslipRunEmployeeKeysQuery(finalizedRunIds));
+  const days = useMemo(() => daysInMonth(month), [month]);
+
+  /**
+   * Fast O(1) set of employeeId|date keys locked by finalized/published payroll runs
+   */
+  const lockedDatesSet = useMemo(() => {
+    const set = new Set<string>();
+    const locked = payrollRuns.filter(
+      (r) =>
+        (r.status === "finalized" || r.status === "published") &&
+        r.period_start <= to &&
+        r.period_end >= from,
+    );
+    if (locked.length === 0 || !payslipKeys || payslipKeys.length === 0) return set;
+    const keys = new Set<string>(payslipKeys);
+
+    for (const d of days) {
+      const dateStr = isoDate(d);
+      for (const r of locked) {
+        if (dateStr >= r.period_start && dateStr <= r.period_end) {
+          for (const key of keys) {
+            if (key.startsWith(`${r.id}:`)) {
+              const empId = key.slice(r.id.length + 1);
+              set.add(`${empId}|${dateStr}`);
+            }
+          }
+        }
+      }
+    }
+    return set;
+  }, [payrollRuns, payslipKeys, days, from, to]);
+
+  /**
+   * Precomputed permission lookup for each employee (independent of date)
+   */
+  const canEditEmployeeMap = useMemo(() => {
+    const map = new Map<string, boolean>();
+    const myRoles = me?.roles ?? [];
+    const myId = me?.employee?.id ?? null;
+    for (const emp of employees) {
+      map.set(
+        emp.id,
+        canEditEmployeeAttendance({
+          roles: myRoles,
+          myEmployeeId: myId,
+          targetEmployee: emp,
+          teams,
+          managedTeamIds,
+        }),
       );
-  }, [payrollRuns, payslipKeys]);
+    }
+    return map;
+  }, [employees, me?.roles, me?.employee?.id, teams, managedTeamIds]);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
-  const days = daysInMonth(month);
-
-  type Cell = {
-    codeId: string;
-    state: VisibleStatus;
-    leaveRequestId: string | null;
-    createdBy: string | null;
-  };
 
   const grid = useMemo(() => {
     const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
@@ -155,14 +328,64 @@ function ReportPage() {
         },
       });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
+    onMutate: async (newEntry) => {
+      const queryKey = ["entries", month, "all"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
+
+      if (previous) {
+        let updated: AttendanceEntry[];
+        if (newEntry.codeId === null) {
+          updated = previous.filter(
+            (e) => !(e.employee_id === newEntry.employeeId && e.date === newEntry.date),
+          );
+        } else {
+          const idx = previous.findIndex(
+            (e) => e.employee_id === newEntry.employeeId && e.date === newEntry.date,
+          );
+          if (idx >= 0) {
+            updated = [...previous];
+            updated[idx] = {
+              ...updated[idx],
+              code_id: newEntry.codeId,
+              approval_state: "approved",
+              leave_request_id: null,
+            };
+          } else {
+            updated = [
+              ...previous,
+              {
+                id: `opt-${newEntry.employeeId}-${newEntry.date}`,
+                employee_id: newEntry.employeeId,
+                date: newEntry.date,
+                code_id: newEntry.codeId,
+                note: null,
+                approval_state: "approved",
+                leave_request_id: null,
+                created_by: me?.userId ?? null,
+              },
+            ];
+          }
+        }
+        queryClient.setQueryData(queryKey, updated);
+      }
       setCell(null);
       setPendingOverrideCode(null);
+      return { previous };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(["entries", month, "all"], context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+    },
+    onSuccess: () => {
       toast.success("Attendance updated");
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   function exportCsv() {
@@ -224,20 +447,22 @@ function ReportPage() {
   const activeCodes = codes.filter((c) => !c.archived);
   const today = isoDate(new Date());
 
-  const canEdit = (employee: (typeof employees)[number], date: string) =>
-    canEditEmployeeAttendance({
-      roles: me?.roles ?? [],
-      myEmployeeId: me?.employee?.id ?? null,
-      targetEmployee: employee,
-      teams,
-      managedTeamIds,
-    }) &&
-    date <= today &&
-    !isLockedDate(date, employee.id);
+  const isLocked = useCallback(
+    (employeeId: string, date: string) => lockedDatesSet.has(`${employeeId}|${date}`),
+    [lockedDatesSet],
+  );
+
+  const canEdit = useCallback(
+    (employeeId: string, date: string) =>
+      (canEditEmployeeMap.get(employeeId) ?? false) &&
+      date <= today &&
+      !lockedDatesSet.has(`${employeeId}|${date}`),
+    [canEditEmployeeMap, today, lockedDatesSet],
+  );
 
   const keyOf = (employeeId: string, date: string) => `${employeeId}|${date}`;
 
-  function toggleKeys(keys: string[], force?: boolean) {
+  const toggleKeys = useCallback((keys: string[], force?: boolean) => {
     setSelected((prev) => {
       const next = new Set(prev);
       const add = force ?? !keys.every((k) => next.has(k));
@@ -247,22 +472,47 @@ function ReportPage() {
       }
       return next;
     });
-  }
+  }, []);
 
-  function selectRow(employee: (typeof employees)[number]) {
-    const keys = days
-      .map((d) => isoDate(d))
-      .filter((date) => canEdit(employee, date))
-      .map((date) => keyOf(employee.id, date));
-    toggleKeys(keys);
-  }
+  const handleToggleKey = useCallback(
+    (key: string) => {
+      toggleKeys([key]);
+    },
+    [toggleKeys],
+  );
 
-  function selectColumn(date: string) {
-    const keys = rows
-      .filter(({ employee }) => canEdit(employee, date))
-      .map(({ employee }) => keyOf(employee.id, date));
-    toggleKeys(keys);
-  }
+  const handleOpenCell = useCallback(
+    (cellData: {
+      employeeId: string;
+      date: string;
+      name: string;
+      leaveRequestId: string | null;
+    }) => {
+      setCell(cellData);
+    },
+    [],
+  );
+
+  const selectRow = useCallback(
+    (employee: (typeof employees)[number]) => {
+      const keys = days
+        .map((d) => isoDate(d))
+        .filter((date) => canEdit(employee.id, date))
+        .map((date) => keyOf(employee.id, date));
+      toggleKeys(keys);
+    },
+    [days, canEdit, toggleKeys],
+  );
+
+  const selectColumn = useCallback(
+    (date: string) => {
+      const keys = rows
+        .filter(({ employee }) => canEdit(employee.id, date))
+        .map(({ employee }) => keyOf(employee.id, date));
+      toggleKeys(keys);
+    },
+    [rows, canEdit, toggleKeys],
+  );
 
   function exitBulk() {
     setBulkMode(false);
@@ -270,41 +520,78 @@ function ReportPage() {
     setBulkProgress(null);
   }
 
-  /** Apply one code (or clear) to every selected cell, one call per cell. */
+  /** Apply one code (or clear) to every selected cell in a single batch server function call. */
   async function applyBulk(codeId: string | null) {
     const keys = Array.from(selected);
     if (keys.length === 0) return;
     setBulkProgress({ done: 0, total: keys.length });
-    let ok = 0;
-    let failed = 0;
-    let lastError = "";
-    for (const [i, key] of keys.entries()) {
+
+    const queryKey = ["entries", month, "all"];
+    await queryClient.cancelQueries({ queryKey });
+    const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
+
+    // Optimistic update
+    if (previous) {
+      const updatedMap = new Map(previous.map((e) => [`${e.employee_id}|${e.date}`, e]));
+      for (const key of keys) {
+        const [employeeId, date] = key.split("|") as [string, string];
+        if (codeId === null) {
+          updatedMap.delete(key);
+        } else {
+          const existing = updatedMap.get(key);
+          if (existing) {
+            updatedMap.set(key, {
+              ...existing,
+              code_id: codeId,
+              approval_state: "approved",
+              leave_request_id: null,
+            });
+          } else {
+            updatedMap.set(key, {
+              id: `opt-${employeeId}-${date}`,
+              employee_id: employeeId,
+              date,
+              code_id: codeId,
+              note: null,
+              approval_state: "approved",
+              leave_request_id: null,
+              created_by: me?.userId ?? null,
+            });
+          }
+        }
+      }
+      queryClient.setQueryData(queryKey, Array.from(updatedMap.values()));
+    }
+
+    const entriesToUpdate = keys.map((key) => {
       const [employeeId, date] = key.split("|") as [string, string];
       const existing = grid.get(employeeId)?.get(date) ?? null;
-      try {
-        await overrideFn({
-          data: {
-            employeeId,
-            date,
-            codeId,
-            leaveRequestId: existing?.leaveRequestId ?? null,
-          },
-        });
-        ok += 1;
-      } catch (e) {
-        failed += 1;
-        lastError = e instanceof Error ? e.message : String(e);
-      }
-      setBulkProgress({ done: i + 1, total: keys.length });
-    }
-    await queryClient.invalidateQueries({ queryKey: ["entries"] });
-    await queryClient.invalidateQueries({ queryKey: ["requests"] });
-    setBulkProgress(null);
-    setSelected(new Set());
-    if (failed === 0) toast.success(`Updated ${ok} ${ok === 1 ? "day" : "days"}`);
-    else toast.error(`${ok} updated, ${failed} failed. ${lastError}`);
-  }
+      return {
+        employeeId,
+        date,
+        codeId,
+        leaveRequestId: existing?.leaveRequestId ?? null,
+      };
+    });
 
+    try {
+      setBulkProgress({ done: Math.floor(keys.length / 2), total: keys.length });
+      await batchOverrideFn({ data: { entries: entriesToUpdate } });
+      setBulkProgress({ done: keys.length, total: keys.length });
+      toast.success(`Updated ${keys.length} ${keys.length === 1 ? "day" : "days"}`);
+      setSelected(new Set());
+      setBulkProgress(null);
+    } catch (e) {
+      if (previous) {
+        queryClient.setQueryData(queryKey, previous);
+      }
+      setBulkProgress(null);
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+    }
+  }
 
   return (
     <AppShell
@@ -418,7 +705,10 @@ function ReportPage() {
           </thead>
           <tbody>
             {rows.map(({ employee, byDate, summary }) => (
-              <tr key={employee.id} className="border-t border-border hover:bg-muted/30 transition-colors">
+              <tr
+                key={employee.id}
+                className="border-t border-border hover:bg-muted/30 transition-colors"
+              >
                 <td className="sticky left-0 z-10 border-r border-border bg-card px-3 py-1.5">
                   <div className="flex items-center gap-2">
                     {bulkMode && (
@@ -443,66 +733,24 @@ function ReportPage() {
                   const date = isoDate(d);
                   const cellValue = byDate.get(date);
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
-                  const state = cellValue?.state ?? null;
-                  const future = date > today;
-                  const locked = isLockedDate(date, employee.id);
-                  const canEditCell = canEdit(employee, date);
+                  const locked = isLocked(employee.id, date);
+                  const canEditCell = canEdit(employee.id, date);
                   const isSelected = selected.has(keyOf(employee.id, date));
-                  const manual =
-                    !!cellValue?.createdBy &&
-                    !!employee.user_id &&
-                    cellValue.createdBy !== employee.user_id;
                   return (
-                    <td key={date} className="border-r border-border p-0">
-                      <button
-                        type="button"
-                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
-                        aria-pressed={bulkMode ? isSelected : undefined}
-                        data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
-                        title={
-                          locked
-                            ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
-                            : [
-                                code?.label ?? (future ? "Future date" : "Not marked"),
-                                state && state !== "approved" ? `(${state})` : "",
-                                manual ? "• manually edited" : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" ")
-                        }
-                        disabled={!canEditCell}
-                        onClick={() => {
-                          if (!canEditCell) return;
-                          if (bulkMode) {
-                            toggleKeys([keyOf(employee.id, date)]);
-                            return;
-                          }
-                          setCell({
-                            employeeId: employee.id,
-                            date,
-                            name: employee.name,
-                            leaveRequestId: cellValue?.leaveRequestId ?? null,
-                          });
-                        }}
-                        style={code ? cellStyle(state, code.color, contrastText) : undefined}
-                        className={cn(
-                          "relative flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
-                          canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
-                          code && neutralCellClass(state),
-                          !code && future && "bg-muted/30",
-                          bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
-                          isSelected && "outline outline-2 -outline-offset-2 outline-primary",
-                        )}
-                      >
-                        {manual && (
-                          <span
-                            aria-hidden
-                            className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
-                          />
-                        )}
-                        {code?.short_code ?? (!future ? <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">·</span> : "")}
-                      </button>
-                    </td>
+                    <ReportCell
+                      key={date}
+                      date={date}
+                      employee={employee}
+                      cellValue={cellValue}
+                      code={code}
+                      today={today}
+                      locked={locked}
+                      canEditCell={canEditCell}
+                      bulkMode={bulkMode}
+                      isSelected={isSelected}
+                      onToggleKey={handleToggleKey}
+                      onOpenCell={handleOpenCell}
+                    />
                   );
                 })}
                 {SUMMARY_COLUMNS.map((c) => (

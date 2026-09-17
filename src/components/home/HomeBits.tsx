@@ -12,7 +12,12 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-md border border-border bg-card text-card-foreground shadow-none", className)}>
+    <section
+      className={cn(
+        "rounded-md border border-border bg-card text-card-foreground shadow-none",
+        className,
+      )}
+    >
       <header className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
         <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
         {action}

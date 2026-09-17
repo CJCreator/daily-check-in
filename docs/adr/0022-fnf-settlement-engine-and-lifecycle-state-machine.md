@@ -11,6 +11,7 @@ Accepted
 Employees exiting an organization require mid-period salary settlement, leave encashment, statutory gratuity, and notice period reconciliation. In many Indian jurisdictions, Payment of Wages acts mandate disbursing final dues within 2 to 7 working days following the employee's Last Working Day (LWD).
 
 Prior to this decision, exiting employees had an `exit_date` field on the `employees` table, but mid-period salary calculations were forced into the standard monthly company-wide `payroll_runs` batch. This caused severe operational compromises:
+
 1. Delaying an employee's settlement until the regular month-end payroll run violates statutory disbursement windows.
 2. Running the entire organization's monthly payroll early to settle a single departing employee disrupts ongoing attendance recording and monthly reporting.
 3. Departing employees remained active in the system on day LWD+1 without clear lifecycle gates, allowing continued check-ins or unapproved leave requests.
@@ -36,9 +37,11 @@ Prior to this decision, exiting employees had an `exit_date` field on the `emplo
 ## Consequences
 
 ### Positive
+
 - Strict statutory compliance with separation disbursement timelines without forcing artificial company-wide payroll cycles.
 - Clear administrative boundaries preventing departing staff from continuing attendance marking past LWD.
 - Deterministic reconciliation of pending leaves eliminating distorted encashment payouts.
 
 ### Negative / Trade-offs
+
 - Requires dedicated settlement UI and isolated database tables alongside standard monthly payroll runs.

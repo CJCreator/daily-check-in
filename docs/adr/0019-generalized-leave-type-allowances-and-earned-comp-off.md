@@ -9,6 +9,7 @@ Accepted (Amends ADR 0010)
 ## Context
 
 ADR 0010 established cumulative annual leave balances, but coupled all accrual and rollover parameters directly to Casual Leave:
+
 1. `salary_rules` contained hardcoded columns `cl_monthly_allowance` and `max_cl_carry_forward`.
 2. `leave_balances` stored a single composite key `(employee_id, year)` without a `code_id`, permanently binding balance tracking to Casual Leave.
 3. Other seeded leave types like Comp-Off (`CCL`, `HCL`) had no quota or balance checks, allowing arbitrary consumption without verifying if the employee actually worked on a non-working day.

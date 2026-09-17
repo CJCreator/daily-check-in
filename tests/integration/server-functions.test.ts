@@ -14,7 +14,9 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
 
   // Setup existing employees
   const existingEmails = new Set(db.tables.employees.map((e) => e.email.toLowerCase()));
-  const existingCodes = new Set(db.tables.employees.map((e) => (e.employee_code || "").toLowerCase()));
+  const existingCodes = new Set(
+    db.tables.employees.map((e) => (e.employee_code || "").toLowerCase()),
+  );
 
   // Test row 1: valid
   const validRow = {
@@ -65,10 +67,12 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
     if (!r.name) errors["name"] = "Name is required";
     if (!email) errors["email"] = "Email is required";
     else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors["email"] = "Not a valid email";
-    else if (existingEmails.has(email) || seenEmails.has(email)) errors["email"] = "Someone already has this email";
+    else if (existingEmails.has(email) || seenEmails.has(email))
+      errors["email"] = "Someone already has this email";
 
     if (code) {
-      if (existingCodes.has(code) || seenCodes.has(code)) errors["employee_code"] = "Employee code already taken";
+      if (existingCodes.has(code) || seenCodes.has(code))
+        errors["employee_code"] = "Employee code already taken";
     }
 
     if (!errors["email"]) seenEmails.add(email);
@@ -85,9 +89,17 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
   assert.equal(validationResults[0].valid, true, "Row 1 should be valid");
   assert.equal(validationResults[1].valid, false, "Row 2 should be invalid (bad email)");
   assert.match(validationResults[1].errors["email"], /not a valid email/i);
-  assert.equal(validationResults[2].valid, false, "Row 3 should be invalid (duplicate email in db)");
+  assert.equal(
+    validationResults[2].valid,
+    false,
+    "Row 3 should be invalid (duplicate email in db)",
+  );
   assert.match(validationResults[2].errors["email"], /already has this email/i);
-  assert.equal(validationResults[3].valid, false, "Row 4 should be invalid (duplicate code in batch)");
+  assert.equal(
+    validationResults[3].valid,
+    false,
+    "Row 4 should be invalid (duplicate code in batch)",
+  );
   assert.match(validationResults[3].errors["employee_code"], /already taken/i);
 
   // Partial commit: Commit row 1 only
@@ -123,7 +135,11 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
 
   assert.equal(db.tables.bulk_upload_batches[0].status, "partially_committed");
   assert.ok(db.tables.employees.some((e) => e.id === newEmpId));
-  assert.equal(db.tables.bulk_upload_rows[1].committed_employee_id, null, "Invalid rows remain uncommitted");
+  assert.equal(
+    db.tables.bulk_upload_rows[1].committed_employee_id,
+    null,
+    "Invalid rows remain uncommitted",
+  );
 });
 
 test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, immutability)", async () => {

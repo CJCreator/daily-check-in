@@ -22,8 +22,10 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
   assert.match(empty.message!, /at least one/i);
 
   // Chain ending in an employee role cannot finalize
-  // @ts-ignore
-  const invalidLast = validateChain([{ stage_order: 1, approver_role: "employee", timeout_days: 2 }]);
+  // @ts-expect-error test intentionally invalid role
+  const invalidLast = validateChain([
+    { stage_order: 1, approver_role: "employee", timeout_days: 2 },
+  ]);
   assert.equal(invalidLast.ok, false);
 
   // Chain ending in team_lead is valid
@@ -222,12 +224,8 @@ test("Approval Property 3: Non-circular strictly terminating chain resolution (f
 });
 
 test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts server flow", async () => {
-  const {
-    loadStages,
-    syncRequest,
-    recordSkips,
-    sweepApprovalTimeouts,
-  } = await import("../../src/lib/chain-flow.server");
+  const { loadStages, syncRequest, recordSkips, sweepApprovalTimeouts } =
+    await import("../../src/lib/chain-flow.server");
 
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
@@ -248,9 +246,7 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
   });
   await recordSkips(client, reqId, [stages[0]]);
   assert.ok(
-    db.tables.leave_request_events.some(
-      (ev) => ev.request_id === reqId && ev.action === "skipped",
-    ),
+    db.tables.leave_request_events.some((ev) => ev.request_id === reqId && ev.action === "skipped"),
   );
 
   // 3. syncRequest

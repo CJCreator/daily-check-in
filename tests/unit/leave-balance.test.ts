@@ -124,13 +124,19 @@ test("Leave Balance Property 2: Non-negative balance invariant (fast-check)", ()
       fc.integer({ min: 1, max: 10 }), // max carry forward cap
       fc.array(
         fc.oneof(
-          fc.record({ type: fc.constant("accrue" as const), amount: fc.integer({ min: 1, max: 3 }) }),
-          fc.record({ type: fc.constant("consume" as const), amount: fc.integer({ min: 1, max: 5 }) }),
+          fc.record({
+            type: fc.constant("accrue" as const),
+            amount: fc.integer({ min: 1, max: 3 }),
+          }),
+          fc.record({
+            type: fc.constant("consume" as const),
+            amount: fc.integer({ min: 1, max: 5 }),
+          }),
         ),
         { minLength: 1, maxLength: 50 },
       ),
       (initialOpening, maxCap, events) => {
-        let carried = Math.min(initialOpening, maxCap);
+        const carried = Math.min(initialOpening, maxCap);
         let accrued = 0;
         let used = 0;
 
@@ -155,7 +161,10 @@ test("Leave Balance Property 2: Non-negative balance invariant (fast-check)", ()
         const nextYearCarried = Math.min(Math.max(0, finalClosing), maxCap);
 
         assert.ok(nextYearCarried >= 0, `Next year carry-forward was negative: ${nextYearCarried}`);
-        assert.ok(nextYearCarried <= maxCap, `Next year carry-forward ${nextYearCarried} exceeded cap ${maxCap}`);
+        assert.ok(
+          nextYearCarried <= maxCap,
+          `Next year carry-forward ${nextYearCarried} exceeded cap ${maxCap}`,
+        );
 
         return true;
       },

@@ -197,8 +197,9 @@ export function HomeHero() {
             </h2>
             <p className="text-xs text-muted-foreground max-w-2xl">
               Your tenure has officially concluded with Last Working Day (LWD) recorded as{" "}
-              <strong className="text-foreground">{lwd}</strong>. Daily attendance check-in is retired.
-              Your official Full &amp; Final settlement statement, relieving letter, and clearance certificate are available below.
+              <strong className="text-foreground">{lwd}</strong>. Daily attendance check-in is
+              retired. Your official Full &amp; Final settlement statement, relieving letter, and
+              clearance certificate are available below.
             </p>
           </div>
 
@@ -218,7 +219,8 @@ export function HomeHero() {
                 <FileText className="size-3.5 text-primary" /> F&amp;F Statement
               </div>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Itemized breakup of prorated wages, leave encashment, statutory gratuity, and deductions.
+                Itemized breakup of prorated wages, leave encashment, statutory gratuity, and
+                deductions.
               </p>
             </div>
             <Button
@@ -236,10 +238,12 @@ export function HomeHero() {
           <div className="rounded border bg-muted/30 p-3.5 flex flex-col justify-between space-y-3">
             <div>
               <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <Award className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Relieving Certificate
+                <Award className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Relieving
+                Certificate
               </div>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Institutional experience and release credential certifying formal separation and service.
+                Institutional experience and release credential certifying formal separation and
+                service.
               </p>
             </div>
             <Button
@@ -257,10 +261,12 @@ export function HomeHero() {
           <div className="rounded border bg-muted/30 p-3.5 flex flex-col justify-between space-y-3">
             <div>
               <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <CheckCircle2 className="size-3.5 text-blue-600 dark:text-blue-400" /> No Dues Certificate
+                <CheckCircle2 className="size-3.5 text-blue-600 dark:text-blue-400" /> No Dues
+                Certificate
               </div>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Multi-department clearance verification certifying asset return and accounts reconciliation.
+                Multi-department clearance verification certifying asset return and accounts
+                reconciliation.
               </p>
             </div>
             <Button
@@ -308,7 +314,11 @@ export function HomeHero() {
                 )}
                 {myTodayEntry.created_at && (
                   <span className="text-[11px] tabular-nums text-muted-foreground">
-                    at {new Date(myTodayEntry.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    at{" "}
+                    {new Date(myTodayEntry.created_at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                   </span>
                 )}
               </div>

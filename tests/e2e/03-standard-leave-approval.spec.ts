@@ -27,7 +27,11 @@ test.describe("E2E Flow 3: Standard Multi-Stage Leave Approval Flow", () => {
 
     // Verify approval inbox / list is rendered
     await expect(
-      page.locator("text=Approvals").or(page.locator("text=Pending")).or(page.locator("text=Queue")).first(),
+      page
+        .locator("text=Approvals")
+        .or(page.locator("text=Pending"))
+        .or(page.locator("text=Queue"))
+        .first(),
     ).toBeVisible();
 
     // 3. Act on pending leave request
@@ -40,7 +44,12 @@ test.describe("E2E Flow 3: Standard Multi-Stage Leave Approval Flow", () => {
     await authenticateAs(page, "employee");
     await page.goto("/requests");
     await expect(
-      page.locator("text=Approved").or(page.locator("text=Applied")).or(page.locator("text=Casual Leave")).or(page.locator("text=Requests")).first(),
+      page
+        .locator("text=Approved")
+        .or(page.locator("text=Applied"))
+        .or(page.locator("text=Casual Leave"))
+        .or(page.locator("text=Requests"))
+        .first(),
     ).toBeVisible();
   });
 });

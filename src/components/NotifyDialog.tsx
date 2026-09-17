@@ -108,7 +108,9 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                   >
                     <option value="">— Select an announcement template —</option>
                     {savedTemplates
-                      .filter((t) => t.template_type === "announcement" || template === "announcement")
+                      .filter(
+                        (t) => t.template_type === "announcement" || template === "announcement",
+                      )
                       .map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.title}

@@ -44,21 +44,30 @@ export const listNotificationTemplates = createServerFn({ method: "GET" })
 
 export const saveNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id?: string; title: string; template_type?: "welcome" | "announcement"; subject: string; body: string }) => {
-    const title = String(input?.title ?? "").trim();
-    const subject = String(input?.subject ?? "").trim();
-    const body = String(input?.body ?? "").trim();
-    if (!title) throw new Error("Template title is required.");
-    if (!subject) throw new Error("Subject is required.");
-    if (!body) throw new Error("Body content is required.");
-    return {
-      id: input.id ? String(input.id) : undefined,
-      title,
-      template_type: input.template_type === "welcome" ? ("welcome" as const) : ("announcement" as const),
-      subject,
-      body,
-    };
-  })
+  .inputValidator(
+    (input: {
+      id?: string;
+      title: string;
+      template_type?: "welcome" | "announcement";
+      subject: string;
+      body: string;
+    }) => {
+      const title = String(input?.title ?? "").trim();
+      const subject = String(input?.subject ?? "").trim();
+      const body = String(input?.body ?? "").trim();
+      if (!title) throw new Error("Template title is required.");
+      if (!subject) throw new Error("Subject is required.");
+      if (!body) throw new Error("Body content is required.");
+      return {
+        id: input.id ? String(input.id) : undefined,
+        title,
+        template_type:
+          input.template_type === "welcome" ? ("welcome" as const) : ("announcement" as const),
+        subject,
+        body,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();

@@ -63,10 +63,14 @@ export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
       { title: "Employee Offboarding & F&F — Attendance Tracker" },
       {
         name: "description",
-        content: "Manage employee departures, departmental clearances, and full & final settlement execution.",
+        content:
+          "Manage employee departures, departmental clearances, and full & final settlement execution.",
       },
       { property: "og:title", content: "Employee Offboarding & F&F" },
-      { property: "og:description", content: "End-to-end offboarding and separation settlement pipeline." },
+      {
+        property: "og:description",
+        content: "End-to-end offboarding and separation settlement pipeline.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -217,7 +221,8 @@ export function OffboardingPage() {
       toast.info("Generating authoritative PDF...");
       let res;
       if (type === "statement") res = await getFnfPdf({ data: { settlement_id: settlementId } });
-      else if (type === "relieving") res = await getRelievingPdf({ data: { settlement_id: settlementId } });
+      else if (type === "relieving")
+        res = await getRelievingPdf({ data: { settlement_id: settlementId } });
       else res = await getNoDuesPdf({ data: { settlement_id: settlementId } });
 
       const linkSource = `data:application/pdf;base64,${res.pdfBase64}`;
@@ -265,9 +270,13 @@ export function OffboardingPage() {
 
   // Pipeline Counts
   const noticeCount = employees.filter((e) => e.offboarding_status === "notice_period").length;
-  const clearanceCount = employees.filter((e) => e.offboarding_status === "clearance_pending").length;
+  const clearanceCount = employees.filter(
+    (e) => e.offboarding_status === "clearance_pending",
+  ).length;
   const draftCount = employees.filter((e) => e.offboarding_status === "settlement_drafted").length;
-  const settledCount = employees.filter((e) => e.offboarding_status === "settled_and_archived").length;
+  const settledCount = employees.filter(
+    (e) => e.offboarding_status === "settled_and_archived",
+  ).length;
 
   const filteredEmployees = employees.filter((e) => {
     if (activeTab === "notice" && e.offboarding_status !== "notice_period") return false;
@@ -323,12 +332,16 @@ export function OffboardingPage() {
               <FileText className="size-4 text-purple-500" />
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight">{draftCount}</div>
-            <p className="text-[11px] text-muted-foreground">F&F numbers calculated; awaiting lock</p>
+            <p className="text-[11px] text-muted-foreground">
+              F&F numbers calculated; awaiting lock
+            </p>
           </div>
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Settled &amp; Archived</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Settled &amp; Archived
+              </span>
               <CheckCircle2 className="size-4 text-emerald-500" />
             </div>
             <div className="mt-2 text-2xl font-bold tracking-tight">{settledCount}</div>
@@ -498,7 +511,8 @@ export function OffboardingPage() {
           <DialogHeader>
             <DialogTitle>Initiate Employee Offboarding</DialogTitle>
             <DialogDescription>
-              Assign resignation date and Last Working Day (LWD). Checkpoints will be automatically scaffolded.
+              Assign resignation date and Last Working Day (LWD). Checkpoints will be automatically
+              scaffolded.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -559,10 +573,7 @@ export function OffboardingPage() {
             <Button variant="outline" onClick={() => setInitiateModalOpen(false)}>
               Cancel
             </Button>
-            <Button
-              onClick={() => initiateMutation.mutate()}
-              disabled={initiateMutation.isPending}
-            >
+            <Button onClick={() => initiateMutation.mutate()} disabled={initiateMutation.isPending}>
               Confirm Offboarding
             </Button>
           </DialogFooter>
@@ -575,7 +586,8 @@ export function OffboardingPage() {
           <DialogHeader>
             <DialogTitle>Departmental Clearance Checklist</DialogTitle>
             <DialogDescription>
-              Clear checkpoints for {selectedEmployeeName}. Recorded recovery fees roll into F&F deductions.
+              Clear checkpoints for {selectedEmployeeName}. Recorded recovery fees roll into F&F
+              deductions.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto space-y-3 pr-1">
@@ -641,9 +653,7 @@ export function OffboardingPage() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Full &amp; Final Settlement Statement</DialogTitle>
-            <DialogDescription>
-              Calculation breakdown for {selectedEmployeeName}.
-            </DialogDescription>
+            <DialogDescription>Calculation breakdown for {selectedEmployeeName}.</DialogDescription>
           </DialogHeader>
 
           {calcLoading || !activeCalculation ? (
@@ -675,7 +685,9 @@ export function OffboardingPage() {
                 </div>
                 <div className="flex justify-between items-center">
                   <div>
-                    <span>Statutory Gratuity ({activeCalculation.completed_years} Completed Years)</span>
+                    <span>
+                      Statutory Gratuity ({activeCalculation.completed_years} Completed Years)
+                    </span>
                     <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
                       <Switch
                         checked={gratuityWaived}
@@ -704,7 +716,9 @@ export function OffboardingPage() {
                 </h4>
                 <div className="flex justify-between items-center">
                   <div>
-                    <span>Notice Shortfall ({activeCalculation.shortfall_days} Days Shortfall)</span>
+                    <span>
+                      Notice Shortfall ({activeCalculation.shortfall_days} Days Shortfall)
+                    </span>
                     <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
                       <Switch
                         checked={noticeWaived}
@@ -755,7 +769,8 @@ export function OffboardingPage() {
                       Company Recovery Due: {formatMoney(activeCalculation.recovery_demand_amount)}
                     </div>
                     <p className="text-[11px]">
-                      Recoveries exceed earnings. Net pay floors at ₹0.00 and a formal Recovery Demand Notice is issued.
+                      Recoveries exceed earnings. Net pay floors at ₹0.00 and a formal Recovery
+                      Demand Notice is issued.
                     </p>
                   </div>
                 ) : (

@@ -401,19 +401,11 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
 
     const db = await admin();
     const flowFns = await flow();
-    const results = [];
-    for (const requestId of data.requestIds) {
-      const res = await processLeaveDecision(
-        db,
-        flowFns,
-        requestId,
-        data.action,
-        data.comment,
-        employee,
-        roles,
-      );
-      results.push(res);
-    }
+    const results = await Promise.all(
+      data.requestIds.map((requestId) =>
+        processLeaveDecision(db, flowFns, requestId, data.action, data.comment, employee, roles),
+      ),
+    );
     return { ok: true as const, count: results.length, action: data.action };
   });
 
@@ -729,4 +721,195 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     await notifyRunsReady(db, { employee_id: data.employeeId, date: data.date });
 
     return { ok: true as const };
+  });
+
+/**
+ * Bulk attendance override in Report view.
+ * Performs a single round-trip validation, permissions check, and batch upsert.
+ */
+export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      entries: Array<{
+        employeeId: string;
+        date: string;
+        codeId: string | null;
+        leaveRequestId?: string | null;
+      }>;
+    }) => {
+      if (!Array.isArray(input?.entries) || input.entries.length === 0) {
+        throw new Error("No entries provided.");
+      }
+      return {
+        entries: input.entries.map((e) => ({
+          employeeId: String(e.employeeId),
+          date: String(e.date),
+          codeId: e.codeId ? String(e.codeId) : null,
+          leaveRequestId: e.leaveRequestId ? String(e.leaveRequestId) : null,
+        })),
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee, roles } = await myContext(supabase, userId);
+    if (!employee) throw new Error("Employee profile required.");
+    const isApprover = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
+    if (!isApprover)
+      throw new Error("Only team leads, managers, or HR can override attendance in reports.");
+
+    const db = await admin();
+    const { syncRequest } = await flow();
+
+    const targetEmployeeIds = Array.from(new Set(data.entries.map((e) => e.employeeId)));
+
+    // Verify permissions for all target employees
+    if (!roles.includes("hr_admin")) {
+      const { data: targetEmps } = await db
+        .from("employees")
+        .select("id, team_id, skip_level_manager_id")
+        .in("id", targetEmployeeIds);
+
+      const targetEmpMap = new Map((targetEmps ?? []).map((e: any) => [e.id, e]));
+
+      const [{ data: managerTeams }, { data: leadTeams }] = await Promise.all([
+        roles.includes("manager")
+          ? db.from("manager_teams").select("team_id").eq("manager_employee_id", employee.id)
+          : Promise.resolve({ data: [] }),
+        roles.includes("team_lead")
+          ? db.from("teams").select("id").eq("lead_employee_id", employee.id)
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const managedTeamSet = new Set((managerTeams ?? []).map((m: any) => m.team_id));
+      const leadTeamSet = new Set((leadTeams ?? []).map((t: any) => t.id));
+
+      for (const empId of targetEmployeeIds) {
+        const targetEmp = targetEmpMap.get(empId);
+        let allowed = false;
+        if (targetEmp?.team_id) {
+          if (managedTeamSet.has(targetEmp.team_id) || leadTeamSet.has(targetEmp.team_id)) {
+            allowed = true;
+          }
+        }
+        if (!allowed && targetEmp?.skip_level_manager_id === employee.id) {
+          allowed = true;
+        }
+        if (!allowed) {
+          throw new Error(
+            "You do not have permission to edit attendance for all selected employees.",
+          );
+        }
+      }
+    }
+
+    // Check locked runs for all affected dates and employees in a single query
+    const dates = data.entries.map((e) => e.date);
+    const minDate = dates.reduce((a, b) => (a < b ? a : b));
+    const maxDate = dates.reduce((a, b) => (a > b ? a : b));
+
+    const { data: lockedRuns } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end")
+      .lte("period_start", maxDate)
+      .gte("period_end", minDate)
+      .in("status", ["finalized", "published"]);
+
+    if (lockedRuns && lockedRuns.length > 0) {
+      const lockedRunIds = lockedRuns.map((r: any) => r.id);
+      const { data: lockedSlips } = await db
+        .from("payslips")
+        .select("payroll_run_id, employee_id")
+        .in("employee_id", targetEmployeeIds)
+        .in("payroll_run_id", lockedRunIds);
+
+      if (lockedSlips && lockedSlips.length > 0) {
+        const lockedKeys = new Set(
+          lockedSlips.map((s: any) => `${s.payroll_run_id}:${s.employee_id}`),
+        );
+        for (const entry of data.entries) {
+          for (const run of lockedRuns) {
+            if (
+              entry.date >= run.period_start &&
+              entry.date <= run.period_end &&
+              lockedKeys.has(`${run.id}:${entry.employeeId}`)
+            ) {
+              throw new Error(
+                "Cannot edit attendance for a finalized or published payroll period.",
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Process superseded leave requests in batch
+    const requestsToSupersede = data.entries.filter((e) => e.leaveRequestId);
+    if (requestsToSupersede.length > 0) {
+      const actorRole: Role = roles.includes("hr_admin")
+        ? "hr_admin"
+        : roles.includes("manager")
+          ? "manager"
+          : "team_lead";
+
+      const events = requestsToSupersede.map((e) => ({
+        request_id: e.leaveRequestId!,
+        stage_order: null,
+        action: "withdrawn" as const,
+        actor_employee_id: employee?.id ?? null,
+        actor_role: actorRole,
+        comment: "Superseded by attendance bulk override in Report view",
+      }));
+      await db.from("leave_request_events").insert(events);
+
+      for (const e of requestsToSupersede) {
+        await syncRequest(db, e.leaveRequestId!, "withdrawn");
+      }
+    }
+
+    // Split into upserts and deletes
+    const toUpsert = data.entries
+      .filter((e) => e.codeId !== null)
+      .map((e) => ({
+        employee_id: e.employeeId,
+        date: e.date,
+        code_id: e.codeId!,
+        approval_state: "approved",
+        leave_request_id: null,
+      }));
+
+    const toDelete = data.entries.filter((e) => e.codeId === null);
+
+    if (toUpsert.length > 0) {
+      const { error: upsertErr } = await db
+        .from("attendance_entries")
+        .upsert(toUpsert, { onConflict: "employee_id,date" });
+      if (upsertErr) throw upsertErr;
+    }
+
+    if (toDelete.length > 0) {
+      const datesByEmp = new Map<string, string[]>();
+      for (const item of toDelete) {
+        const list = datesByEmp.get(item.employeeId);
+        if (list) list.push(item.date);
+        else datesByEmp.set(item.employeeId, [item.date]);
+      }
+      await Promise.all(
+        Array.from(datesByEmp.entries()).map(([empId, dates]) =>
+          db.from("attendance_entries").delete().eq("employee_id", empId).in("date", dates),
+        ),
+      );
+    }
+
+    // Trigger run notification for affected dates
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    const uniquePairs = Array.from(new Set(data.entries.map((e) => `${e.employeeId}|${e.date}`)));
+    const samples = uniquePairs.slice(0, 5);
+    for (const pair of samples) {
+      const [empId, d] = pair.split("|");
+      await notifyRunsReady(db, { employee_id: empId, date: d });
+    }
+
+    return { ok: true as const, count: data.entries.length };
   });

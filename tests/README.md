@@ -55,6 +55,7 @@ tests/
 ## Running Tests Locally
 
 ### Run All Unit, Integration, and Performance Tests
+
 ```bash
 bun test
 # or
@@ -63,21 +64,22 @@ npm test
 
 ### Run Specific Test Tiers
 
-| Tier | Command | Target Duration | Description |
-|------|---------|-----------------|-------------|
-| **Unit Tests** | `bun run test:unit` | `< 1 second` | Mathematical formulas, ledger logic, state machines, and property-based invariant checks |
-| **Integration Tests** | `bun run test:integration` | `< 2 seconds` | Database RLS negative policies, column grants, server functions, and webhook resilience |
-| **Performance Tests** | `bun run test:perf` | `< 2 seconds` | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions |
-| **Coverage Report** | `bun run test:coverage` | `< 1 second` | Verifies **>90% coverage** on `payroll.ts`, `leave-balance.server.ts`, and `chain-flow.server.ts` |
-| **End-to-End Tests** | `bun run test:e2e` | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles |
-| **Accessibility Tests** | `bun run test:a11y` | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows |
-| **Full Suite** | `bun run test:all` | `~1-2 minutes` | Executes all test tiers from unit to browser E2E |
+| Tier                    | Command                    | Target Duration  | Description                                                                                       |
+| ----------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- |
+| **Unit Tests**          | `bun run test:unit`        | `< 1 second`     | Mathematical formulas, ledger logic, state machines, and property-based invariant checks          |
+| **Integration Tests**   | `bun run test:integration` | `< 2 seconds`    | Database RLS negative policies, column grants, server functions, and webhook resilience           |
+| **Performance Tests**   | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions       |
+| **Coverage Report**     | `bun run test:coverage`    | `< 1 second`     | Verifies **>90% coverage** on `payroll.ts`, `leave-balance.server.ts`, and `chain-flow.server.ts` |
+| **End-to-End Tests**    | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                     |
+| **Accessibility Tests** | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                          |
+| **Full Suite**          | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                  |
 
 ---
 
 ## How Fixtures Work
 
 ### 1. Isolated Test Database (`tests/fixtures/test-db.ts`)
+
 - **Dual Mode**:
   - Automatically connects to an isolated Supabase test project when `TEST_SUPABASE_URL` and `TEST_SUPABASE_SERVICE_ROLE_KEY` are provided.
   - When running offline or in lightweight CI runners, uses `InMemoryTestDatabase`, an in-memory SQL and RLS simulation engine that implements:
@@ -88,7 +90,9 @@ npm test
     - Object storage simulation (`payslips` bucket)
 
 ### 2. Known Baseline Seed Script (`tests/fixtures/seed.ts`)
+
 Executes `seedDatabase(db)` before test runs to establish a known state containing:
+
 - **Teams**: Team with lead (`Team Alpha`), team without lead (`Team Beta`), team covered by manager (`Team Gamma`), team with no manager (`Team Delta`).
 - **Employees & Roles**: Regular Employee, Team Lead, Manager, Skip-Level Manager, HR Admin, and Dual Role user (Manager who is also Team Lead of their own team).
 - **Attendance Codes**: Requiring approval (`CL`), no approval (`P`), archived (`ARCH_OLD`), plus standard working codes (`WFH`, `WO`, `PH`, `LA`).
@@ -98,9 +102,11 @@ Executes `seedDatabase(db)` before test runs to establish a known state containi
 - **Offboarding**: Employees across every state (`active`, `notice_period`, `clearance_pending`, `settlement_drafted`, `settled_and_archived`).
 
 ### 3. Teardown Script (`tests/fixtures/teardown.ts`)
+
 - Calls `teardownDatabase(db)` to clear all tables and reset the storage buckets in foreign-key dependency order.
 
 ### 4. Time Control & Fast-Forwarding (`tests/fixtures/time-control.ts`)
+
 - **Simulated Date/Time**: `setSimulatedTime("2026-09-17")` controls the system date in `Asia/Kolkata` timezone without waiting for real calendar days.
 - **Advance Time**: `advanceTime({ days: 3 })` simulates approval timeouts.
 - **Direct Job Invocations**:
@@ -109,7 +115,9 @@ Executes `seedDatabase(db)` before test runs to establish a known state containi
 - **Reset**: `restoreRealTime()` restores system wall clock time.
 
 ### 5. Pre-Authenticated Sessions (`tests/fixtures/auth-fixtures.ts`)
+
 Exports `AUTH_FIXTURES` with pre-computed valid JWT tokens and user contexts for each role:
+
 - `AUTH_FIXTURES.employee`
 - `AUTH_FIXTURES.teamLead`
 - `AUTH_FIXTURES.manager`
@@ -124,6 +132,7 @@ Use `authenticateAs(page, 'hrAdmin')` in Playwright or `db.createClient(AUTH_FIX
 ## Continuous Integration (CI)
 
 The GitHub Actions workflow in `.github/workflows/ci.yml` enforces:
+
 1. **On Every Commit**: Fast unit test tier completes in **< 30 seconds**.
 2. **Business-Logic Coverage Gate**: Fails if `payroll.ts`, `leave-balance.server.ts`, or `chain-flow.server.ts` drops below **90% coverage** (currently at **100% / 100% / 98%**).
 3. **On Pull Requests**: Integration, performance, E2E, and accessibility tests execute against a freshly seeded environment.

@@ -124,7 +124,10 @@ test("Integration RLS: Negative tests against permission matrix", async (t) => {
     date: "2026-01-01", // Past date
     code_id: TEST_IDS.codes.noApproval,
   });
-  assert.ok(empPastEdit.error, "Employee self-marking past date must be rejected by same-day lockout");
+  assert.ok(
+    empPastEdit.error,
+    "Employee self-marking past date must be rejected by same-day lockout",
+  );
 });
 
 test("Integration RLS: Direct database functions verification (can_view_employee, can_edit_attendance, can_override)", () => {
@@ -194,7 +197,11 @@ test("Integration RLS: Sensitive PII column grants masking (base_salary, PAN, UA
   const hrClient = db.createClient(AUTH_FIXTURES.hrAdmin);
 
   // 1. Team lead viewing direct report employee record
-  const tlView = await tlClient.from("employees").select("*").eq("id", TEST_IDS.employees.employee).single();
+  const tlView = await tlClient
+    .from("employees")
+    .select("*")
+    .eq("id", TEST_IDS.employees.employee)
+    .single();
   assert.equal(tlView.error, null);
   assert.equal(tlView.data.name, "Aarav Sharma");
   // Sensitive columns MUST be masked/stripped for non-HR non-owner!
@@ -204,13 +211,21 @@ test("Integration RLS: Sensitive PII column grants masking (base_salary, PAN, UA
   assert.equal(tlView.data.esi_number, undefined, "Team Lead cannot read ESI number");
 
   // 2. Employee viewing their own record CAN read their own data
-  const empSelf = await empClient.from("employees").select("*").eq("id", TEST_IDS.employees.employee).single();
+  const empSelf = await empClient
+    .from("employees")
+    .select("*")
+    .eq("id", TEST_IDS.employees.employee)
+    .single();
   assert.equal(empSelf.error, null);
   assert.equal(empSelf.data.base_salary, 20000);
   assert.equal(empSelf.data.pan, "ABCDE1234F");
 
   // 3. HR Admin viewing employee record CAN read full PII
-  const hrView = await hrClient.from("employees").select("*").eq("id", TEST_IDS.employees.employee).single();
+  const hrView = await hrClient
+    .from("employees")
+    .select("*")
+    .eq("id", TEST_IDS.employees.employee)
+    .single();
   assert.equal(hrView.error, null);
   assert.equal(hrView.data.base_salary, 20000);
   assert.equal(hrView.data.pan, "ABCDE1234F");

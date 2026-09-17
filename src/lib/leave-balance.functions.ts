@@ -2,10 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 async function assertHrAdmin(supabase: any, userId: string) {
-  const { data, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
+  const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((data ?? []) as { role: string }[]).map((r) => r.role);
   if (!roles.includes("hr_admin")) {
@@ -16,12 +13,7 @@ async function assertHrAdmin(supabase: any, userId: string) {
 export const updateLeaveBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (input: {
-      id: string;
-      carriedForwardDays: number;
-      accruedDays: number;
-      usedDays: number;
-    }) => {
+    (input: { id: string; carriedForwardDays: number; accruedDays: number; usedDays: number }) => {
       if (!input?.id) throw new Error("Missing leave balance ID.");
       return {
         id: String(input.id),

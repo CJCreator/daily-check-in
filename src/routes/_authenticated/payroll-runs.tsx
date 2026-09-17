@@ -164,10 +164,36 @@ function PayrollRunsPage() {
   const saveDeduction = useMutation({
     mutationFn: async ({ payslipId, value }: { payslipId: string; value: number }) =>
       deduct({ data: { payslipId, deductions: value } }),
-    onSuccess: () => {
+    onMutate: async ({ payslipId, value }) => {
+      const queryKey = ["payslips", "run", runId ?? "none"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<any[]>(queryKey);
+      if (previous) {
+        queryClient.setQueryData(
+          queryKey,
+          previous.map((p) => {
+            if (p.id !== payslipId) return p;
+            const deductionValue = Math.max(0, Number(value) || 0);
+            const net = Math.max(0, Math.round(p.gross_pay - deductionValue));
+            return {
+              ...p,
+              deductions: deductionValue,
+              net_pay: net,
+            };
+          }),
+        );
+      }
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["payslips"] });
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   if (!isHr) {
@@ -235,7 +261,9 @@ function PayrollRunsPage() {
                 key={run.id}
                 onClick={() => setSelectedId(run.id)}
                 className={`shrink-0 lg:w-full rounded-md border border-border px-3 py-2 text-left text-xs transition-colors hover:bg-accent ${
-                  run.id === runId ? "bg-accent font-medium border-primary/40" : "bg-card shadow-none"
+                  run.id === runId
+                    ? "bg-accent font-medium border-primary/40"
+                    : "bg-card shadow-none"
                 }`}
               >
                 <div className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</div>

@@ -86,10 +86,12 @@ function ApprovalsPage() {
 
   useEffect(() => {
     sweep({})
-      .then(() => {
-        queryClient.invalidateQueries({ queryKey: ["requests"] });
-        queryClient.invalidateQueries({ queryKey: ["entries"] });
-        queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
+      .then((res: any) => {
+        if (res?.advanced > 0) {
+          queryClient.invalidateQueries({ queryKey: ["requests"] });
+          queryClient.invalidateQueries({ queryKey: ["entries"] });
+          queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
+        }
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,16 +118,19 @@ function ApprovalsPage() {
 
   const people: StagePeople = useMemo(() => {
     const rolesByUser = new Map<string, Role[]>();
-    for (const row of roleRows) {
-      rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role as Role]);
+    for (const r of roleRows) {
+      const cur = rolesByUser.get(r.user_id) ?? [];
+      cur.push(r.role);
+      rolesByUser.set(r.user_id, cur);
     }
     return {
       employees: employees.map((e) => ({
         id: e.id,
         name: e.name,
         user_id: e.user_id,
-        status: e.status,
-        active: e.active,
+        team_id: e.team_id,
+        reporting_manager_id: e.reporting_manager_id,
+        skip_level_manager_id: e.skip_level_manager_id,
       })),
       rolesByUser,
       teams: teams.map((t) => ({ id: t.id, lead_employee_id: t.lead_employee_id })),
@@ -189,35 +194,75 @@ function ApprovalsPage() {
   const act = useMutation({
     mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
       decide({ data: { ...input, comment: comment.trim() || null } }),
-    onSuccess: (result: any) => {
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    onMutate: async (input) => {
+      const queryKey = ["requests", "scope"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<any[]>(queryKey);
+      if (previous) {
+        queryClient.setQueryData(
+          queryKey,
+          previous.filter((r) => r.id !== input.requestId),
+        );
+      }
+      setOpen(null);
       setComment("");
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSuccess: (result: any) => {
       toast.success(
         result?.visible_status === "approved"
           ? "Approved — the day now shows in its code colour."
           : "Decision recorded.",
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 
   const actOverride = useMutation({
     mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
       override({ data: { ...input, comment: comment.trim() || null } }),
-    onSuccess: (result: any) => {
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    onMutate: async (input) => {
+      const queryKey = ["requests", "scope"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<any[]>(queryKey);
+      if (previous) {
+        queryClient.setQueryData(
+          queryKey,
+          previous.filter((r) => r.id !== input.requestId),
+        );
+      }
+      setOpen(null);
       setComment("");
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSuccess: (result: any) => {
       toast.success(
         result?.visible_status === "approved"
           ? "Signed off as skip-level manager — the day now shows in its code colour."
           : "Rejected as skip-level manager.",
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 
   const batchAct = useMutation({
@@ -226,22 +271,42 @@ function ApprovalsPage() {
       action: "approve" | "reject";
       comment?: string | null;
     }) => batchDecide({ data: input }),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    onMutate: async (input) => {
+      const queryKey = ["requests", "scope"];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<any[]>(queryKey);
+      if (previous) {
+        const idSet = new Set(input.requestIds);
+        queryClient.setQueryData(
+          queryKey,
+          previous.filter((r) => !idSet.has(r.id)),
+        );
+      }
       setSelectedIds(new Set());
       setBatchModalOpen(false);
       setBatchRejectModalOpen(false);
       setBatchRejectReason("");
       setBatchApproveComment("");
+      return { previous, queryKey };
+    },
+    onError: (e: Error, _, context) => {
+      if (context?.previous && context?.queryKey) {
+        queryClient.setQueryData(context.queryKey, context.previous);
+      }
+      toast.error(e.message);
+    },
+    onSuccess: (result) => {
       toast.success(
         result.action === "reject"
           ? `Successfully rejected ${result.count} request(s).`
           : `Successfully approved ${result.count} request(s).`,
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 
   function toggleSelect(id: string) {

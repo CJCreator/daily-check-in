@@ -16,8 +16,11 @@ test("Performance: Payroll run calculation for 100 employees completes within 30
 
   const payslips = [];
   for (let i = 0; i < employeeCount; i++) {
-    const codes = Array.from({ length: scopedDays }, (_, idx) => sampleCodes[(i + idx) % sampleCodes.length]);
-    const baseSalary = 20000 + (i * 1500);
+    const codes = Array.from(
+      { length: scopedDays },
+      (_, idx) => sampleCodes[(i + idx) % sampleCodes.length],
+    );
+    const baseSalary = 20000 + i * 1500;
 
     const payslip = computePayslip({
       approvedCodes: codes,
@@ -63,7 +66,10 @@ test("Performance: PDF generation per payslip < 5s & batch scaling (NFR-1.4)", (
   const singleDuration = performance.now() - singleStart;
 
   assert.ok(pdfBytes.byteLength > 0, "PDF should be generated");
-  assert.ok(singleDuration < 5000, `Single PDF generation took ${singleDuration}ms (target < 5000ms)`);
+  assert.ok(
+    singleDuration < 5000,
+    `Single PDF generation took ${singleDuration}ms (target < 5000ms)`,
+  );
   assert.ok(singleDuration < 50, `Single PDF should take < 50ms: was ${singleDuration}ms`);
 
   // 2. Batch generation test for 100 payslips
@@ -74,7 +80,10 @@ test("Performance: PDF generation per payslip < 5s & batch scaling (NFR-1.4)", (
   }
   const batchDuration = performance.now() - batchStart;
 
-  assert.ok(batchDuration < 5000, `Batch 100 PDF generation took ${batchDuration}ms (target < 5000ms)`);
+  assert.ok(
+    batchDuration < 5000,
+    `Batch 100 PDF generation took ${batchDuration}ms (target < 5000ms)`,
+  );
 });
 
 test("Performance: Report grid responsiveness with 1000+ attendance records (NFR-2.3)", async () => {
@@ -110,7 +119,10 @@ test("Performance: Report grid responsiveness with 1000+ attendance records (NFR
   const queryDuration = performance.now() - queryStart;
 
   assert.equal(res.data?.length, 1200);
-  assert.ok(queryDuration < 1000, `1200-row filtering query took ${queryDuration}ms (target < 1000ms)`);
+  assert.ok(
+    queryDuration < 1000,
+    `1200-row filtering query took ${queryDuration}ms (target < 1000ms)`,
+  );
 });
 
 test("Performance: Home screen load time under 2s for each role with realistic seeded data (NFR-1.1)", async () => {
@@ -196,5 +208,8 @@ test("Performance: 100 simultaneous concurrent-user simulation (NFR-2.1)", async
   const totalDuration = performance.now() - start;
 
   assert.equal(results.length, 100);
-  assert.ok(totalDuration < 5000, `100 concurrent user simulation took ${totalDuration}ms (target < 5000ms)`);
+  assert.ok(
+    totalDuration < 5000,
+    `100 concurrent user simulation took ${totalDuration}ms (target < 5000ms)`,
+  );
 });

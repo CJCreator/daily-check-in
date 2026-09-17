@@ -41,11 +41,7 @@ const PanelDescription = React.forwardRef<
   HTMLParagraphElement,
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
-  <p
-    ref={ref}
-    className={cn("text-xs text-muted-foreground", className)}
-    {...props}
-  />
+  <p ref={ref} className={cn("text-xs text-muted-foreground", className)} {...props} />
 ));
 PanelDescription.displayName = "PanelDescription";
 
@@ -60,7 +56,10 @@ const PanelFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn("flex items-center justify-between gap-2 border-t border-border/50 p-3.5", className)}
+      className={cn(
+        "flex items-center justify-between gap-2 border-t border-border/50 p-3.5",
+        className,
+      )}
       {...props}
     />
   ),

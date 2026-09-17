@@ -170,11 +170,7 @@ test("Casual leave exceeding allowance docks payable days via LOP", () => {
 
 test("Unmarked absence automatically counts as Loss of Pay", () => {
   // 25 marked days in a 30-day period
-  const codes = [
-    ...Array(19).fill("P"),
-    ...Array(4).fill("WO"),
-    ...Array(2).fill("PH"),
-  ];
+  const codes = [...Array(19).fill("P"), ...Array(4).fill("WO"), ...Array(2).fill("PH")];
   const res = computePayslip({
     approvedCodes: codes,
     scopedDays: 30,

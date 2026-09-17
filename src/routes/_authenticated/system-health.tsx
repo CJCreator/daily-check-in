@@ -131,7 +131,8 @@ function SystemHealthPage() {
           <div>
             <h1 className="text-base font-semibold tracking-tight">System Health & Balances</h1>
             <p className="text-xs text-muted-foreground">
-              Monitor background approval sweeps, inspect execution logs, and manage leave balance ledgers.
+              Monitor background approval sweeps, inspect execution logs, and manage leave balance
+              ledgers.
             </p>
           </div>
 
@@ -141,7 +142,9 @@ function SystemHealthPage() {
                 type="button"
                 onClick={() => setActiveTab("sweeps")}
                 className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "sweeps" ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"
+                  activeTab === "sweeps"
+                    ? "bg-background shadow-xs text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Approval Sweeps ({cronRuns.length})
@@ -150,7 +153,9 @@ function SystemHealthPage() {
                 type="button"
                 onClick={() => setActiveTab("balances")}
                 className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "balances" ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"
+                  activeTab === "balances"
+                    ? "bg-background shadow-xs text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Leave Balances ({balances.length})
@@ -182,11 +187,15 @@ function SystemHealthPage() {
                   <Clock className="size-4 text-sky-500" />
                   01:15 UTC Daily (pg_cron)
                 </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">06:45 AM IST operational time</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  06:45 AM IST operational time
+                </div>
               </div>
 
               <div className="rounded-md border bg-card p-3">
-                <div className="text-[11px] font-medium text-muted-foreground">Last Sweep Status</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Last Sweep Status
+                </div>
                 <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                   {latestCron?.status === "success" ? (
                     <>
@@ -206,24 +215,32 @@ function SystemHealthPage() {
                   )}
                 </div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  {latestCron ? new Date(latestCron.started_at).toLocaleString() : "No logged executions"}
+                  {latestCron
+                    ? new Date(latestCron.started_at).toLocaleString()
+                    : "No logged executions"}
                 </div>
               </div>
 
               <div className="rounded-md border bg-card p-3">
-                <div className="text-[11px] font-medium text-muted-foreground">Last Items Processed</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Last Items Processed
+                </div>
                 <div className="mt-1 text-sm font-semibold tabular-nums">
                   {latestCron?.items_processed ?? 0} request(s)
                 </div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  {latestCron?.error_message ? `Error: ${latestCron.error_message}` : "Clean execution"}
+                  {latestCron?.error_message
+                    ? `Error: ${latestCron.error_message}`
+                    : "Clean execution"}
                 </div>
               </div>
             </div>
 
             {/* Sweep Runs Table */}
             <div className="overflow-hidden rounded-md border bg-card">
-              <div className="border-b px-4 py-2.5 text-xs font-semibold">Execution Log (Recent 50 Runs)</div>
+              <div className="border-b px-4 py-2.5 text-xs font-semibold">
+                Execution Log (Recent 50 Runs)
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="border-b bg-muted/30 text-muted-foreground">
@@ -245,7 +262,8 @@ function SystemHealthPage() {
                     ) : cronRuns.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                          No sweep runs recorded in database yet. Click &quot;Run Sweep Now&quot; to execute the first run.
+                          No sweep runs recorded in database yet. Click &quot;Run Sweep Now&quot; to
+                          execute the first run.
                         </td>
                       </tr>
                     ) : (
@@ -254,7 +272,9 @@ function SystemHealthPage() {
                           <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap">
                             {new Date(run.started_at).toLocaleString()}
                           </td>
-                          <td className="px-3 py-2 font-mono text-muted-foreground">{run.job_name}</td>
+                          <td className="px-3 py-2 font-mono text-muted-foreground">
+                            {run.job_name}
+                          </td>
                           <td className="px-3 py-2">
                             <StatusChip
                               status={run.status === "success" ? "approved" : "rejected"}
@@ -327,20 +347,27 @@ function SystemHealthPage() {
                     ) : filteredBalances.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                          No leave balance records found for year {selectedYear}. Records are created on leave application or rollover.
+                          No leave balance records found for year {selectedYear}. Records are
+                          created on leave application or rollover.
                         </td>
                       </tr>
                     ) : (
                       filteredBalances.map((b) => {
                         const closing =
-                          Number(b.carried_forward_days) + Number(b.accrued_days) - Number(b.used_days);
+                          Number(b.carried_forward_days) +
+                          Number(b.accrued_days) -
+                          Number(b.used_days);
                         const empName = empMap.get(b.employee_id) ?? b.employee_id;
                         return (
                           <tr key={b.id} className="hover:bg-muted/10">
                             <td className="px-3 py-2 font-medium">{empName}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{b.carried_forward_days}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {b.carried_forward_days}
+                            </td>
                             <td className="px-3 py-2 text-right tabular-nums">{b.accrued_days}</td>
-                            <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{b.used_days}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                              {b.used_days}
+                            </td>
                             <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                               {closing.toFixed(1)}
                             </td>
@@ -385,7 +412,8 @@ function SystemHealthPage() {
           <DialogHeader>
             <DialogTitle>Edit Leave Balance</DialogTitle>
             <DialogDescription>
-              Adjust {editBalance?.employeeName}&apos;s leave balance ledger for {editBalance?.year}.
+              Adjust {editBalance?.employeeName}&apos;s leave balance ledger for {editBalance?.year}
+              .
             </DialogDescription>
           </DialogHeader>
           {editBalance && (
@@ -442,13 +470,18 @@ function SystemHealthPage() {
                     editBalance.carriedForwardDays +
                     editBalance.accruedDays -
                     editBalance.usedDays
-                  ).toFixed(1)} days
+                  ).toFixed(1)}{" "}
+                  days
                 </span>
               </div>
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditBalance(null)} disabled={saveBalance.isPending}>
+            <Button
+              variant="outline"
+              onClick={() => setEditBalance(null)}
+              disabled={saveBalance.isPending}
+            >
               Cancel
             </Button>
             <Button
