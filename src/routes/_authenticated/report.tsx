@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { CheckSquare, ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -56,6 +56,9 @@ function ReportPage() {
     leaveRequestId: string | null;
   } | null>(null);
   const [pendingOverrideCode, setPendingOverrideCode] = useState<string | null | "CLEAR">(null);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
@@ -91,7 +94,12 @@ function ReportPage() {
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const days = daysInMonth(month);
 
-  type Cell = { codeId: string; state: VisibleStatus; leaveRequestId: string | null };
+  type Cell = {
+    codeId: string;
+    state: VisibleStatus;
+    leaveRequestId: string | null;
+    createdBy: string | null;
+  };
 
   const grid = useMemo(() => {
     const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
@@ -101,6 +109,7 @@ function ReportPage() {
         codeId: e.code_id,
         state: (e.approval_state ?? "approved") as VisibleStatus,
         leaveRequestId: (e as any).leave_request_id ?? null,
+        createdBy: (e as any).created_by ?? null,
       });
     }
     return map;
