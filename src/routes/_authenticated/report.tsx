@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, payslipRunEmployeeKeysQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ function ReportPage() {
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
 
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
-  const { data: payslipKeys = [] } = useQuery(payslipRunEmployeeKeysQuery);
+  const { data: payslipKeys = [] } = useQuery<string[]>(payslipRunEmployeeKeysQuery);
   /**
    * A date is locked for an employee only when a finalized or published run
    * covering that date actually produced a payslip for them.
