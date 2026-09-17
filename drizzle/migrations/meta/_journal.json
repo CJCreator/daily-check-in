@@ -155,6 +155,20 @@
       "when": 1789639402943,
       "tag": "0021_grants_for_fnf_and_customization_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1789641956449,
+      "tag": "0022_allow_signup_for_existing_employee_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1789642442236,
+      "tag": "0023_grant_offboarding_columns",
+      "breakpoints": true
     }
   ]
 }

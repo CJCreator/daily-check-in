@@ -1749,7 +1749,7 @@ export function getFnfClearancesData() {
       settlement_id: gratuityId,
       checkpoint_name: checkpoints[i].title,
       department: checkpoints[i].department,
-      status: "completed",
+      status: "cleared",
       recovery_amount: 0.0,
       notes: "Verified and approved.",
     });
@@ -1763,7 +1763,7 @@ export function getFnfClearancesData() {
       settlement_id: shortfallId,
       checkpoint_name: checkpoints[i].title,
       department: checkpoints[i].department,
-      status: isIt ? "completed_with_recovery" : "completed",
+      status: "cleared",
       recovery_amount: isIt ? 8500.0 : 0.0,
       notes: isIt ? "External 4K monitor damaged/unreturned — cost recovery applied." : "Cleared.",
     });
@@ -2292,7 +2292,24 @@ export async function runSeed(options: {
 
     // Upsert entities in proper dependency order
     await supabase.from("company_profile").upsert(getCompanyProfileData());
-    await supabase.from("attendance_codes").upsert(getAttendanceCodesData());
+    // Attendance codes: short_code is unique, so any pre-existing code wins its id.
+    // Everything downstream is remapped onto the surviving ids.
+    const seedCodes = getAttendanceCodesData();
+    const { data: liveCodes } = await supabase.from("attendance_codes").select("id, short_code");
+    const byShortCode = new Map((liveCodes ?? []).map((c: any) => [c.short_code, c.id]));
+    const codeIdMap = new Map<string, string>();
+    for (const code of seedCodes) {
+      const existingId = byShortCode.get(code.short_code);
+      if (existingId) {
+        codeIdMap.set(code.id, existingId);
+        await supabase.from("attendance_codes").update({ ...code, id: existingId }).eq("id", existingId);
+      } else {
+        codeIdMap.set(code.id, code.id);
+        await supabase.from("attendance_codes").insert(code);
+      }
+    }
+    const remapCode = <T extends { code_id?: string | null }>(rows: T[]): T[] =>
+      rows.map((r) => (r.code_id ? { ...r, code_id: codeIdMap.get(r.code_id) ?? r.code_id } : r));
 
     // Teams with null leads initially
     const initialTeams = getTeamsData().map((t) => ({ ...t, lead_employee_id: null }));
@@ -2351,22 +2368,70 @@ export async function runSeed(options: {
     await supabase.from("user_roles").upsert(userRoleRows);
 
     // Rules & Policies
-    await supabase.from("salary_rules").upsert(getSalaryRulesData());
-    await supabase.from("leave_rules").upsert(getLeaveRulesData());
-    await supabase.from("approval_chains").upsert(getApprovalChainsData());
-    await supabase.from("approval_chain_stages").upsert(getApprovalChainStagesData());
+    // team_id is unique on salary_rules; a pre-existing row keeps its id.
+    for (const rule of getSalaryRulesData() as any[]) {
+      let q = supabase.from("salary_rules").select("id");
+      q = rule.team_id ? q.eq("team_id", rule.team_id) : q.is("team_id", null);
+      const { data: existing } = await q.maybeSingle();
+      if (existing) {
+        await supabase.from("salary_rules").update({ ...rule, id: existing.id }).eq("id", existing.id);
+      } else {
+        await supabase.from("salary_rules").insert(rule);
+      }
+    }
+
+    // (code_id, team_id) is unique on both tables, so a pre-existing row wins its id
+    // and the seed row is merged into it. Returns a seed-id -> live-id map.
+    const mergeByCodeAndTeam = async (table: string, rows: any[]) => {
+      const idMap = new Map<string, string>();
+      for (const row of rows) {
+        let query = supabase.from(table).select("id").eq("code_id", row.code_id);
+        query = row.team_id ? query.eq("team_id", row.team_id) : query.is("team_id", null);
+        const { data: existing } = await query.maybeSingle();
+        if (existing) {
+          idMap.set(row.id, existing.id);
+          await supabase.from(table).update({ ...row, id: existing.id }).eq("id", existing.id);
+        } else {
+          idMap.set(row.id, row.id);
+          await supabase.from(table).insert(row);
+        }
+      }
+      return idMap;
+    };
+
+    await mergeByCodeAndTeam("leave_rules", remapCode(getLeaveRulesData() as any[]));
+    const chainIdMap = await mergeByCodeAndTeam(
+      "approval_chains",
+      remapCode(getApprovalChainsData() as any[]),
+    );
+    const remapChain = (rows: any[]) =>
+      rows.map((r) => (r.chain_id ? { ...r, chain_id: chainIdMap.get(r.chain_id) ?? r.chain_id } : r));
+
+    for (const chainId of new Set(chainIdMap.values())) {
+      await supabase.from("approval_chain_stages").delete().eq("chain_id", chainId);
+    }
+    await supabase.from("approval_chain_stages").insert(remapChain(getApprovalChainStagesData() as any[]));
     await supabase.from("company_holidays").upsert(getCompanyHolidaysData());
-    await supabase.from("leave_balances").upsert(getLeaveBalancesData(employees));
+    await supabase.from("leave_balances").upsert(remapCode(getLeaveBalancesData(employees) as any[]));
 
     const demoOps = getDemoAttendanceAndRequests();
-    await supabase.from("attendance_entries").upsert(demoOps.attendanceEntries);
-    await supabase.from("leave_requests").upsert(demoOps.leaveRequests);
+    await supabase.from("attendance_entries").upsert(remapCode(demoOps.attendanceEntries as any[]));
+    await supabase.from("leave_requests").upsert(remapChain(remapCode(demoOps.leaveRequests as any[])));
     await supabase.from("leave_request_events").upsert(demoOps.leaveRequestEvents);
 
     // F&F Settings, Catalog, Settlements and Clearances
     await supabase.from("fnf_settings").upsert(getFnfSettingsData());
     await supabase.from("clearance_checkpoints_catalog").upsert(getClearanceCheckpointsCatalogData());
-    await supabase.from("fnf_settlements").upsert(getFnfSettlementsData());
+    for (const settlement of getFnfSettlementsData()) {
+      // Settled records are permanently locked by DB trigger; never re-write them.
+      const { data: locked } = await supabase
+        .from("fnf_settlements")
+        .select("id")
+        .eq("id", settlement.id)
+        .eq("status", "settled")
+        .maybeSingle();
+      if (!locked) await supabase.from("fnf_settlements").upsert(settlement);
+    }
     await supabase.from("fnf_clearances").upsert(getFnfClearancesData());
 
     return {
@@ -2531,8 +2596,14 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
   // 9. Check Multi-Stage Approval Chains
   const chains = await readTable("approval_chains");
   const stages = await readTable("approval_chain_stages");
-  const clChain = chains.find((c: any) => c.code_id === SEED_IDS.codes.casualLeave && c.team_id === null);
-  const clStages = stages.filter((s: any) => s.chain_id === clChain?.id);
+  // Resolve by short code: a pre-existing Casual Leave code keeps its own id.
+  const allCodes = await readTable("attendance_codes");
+  const clCodeId =
+    allCodes.find((c: any) => c.short_code === "CL")?.id ?? SEED_IDS.codes.casualLeave;
+  const clChain = chains.find((c: any) => c.code_id === clCodeId && c.team_id === null);
+  const clStages = stages
+    .filter((s: any) => s.chain_id === clChain?.id)
+    .sort((a: any, b: any) => a.stage_order - b.stage_order);
   checks.push({
     name: "Approval Workflow (Multi-Stage TL -> Manager Chain)",
     passed: clStages.length === 2 && clStages[0].approver_role === "team_lead" && clStages[1].approver_role === "manager",
@@ -2743,7 +2814,7 @@ async function main() {
     }
   }
 
-  const result = await runSeed({ dryRun: isDryRun, exportSql: isSqlOnly || true });
+  const result = await runSeed({ dryRun: isDryRun, exportSql: isSqlOnly });
   console.log("\n--------------------------------------------------------------------");
   console.log(` Seed Execution Mode: ${result.mode}`);
   console.log(` Status: ${result.success ? "SUCCESS" : "FAILED"}`);
