@@ -47,7 +47,7 @@ CREATE POLICY "company profile readable by all authenticated" ON public.company_
 
 DROP POLICY IF EXISTS "company profile writable by hr only" ON public.company_profile;
 CREATE POLICY "company profile writable by hr only" ON public.company_profile
-  FOR ALL TO authenticated USING (public.has_role('hr_admin')) WITH CHECK (public.has_role('hr_admin'));
+  FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'hr_admin')) WITH CHECK (public.has_role(auth.uid(), 'hr_admin'));
 
 -- -----------------------------------------------------------------------------
 -- 2. Salary Rules Expansion (sparse inheritance, statutory parameters, week-offs)
@@ -118,7 +118,7 @@ CREATE POLICY "leave rules readable by all authenticated" ON public.leave_rules
 
 DROP POLICY IF EXISTS "leave rules writable by hr only" ON public.leave_rules;
 CREATE POLICY "leave rules writable by hr only" ON public.leave_rules
-  FOR ALL TO authenticated USING (public.has_role('hr_admin')) WITH CHECK (public.has_role('hr_admin'));
+  FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'hr_admin')) WITH CHECK (public.has_role(auth.uid(), 'hr_admin'));
 
 -- Seed default leave rule for CL
 INSERT INTO public.leave_rules (code_id, monthly_allowance, max_carry_forward, requires_balance_check)
@@ -156,7 +156,7 @@ CREATE POLICY "notification templates readable by all authenticated" ON public.n
 
 DROP POLICY IF EXISTS "notification templates writable by hr only" ON public.notification_templates;
 CREATE POLICY "notification templates writable by hr only" ON public.notification_templates
-  FOR ALL TO authenticated USING (public.has_role('hr_admin')) WITH CHECK (public.has_role('hr_admin'));
+  FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'hr_admin')) WITH CHECK (public.has_role(auth.uid(), 'hr_admin'));
 
 INSERT INTO public.notification_templates (title, template_type, subject, body) VALUES
   ('Welcome Invitation', 'welcome', 'Welcome to {{company_name}} — Set Up Your Account', 'Hi {{employee_name}},\n\nWelcome to {{company_name}}! Please set up your account using the secure link below:\n\n{{invite_url}}\n\nBest regards,\nPeople Operations'),
