@@ -30,6 +30,8 @@ import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenti
 import { Route as AuthenticatedSystemHealthRouteImport } from './routes/_authenticated/system-health'
 import { Route as AuthenticatedEmployeesBulkSalariesRouteImport } from './routes/_authenticated/employees_.bulk-salaries'
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
+import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
+import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings_.organization'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
 
 const IndexRoute = IndexRouteImport.update({
@@ -141,6 +143,18 @@ const AuthenticatedEmployeesBulkUploadRoute =
     path: '/employees/bulk-upload',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedEmployeesOffboardingRoute =
+  AuthenticatedEmployeesOffboardingRouteImport.update({
+    id: '/employees_/offboarding',
+    path: '/employees/offboarding',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSettingsOrganizationRoute =
+  AuthenticatedSettingsOrganizationRouteImport.update({
+    id: '/settings_/organization',
+    path: '/settings/organization',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiPublicCronApprovalTimeoutsRoute =
   ApiPublicCronApprovalTimeoutsRouteImport.update({
     id: '/api/public/cron/approval-timeouts',
@@ -169,6 +183,8 @@ export interface FileRoutesByFullPath {
   '/system-health': typeof AuthenticatedSystemHealthRoute
   '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
+  '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRoutesByTo {
@@ -192,6 +208,8 @@ export interface FileRoutesByTo {
   '/system-health': typeof AuthenticatedSystemHealthRoute
   '/employees/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
+  '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRoutesById {
@@ -217,6 +235,8 @@ export interface FileRoutesById {
   '/_authenticated/system-health': typeof AuthenticatedSystemHealthRoute
   '/_authenticated/employees_/bulk-salaries': typeof AuthenticatedEmployeesBulkSalariesRoute
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
+  '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
+  '/_authenticated/settings_/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
 }
 export interface FileRouteTypes {
@@ -242,6 +262,8 @@ export interface FileRouteTypes {
     | '/system-health'
     | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
+    | '/employees/offboarding'
+    | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -265,6 +287,8 @@ export interface FileRouteTypes {
     | '/system-health'
     | '/employees/bulk-salaries'
     | '/employees/bulk-upload'
+    | '/employees/offboarding'
+    | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
   id:
     | '__root__'
@@ -289,6 +313,8 @@ export interface FileRouteTypes {
     | '/_authenticated/system-health'
     | '/_authenticated/employees_/bulk-salaries'
     | '/_authenticated/employees_/bulk-upload'
+    | '/_authenticated/employees_/offboarding'
+    | '/_authenticated/settings_/organization'
     | '/api/public/cron/approval-timeouts'
   fileRoutesById: FileRoutesById
 }
@@ -449,6 +475,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEmployeesBulkUploadRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/employees_/offboarding': {
+      id: '/_authenticated/employees_/offboarding'
+      path: '/employees/offboarding'
+      fullPath: '/employees/offboarding'
+      preLoaderRoute: typeof AuthenticatedEmployeesOffboardingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/settings_/organization': {
+      id: '/_authenticated/settings_/organization'
+      path: '/settings/organization'
+      fullPath: '/settings/organization'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/public/cron/approval-timeouts': {
       id: '/api/public/cron/approval-timeouts'
       path: '/api/public/cron/approval-timeouts'
@@ -477,6 +517,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemHealthRoute: typeof AuthenticatedSystemHealthRoute
   AuthenticatedEmployeesBulkSalariesRoute: typeof AuthenticatedEmployeesBulkSalariesRoute
   AuthenticatedEmployeesBulkUploadRoute: typeof AuthenticatedEmployeesBulkUploadRoute
+  AuthenticatedEmployeesOffboardingRoute: typeof AuthenticatedEmployeesOffboardingRoute
+  AuthenticatedSettingsOrganizationRoute: typeof AuthenticatedSettingsOrganizationRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -498,6 +540,10 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEmployeesBulkSalariesRoute:
     AuthenticatedEmployeesBulkSalariesRoute,
   AuthenticatedEmployeesBulkUploadRoute: AuthenticatedEmployeesBulkUploadRoute,
+  AuthenticatedEmployeesOffboardingRoute:
+    AuthenticatedEmployeesOffboardingRoute,
+  AuthenticatedSettingsOrganizationRoute:
+    AuthenticatedSettingsOrganizationRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

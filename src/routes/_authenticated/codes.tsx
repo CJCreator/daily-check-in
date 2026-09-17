@@ -17,9 +17,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
-import type { AttendanceCode } from "@/lib/attendance";
+import type { AttendanceCode, PayrollTreatment } from "@/lib/attendance";
 import { contrastText } from "@/lib/attendance";
 import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
 
@@ -51,6 +58,7 @@ type Draft = {
   requires_approval: boolean;
   archived: boolean;
   sort_order: number;
+  payroll_treatment: PayrollTreatment;
 };
 
 const BLANK: Draft = {
@@ -60,6 +68,7 @@ const BLANK: Draft = {
   requires_approval: false,
   archived: false,
   sort_order: 100,
+  payroll_treatment: "paid_working",
 };
 
 function CodesPage() {
@@ -73,6 +82,7 @@ function CodesPage() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["codes"] });
     queryClient.invalidateQueries({ queryKey: ["code-usage"] });
+    queryClient.invalidateQueries({ queryKey: ["chains"] });
   };
 
   const save = useMutation({
@@ -84,13 +94,50 @@ function CodesPage() {
         requires_approval: d.requires_approval,
         archived: d.archived,
         sort_order: d.sort_order,
+        payroll_treatment: d.payroll_treatment,
       };
       if (!payload.short_code || !payload.label)
         throw new Error("Short code and label are required");
-      const { error } = d.id
-        ? await supabase.from("attendance_codes").update(payload).eq("id", d.id)
-        : await supabase.from("attendance_codes").insert(payload);
-      if (error) throw error;
+
+      let codeId = d.id;
+      if (d.id) {
+        const { error } = await supabase.from("attendance_codes").update(payload).eq("id", d.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase
+          .from("attendance_codes")
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) throw error;
+        codeId = data.id;
+      }
+
+      // Auto-scaffold default approval chain if approval required and none exists
+      if (d.requires_approval && codeId) {
+        const { data: existingChains } = await supabase
+          .from("approval_chains")
+          .select("id")
+          .eq("code_id", codeId)
+          .is("team_id", null);
+
+        if (!existingChains || existingChains.length === 0) {
+          const { data: newChain, error: chainErr } = await supabase
+            .from("approval_chains")
+            .insert({ code_id: codeId, team_id: null })
+            .select("id")
+            .single();
+
+          if (!chainErr && newChain) {
+            await supabase.from("approval_chain_stages").insert({
+              chain_id: newChain.id,
+              stage_order: 1,
+              approver_role: "team_lead",
+              timeout_days: 2,
+            });
+          }
+        }
+      }
     },
     onSuccess: () => {
       refresh();
@@ -150,6 +197,7 @@ function CodesPage() {
               <th className="px-3 py-2 text-left font-medium text-foreground">Code</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Label</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Approval policy</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Payroll Treatment</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Usage count</th>
               <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
             </tr>
@@ -173,12 +221,41 @@ function CodesPage() {
                       "Direct check-in"
                     )}
                   </td>
+                  <td className="px-3 py-2 text-xs">
+                    {code.payroll_treatment === "paid_non_working" ? (
+                      <span className="rounded bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 font-medium text-sky-800 dark:text-sky-300">
+                        Paid (Non-working)
+                      </span>
+                    ) : code.payroll_treatment === "leave_deduction" ? (
+                      <span className="rounded bg-purple-100 dark:bg-purple-950/60 px-1.5 py-0.5 font-medium text-purple-800 dark:text-purple-300">
+                        Leave deduction
+                      </span>
+                    ) : code.payroll_treatment === "unpaid_loss_of_pay" ? (
+                      <span className="rounded bg-rose-100 dark:bg-rose-950/60 px-1.5 py-0.5 font-medium text-rose-800 dark:text-rose-300">
+                        Unpaid / LOP
+                      </span>
+                    ) : (
+                      <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                        Paid (Working)
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 tabular-nums text-xs text-muted-foreground">
                     {used} entries
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-1.5">
-                      <Button variant="outline" size="sm" onClick={() => setDraft({ ...code })}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setDraft({
+                            ...code,
+                            payroll_treatment:
+                              (code.payroll_treatment as PayrollTreatment) ?? "paid_working",
+                          })
+                        }
+                      >
                         Edit
                       </Button>
                       <Button
@@ -215,7 +292,7 @@ function CodesPage() {
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit code" : "New code"}</DialogTitle>
             <DialogDescription>
-              Short label, colour and whether it needs approval later.
+              Short label, colour, payroll treatment, and whether it needs approval later.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -253,6 +330,36 @@ function CodesPage() {
                 />
               </div>
               <div className="space-y-1.5">
+                <Label htmlFor="treatment">Payroll Treatment</Label>
+                <Select
+                  value={draft.payroll_treatment}
+                  onValueChange={(val: PayrollTreatment) =>
+                    setDraft({ ...draft, payroll_treatment: val })
+                  }
+                >
+                  <SelectTrigger id="treatment">
+                    <SelectValue placeholder="Select treatment" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="paid_working">
+                      Paid Working Day (Present, WFH, On-Duty)
+                    </SelectItem>
+                    <SelectItem value="paid_non_working">
+                      Paid Non-Working Day (Holiday, Week Off)
+                    </SelectItem>
+                    <SelectItem value="leave_deduction">
+                      Leave Deduction (Deducts from Leave Balance)
+                    </SelectItem>
+                    <SelectItem value="unpaid_loss_of_pay">
+                      Unpaid / Loss of Pay (LOP)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Determines how this code impacts monthly pay and attendance credit in payroll runs.
+                </p>
+              </div>
+              <div className="space-y-1.5">
                 <Label htmlFor="order">Sort order</Label>
                 <Input
                   id="order"
@@ -262,9 +369,14 @@ function CodesPage() {
                 />
               </div>
               <div className="flex items-center justify-between rounded-md border px-3 py-2">
-                <Label htmlFor="approval" className="text-sm font-normal">
-                  Requires approval
-                </Label>
+                <div>
+                  <Label htmlFor="approval" className="text-sm font-normal">
+                    Requires approval
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Auto-scaffolds a default team-lead approval route if none exists.
+                  </p>
+                </div>
                 <Switch
                   id="approval"
                   checked={draft.requires_approval}

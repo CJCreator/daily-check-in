@@ -5,6 +5,7 @@ import { monthRange, monthLabel } from "@/lib/month";
 import {
   buildSnapshot,
   computePayslip,
+  isWeekOff,
   round2,
   ruleFor,
   type RuleSnapshot,
@@ -327,12 +328,29 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       const countUntil = effectiveEnd < today ? effectiveEnd : today;
       const scopedDays = start > countUntil ? 0 : dayCount(start, countUntil);
 
+      const employeeRule = ruleFor(snapshot, employee.team_id);
+
       // Auto-apply company holidays within scopedDays if not already marked
       const codes = [...(byEmployee.get(employee.id) ?? [])];
       const markedDates = datesMarkedByEmployee.get(employee.id) ?? new Set();
       for (const hDate of holidayDates) {
         if (hDate >= start && hDate <= countUntil && !markedDates.has(hDate)) {
           codes.push("PH");
+        }
+      }
+
+      // Auto-apply scheduled week-offs within scopedDays if not marked and not holiday
+      if (start <= countUntil) {
+        const cur = new Date(start + "T00:00:00Z");
+        const stop = new Date(countUntil + "T00:00:00Z");
+        while (cur <= stop) {
+          const dStr = cur.toISOString().slice(0, 10);
+          if (!markedDates.has(dStr) && !holidayDates.has(dStr)) {
+            if (isWeekOff(dStr, employeeRule.week_off_pattern, employeeRule.custom_week_off_days)) {
+              codes.push("WO");
+            }
+          }
+          cur.setUTCDate(cur.getUTCDate() + 1);
         }
       }
 
@@ -492,17 +510,40 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------- publish */
 
-async function renderPayslipPdf(payslip: any, teamName: string | null) {
+async function renderPayslipPdf(payslip: any, teamName: string | null, companyProfile?: any) {
   const { buildPdf } = await import("@/lib/pdf.server");
   const { formatMoney, PAYSLIP_DAY_COLUMNS } = await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
+
   const lines: any[] = [
-    { kind: "text", text: "PAYSLIP", size: 18, bold: true },
-    { kind: "text", text: period, size: 10 },
-    { kind: "rule" },
-    { kind: "text", text: payslip.employee_name, size: 13, bold: true },
-    { kind: "text", text: `Team: ${teamName || "Not assigned"}`, size: 10 },
+    { kind: "text", text: companyProfile?.legal_name || "Company Name", size: 16, bold: true },
   ];
+
+  const addressParts = [
+    companyProfile?.address_line1,
+    companyProfile?.address_line2,
+    companyProfile?.city,
+    companyProfile?.state ? `${companyProfile.state} ${companyProfile.pincode ?? ""}`.trim() : companyProfile?.pincode,
+  ].filter(Boolean);
+  if (addressParts.length > 0) {
+    lines.push({ kind: "text", text: addressParts.join(", "), size: 9 });
+  }
+
+  const regIds = [
+    companyProfile?.cin ? `CIN: ${companyProfile.cin}` : null,
+    companyProfile?.gstin ? `GSTIN: ${companyProfile.gstin}` : null,
+    companyProfile?.pan ? `PAN: ${companyProfile.pan}` : null,
+  ].filter(Boolean);
+  if (regIds.length > 0) {
+    lines.push({ kind: "text", text: regIds.join("  |  "), size: 8 });
+  }
+
+  lines.push({ kind: "gap", height: 4 });
+  lines.push({ kind: "text", text: companyProfile?.payslip_title || "PAYSLIP", size: 14, bold: true });
+  lines.push({ kind: "text", text: period, size: 10 });
+  lines.push({ kind: "rule" });
+  lines.push({ kind: "text", text: payslip.employee_name, size: 13, bold: true });
+  lines.push({ kind: "text", text: `Team: ${teamName || "Not assigned"}`, size: 10 });
 
   if (payslip.pan || payslip.uan || payslip.esi_number) {
     const ids = [
@@ -519,6 +560,9 @@ async function renderPayslipPdf(payslip: any, teamName: string | null) {
   lines.push({ kind: "text", text: "Attendance breakdown", size: 11, bold: true });
 
   for (const column of PAYSLIP_DAY_COLUMNS) {
+    if (column.key === "late_arrivals" && companyProfile?.show_late_arrivals === false) continue;
+    if (column.key === "comp_off_days" && companyProfile?.show_comp_off === false) continue;
+
     lines.push({
       kind: "text",
       text: `${column.label.padEnd(24, ".")} ${Number(payslip[column.key] ?? 0)}`,
@@ -580,9 +624,10 @@ async function renderPayslipPdf(payslip: any, teamName: string | null) {
     });
   }
   if (Number(payslip.deduction_other ?? 0) > 0) {
+    const otherLabel = (companyProfile?.other_deductions_label || "Other Deductions").padEnd(24, " ");
     lines.push({
       kind: "text",
-      text: `Other Deductions${" ".repeat(8)} ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
+      text: `${otherLabel} ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
       size: 10,
       indent: 8,
     });
@@ -603,10 +648,20 @@ async function renderPayslipPdf(payslip: any, teamName: string | null) {
     bold: true,
     indent: 8,
   });
-  lines.push({ kind: "gap", height: 16 });
+
+  if (companyProfile?.signatory_name) {
+    lines.push({ kind: "gap", height: 12 });
+    lines.push({
+      kind: "text",
+      text: `Authorized Signatory: ${companyProfile.signatory_name} (${companyProfile.signatory_designation || "HR Operations"})`,
+      size: 9,
+    });
+  }
+
+  lines.push({ kind: "gap", height: 8 });
   lines.push({
     kind: "text",
-    text: "Computer generated payslip. No signature required.",
+    text: companyProfile?.payslip_disclaimer || "Computer generated payslip. No signature required.",
     size: 8,
   });
   return buildPdf(lines);
@@ -627,8 +682,11 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     const { data: payslips } = await db.from("payslips").select("*").eq("payroll_run_id", run.id);
     if (!payslips || payslips.length === 0) throw new Error("This run has no payslips.");
 
-    const { data: teams } = await db.from("teams").select("id, name");
-    const { data: employees } = await db.from("employees").select("id, team_id");
+    const [{ data: teams }, { data: employees }, { data: profile }] = await Promise.all([
+      db.from("teams").select("id, name"),
+      db.from("employees").select("id, team_id"),
+      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+    ]);
     const teamById = new Map(
       ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
     );
@@ -640,7 +698,11 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     const uploaded: { id: string; path: string }[] = [];
     for (const payslip of payslips as any[]) {
       const teamId = teamOf.get(payslip.employee_id) ?? null;
-      const bytes = await renderPayslipPdf(payslip, teamId ? (teamById.get(teamId) ?? null) : null);
+      const bytes = await renderPayslipPdf(
+        payslip,
+        teamId ? (teamById.get(teamId) ?? null) : null,
+        profile,
+      );
       const path = `${payslip.employee_id}/${run.id}.pdf`;
       const { error } = await db.storage.from("payslips").upload(path, bytes, {
         contentType: "application/pdf",

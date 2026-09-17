@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EMAIL_TEMPLATES, type EmailTemplateKey } from "@/lib/email-templates";
 import { sendNotificationEmails } from "@/lib/notify-email.functions";
+import { listNotificationTemplates } from "@/lib/templates.functions";
 
 type Props = {
   open: boolean;
@@ -24,10 +26,17 @@ type Props = {
 
 export function NotifyDialog({ open, onOpenChange, employees }: Props) {
   const send = useServerFn(sendNotificationEmails);
+  const fetchTemplates = useServerFn(listNotificationTemplates);
   const [template, setTemplate] = useState<EmailTemplateKey>("welcome");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const { data: savedTemplates = [] } = useQuery({
+    queryKey: ["notification-templates"],
+    queryFn: () => fetchTemplates(),
+    enabled: open,
+  });
 
   const redirectTo = useMemo(
     () => (typeof window === "undefined" ? "" : `${window.location.origin}/set-password`),
@@ -82,6 +91,32 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
 
           {EMAIL_TEMPLATES[template].freeText && (
             <>
+              {savedTemplates.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="saved-template">Load saved template (optional)</Label>
+                  <select
+                    id="saved-template"
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const t = savedTemplates.find((x) => x.id === e.target.value);
+                      if (t) {
+                        setSubject(t.subject);
+                        setBody(t.body);
+                      }
+                    }}
+                  >
+                    <option value="">— Select an announcement template —</option>
+                    {savedTemplates
+                      .filter((t) => t.template_type === "announcement" || template === "announcement")
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="subject">Subject</Label>
                 <Input

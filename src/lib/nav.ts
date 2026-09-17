@@ -16,11 +16,13 @@ export type NavPath =
   | "/codes"
   | "/employees"
   | "/employees/bulk-salaries"
+  | "/employees/offboarding"
   | "/onboard"
   | "/chains"
   | "/salary-rules"
   | "/payroll-runs"
   | "/holidays"
+  | "/settings/organization"
   | "/system-health";
 
 export type NavSubItem = { to: NavPath; label: string };
@@ -53,21 +55,40 @@ const APPROVER: NavItem[] = [
 
 const MANAGER: NavItem[] = [{ to: "/employees", label: "Employees & Teams" }];
 
-const HR_SETTINGS: NavItem = {
+const HR_POLICIES: NavItem = {
   to: "/chains",
-  label: "Policies & Setup",
+  label: "Policies",
   children: [
     { to: "/chains", label: "Approval Chains" },
     { to: "/holidays", label: "Holidays" },
     { to: "/codes", label: "Attendance Codes" },
     { to: "/salary-rules", label: "Salary Rules" },
+  ],
+};
+
+const HR_SETTINGS: NavItem = {
+  to: "/settings/organization",
+  label: "Settings",
+  children: [
+    { to: "/settings/organization", label: "Organization & Payslips" },
     { to: "/system-health", label: "System Health & Balances" },
   ],
 };
 
+const HR_PEOPLE: NavItem = {
+  to: "/employees",
+  label: "People",
+  children: [
+    { to: "/employees", label: "Directory & Teams" },
+    { to: "/onboard", label: "Onboard Employee" },
+    { to: "/employees/offboarding", label: "Offboarding & F&F" },
+  ],
+};
+
 const HR_WORKSPACES: NavItem[] = [
-  { to: "/employees", label: "People" },
+  HR_PEOPLE,
   { to: "/payroll-runs", label: "Payroll" },
+  HR_POLICIES,
   HR_SETTINGS,
 ];
 
@@ -81,7 +102,18 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
 /**
  * Multi-role union navigation: accumulates unique items across all assigned roles.
  */
-export function getNavForRole(roles: Role[], opts?: { skipLevelOverride?: boolean }): NavItem[] {
+export function getNavForRole(
+  roles: Role[],
+  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
+): NavItem[] {
+  if (opts?.isSettledAlumni) {
+    return [
+      { to: "/home", label: "Alumni Vault" },
+      { to: "/my-payslips", label: "My Payslips" },
+      { to: "/profile", label: "My Profile" },
+    ];
+  }
+
   const items: NavItem[] = [];
   const seen = new Set<string>();
 
@@ -139,10 +171,11 @@ export function canReachPath(
     return has("team_lead") || has("manager") || has("hr_admin");
   }
 
-  // People / Directory, single onboarding, bulk employee upload
+  // People / Directory, onboarding, offboarding, bulk employee upload
   if (
     cleanPath === "/employees" ||
     cleanPath === "/onboard" ||
+    cleanPath === "/employees/offboarding" ||
     cleanPath === "/employees/bulk-upload"
   ) {
     return has("manager") || has("hr_admin");
@@ -155,6 +188,7 @@ export function canReachPath(
     cleanPath === "/codes" ||
     cleanPath === "/salary-rules" ||
     cleanPath === "/employees/bulk-salaries" ||
+    cleanPath === "/settings/organization" ||
     cleanPath === "/system-health"
   ) {
     return has("hr_admin");

@@ -42,6 +42,45 @@ export function EmployeeHome() {
   )[0];
   const payslip = payslips[0];
 
+  const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
+
+  if (isSettled) {
+    return (
+      <div className="space-y-4">
+        <HomeHero />
+
+        <Panel
+          title="Past Payslips &amp; Financial Archives"
+          action={
+            <Link to="/my-payslips" className="text-xs text-muted-foreground hover:text-foreground">
+              View all payslips
+            </Link>
+          }
+        >
+          {payslip ? (
+            <div className="flex flex-wrap items-baseline gap-3 text-sm">
+              <span className="font-medium">{monthLabel(payslip.period_start.slice(0, 7))}</span>
+              <span className="text-muted-foreground">Final Net Pay:</span>
+              <span className="font-semibold tabular-nums text-foreground">
+                {formatMoney(payslip.net_pay)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                • {formatDays(payslip.payable_days)} payable days
+              </span>
+              <Button size="sm" variant="outline" asChild className="ml-auto text-xs">
+                <Link to="/my-payslips">Browse Payslips History</Link>
+              </Button>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Your historical payslips and salary vouchers are preserved in your alumni archive.
+            </p>
+          )}
+        </Panel>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <HomeHero />

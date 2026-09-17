@@ -1,6 +1,16 @@
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Briefcase, Building2, Calendar, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  Briefcase,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  AlertCircle,
+  Award,
+  Download,
+  FileText,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -19,6 +29,12 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, dayEntriesQuery, meQuery } from "@/lib/data";
+import {
+  getMyFnfSettlement,
+  renderFnfStatementPdf,
+  renderRelievingLetterPdf,
+  renderNoDuesCertificatePdf,
+} from "@/lib/fnf.functions";
 import { isoDate } from "@/lib/month";
 
 export function HomeHero() {
@@ -26,6 +42,21 @@ export function HomeHero() {
   const today = isoDate(new Date());
   const { data: me } = useQuery(meQuery);
   const employeeId = me?.employee?.id;
+  const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
+
+  const fetchMySettlement = useServerFn(getMyFnfSettlement);
+  const { data: myFnfData } = useQuery({
+    queryKey: ["my-fnf-settlement"],
+    queryFn: () => fetchMySettlement(),
+    enabled: !!isSettled,
+  });
+
+  const downloadFnfPdf = useServerFn(renderFnfStatementPdf);
+  const downloadRelievingPdf = useServerFn(renderRelievingLetterPdf);
+  const downloadNoDuesPdf = useServerFn(renderNoDuesCertificatePdf);
+
+  const [downloadingDoc, setDownloadingDoc] = useState<string | null>(null);
+
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: todayEntries = [] } = useQuery(dayEntriesQuery(today));
   const apply = useServerFn(submitLeaveRequest);
@@ -35,6 +66,45 @@ export function HomeHero() {
   const [endDate, setEndDate] = useState(today);
   const [selectedCodeId, setSelectedCodeId] = useState<string>("");
   const [leaveNote, setLeaveNote] = useState("");
+
+  const handleDownload = async (type: "fnf" | "relieving" | "nodues") => {
+    if (!myFnfData?.settlement?.id) {
+      toast.error("Settlement record not found.");
+      return;
+    }
+    setDownloadingDoc(type);
+    try {
+      let res;
+      if (type === "fnf") {
+        res = await downloadFnfPdf({ data: { settlement_id: myFnfData.settlement.id } });
+      } else if (type === "relieving") {
+        res = await downloadRelievingPdf({ data: { settlement_id: myFnfData.settlement.id } });
+      } else {
+        res = await downloadNoDuesPdf({ data: { settlement_id: myFnfData.settlement.id } });
+      }
+
+      const byteCharacters = atob(res.pdfBase64);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${res.filename}`);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to download document");
+    } finally {
+      setDownloadingDoc(null);
+    }
+  };
 
   const myTodayEntry = todayEntries.find((e) => e.employee_id === employeeId);
   const codeById = new Map(codes.map((c) => [c.id, c]));
@@ -100,12 +170,114 @@ export function HomeHero() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const formattedDate = new Date().toLocaleDateString("en-US", {
+  const formattedDate = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
   });
+
+  if (isSettled) {
+    const lwd = me?.employee?.last_working_day || me?.employee?.exit_date || "N/A";
+    const hasSettlement = !!myFnfData?.settlement;
+    return (
+      <div className="rounded-md border border-amber-500/40 border-l-4 border-l-amber-500 bg-card p-5 text-card-foreground shadow-none space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                Alumni Separation Vault
+              </span>
+              <span className="text-xs text-muted-foreground">
+                90-Day Read-Only Record Retention
+              </span>
+            </div>
+            <h2 className="text-base font-semibold text-foreground">
+              Official Separation &amp; Exit Artifacts
+            </h2>
+            <p className="text-xs text-muted-foreground max-w-2xl">
+              Your tenure has officially concluded with Last Working Day (LWD) recorded as{" "}
+              <strong className="text-foreground">{lwd}</strong>. Daily attendance check-in is retired.
+              Your official Full &amp; Final settlement statement, relieving letter, and clearance certificate are available below.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/my-payslips">
+                <FileText className="size-3.5 mr-1.5" /> Past Payslips
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3 pt-1">
+          <div className="rounded border bg-muted/30 p-3.5 flex flex-col justify-between space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <FileText className="size-3.5 text-primary" /> F&amp;F Statement
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Itemized breakup of prorated wages, leave encashment, statutory gratuity, and deductions.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={downloadingDoc === "fnf" || !hasSettlement}
+              onClick={() => handleDownload("fnf")}
+              className="w-full text-xs gap-1.5"
+            >
+              <Download className="size-3.5" />
+              {downloadingDoc === "fnf" ? "Generating..." : "Download Statement"}
+            </Button>
+          </div>
+
+          <div className="rounded border bg-muted/30 p-3.5 flex flex-col justify-between space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <Award className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Relieving Certificate
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Institutional experience and release credential certifying formal separation and service.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={downloadingDoc === "relieving" || !hasSettlement}
+              onClick={() => handleDownload("relieving")}
+              className="w-full text-xs gap-1.5"
+            >
+              <Download className="size-3.5" />
+              {downloadingDoc === "relieving" ? "Generating..." : "Download Relieving Letter"}
+            </Button>
+          </div>
+
+          <div className="rounded border bg-muted/30 p-3.5 flex flex-col justify-between space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <CheckCircle2 className="size-3.5 text-blue-600 dark:text-blue-400" /> No Dues Certificate
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Multi-department clearance verification certifying asset return and accounts reconciliation.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={downloadingDoc === "nodues" || !hasSettlement}
+              onClick={() => handleDownload("nodues")}
+              className="w-full text-xs gap-1.5"
+            >
+              <Download className="size-3.5" />
+              {downloadingDoc === "nodues" ? "Generating..." : "Download No Dues Cert"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -161,7 +333,7 @@ export function HomeHero() {
                     className="gap-1.5"
                   >
                     <Building2 className="size-3.5" />
-                    Mark Present (Office)
+                    {officeCode.label ? `Mark ${officeCode.label}` : "Mark Present"}
                   </Button>
                 )}
                 {wfhCode && (
@@ -173,7 +345,7 @@ export function HomeHero() {
                     className="gap-1.5"
                   >
                     <Briefcase className="size-3.5" />
-                    Work From Home
+                    {wfhCode.label || "Work From Home"}
                   </Button>
                 )}
               </>

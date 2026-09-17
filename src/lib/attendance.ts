@@ -3,6 +3,12 @@
  * payable-days formula. Change the rules here and every screen follows.
  */
 
+export type PayrollTreatment =
+  | "paid_working"
+  | "paid_non_working"
+  | "unpaid_loss_of_pay"
+  | "leave_deduction";
+
 export type AttendanceCode = {
   id: string;
   short_code: string;
@@ -11,6 +17,7 @@ export type AttendanceCode = {
   requires_approval: boolean;
   archived: boolean;
   sort_order: number;
+  payroll_treatment?: PayrollTreatment;
 };
 
 export type AttendanceEntry = {

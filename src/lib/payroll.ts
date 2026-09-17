@@ -22,6 +22,8 @@
 
 import { summarize, weightOf, type Summary } from "@/lib/attendance";
 
+export type WeekOffPattern = "five_day" | "six_day" | "alternate_saturday" | "custom";
+
 export type RuleParams = {
   standard_days_per_period: number;
   cl_monthly_allowance: number;
@@ -30,11 +32,30 @@ export type RuleParams = {
   pt_amount: number;
   pt_threshold_gross: number;
   max_cl_carry_forward: number;
+  pf_rate_percentage: number;
+  pf_wage_ceiling: number;
+  esi_rate_percentage: number;
+  esi_wage_ceiling: number;
+  week_off_pattern: WeekOffPattern;
+  custom_week_off_days: number[];
 };
 
-export type SalaryRule = RuleParams & {
+export type SalaryRule = {
   id: string;
   team_id: string | null;
+  standard_days_per_period?: number | null;
+  cl_monthly_allowance?: number | null;
+  late_arrivals_per_lop?: number | null;
+  basic_percentage?: number | null;
+  pt_amount?: number | null;
+  pt_threshold_gross?: number | null;
+  max_cl_carry_forward?: number | null;
+  pf_rate_percentage?: number | null;
+  pf_wage_ceiling?: number | null;
+  esi_rate_percentage?: number | null;
+  esi_wage_ceiling?: number | null;
+  week_off_pattern?: string | null;
+  custom_week_off_days?: number[] | null;
 };
 
 export const DEFAULT_RULE: RuleParams = {
@@ -45,6 +66,12 @@ export const DEFAULT_RULE: RuleParams = {
   pt_amount: 200,
   pt_threshold_gross: 15000,
   max_cl_carry_forward: 3,
+  pf_rate_percentage: 12.0,
+  pf_wage_ceiling: 15000,
+  esi_rate_percentage: 0.75,
+  esi_wage_ceiling: 21000,
+  week_off_pattern: "five_day",
+  custom_week_off_days: [0, 6],
 };
 
 export type RuleSnapshot = {
@@ -52,30 +79,80 @@ export type RuleSnapshot = {
   teams: Record<string, RuleParams>;
 };
 
-export function toParams(rule: Partial<RuleParams> | null | undefined): RuleParams {
+/**
+ * Resolves rule parameters with sparse inheritance.
+ * Unspecified fields fall back to `fallback` (which defaults to DEFAULT_RULE).
+ */
+export function toParams(
+  rule: Partial<SalaryRule | RuleParams> | null | undefined,
+  fallback: RuleParams = DEFAULT_RULE,
+): RuleParams {
   return {
     standard_days_per_period: Number(
-      rule?.standard_days_per_period ?? DEFAULT_RULE.standard_days_per_period,
+      rule?.standard_days_per_period ?? fallback.standard_days_per_period,
     ),
-    cl_monthly_allowance: Number(rule?.cl_monthly_allowance ?? DEFAULT_RULE.cl_monthly_allowance),
+    cl_monthly_allowance: Number(rule?.cl_monthly_allowance ?? fallback.cl_monthly_allowance),
     late_arrivals_per_lop: Number(
-      rule?.late_arrivals_per_lop ?? DEFAULT_RULE.late_arrivals_per_lop,
+      rule?.late_arrivals_per_lop ?? fallback.late_arrivals_per_lop,
     ),
-    basic_percentage: Number(rule?.basic_percentage ?? DEFAULT_RULE.basic_percentage),
-    pt_amount: Number(rule?.pt_amount ?? DEFAULT_RULE.pt_amount),
-    pt_threshold_gross: Number(rule?.pt_threshold_gross ?? DEFAULT_RULE.pt_threshold_gross),
-    max_cl_carry_forward: Number(rule?.max_cl_carry_forward ?? DEFAULT_RULE.max_cl_carry_forward),
+    basic_percentage: Number(rule?.basic_percentage ?? fallback.basic_percentage),
+    pt_amount: Number(rule?.pt_amount ?? fallback.pt_amount),
+    pt_threshold_gross: Number(rule?.pt_threshold_gross ?? fallback.pt_threshold_gross),
+    max_cl_carry_forward: Number(rule?.max_cl_carry_forward ?? fallback.max_cl_carry_forward),
+    pf_rate_percentage: Number(rule?.pf_rate_percentage ?? fallback.pf_rate_percentage),
+    pf_wage_ceiling: Number(rule?.pf_wage_ceiling ?? fallback.pf_wage_ceiling),
+    esi_rate_percentage: Number(rule?.esi_rate_percentage ?? fallback.esi_rate_percentage),
+    esi_wage_ceiling: Number(rule?.esi_wage_ceiling ?? fallback.esi_wage_ceiling),
+    week_off_pattern: (rule?.week_off_pattern ?? fallback.week_off_pattern) as WeekOffPattern,
+    custom_week_off_days: Array.isArray(rule?.custom_week_off_days)
+      ? rule.custom_week_off_days
+      : fallback.custom_week_off_days,
   };
 }
 
-/** Build the snapshot stored on a payroll run at creation time. */
+/** Check if a date is a scheduled week-off based on week-off pattern */
+export function isWeekOff(
+  dateStr: string,
+  pattern: WeekOffPattern = "five_day",
+  customDays: number[] = [0, 6],
+): boolean {
+  const d = new Date(dateStr + "T00:00:00Z");
+  const day = d.getUTCDay(); // 0 = Sunday, 6 = Saturday
+
+  if (pattern === "five_day") {
+    return day === 0 || day === 6;
+  }
+  if (pattern === "six_day") {
+    return day === 0;
+  }
+  if (pattern === "alternate_saturday") {
+    if (day === 0) return true;
+    if (day === 6) {
+      // 2nd and 4th Saturday off
+      const dayOfMonth = d.getUTCDate();
+      const weekIndex = Math.floor((dayOfMonth - 1) / 7) + 1;
+      return weekIndex === 2 || weekIndex === 4;
+    }
+    return false;
+  }
+  if (pattern === "custom") {
+    return customDays.includes(day);
+  }
+  return day === 0 || day === 6;
+}
+
+/** Build the snapshot stored on a payroll run at creation time using sparse inheritance. */
 export function buildSnapshot(rules: SalaryRule[]): RuleSnapshot {
-  const org = rules.find((r) => r.team_id === null);
+  const orgRow = rules.find((r) => r.team_id === null);
+  const org = toParams(orgRow, DEFAULT_RULE);
   const teams: Record<string, RuleParams> = {};
   for (const rule of rules) {
-    if (rule.team_id) teams[rule.team_id] = toParams(rule);
+    if (rule.team_id) {
+      // Team rules inherit missing fields from org!
+      teams[rule.team_id] = toParams(rule, org);
+    }
   }
-  return { org: toParams(org), teams };
+  return { org, teams };
 }
 
 /** The rule that applies to one employee: their team's override, else the org default. */
@@ -84,8 +161,8 @@ export function ruleFor(
   teamId: string | null,
 ): RuleParams {
   if (!snapshot) return DEFAULT_RULE;
-  if (teamId && snapshot.teams?.[teamId]) return toParams(snapshot.teams[teamId]);
-  return toParams(snapshot.org);
+  if (teamId && snapshot.teams?.[teamId]) return toParams(snapshot.teams[teamId], snapshot.org);
+  return toParams(snapshot.org, DEFAULT_RULE);
 }
 
 export type PayslipBreakdown = {
@@ -160,17 +237,18 @@ export function computePayslip(input: {
   const gross = round2(perDay * payable);
   const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
 
-  // 1. Statutory PF (12% of Basic Wage, standard ceiling ₹15,000 => ₹1,800/month)
+  // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
   if (input.isPfEligible !== false) {
-    const pfWage = input.pfCapped !== false ? Math.min(basicWage, 15000) : basicWage;
-    autoPf = round2(pfWage * 0.12);
+    const pfCeiling = rule.pf_wage_ceiling > 0 ? rule.pf_wage_ceiling : Infinity;
+    const pfWage = input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
+    autoPf = round2((pfWage * (rule.pf_rate_percentage ?? 12.0)) / 100);
   }
 
-  // 2. Statutory ESI (0.75% of Gross Pay if Gross <= ₹21,000/month)
+  // 2. Statutory ESI (Parameterized % of Gross Pay if Gross <= threshold)
   let autoEsi = 0;
-  if (input.isEsiEligible !== false && gross <= 21000) {
-    autoEsi = round2(gross * 0.0075);
+  if (input.isEsiEligible !== false && gross <= (rule.esi_wage_ceiling ?? 21000)) {
+    autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
   }
 
   // 3. Statutory Professional Tax (PT)

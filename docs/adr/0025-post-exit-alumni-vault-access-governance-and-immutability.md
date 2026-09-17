@@ -1,0 +1,36 @@
+# 0025. Post-Exit Alumni Vault, Access Governance, and PostgreSQL Immutability
+
+Date: 2026-09-16
+
+## Status
+
+Accepted
+
+## Context
+
+Once an employee departs and their F&F settlement is finalized:
+1. Security hygiene dictates that they must no longer possess operational rights (marking attendance, viewing internal employee directories, submitting leave requests).
+2. Human resources teams suffer repetitive administrative overhead when ex-employees email months later requesting lost payslips or tax certificates for new employers.
+3. Settled separation records must be legally and historically tamper-proof against accidental edits or retroactive tampering.
+
+## Decision
+
+1. **Alumni Vault (Read-Only Window)**:
+   - When an employee reaches `settled_and_archived`, their `employees.active` flag is set to `false`.
+   - `canReachPath` and RLS policies restrict the user's portal access strictly to an "Alumni Vault" view: access to `/my-payslips`, `/profile` (own record only), and the exit document triad download endpoints.
+   - All access to `/mark`, `/requests`, `/approvals`, `/report`, `/employees`, and `/home` operational hero cards is strictly forbidden.
+   - Access persists for an admin-configurable window (default: `90` days, stored in `fnf_settings.alumni_portal_days`). After this window expires, Supabase auth login is deactivated.
+
+2. **Database-Level Immutability via Trigger**:
+   - Similar to finalized monthly payroll runs (`check_payroll_run_immutability`), any row in `fnf_settlements` with `status = 'settled'` cannot be modified or deleted.
+   - A PostgreSQL `BEFORE UPDATE OR DELETE` trigger `check_fnf_settlement_lock` throws an exception if any update is attempted against a settled record.
+
+## Consequences
+
+### Positive
+- Zero ex-employee access to internal operations while self-serving post-separation documents.
+- Permanent compliance and audit immutability for statutory settlement records.
+- Prevents post-exit security vulnerabilities or unauthorized data inspection.
+
+### Negative / Trade-offs
+- Ex-employees retain active authentication tokens for 90 days, requiring tight RLS query scoping.
