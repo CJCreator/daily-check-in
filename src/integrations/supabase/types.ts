@@ -1474,9 +1474,61 @@ export type Database = {
         }
         Relationships: []
       }
+      work_breaks: {
+        Row: {
+          created_at: string
+          employee_id: string
+          ended_at: string | null
+          id: string
+          kind: string
+          minutes: number | null
+          note: string | null
+          session_id: string
+          started_at: string
+        }
+        Insert: {
+          created_at?: string
+          employee_id: string
+          ended_at?: string | null
+          id?: string
+          kind?: string
+          minutes?: number | null
+          note?: string | null
+          session_id: string
+          started_at?: string
+        }
+        Update: {
+          created_at?: string
+          employee_id?: string
+          ended_at?: string | null
+          id?: string
+          kind?: string
+          minutes?: number | null
+          note?: string | null
+          session_id?: string
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_breaks_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_breaks_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "work_sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_sessions: {
         Row: {
           auto_checked_out: boolean
+          break_minutes: number
           check_in_at: string
           check_out_at: string | null
           created_at: string
@@ -1489,6 +1541,7 @@ export type Database = {
         }
         Insert: {
           auto_checked_out?: boolean
+          break_minutes?: number
           check_in_at?: string
           check_out_at?: string | null
           created_at?: string
@@ -1501,6 +1554,7 @@ export type Database = {
         }
         Update: {
           auto_checked_out?: boolean
+          break_minutes?: number
           check_in_at?: string
           check_out_at?: string | null
           created_at?: string
