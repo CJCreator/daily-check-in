@@ -13,6 +13,7 @@ export type NavPath =
   | "/profile"
   | "/approvals"
   | "/report"
+  | "/work-hours"
   | "/codes"
   | "/employees"
   | "/employees/bulk-salaries"
@@ -51,6 +52,7 @@ const BASE: NavItem[] = [
 const APPROVER: NavItem[] = [
   { to: "/approvals", label: "Approvals" },
   { to: "/report", label: "Report" },
+  { to: "/work-hours", label: "Work Hours" },
 ];
 
 const MANAGER: NavItem[] = [{ to: "/employees", label: "Employees & Teams" }];
@@ -166,8 +168,8 @@ export function canReachPath(
     return has("team_lead") || has("manager") || has("hr_admin") || !!opts?.skipLevelOverride;
   }
 
-  // Attendance report
-  if (cleanPath === "/report") {
+  // Attendance report and work-hour tracking
+  if (cleanPath === "/report" || cleanPath === "/work-hours") {
     return has("team_lead") || has("manager") || has("hr_admin");
   }
 

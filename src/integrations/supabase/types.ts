@@ -463,6 +463,8 @@ export type Database = {
           phone_number: string | null
           reporting_manager_id: string | null
           resignation_date: string | null
+          shift_end_time: string | null
+          shift_start_time: string | null
           skip_level_manager_id: string | null
           status: string
           team_id: string | null
@@ -494,6 +496,8 @@ export type Database = {
           phone_number?: string | null
           reporting_manager_id?: string | null
           resignation_date?: string | null
+          shift_end_time?: string | null
+          shift_start_time?: string | null
           skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
@@ -525,6 +529,8 @@ export type Database = {
           phone_number?: string | null
           reporting_manager_id?: string | null
           resignation_date?: string | null
+          shift_end_time?: string | null
+          shift_start_time?: string | null
           skip_level_manager_id?: string | null
           status?: string
           team_id?: string | null
@@ -1465,6 +1471,83 @@ export type Database = {
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
           user_id?: string
+        }
+        Relationships: []
+      }
+      work_sessions: {
+        Row: {
+          auto_checked_out: boolean
+          check_in_at: string
+          check_out_at: string | null
+          created_at: string
+          date: string
+          employee_id: string
+          id: string
+          note: string | null
+          updated_at: string
+          worked_minutes: number | null
+        }
+        Insert: {
+          auto_checked_out?: boolean
+          check_in_at?: string
+          check_out_at?: string | null
+          created_at?: string
+          date: string
+          employee_id: string
+          id?: string
+          note?: string | null
+          updated_at?: string
+          worked_minutes?: number | null
+        }
+        Update: {
+          auto_checked_out?: boolean
+          check_in_at?: string
+          check_out_at?: string | null
+          created_at?: string
+          date?: string
+          employee_id?: string
+          id?: string
+          note?: string | null
+          updated_at?: string
+          worked_minutes?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_sessions_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_shift_settings: {
+        Row: {
+          checkin_grace_minutes: number
+          checkout_grace_minutes: number
+          end_time: string
+          id: number
+          max_daily_hours: number
+          start_time: string
+          updated_at: string
+        }
+        Insert: {
+          checkin_grace_minutes?: number
+          checkout_grace_minutes?: number
+          end_time?: string
+          id?: number
+          max_daily_hours?: number
+          start_time?: string
+          updated_at?: string
+        }
+        Update: {
+          checkin_grace_minutes?: number
+          checkout_grace_minutes?: number
+          end_time?: string
+          id?: number
+          max_daily_hours?: number
+          start_time?: string
+          updated_at?: string
         }
         Relationships: []
       }
