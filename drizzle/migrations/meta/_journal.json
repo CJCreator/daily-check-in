@@ -148,6 +148,13 @@
       "when": 1789639317085,
       "tag": "0020_apply_0016_security_cleanup_and_scoping",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1789639402943,
+      "tag": "0021_grants_for_fnf_and_customization_tables",
+      "breakpoints": true
     }
   ]
 }
