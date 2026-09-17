@@ -169,6 +169,13 @@
       "when": 1789642442236,
       "tag": "0023_grant_offboarding_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1789643929522,
+      "tag": "0024_attendance_lock_scoped_to_payslips",
+      "breakpoints": true
     }
   ]
 }
