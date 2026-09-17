@@ -1,0 +1,144 @@
+/**
+ * Work session (check-in / check-out) helpers and queries.
+ * All shift times are stored as plain clock times in the operational timezone (IST).
+ */
+
+import { queryOptions } from "@tanstack/react-query";
+
+import { supabase } from "@/integrations/supabase/client";
+
+export type ShiftSettings = {
+  id: number;
+  start_time: string;
+  end_time: string;
+  checkin_grace_minutes: number;
+  checkout_grace_minutes: number;
+  max_daily_hours: number;
+};
+
+export type WorkSession = {
+  id: string;
+  employee_id: string;
+  date: string;
+  check_in_at: string;
+  check_out_at: string | null;
+  auto_checked_out: boolean;
+  worked_minutes: number | null;
+  note: string | null;
+};
+
+export const DEFAULT_SHIFT: ShiftSettings = {
+  id: 1,
+  start_time: "09:30:00",
+  end_time: "18:30:00",
+  checkin_grace_minutes: 30,
+  checkout_grace_minutes: 60,
+  max_daily_hours: 10,
+};
+
+/** "09:30:00" → "09:30" */
+export function shortTime(t: string | null | undefined): string {
+  if (!t) return "—";
+  return t.slice(0, 5);
+}
+
+/** Per-employee override wins over the organization default. */
+export function effectiveShift(
+  employee: { shift_start_time?: string | null; shift_end_time?: string | null } | null | undefined,
+  settings: ShiftSettings,
+): { start: string; end: string } {
+  return {
+    start: employee?.shift_start_time || settings.start_time,
+    end: employee?.shift_end_time || settings.end_time,
+  };
+}
+
+/** Absolute instant of a clock time on an IST calendar day. */
+export function istInstant(date: string, time: string): Date {
+  return new Date(`${date}T${shortTime(time)}:00+05:30`);
+}
+
+/** Minutes worked between two instants, capped at the daily maximum. */
+export function cappedWorkedMinutes(
+  checkInAt: string | Date,
+  checkOutAt: string | Date,
+  maxDailyHours: number,
+): number {
+  const start = new Date(checkInAt).getTime();
+  const end = new Date(checkOutAt).getTime();
+  if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
+  const minutes = Math.floor((end - start) / 60000);
+  return Math.min(minutes, Math.round(maxDailyHours * 60));
+}
+
+/** 512 → "8h 32m" */
+export function formatMinutes(minutes: number | null | undefined): string {
+  if (!minutes || minutes <= 0) return "0h 00m";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+/** Clock time of day (HH:MM) in IST for an instant. */
+export function istClock(value: string | Date | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+}
+
+export const shiftSettingsQuery = queryOptions({
+  queryKey: ["work-shift-settings"],
+  queryFn: async (): Promise<ShiftSettings> => {
+    const { data, error } = await supabase
+      .from("work_shift_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
+    if (error || !data) return DEFAULT_SHIFT;
+    return {
+      id: 1,
+      start_time: String(data.start_time),
+      end_time: String(data.end_time),
+      checkin_grace_minutes: Number(data.checkin_grace_minutes),
+      checkout_grace_minutes: Number(data.checkout_grace_minutes),
+      max_daily_hours: Number(data.max_daily_hours),
+    };
+  },
+});
+
+/** Every work session on one day the viewer is allowed to see. */
+export function workSessionsQuery(date: string) {
+  return queryOptions({
+    queryKey: ["work-sessions", date],
+    queryFn: async (): Promise<WorkSession[]> => {
+      const { data, error } = await supabase.from("work_sessions").select("*").eq("date", date);
+      if (error) throw error;
+      return (data ?? []) as unknown as WorkSession[];
+    },
+  });
+}
+
+/** One employee's sessions across a date range (month view / totals). */
+export function employeeWorkSessionsQuery(employeeId: string | null | undefined, from: string, to: string) {
+  return queryOptions({
+    queryKey: ["work-sessions", "employee", employeeId ?? "none", from, to],
+    queryFn: async (): Promise<WorkSession[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("work_sessions")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .gte("date", from)
+        .lte("date", to)
+        .order("date", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as unknown as WorkSession[];
+    },
+  });
+}
