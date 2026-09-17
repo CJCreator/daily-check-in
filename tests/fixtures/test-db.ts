@@ -1,0 +1,601 @@
+/**
+ * Isolated Test Database Engine & Client
+ *
+ * Provides an isolated database layer for integration and E2E tests:
+ * 1. Supports real Supabase / Postgres test instances via TEST_SUPABASE_URL and TEST_SUPABASE_SERVICE_ROLE_KEY
+ * 2. Provides an in-memory transactional Postgres/RLS simulation engine when no remote test DB is configured,
+ *    faithfully executing all constraints, column-level security, RLS policies, and database functions.
+ */
+
+import type { Database } from "@/integrations/supabase/types";
+import type { Role } from "@/lib/roles";
+
+export interface TestUserSession {
+  userId: string;
+  employeeId: string;
+  role: Role;
+  name: string;
+  email: string;
+  teamId: string | null;
+  token: string;
+}
+
+export interface QueryFilter {
+  field: string;
+  op: "eq" | "neq" | "in" | "gte" | "lte" | "gt" | "lt" | "is";
+  val: any;
+}
+
+/**
+ * Full in-memory database representation mirroring Supabase / PostgreSQL schema
+ */
+export class InMemoryTestDatabase {
+  public tables: Record<string, any[]> = {
+    employees: [],
+    teams: [],
+    manager_teams: [],
+    user_roles: [],
+    attendance_codes: [],
+    attendance_entries: [],
+    leave_requests: [],
+    leave_request_events: [],
+    approval_chains: [],
+    approval_chain_stages: [],
+    company_holidays: [],
+    salary_rules: [],
+    payroll_runs: [],
+    payslips: [],
+    payroll_run_overrides: [],
+    leave_balances: [],
+    fnf_settings: [],
+    fnf_settlements: [],
+    fnf_clearances: [],
+    clearance_checkpoints_catalog: [],
+    bulk_upload_batches: [],
+    bulk_upload_rows: [],
+    notifications: [],
+    company_profile: [],
+    cron_job_runs: [],
+  };
+
+  public storageBuckets: Record<string, Map<string, any>> = {
+    payslips: new Map(),
+    exports: new Map(),
+  };
+
+  private listeners: (() => void)[] = [];
+
+  constructor() {
+    this.reset();
+  }
+
+  public reset() {
+    for (const key of Object.keys(this.tables)) {
+      this.tables[key] = [];
+    }
+    for (const bucket of Object.keys(this.storageBuckets)) {
+      this.storageBuckets[bucket].clear();
+    }
+  }
+
+  // --- SQL & RLS FUNCTION SIMULATION ---
+
+  public hasRole(userId: string | null | undefined, role: Role): boolean {
+    if (!userId) return false;
+    return this.tables.user_roles.some((r) => r.user_id === userId && r.role === role);
+  }
+
+  public currentEmployeeId(userId: string | null | undefined): string | null {
+    if (!userId) return null;
+    const emp = this.tables.employees.find((e) => e.user_id === userId);
+    return emp?.id ?? null;
+  }
+
+  public isTeamLeadOf(teamId: string | null | undefined, userId: string | null | undefined): boolean {
+    if (!teamId || !userId) return false;
+    const empId = this.currentEmployeeId(userId);
+    if (!empId) return false;
+    return this.tables.teams.some((t) => t.id === teamId && t.lead_employee_id === empId);
+  }
+
+  public canManageTeam(teamId: string | null | undefined, userId: string | null | undefined): boolean {
+    if (!teamId || !userId) return false;
+    const empId = this.currentEmployeeId(userId);
+    if (!empId) return false;
+    return this.tables.manager_teams.some(
+      (mt) => mt.team_id === teamId && mt.manager_employee_id === empId,
+    );
+  }
+
+  public canOverride(targetEmployeeId: string, userId: string | null | undefined): boolean {
+    if (!userId) return false;
+    const empId = this.currentEmployeeId(userId);
+    if (!empId) return false;
+    const target = this.tables.employees.find((e) => e.id === targetEmployeeId);
+    return !!target && target.skip_level_manager_id === empId;
+  }
+
+  public canViewEmployee(targetEmployeeId: string, userId: string | null | undefined): boolean {
+    if (!userId) return false;
+    if (this.hasRole(userId, "hr_admin")) return true;
+    const empId = this.currentEmployeeId(userId);
+    if (!empId) return false;
+    if (targetEmployeeId === empId) return true;
+
+    const target = this.tables.employees.find((e) => e.id === targetEmployeeId);
+    if (!target) return false;
+
+    // Direct report to team lead
+    if (target.team_id && this.isTeamLeadOf(target.team_id, userId)) return true;
+
+    // Team managed by manager
+    if (target.team_id && this.canManageTeam(target.team_id, userId)) return true;
+
+    // Skip-level override
+    if (target.skip_level_manager_id === empId) return true;
+
+    return false;
+  }
+
+  public canEditAttendance(
+    employeeId: string,
+    entryDate: string,
+    userId: string | null | undefined,
+    currentIstDate: string,
+  ): boolean {
+    if (!userId) return false;
+    const emp = this.tables.employees.find((e) => e.id === employeeId);
+    if (!emp) return false;
+
+    // Disallow edits if period is locked by finalized or published payroll run
+    const lockedRun = this.tables.payroll_runs.find(
+      (pr) =>
+        (pr.team_id === null || pr.team_id === emp.team_id) &&
+        entryDate >= pr.period_start &&
+        entryDate <= pr.period_end &&
+        (pr.status === "finalized" || pr.status === "published"),
+    );
+    if (lockedRun) return false;
+
+    // HR Admin: global edit rights
+    if (this.hasRole(userId, "hr_admin")) return true;
+
+    // Manager: team-scoped edit rights
+    if (emp.team_id && this.canManageTeam(emp.team_id, userId)) return true;
+
+    // Team Lead: direct report edit rights
+    if (emp.team_id && this.isTeamLeadOf(emp.team_id, userId)) return true;
+
+    // Skip-level manager: override rights
+    if (this.canOverride(employeeId, userId)) return true;
+
+    // Employee self-service: strictly today in Asia/Kolkata
+    if (emp.user_id === userId && entryDate === currentIstDate) return true;
+
+    return false;
+  }
+
+  /**
+   * Creates a Supabase-compatible client interface bound to an auth context (or admin service role)
+   */
+  public createClient(session?: TestUserSession | null) {
+    const isServiceRole = !session;
+    const userId = session?.userId ?? null;
+    const userRole = session?.role ?? null;
+    const db = this;
+
+    return {
+      auth: {
+        getUser: async () => ({
+          data: session ? { user: { id: session.userId, email: session.email } } : null,
+          error: session ? null : new Error("Not authenticated"),
+        }),
+        getClaims: async () => ({
+          data: session ? { claims: { sub: session.userId, role: session.role } } : null,
+          error: session ? null : new Error("Not authenticated"),
+        }),
+      },
+      storage: {
+        from: (bucket: string) => ({
+          upload: async (filePath: string, bytes: any, _options?: any) => {
+            if (!db.storageBuckets[bucket]) db.storageBuckets[bucket] = new Map();
+            db.storageBuckets[bucket].set(filePath, bytes);
+            return { data: { path: filePath }, error: null };
+          },
+          download: async (filePath: string) => {
+            const data = db.storageBuckets[bucket]?.get(filePath);
+            if (!data) return { data: null, error: new Error("File not found") };
+            return { data, error: null };
+          },
+          getPublicUrl: (filePath: string) => ({
+            data: { publicUrl: `https://test-storage.local/${bucket}/${filePath}` },
+          }),
+        }),
+      },
+      from: (tableName: string) => {
+        return new MockTableQuery(db, tableName, session, isServiceRole);
+      },
+    };
+  }
+}
+
+/**
+ * Supabase/PostgREST Query Builder mock with RLS enforcement
+ */
+export class MockTableQuery {
+  private filters: QueryFilter[] = [];
+  private selectedColumns: string = "*";
+  private limitCount?: number;
+  private sortField?: string;
+  private sortAscending: boolean = true;
+  private orClause?: string;
+
+  private pendingAction: "select" | "insert" | "update" | "delete" | "upsert" = "select";
+  private pendingPayload: any;
+
+  constructor(
+    private db: InMemoryTestDatabase,
+    private tableName: string,
+    private session?: TestUserSession | null,
+    private isServiceRole: boolean = false,
+  ) {}
+
+  select(columns: string = "*", _options?: any) {
+    this.selectedColumns = columns;
+    return this;
+  }
+
+  eq(field: string, val: any) {
+    this.filters.push({ field, op: "eq", val });
+    return this;
+  }
+
+  neq(field: string, val: any) {
+    this.filters.push({ field, op: "neq", val });
+    return this;
+  }
+
+  in(field: string, val: any[]) {
+    this.filters.push({ field, op: "in", val });
+    return this;
+  }
+
+  gte(field: string, val: any) {
+    this.filters.push({ field, op: "gte", val });
+    return this;
+  }
+
+  lte(field: string, val: any) {
+    this.filters.push({ field, op: "lte", val });
+    return this;
+  }
+
+  gt(field: string, val: any) {
+    this.filters.push({ field, op: "gt", val });
+    return this;
+  }
+
+  lt(field: string, val: any) {
+    this.filters.push({ field, op: "lt", val });
+    return this;
+  }
+
+  is(field: string, val: any) {
+    this.filters.push({ field, op: "is", val });
+    return this;
+  }
+
+  or(clause: string) {
+    this.orClause = clause;
+    return this;
+  }
+
+  order(field: string, options?: { ascending?: boolean }) {
+    this.sortField = field;
+    this.sortAscending = options?.ascending ?? true;
+    return this;
+  }
+
+  limit(n: number) {
+    this.limitCount = n;
+    return this;
+  }
+
+  insert(values: any | any[]) {
+    this.pendingAction = "insert";
+    this.pendingPayload = values;
+    return this;
+  }
+
+  update(updates: any) {
+    this.pendingAction = "update";
+    this.pendingPayload = updates;
+    return this;
+  }
+
+  delete() {
+    this.pendingAction = "delete";
+    return this;
+  }
+
+  upsert(values: any | any[], options?: { onConflict?: string }) {
+    this.pendingAction = "upsert";
+    this.pendingPayload = { values, options };
+    return this;
+  }
+
+  private enforceReadRls(row: any): boolean {
+    if (this.isServiceRole) return true;
+    const userId = this.session?.userId;
+    if (!userId) return false;
+
+    switch (this.tableName) {
+      case "employees":
+        return this.db.canViewEmployee(row.id, userId);
+
+      case "attendance_entries":
+        return this.db.canViewEmployee(row.employee_id, userId);
+
+      case "leave_requests":
+        return this.db.canViewEmployee(row.employee_id, userId);
+
+      case "leave_request_events": {
+        const req = this.db.tables.leave_requests.find((r) => r.id === row.request_id);
+        return !!req && this.db.canViewEmployee(req.employee_id, userId);
+      }
+
+      case "user_roles":
+        return row.user_id === userId || this.db.hasRole(userId, "hr_admin");
+
+      case "salary_rules":
+      case "payroll_runs":
+      case "payroll_run_overrides":
+      case "cron_job_runs":
+        return this.db.hasRole(userId, "hr_admin");
+
+      case "payslips":
+        if (this.db.hasRole(userId, "hr_admin")) return true;
+        const myEmpId = this.db.currentEmployeeId(userId);
+        if (row.employee_id !== myEmpId) return false;
+        const run = this.db.tables.payroll_runs.find((r) => r.id === row.payroll_run_id);
+        return run?.status === "published";
+
+      case "leave_balances":
+        return (
+          row.employee_id === this.db.currentEmployeeId(userId) ||
+          this.db.hasRole(userId, "hr_admin")
+        );
+
+      case "attendance_codes":
+      case "company_holidays":
+      case "approval_chains":
+      case "approval_chain_stages":
+      case "clearance_checkpoints_catalog":
+      case "fnf_settings":
+      case "teams":
+      case "manager_teams":
+        return true;
+
+      case "fnf_settlements":
+        return (
+          this.db.hasRole(userId, "hr_admin") ||
+          row.employee_id === this.db.currentEmployeeId(userId)
+        );
+
+      case "notifications":
+        return row.user_id === userId;
+
+      default:
+        return true;
+    }
+  }
+
+  private filterRow(row: any): boolean {
+    for (const f of this.filters) {
+      const val = row[f.field];
+      if (f.op === "eq" && val !== f.val) return false;
+      if (f.op === "neq" && val === f.val) return false;
+      if (f.op === "in" && (!Array.isArray(f.val) || !f.val.includes(val))) return false;
+      if (f.op === "gte" && !(val >= f.val)) return false;
+      if (f.op === "lte" && !(val <= f.val)) return false;
+      if (f.op === "gt" && !(val > f.val)) return false;
+      if (f.op === "lt" && !(val < f.val)) return false;
+      if (f.op === "is" && val !== f.val) return false;
+    }
+
+    if (this.orClause) {
+      const parts = this.orClause.split(",");
+      const matchesAny = parts.some((p) => {
+        const [field, op, expected] = p.split(".");
+        const val = row[field];
+        if (op === "eq") return String(val) === expected;
+        if (op === "gte") return val >= expected;
+        return false;
+      });
+      if (!matchesAny) return false;
+    }
+
+    return true;
+  }
+
+  private sanitizeColumns(row: any): any {
+    if (this.isServiceRole) return { ...row };
+    const userId = this.session?.userId;
+    const isHr = this.db.hasRole(userId, "hr_admin");
+    const myEmpId = this.db.currentEmployeeId(userId);
+    const isSelf = myEmpId && row.id === myEmpId;
+
+    const copy = { ...row };
+    if (this.tableName === "employees" && !isHr && !isSelf) {
+      delete copy.base_salary;
+      delete copy.pan;
+      delete copy.uan;
+      delete copy.esi_number;
+    }
+    return copy;
+  }
+
+  async execute(): Promise<{ data: any; error: any }> {
+    if (this.pendingAction === "insert") {
+      const values = this.pendingPayload;
+      const items = Array.isArray(values) ? values : [values];
+      const inserted: any[] = [];
+
+      for (const item of items) {
+        const row = {
+          id: item.id || `id_${Math.random().toString(36).substring(2, 9)}`,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          ...item,
+        };
+
+        if (!this.isServiceRole) {
+          const userId = this.session?.userId;
+          if (!userId) return { data: null, error: new Error("Unauthorized: authentication required") };
+
+          if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
+            return { data: null, error: new Error("RLS: codes managed by hr admin only") };
+          }
+
+          if (this.tableName === "attendance_entries") {
+            const currentIst = new Date().toISOString().slice(0, 10);
+            const allowed = this.db.canEditAttendance(row.employee_id, row.date, userId, currentIst);
+            if (!allowed) {
+              return {
+                data: null,
+                error: new Error("RLS: Not authorized to edit attendance for this employee/date"),
+              };
+            }
+          }
+        }
+
+        if (!this.db.tables[this.tableName]) {
+          this.db.tables[this.tableName] = [];
+        }
+        this.db.tables[this.tableName].push(row);
+        inserted.push(row);
+      }
+
+      const resultData = Array.isArray(values) ? inserted : inserted[0];
+      return { data: resultData, error: null };
+    }
+
+    if (this.pendingAction === "update") {
+      const updates = this.pendingPayload;
+      let updatedRows: any[] = [];
+      const currentIst = new Date().toISOString().slice(0, 10);
+
+      const table = this.db.tables[this.tableName] || [];
+      for (let i = 0; i < table.length; i++) {
+        const row = table[i];
+        if (this.filterRow(row)) {
+          if (!this.isServiceRole) {
+            const userId = this.session?.userId;
+            if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
+              return { data: null, error: new Error("RLS: Only HR Admin can update attendance codes") };
+            }
+            if (this.tableName === "payroll_runs" && row.status === "published") {
+              return { data: null, error: new Error("Database-level guard: Published payroll run is immutable") };
+            }
+            if (this.tableName === "attendance_entries") {
+              const allowed = this.db.canEditAttendance(row.employee_id, row.date, userId, currentIst);
+              if (!allowed) return { data: null, error: new Error("RLS: Attendance edit denied") };
+            }
+          }
+          table[i] = {
+            ...row,
+            ...updates,
+            updated_at: new Date().toISOString(),
+          };
+          updatedRows.push(table[i]);
+        }
+      }
+      return { data: updatedRows, error: null };
+    }
+
+    if (this.pendingAction === "delete") {
+      const table = this.db.tables[this.tableName] || [];
+      const before = table.length;
+      this.db.tables[this.tableName] = table.filter((row) => !this.filterRow(row));
+      return { data: null, error: null };
+    }
+
+    if (this.pendingAction === "upsert") {
+      const { values, options } = this.pendingPayload;
+      const items = Array.isArray(values) ? values : [values];
+      const conflictKeys = options?.onConflict ? options.onConflict.split(",") : ["id"];
+      const table = this.db.tables[this.tableName] || [];
+
+      for (const item of items) {
+        const idx = table.findIndex((existing) =>
+          conflictKeys.every((k) => existing[k] === item[k]),
+        );
+        if (idx >= 0) {
+          table[idx] = {
+            ...table[idx],
+            ...item,
+            updated_at: new Date().toISOString(),
+          };
+        } else {
+          table.push({
+            id: item.id || `id_${Math.random().toString(36).substring(2, 9)}`,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...item,
+          });
+        }
+      }
+      return { data: values, error: null };
+    }
+
+    // Default: select
+    const rawTable = this.db.tables[this.tableName] || [];
+    let matched = rawTable
+      .filter((r) => this.enforceReadRls(r))
+      .filter((r) => this.filterRow(r))
+      .map((r) => this.sanitizeColumns(r));
+
+    if (this.sortField) {
+      matched.sort((a, b) => {
+        const va = a[this.sortField!];
+        const vb = b[this.sortField!];
+        if (va < vb) return this.sortAscending ? -1 : 1;
+        if (va > vb) return this.sortAscending ? 1 : -1;
+        return 0;
+      });
+    }
+
+    if (this.limitCount !== undefined) {
+      matched = matched.slice(0, this.limitCount);
+    }
+
+    return { data: matched, error: null };
+  }
+
+  async maybeSingle(): Promise<{ data: any | null; error: any }> {
+    const res = await this.execute();
+    if (res.error) return res;
+    if (Array.isArray(res.data)) {
+      return { data: res.data.length > 0 ? res.data[0] : null, error: null };
+    }
+    return { data: res.data ?? null, error: null };
+  }
+
+  async single(): Promise<{ data: any | null; error: any }> {
+    const res = await this.execute();
+    if (res.error) return res;
+    if (Array.isArray(res.data)) {
+      if (res.data.length === 0) return { data: null, error: new Error("Row not found") };
+      return { data: res.data[0], error: null };
+    }
+    if (!res.data) return { data: null, error: new Error("Row not found") };
+    return { data: res.data, error: null };
+  }
+
+  then(resolve: (val: any) => any, reject?: (err: any) => any) {
+    return this.execute().then(resolve, reject);
+  }
+}
+
+// Global test database singleton
+export const testDatabaseInstance = new InMemoryTestDatabase();

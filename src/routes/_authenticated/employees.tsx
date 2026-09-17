@@ -339,6 +339,7 @@ function EmployeesPage() {
                   <td className="px-3 py-2">
                     {isHr && employee.user_id ? (
                       <select
+                        aria-label={`Role for ${employee.name}`}
                         value={roles[0] ?? "employee"}
                         onChange={(e) => setRole.mutate({ employee, role: e.target.value as Role })}
                         className="h-8 rounded-md border bg-background px-2 text-xs"
@@ -479,6 +480,7 @@ function EmployeesPage() {
                 <td className="px-3 py-2 font-medium">{team.name}</td>
                 <td className="px-3 py-2">
                   <select
+                    aria-label={`Team lead for ${team.name}`}
                     value={team.lead_employee_id ?? ""}
                     onChange={(e) =>
                       setTeamLead.mutate({ teamId: team.id, employeeId: e.target.value || null })

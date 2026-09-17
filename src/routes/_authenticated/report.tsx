@@ -208,6 +208,7 @@ function ReportPage() {
             className="h-8 w-44"
           />
           <select
+            aria-label="Filter by team"
             value={team}
             onChange={(e) => setTeam(e.target.value)}
             className="h-8 rounded-md border bg-background px-2 text-sm"
@@ -221,6 +222,7 @@ function ReportPage() {
           </select>
           <div className="flex items-center gap-1">
             <Button
+              aria-label="Previous month"
               variant="outline"
               size="icon"
               className="size-8"
@@ -230,6 +232,7 @@ function ReportPage() {
             </Button>
             <span className="min-w-32 text-center text-sm font-medium">{monthLabel(month)}</span>
             <Button
+              aria-label="Next month"
               variant="outline"
               size="icon"
               className="size-8"
@@ -247,7 +250,12 @@ function ReportPage() {
         </div>
       }
     >
-      <div className="max-h-[72vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Monthly attendance report"
+        className="max-h-[72vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
         <table className="w-max border-collapse text-xs">
           <thead>
             <tr className="bg-muted">
@@ -302,6 +310,7 @@ function ReportPage() {
                     <td key={date} className="border-r border-border p-0">
                       <button
                         type="button"
+                        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}`}
                         data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
                           state && state !== "approved"

@@ -1,0 +1,103 @@
+/**
+ * Auth Fixtures (Specification 3).
+ *
+ * Provides pre-authenticated sessions for one user per role:
+ * - Employee (Aarav Sharma)
+ * - Team Lead (Priya Patel)
+ * - Manager (Rajesh Iyer)
+ * - Skip-Level Manager (Sunita Verma)
+ * - HR/Admin (Kiran Deshmukh)
+ * - Dual Role (Vikram Malhotra - Manager + Team Lead)
+ *
+ * Sessions contain valid JWT payload claims, mock headers, and user contexts
+ * reusable across tests without executing the UI login flow each time.
+ */
+
+import { TEST_IDS } from "./seed";
+import type { TestUserSession } from "./test-db";
+
+function createMockJwt(sub: string, role: string, email: string): string {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub,
+      role,
+      email,
+      exp: Math.floor(Date.now() / 1000) + 3600 * 24 * 7, // 7 days
+      iat: Math.floor(Date.now() / 1000),
+      iss: "supabase",
+    }),
+  ).toString("base64url");
+  const signature = Buffer.from("mock_test_signature").toString("base64url");
+  return `${header}.${payload}.${signature}`;
+}
+
+export const AUTH_FIXTURES: Record<
+  "employee" | "teamLead" | "manager" | "skipLevelManager" | "hrAdmin" | "dualRole",
+  TestUserSession
+> = {
+  employee: {
+    userId: TEST_IDS.users.employee,
+    employeeId: TEST_IDS.employees.employee,
+    role: "employee",
+    name: "Aarav Sharma",
+    email: "aarav.employee@company.test",
+    teamId: TEST_IDS.teams.withLead,
+    token: createMockJwt(TEST_IDS.users.employee, "employee", "aarav.employee@company.test"),
+  },
+  teamLead: {
+    userId: TEST_IDS.users.teamLead,
+    employeeId: TEST_IDS.employees.teamLead,
+    role: "team_lead",
+    name: "Priya Patel",
+    email: "priya.lead@company.test",
+    teamId: TEST_IDS.teams.withLead,
+    token: createMockJwt(TEST_IDS.users.teamLead, "team_lead", "priya.lead@company.test"),
+  },
+  manager: {
+    userId: TEST_IDS.users.manager,
+    employeeId: TEST_IDS.employees.manager,
+    role: "manager",
+    name: "Rajesh Iyer",
+    email: "rajesh.manager@company.test",
+    teamId: TEST_IDS.teams.coveredByManager,
+    token: createMockJwt(TEST_IDS.users.manager, "manager", "rajesh.manager@company.test"),
+  },
+  skipLevelManager: {
+    userId: TEST_IDS.users.skipLevelManager,
+    employeeId: TEST_IDS.employees.skipLevelManager,
+    role: "manager",
+    name: "Sunita Verma",
+    email: "sunita.skip@company.test",
+    teamId: TEST_IDS.teams.coveredByManager,
+    token: createMockJwt(TEST_IDS.users.skipLevelManager, "manager", "sunita.skip@company.test"),
+  },
+  hrAdmin: {
+    userId: TEST_IDS.users.hrAdmin,
+    employeeId: TEST_IDS.employees.hrAdmin,
+    role: "hr_admin",
+    name: "Kiran Deshmukh",
+    email: "kiran.hr@company.test",
+    teamId: null,
+    token: createMockJwt(TEST_IDS.users.hrAdmin, "hr_admin", "kiran.hr@company.test"),
+  },
+  dualRole: {
+    userId: TEST_IDS.users.dualRole,
+    employeeId: TEST_IDS.employees.dualRole,
+    role: "manager", // also has team_lead in user_roles
+    name: "Vikram Malhotra",
+    email: "vikram.dual@company.test",
+    teamId: TEST_IDS.teams.withLead,
+    token: createMockJwt(TEST_IDS.users.dualRole, "manager", "vikram.dual@company.test"),
+  },
+};
+
+/**
+ * Returns mock HTTP authorization headers for a given session.
+ */
+export function getAuthHeaders(session: TestUserSession): HeadersInit {
+  return {
+    Authorization: `Bearer ${session.token}`,
+    "Content-Type": "application/json",
+  };
+}

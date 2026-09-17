@@ -1,0 +1,282 @@
+import { test as base, type Page } from "@playwright/test";
+import { AUTH_FIXTURES } from "./auth-fixtures";
+import type { Role } from "@/lib/roles";
+
+export async function authenticateAs(
+  page: Page,
+  roleKey: keyof typeof AUTH_FIXTURES = "employee",
+) {
+  page.on("console", (msg) => {
+    if (msg.type() === "error") console.log("[BROWSER ERROR]:", msg.text(), msg.location());
+  });
+  page.on("pageerror", (err) => console.log("[PAGE ERROR]:", err));
+  const session = AUTH_FIXTURES[roleKey];
+  const projectId = process.env.VITE_SUPABASE_PROJECT_ID || "hphsehdynimpbrsciekl";
+
+  const now = Math.floor(Date.now() / 1000);
+  const storageKey = `sb-${projectId}-auth-token`;
+  const storageValue = JSON.stringify({
+    access_token: session.token,
+    token_type: "bearer",
+    expires_in: 3600 * 24 * 7,
+    expires_at: now + 3600 * 24 * 7,
+    refresh_token: "mock-refresh-token",
+    user: {
+      id: session.userId,
+      email: session.email,
+      role: "authenticated",
+      aud: "authenticated",
+      app_metadata: { role: session.role },
+      user_metadata: { name: session.name },
+    },
+  });
+
+  // Inject session into page localStorage before any scripts load
+  await page.addInitScript(
+    ({ key, value }) => {
+      window.localStorage.setItem(key, value);
+    },
+    { key: storageKey, value: storageValue },
+  );
+
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "*",
+    "Access-Control-Allow-Headers": "*",
+  };
+
+  // Intercept all Supabase Auth & REST endpoints with CORS headers on context level
+  await page.context().route((url) => url.href.includes("supabase.co"), async (route) => {
+    const req = route.request();
+    const url = req.url();
+    const method = req.method();
+
+    if (method === "OPTIONS") {
+      return route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+      });
+    }
+
+    if (url.includes("/auth/v1/user")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: corsHeaders,
+        body: JSON.stringify({
+          id: session.userId,
+          email: session.email,
+          role: "authenticated",
+          aud: "authenticated",
+          app_metadata: { role: session.role },
+          user_metadata: { name: session.name },
+        }),
+      });
+    }
+
+    if (url.includes("/auth/v1/token")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: corsHeaders,
+        body: JSON.stringify({
+          access_token: session.token,
+          token_type: "bearer",
+          expires_in: 3600 * 24 * 7,
+          expires_at: now + 3600 * 24 * 7,
+          refresh_token: "mock-refresh-token",
+          user: {
+            id: session.userId,
+            email: session.email,
+            role: "authenticated",
+            aud: "authenticated",
+            app_metadata: { role: session.role },
+            user_metadata: { name: session.name },
+          },
+        }),
+      });
+    }
+
+    if (url.includes("/rest/v1/user_roles")) {
+      const roles = session.role === "dualRole" ? ["manager", "team_lead"] : [session.role];
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: corsHeaders,
+        body: JSON.stringify(roles.map((r) => ({ role: r }))),
+      });
+    }
+
+    if (url.includes("/rest/v1/employees")) {
+      const reqHeaders = req.headers();
+      const accept = reqHeaders["accept"] || "";
+      const employeeObj = {
+        id: session.employeeId,
+        user_id: session.userId,
+        name: session.name,
+        email: session.email,
+        team_id: session.teamId,
+      };
+      const isSingle = accept.includes("vnd.pgrst.object+json");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          ...corsHeaders,
+          "content-range": "0-0/1",
+        },
+        body: JSON.stringify(isSingle ? employeeObj : [employeeObj]),
+      });
+    }
+
+    const mockAttendanceEntries: any[] = [];
+
+    if (url.includes("/rest/v1/attendance_codes")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          ...corsHeaders,
+          "content-range": "0-4/5",
+        },
+        body: JSON.stringify([
+          {
+            id: "code-present",
+            short_code: "P",
+            label: "Present",
+            color: "#10b981",
+            requires_approval: false,
+            archived: false,
+            sort_order: 1,
+          },
+          {
+            id: "code-wfh",
+            short_code: "WFH",
+            label: "Work From Home",
+            color: "#3b82f6",
+            requires_approval: false,
+            archived: false,
+            sort_order: 2,
+          },
+          {
+            id: "code-cl",
+            short_code: "CL",
+            label: "Casual Leave",
+            color: "#f59e0b",
+            requires_approval: true,
+            archived: false,
+            sort_order: 3,
+          },
+          {
+            id: "code-wo",
+            short_code: "WO",
+            label: "Week Off",
+            color: "#6b7280",
+            requires_approval: false,
+            archived: false,
+            sort_order: 4,
+          },
+          {
+            id: "code-ph",
+            short_code: "PH",
+            label: "Paid Holiday",
+            color: "#8b5cf6",
+            requires_approval: false,
+            archived: false,
+            sort_order: 5,
+          },
+        ]),
+      });
+    }
+
+    if (url.includes("/rest/v1/attendance_entries")) {
+      if (method === "POST" || method === "PUT" || method === "PATCH") {
+        try {
+          const postData = req.postDataJSON();
+          if (Array.isArray(postData)) {
+            mockAttendanceEntries.push(...postData);
+          } else if (postData) {
+            mockAttendanceEntries.push(postData);
+          }
+        } catch {}
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          headers: corsHeaders,
+          body: JSON.stringify(mockAttendanceEntries),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          ...corsHeaders,
+          "content-range": `0-${Math.max(0, mockAttendanceEntries.length - 1)}/${mockAttendanceEntries.length}`,
+        },
+        body: JSON.stringify(mockAttendanceEntries),
+      });
+    }
+
+    if (url.includes("/rest/v1/teams")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: corsHeaders,
+        body: JSON.stringify([
+          { id: "team-alpha-001", name: "Engineering Alpha", lead_employee_id: "emp-lead-001" },
+          { id: "team-beta-002", name: "Design Beta", lead_employee_id: null },
+        ]),
+      });
+    }
+
+    if (url.includes("/rest/v1/company_profile")) {
+      const companyObj = {
+        id: "mock-company-1",
+        name: "Acme Corp",
+        legal_name: "Acme Corporation India Pvt Ltd",
+        cin: "U72200KA2020PTC123456",
+        pan: "ABCDE1234F",
+        tan: "BLRA12345B",
+        epfo_code: "BG/BNG/1234567/000",
+        esic_code: "50001234560000001",
+        pt_reg_number: "PT/12345/KAR",
+        address_line1: "100 Feet Road",
+        address_line2: "Indiranagar",
+        city: "Bengaluru",
+        state: "Karnataka",
+        pincode: "560071",
+        payslip_title: "PAYSLIP",
+        signatory_name: "Kiran Deshmukh",
+        signatory_designation: "Head of People Operations",
+      };
+      const isSingle = req.headers()["accept"]?.includes("vnd.pgrst.object+json");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: corsHeaders,
+        body: JSON.stringify(isSingle ? companyObj : [companyObj]),
+      });
+    }
+
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: corsHeaders,
+      body: JSON.stringify([]),
+    });
+  });
+}
+
+export const test = base.extend<{
+  authenticatedPage: (role: keyof typeof AUTH_FIXTURES) => Promise<Page>;
+}>({
+  authenticatedPage: async ({ page }, use) => {
+    const fn = async (role: keyof typeof AUTH_FIXTURES) => {
+      await authenticateAs(page, role);
+      return page;
+    };
+    await use(fn);
+  },
+});
+
+export { expect } from "@playwright/test";

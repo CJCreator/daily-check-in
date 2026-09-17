@@ -10,7 +10,15 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "node --test tests/unit/*.test.mjs"
+    "test": "bun test tests/unit tests/integration tests/perf",
+    "test:node": "node --test tests/unit/*.test.mjs",
+    "test:unit": "bun test tests/unit",
+    "test:integration": "bun test tests/integration",
+    "test:perf": "bun test tests/perf",
+    "test:e2e": "playwright test tests/e2e",
+    "test:a11y": "playwright test tests/a11y",
+    "test:coverage": "bun test --coverage tests/unit/payroll.test.ts tests/unit/leave-balance.test.ts tests/unit/approval-chain.test.ts",
+    "test:all": "bun test tests/unit tests/integration tests/perf && playwright test"
   },
   "overrides": {
     "rolldown": "1.2.1"
@@ -72,12 +80,15 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^9.32.0",
     "@lovable.dev/vite-tanstack-config": "^2.20.0",
+    "@playwright/test": "^1.63.0",
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "axe-core": "^4.13.0",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
     "eslint": "^9.32.0",
@@ -85,6 +96,7 @@
     "eslint-plugin-prettier": "^5.2.6",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
+    "fast-check": "^4.10.1",
     "globals": "^15.15.0",
     "nitro": "3.0.260603-beta",
     "postgres": "^3.4.9",

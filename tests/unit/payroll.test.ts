@@ -1,0 +1,408 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import {
+  computePayslip,
+  round2,
+  DEFAULT_RULE,
+  toParams,
+  ruleFor,
+  type RuleParams,
+} from "../../src/lib/payroll";
+
+test("Payroll: Full attendance with 22P, 4WO, 2PH, 2CL (with 2 allowance)", () => {
+  const codes = [
+    ...Array(22).fill("P"),
+    ...Array(4).fill("WO"),
+    ...Array(2).fill("PH"),
+    ...Array(2).fill("CL"),
+  ];
+  const rule: RuleParams = {
+    ...DEFAULT_RULE,
+    standard_days_per_period: 30,
+    cl_monthly_allowance: 2,
+  };
+
+  const result = computePayslip({
+    approvedCodes: codes,
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+
+  assert.equal(result.payable_days, 30);
+  assert.equal(result.loss_of_pay_days, 0);
+  assert.equal(result.gross_pay, 30000);
+});
+
+test("Payroll: Mixed codes (P, WFH, OD, HCL, CCL, WO, PH)", () => {
+  // HCL is 0.5 comp-off, CCL is 1.0, WFH is 1.0 on-duty, OD is 1.0 on-duty
+  const codes = [
+    ...Array(15).fill("P"),
+    ...Array(5).fill("WFH"),
+    ...Array(2).fill("OD"),
+    ...Array(2).fill("HCL"), // 2 * 0.5 = 1.0
+    ...Array(1).fill("CCL"), // 1.0
+    ...Array(4).fill("WO"),
+    ...Array(1).fill("PH"),
+  ]; // Total = 15 + 5 + 2 + 1 + 1 + 4 + 1 = 29 days
+
+  const result = computePayslip({
+    approvedCodes: codes,
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+  });
+
+  assert.equal(result.payable_days, 29);
+  assert.equal(result.loss_of_pay_days, 1);
+});
+
+test("Payroll: Casual leave within allowance vs beyond allowance", () => {
+  const rule: RuleParams = { ...DEFAULT_RULE, cl_monthly_allowance: 1 };
+
+  // Within allowance: 1 CL
+  const within = computePayslip({
+    approvedCodes: [...Array(29).fill("P"), "CL"],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(within.casual_leave_days, 1);
+  assert.equal(within.loss_of_pay_days, 0);
+  assert.equal(within.payable_days, 30);
+
+  // Beyond allowance: 3 CL with allowance 1 => 2 excess CL
+  const beyond = computePayslip({
+    approvedCodes: [...Array(27).fill("P"), "CL", "CL", "CL"],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(beyond.casual_leave_days, 3);
+  assert.equal(beyond.loss_of_pay_days, 2);
+  assert.equal(beyond.payable_days, 28);
+});
+
+test("Payroll: Late arrival to LOP conversion at and around threshold (threshold = 4)", () => {
+  const rule: RuleParams = {
+    ...DEFAULT_RULE,
+    late_arrivals_per_lop: 4,
+  };
+
+  // 0 late arrivals
+  const res0 = computePayslip({
+    approvedCodes: [...Array(30).fill("P")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(res0.late_arrivals, 0);
+  assert.equal(res0.loss_of_pay_days, 0);
+
+  // 3 late arrivals: below threshold (floor(3/4) = 0)
+  const res3 = computePayslip({
+    approvedCodes: [...Array(27).fill("P"), "LA", "LA", "LA"],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(res3.late_arrivals, 3);
+  assert.equal(res3.loss_of_pay_days, 0);
+
+  // 4 late arrivals: exactly at threshold (floor(4/4) = 1)
+  const res4 = computePayslip({
+    approvedCodes: [...Array(26).fill("P"), "LA", "LA", "LA", "LA"],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(res4.late_arrivals, 4);
+  assert.equal(res4.loss_of_pay_days, 1);
+
+  // 7 late arrivals: just under 2nd threshold (floor(7/4) = 1)
+  const res7 = computePayslip({
+    approvedCodes: [...Array(23).fill("P"), ...Array(7).fill("LA")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(res7.late_arrivals, 7);
+  assert.equal(res7.loss_of_pay_days, 1);
+
+  // 8 late arrivals: exactly at 2nd threshold (floor(8/4) = 2)
+  const res8 = computePayslip({
+    approvedCodes: [...Array(22).fill("P"), ...Array(8).fill("LA")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule,
+  });
+  assert.equal(res8.late_arrivals, 8);
+  assert.equal(res8.loss_of_pay_days, 2);
+});
+
+test("Payroll: Mid-period join (join_date mid-month)", () => {
+  // Scoped days = 16 (e.g. Sept 15 to Sept 30)
+  const res = computePayslip({
+    approvedCodes: Array(16).fill("P"),
+    scopedDays: 16,
+    baseSalary: 30000, // per day = 1000
+    rule: DEFAULT_RULE,
+  });
+  assert.equal(res.payable_days, 16);
+  assert.equal(res.loss_of_pay_days, 0);
+  assert.equal(res.gross_pay, 16000);
+});
+
+test("Payroll: Mid-period exit (exit_date mid-month)", () => {
+  // Scoped days = 18 (e.g. Sept 1 to Sept 18)
+  const res = computePayslip({
+    approvedCodes: Array(18).fill("P"),
+    scopedDays: 18,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+  });
+  assert.equal(res.payable_days, 18);
+  assert.equal(res.loss_of_pay_days, 0);
+  assert.equal(res.gross_pay, 18000);
+});
+
+test("Payroll: Join and exit in the same period (e.g. joined 5th, exited 20th => 16 days)", () => {
+  const res = computePayslip({
+    approvedCodes: Array(14).fill("P"), // 2 days absent
+    scopedDays: 16,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+  });
+  assert.equal(res.payable_days, 14);
+  assert.equal(res.loss_of_pay_days, 2);
+  assert.equal(res.gross_pay, 14000);
+});
+
+test("Payroll: PF calculation (eligible uncapped, eligible capped at ₹15,000, ineligible)", () => {
+  const baseInput = {
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    rule: DEFAULT_RULE, // 50% basic, 12% PF rate, 15000 ceiling
+  };
+
+  // 1. High earner with PF capped at 15000: gross 60000, basic 30000 -> PF = 12% of 15000 = 1800
+  const capped = computePayslip({
+    ...baseInput,
+    baseSalary: 60000,
+    isPfEligible: true,
+    pfCapped: true,
+  });
+  assert.equal(capped.basic_wage, 30000);
+  assert.equal(capped.deduction_pf, 1800);
+
+  // 2. High earner with PF uncapped: gross 60000, basic 30000 -> PF = 12% of 30000 = 3600
+  const uncapped = computePayslip({
+    ...baseInput,
+    baseSalary: 60000,
+    isPfEligible: true,
+    pfCapped: false,
+  });
+  assert.equal(uncapped.deduction_pf, 3600);
+
+  // 3. Ineligible employee: PF = 0
+  const ineligible = computePayslip({
+    ...baseInput,
+    baseSalary: 60000,
+    isPfEligible: false,
+  });
+  assert.equal(ineligible.deduction_pf, 0);
+});
+
+test("Payroll: ESI calculation (at, below, and above ₹21,000 gross threshold)", () => {
+  const baseInput = {
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    rule: DEFAULT_RULE, // 0.75% ESI, 21000 ceiling
+    isEsiEligible: true,
+  };
+
+  // Below ₹21,000: gross = 18000 -> 0.75% = 135.00
+  const below = computePayslip({ ...baseInput, baseSalary: 18000 });
+  assert.equal(below.gross_pay, 18000);
+  assert.equal(below.deduction_esi, 135);
+
+  // Exactly at ₹21,000: gross = 21000 -> 0.75% = 157.50
+  const exact = computePayslip({ ...baseInput, baseSalary: 21000 });
+  assert.equal(exact.gross_pay, 21000);
+  assert.equal(exact.deduction_esi, 157.5);
+
+  // Above ₹21,000: gross = 21001 -> ESI = 0
+  const above = computePayslip({ ...baseInput, baseSalary: 21001 });
+  assert.equal(above.deduction_esi, 0);
+
+  // Ineligible flag explicitly set to false
+  const optedOut = computePayslip({ ...baseInput, baseSalary: 18000, isEsiEligible: false });
+  assert.equal(optedOut.deduction_esi, 0);
+});
+
+test("Payroll: PT calculation (at and around configured threshold)", () => {
+  const baseInput = {
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    rule: DEFAULT_RULE, // threshold = 15000, pt_amount = 200
+  };
+
+  // Below threshold (14,999) -> PT = 0
+  const below = computePayslip({ ...baseInput, baseSalary: 14999 });
+  assert.equal(below.deduction_pt, 0);
+
+  // At threshold (15,000) -> PT = 200
+  const at = computePayslip({ ...baseInput, baseSalary: 15000 });
+  assert.equal(at.deduction_pt, 200);
+
+  // Above threshold (35,000) -> PT = 200
+  const above = computePayslip({ ...baseInput, baseSalary: 35000 });
+  assert.equal(above.deduction_pt, 200);
+});
+
+test("Payroll Property 1: Invariants (fast-check: payable <= scoped, deductions, net pay non-negative)", () => {
+  const codeOptions = ["P", "WFH", "WO", "PH", "CL", "LA", "HCL", "CCL", "OD"];
+
+  fc.assert(
+    fc.property(
+      fc.array(fc.constantFrom(...codeOptions), { minLength: 0, maxLength: 31 }),
+      fc.integer({ min: 1, max: 31 }),
+      fc.integer({ min: 5000, max: 500000 }),
+      fc.integer({ min: 0, max: 5 }),
+      fc.integer({ min: 1, max: 10 }),
+      fc.boolean(),
+      fc.boolean(),
+      fc.boolean(),
+      fc.integer({ min: 0, max: 10000 }),
+      (codes, scopedDays, baseSalary, clAllowance, lateLop, isPf, pfCapped, isEsi, tds) => {
+        const rule: RuleParams = {
+          ...DEFAULT_RULE,
+          standard_days_per_period: scopedDays,
+          cl_monthly_allowance: clAllowance,
+          late_arrivals_per_lop: lateLop,
+        };
+
+        const payslip = computePayslip({
+          approvedCodes: codes.slice(0, scopedDays),
+          scopedDays,
+          baseSalary,
+          rule,
+          isPfEligible: isPf,
+          pfCapped,
+          isEsiEligible: isEsi,
+          monthlyTds: tds,
+        });
+
+        // Invariant 1: Payable days never exceeds scoped days
+        assert.ok(
+          payslip.payable_days <= scopedDays,
+          `Payable days ${payslip.payable_days} exceeded scoped days ${scopedDays}`,
+        );
+
+        // Invariant 2: Conservation of scoped days (payable + LOP = scoped)
+        assert.equal(
+          round2(payslip.payable_days + payslip.loss_of_pay_days),
+          scopedDays,
+          `Conservation failed: ${payslip.payable_days} + ${payslip.loss_of_pay_days} != ${scopedDays}`,
+        );
+
+        // Invariant 3: Total deductions is non-negative
+        assert.ok(
+          payslip.total_deductions >= 0,
+          `Deductions was negative: ${payslip.total_deductions}`,
+        );
+
+        // Invariant 4: Net pay arithmetic consistency
+        const expectedNet = round2(payslip.gross_pay - payslip.total_deductions);
+        assert.equal(
+          payslip.net_pay,
+          expectedNet,
+          `Net pay mismatch: ${payslip.net_pay} != ${expectedNet}`,
+        );
+
+        return true;
+      },
+    ),
+    { numRuns: 100 },
+  );
+});
+
+test("Payroll: isWeekOff accurately calculates 5-day, 6-day, alternate Saturday, and custom patterns", () => {
+  const { isWeekOff, formatMoney, buildSnapshot, ruleFor } = require("../../src/lib/payroll");
+
+  // 2026-09-12 is Saturday (2nd Saturday), 2026-09-13 is Sunday, 2026-09-14 is Monday
+  // 5-day: Sat and Sun are week-offs
+  assert.equal(isWeekOff("2026-09-12", "five_day"), true);
+  assert.equal(isWeekOff("2026-09-13", "five_day"), true);
+  assert.equal(isWeekOff("2026-09-14", "five_day"), false);
+
+  // 6-day: Sun is week-off, Sat is working
+  assert.equal(isWeekOff("2026-09-12", "six_day"), false);
+  assert.equal(isWeekOff("2026-09-13", "six_day"), true);
+
+  // Alternate Saturday: 2nd Saturday (Sep 12) is off, 1st Saturday (Sep 5) is working
+  assert.equal(isWeekOff("2026-09-05", "alternate_saturday"), false);
+  assert.equal(isWeekOff("2026-09-12", "alternate_saturday"), true);
+  assert.equal(isWeekOff("2026-09-13", "alternate_saturday"), true);
+
+  // Custom week off: Wednesday (3) and Thursday (4)
+  assert.equal(isWeekOff("2026-09-16", "custom", [3, 4]), true); // Wednesday
+  assert.equal(isWeekOff("2026-09-15", "custom", [3, 4]), false); // Tuesday
+
+  // formatMoney check
+  assert.equal(formatMoney(1234.56), "1,234.56");
+  assert.equal(formatMoney(0), "0.00");
+
+  // buildSnapshot & ruleFor check
+  const rules = [
+    { id: "r-org", team_id: null, cl_monthly_allowance: 1, basic_percentage: 50 },
+    { id: "r-team", team_id: "t-1", cl_monthly_allowance: 2 },
+  ];
+  const snapshot = buildSnapshot(rules as any);
+  assert.equal(snapshot.org.cl_monthly_allowance, 1);
+  assert.equal(snapshot.teams["t-1"].cl_monthly_allowance, 2);
+  assert.equal(snapshot.teams["t-1"].basic_percentage, 50); // Inherited from org!
+
+  const resolvedTeam = ruleFor(snapshot, "t-1");
+  assert.equal(resolvedTeam.cl_monthly_allowance, 2);
+  const resolvedOrg = ruleFor(snapshot, null);
+  assert.equal(resolvedOrg.cl_monthly_allowance, 1);
+  const resolvedFallback = ruleFor(null, null);
+  assert.equal(resolvedFallback.standard_days_per_period, 30);
+});
+
+test("Payroll: Manual deduction overrides and legacy flat deduction handling", () => {
+  const payslipWithOverrides = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    manualDeductions: {
+      pf: 1000,
+      esi: 100,
+      pt: 150,
+      tds: 500,
+      other: 250,
+    },
+  });
+
+  assert.equal(payslipWithOverrides.deduction_pf, 1000);
+  assert.equal(payslipWithOverrides.deduction_esi, 100);
+  assert.equal(payslipWithOverrides.deduction_pt, 150);
+  assert.equal(payslipWithOverrides.deduction_tds, 500);
+  assert.equal(payslipWithOverrides.deduction_other, 250);
+  assert.equal(payslipWithOverrides.total_deductions, 2000);
+
+  // Legacy flat deduction parameter
+  const payslipLegacy = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    deductions: 5000, // higher than standard deductions
+  });
+  assert.ok(payslipLegacy.deduction_other > 0);
+  assert.equal(payslipLegacy.total_deductions, 5000);
+});

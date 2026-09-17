@@ -1,0 +1,177 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import {
+  computeCompletedYears,
+  computeGratuity,
+  computeLeaveEncashment,
+  computeNoticeShortfall,
+  computeNoticeRecovery,
+  computeFnfSettlement,
+  resolveDivisor,
+  round2,
+} from "../../src/lib/fnf";
+
+test("F&F: Gratuity calculation at exactly 5 years, just under, and just over", () => {
+  const basicWage = 30000;
+
+  // Exactly 5.0 years: (15 * 30000 * 5) / 26 = 86,538.46
+  const exactly5 = computeGratuity({
+    basicWage,
+    completedYears: 5,
+    minYears: 5.0,
+    statutoryCap: 2000000,
+  });
+  assert.equal(exactly5, 86538.46);
+
+  // Just under 5.0 years (e.g. 4 completed years): 0
+  const justUnder = computeGratuity({
+    basicWage,
+    completedYears: 4,
+    minYears: 5.0,
+    statutoryCap: 2000000,
+  });
+  assert.equal(justUnder, 0);
+
+  // Just over: 4 years 7 months -> rounded to 5 completed years by tenure calculation
+  const completedFromDates = computeCompletedYears("2021-01-01", "2025-08-15"); // 4 full years + ~226 days (>180) -> 5
+  assert.equal(completedFromDates, 5);
+  const gratuityRounded = computeGratuity({
+    basicWage,
+    completedYears: completedFromDates,
+    minYears: 5.0,
+  });
+  assert.equal(gratuityRounded, 86538.46);
+
+  // Statutory cap enforcement at ₹20,00,000
+  const highEarnerGratuity = computeGratuity({
+    basicWage: 250000,
+    completedYears: 30, // unconstrained = (15 * 250000 * 30) / 26 = 4,326,923.08
+    minYears: 5.0,
+    statutoryCap: 2000000,
+  });
+  assert.equal(highEarnerGratuity, 2000000);
+
+  // Force waive tenure flag overrides 5-year requirement
+  const waivedTenure = computeGratuity({
+    basicWage,
+    completedYears: 3,
+    minYears: 5.0,
+    forceWaiveTenure: true,
+  });
+  assert.equal(waivedTenure, round2((15 * 30000 * 3) / 26));
+});
+
+test("F&F: Leave encashment calculation across wage basis and divisors", () => {
+  const basicWage = 30000;
+  const grossSalary = 60000;
+  const unusedDays = 10;
+
+  // Basic only with standard 30 days divisor
+  const div30 = resolveDivisor({ divisorType: "fixed_30_days", standardDays: 30, calendarDaysInMonth: 31 });
+  const encashBasic30 = computeLeaveEncashment({
+    encashedDays: unusedDays,
+    wageBasisAmount: basicWage,
+    divisor: div30,
+  });
+  assert.equal(encashBasic30, 10000); // (30000 / 30) * 10
+
+  // Gross salary with calendar days divisor (31 days)
+  const divCal = resolveDivisor({ divisorType: "calendar_days", standardDays: 30, calendarDaysInMonth: 31 });
+  const encashGrossCal = computeLeaveEncashment({
+    encashedDays: unusedDays,
+    wageBasisAmount: grossSalary,
+    divisor: divCal,
+  });
+  assert.equal(encashGrossCal, round2((60000 / 31) * 10));
+});
+
+test("F&F: Notice period shortfall recovery and waiver toggle", () => {
+  const grossSalary = 60000;
+  const divisor = 30;
+
+  // 60 days required, 45 served -> 15 shortfall days
+  const shortfallDays = computeNoticeShortfall(60, 45);
+  assert.equal(shortfallDays, 15);
+
+  const recoveryAmount = computeNoticeRecovery({
+    grossSalary,
+    shortfallDays,
+    divisor,
+    waived: false,
+  });
+  assert.equal(recoveryAmount, 30000); // (60000 / 30) * 15
+
+  // Waived notice recovery
+  const waivedAmount = computeNoticeRecovery({
+    grossSalary,
+    shortfallDays,
+    divisor,
+    waived: true,
+  });
+  assert.equal(waivedAmount, 0); // Waived
+});
+
+test("F&F: Deficit handling floors net settlement at 0 and issues recovery demand", () => {
+  const settlement = computeFnfSettlement({
+    proratedSalary: 10000,
+    leaveEncashment: 5000,
+    gratuity: 0,
+    noticeRecovery: 30000, // Recoveries exceed earnings (30000 > 15000)
+    assetRecovery: 5000,
+    settlementTds: 0,
+  });
+
+  assert.equal(settlement.totalEarnings, 15000);
+  assert.equal(settlement.totalRecoveries, 35000);
+  assert.equal(settlement.netSettlement, 0);
+  assert.equal(settlement.recoveryDemandAmount, 20000); // 35000 - 15000
+});
+
+test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check)", () => {
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 100000 }), // proratedSalary
+      fc.integer({ min: 0, max: 50000 }),  // leaveEncashment
+      fc.integer({ min: 0, max: 500000 }), // gratuity
+      fc.integer({ min: 0, max: 100000 }), // noticeRecovery
+      fc.integer({ min: 0, max: 50000 }),  // assetRecovery
+      (salary, leave, gratuity, notice, asset) => {
+        const result = computeFnfSettlement({
+          proratedSalary: salary,
+          leaveEncashment: leave,
+          gratuity,
+          noticeRecovery: notice,
+          assetRecovery: asset,
+          settlementTds: 0, // Invariant test for financial balance
+        });
+
+        // Invariant 1: Non-negativity
+        assert.ok(result.netSettlement >= 0, `netSettlement was negative: ${result.netSettlement}`);
+        assert.ok(result.recoveryDemandAmount >= 0, `recoveryDemandAmount was negative: ${result.recoveryDemandAmount}`);
+
+        // Invariant 2: Mutual Exclusivity (Property 4)
+        // netSettlement and recoveryDemandAmount are never both positive simultaneously
+        assert.equal(
+          Math.min(result.netSettlement, result.recoveryDemandAmount),
+          0,
+          `Mutual exclusivity violated: net=${result.netSettlement}, recovery=${result.recoveryDemandAmount}`,
+        );
+
+        // Invariant 3: Conservation Equation
+        // netSettlement - recoveryDemandAmount === round2(totalEarnings - totalRecoveries)
+        const expectedBalance = round2(result.totalEarnings - result.totalRecoveries);
+        const actualBalance = round2(result.netSettlement - result.recoveryDemandAmount);
+        assert.equal(
+          actualBalance,
+          expectedBalance,
+          `Conservation failed: ${actualBalance} != ${expectedBalance}`,
+        );
+
+        return true;
+      },
+    ),
+    { numRuns: 100 },
+  );
+});

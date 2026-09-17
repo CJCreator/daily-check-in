@@ -48,6 +48,7 @@ export function AppShell({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: employees = [] } = useQuery(employeesQuery);
+  const roles = me?.roles ?? [];
   const isSettledAlumni = me?.employee?.offboarding_status === "settled_and_archived";
   const primaryRoleBadge = isSettledAlumni
     ? "Alumni"
@@ -58,9 +59,9 @@ export function AppShell({
         : roles.includes("team_lead")
           ? "Team Lead"
           : null;
-  const skipLevelOverride = employees.some((e) =>
-    isSkipLevelOverrider(e, me?.employee?.id ?? null),
-  );
+  const skipLevelOverride =
+    Array.isArray(employees) &&
+    employees.some((e) => isSkipLevelOverrider(e, me?.employee?.id ?? null));
   const nav = getNavForRole(roles, { skipLevelOverride, isSettledAlumni });
   const isHr = roles.includes("hr_admin");
   const lastActivityRef = useRef(Date.now());
