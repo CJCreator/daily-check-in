@@ -224,6 +224,88 @@ function ReportPage() {
   const activeCodes = codes.filter((c) => !c.archived);
   const today = isoDate(new Date());
 
+  const canEdit = (employee: (typeof employees)[number], date: string) =>
+    canEditEmployeeAttendance({
+      roles: me?.roles ?? [],
+      myEmployeeId: me?.employee?.id ?? null,
+      targetEmployee: employee,
+      teams,
+      managedTeamIds,
+    }) &&
+    date <= today &&
+    !isLockedDate(date, employee.id);
+
+  const keyOf = (employeeId: string, date: string) => `${employeeId}|${date}`;
+
+  function toggleKeys(keys: string[], force?: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const add = force ?? !keys.every((k) => next.has(k));
+      for (const k of keys) {
+        if (add) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+  }
+
+  function selectRow(employee: (typeof employees)[number]) {
+    const keys = days
+      .map((d) => isoDate(d))
+      .filter((date) => canEdit(employee, date))
+      .map((date) => keyOf(employee.id, date));
+    toggleKeys(keys);
+  }
+
+  function selectColumn(date: string) {
+    const keys = rows
+      .filter(({ employee }) => canEdit(employee, date))
+      .map(({ employee }) => keyOf(employee.id, date));
+    toggleKeys(keys);
+  }
+
+  function exitBulk() {
+    setBulkMode(false);
+    setSelected(new Set());
+    setBulkProgress(null);
+  }
+
+  /** Apply one code (or clear) to every selected cell, one call per cell. */
+  async function applyBulk(codeId: string | null) {
+    const keys = Array.from(selected);
+    if (keys.length === 0) return;
+    setBulkProgress({ done: 0, total: keys.length });
+    let ok = 0;
+    let failed = 0;
+    let lastError = "";
+    for (const [i, key] of keys.entries()) {
+      const [employeeId, date] = key.split("|") as [string, string];
+      const existing = grid.get(employeeId)?.get(date) ?? null;
+      try {
+        await overrideFn({
+          data: {
+            employeeId,
+            date,
+            codeId,
+            leaveRequestId: existing?.leaveRequestId ?? null,
+          },
+        });
+        ok += 1;
+      } catch (e) {
+        failed += 1;
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+      setBulkProgress({ done: i + 1, total: keys.length });
+    }
+    await queryClient.invalidateQueries({ queryKey: ["entries"] });
+    await queryClient.invalidateQueries({ queryKey: ["requests"] });
+    setBulkProgress(null);
+    setSelected(new Set());
+    if (failed === 0) toast.success(`Updated ${ok} ${ok === 1 ? "day" : "days"}`);
+    else toast.error(`${ok} updated, ${failed} failed. ${lastError}`);
+  }
+
+
   return (
     <AppShell
       wide
