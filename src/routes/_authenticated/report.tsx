@@ -77,7 +77,7 @@ function ReportPage() {
     const locked = payrollRuns.filter(
       (r) => r.status === "finalized" || r.status === "published",
     );
-    const keys = new Set(payslipKeys);
+    const keys = new Set<string>(payslipKeys ?? []);
     return (date: string, employeeId: string) =>
       locked.some(
         (r) =>
