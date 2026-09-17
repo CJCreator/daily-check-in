@@ -161,6 +161,24 @@ export function workSessionsQuery(date: string) {
   });
 }
 
+/** Break and lunch entries for the sessions of one day. */
+export function workBreaksQuery(date: string, sessionIds: string[]) {
+  return queryOptions({
+    queryKey: ["work-breaks", date, [...sessionIds].sort().join(",")],
+    enabled: sessionIds.length > 0,
+    queryFn: async (): Promise<WorkBreak[]> => {
+      if (sessionIds.length === 0) return [];
+      const { data, error } = await supabase
+        .from("work_breaks")
+        .select("*")
+        .in("session_id", sessionIds)
+        .order("started_at");
+      if (error) throw error;
+      return (data ?? []) as unknown as WorkBreak[];
+    },
+  });
+}
+
 /** One employee's sessions across a date range (month view / totals). */
 export function employeeWorkSessionsQuery(employeeId: string | null | undefined, from: string, to: string) {
   return queryOptions({
