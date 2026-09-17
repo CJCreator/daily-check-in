@@ -20,7 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, teamsQuery } from "@/lib/data";
+import { codesQuery, employeesQuery, managedTeamsQuery, meQuery, monthEntriesQuery, payrollRunsQuery, teamsQuery } from "@/lib/data";
 import { currentMonthKey, daysInMonth, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -66,6 +66,16 @@ function ReportPage() {
   const { data: me } = useQuery(meQuery);
   const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
+
+  const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
+  /** Dates covered by a finalized or published run can no longer be edited. */
+  const isLockedDate = useMemo(() => {
+    const locked = payrollRuns.filter(
+      (r) => r.status === "finalized" || r.status === "published",
+    );
+    return (date: string) =>
+      locked.some((r) => date >= r.period_start && date <= r.period_end);
+  }, [payrollRuns]);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -298,6 +308,7 @@ function ReportPage() {
                   const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
                   const state = cellValue?.state ?? null;
                   const future = date > today;
+                  const locked = isLockedDate(date);
                   const canEditCell =
                     canEditEmployeeAttendance({
                       roles: me?.roles ?? [],
@@ -305,7 +316,9 @@ function ReportPage() {
                       targetEmployee: employee,
                       teams,
                       managedTeamIds,
-                    }) && !future;
+                    }) &&
+                    !future &&
+                    !locked;
                   return (
                     <td key={date} className="border-r border-border p-0">
                       <button
@@ -313,9 +326,11 @@ function ReportPage() {
                         aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}`}
                         data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
                         title={
-                          state && state !== "approved"
-                            ? `${code?.label ?? "Status"} (${state})`
-                            : code?.label
+                          locked
+                            ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
+                            : state && state !== "approved"
+                              ? `${code?.label ?? "Status"} (${state})`
+                              : code?.label
                         }
                         disabled={!canEditCell}
                         onClick={() =>
