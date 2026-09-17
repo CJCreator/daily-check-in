@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { employeesQuery, meQuery, teamsQuery } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import {
+  cappedWorkedMinutes,
   DEFAULT_SHIFT,
   effectiveShift,
   formatMinutes,
