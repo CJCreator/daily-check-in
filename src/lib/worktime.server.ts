@@ -131,15 +131,41 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
     const autoAt = end.getTime() + settings.checkout_grace_minutes * 60_000;
     if (now.getTime() >= autoAt) {
       const checkOutAt = new Date(Math.max(end.getTime(), new Date(session.check_in_at).getTime()));
+
+      // Close any break still running, capped at the auto check-out moment.
+      const { data: breakRows } = await db
+        .from("work_breaks")
+        .select("*")
+        .eq("session_id", session.id);
+      const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
+        if (b.ended_at) return b;
+        const ended = new Date(
+          Math.max(new Date(b.started_at).getTime(), Math.min(checkOutAt.getTime(), now.getTime())),
+        ).toISOString();
+        return { ...b, ended_at: ended, minutes: grossMinutes(b.started_at, ended) };
+      });
+      for (const b of allBreaks) {
+        const original = ((breakRows ?? []) as any[]).find((r) => r.id === b.id);
+        if (original && !original.ended_at) {
+          await db
+            .from("work_breaks")
+            .update({ ended_at: b.ended_at, minutes: b.minutes })
+            .eq("id", b.id);
+        }
+      }
+      const breakTotal = totalBreakMinutes(allBreaks as any, checkOutAt);
+
       await db
         .from("work_sessions")
         .update({
           check_out_at: checkOutAt.toISOString(),
           auto_checked_out: true,
+          break_minutes: breakTotal,
           worked_minutes: cappedWorkedMinutes(
             session.check_in_at,
             checkOutAt,
             settings.max_daily_hours,
+            breakTotal,
           ),
         })
         .eq("id", session.id);
