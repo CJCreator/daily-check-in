@@ -696,7 +696,7 @@ export function OrganizationSettingsPage() {
                   <Label htmlFor="alias-lead">Team Lead Display Label</Label>
                   <Input
                     id="alias-lead"
-                    value={profileDraft.display_aliases?.team_lead ?? ""}
+                    value={profileDraft.display_aliases?.["team_lead"] ?? ""}
                     placeholder="Team Lead (e.g. Lead Engineer, Shift Supervisor)"
                     onChange={(e) =>
                       setProfileDraft({
@@ -713,7 +713,7 @@ export function OrganizationSettingsPage() {
                   <Label htmlFor="alias-mgr">Manager Display Label</Label>
                   <Input
                     id="alias-mgr"
-                    value={profileDraft.display_aliases?.manager ?? ""}
+                    value={profileDraft.display_aliases?.["manager"] ?? ""}
                     placeholder="Manager (e.g. Reporting Manager, Department Head)"
                     onChange={(e) =>
                       setProfileDraft({
@@ -730,7 +730,7 @@ export function OrganizationSettingsPage() {
                   <Label htmlFor="alias-hr">HR / Admin Display Label</Label>
                   <Input
                     id="alias-hr"
-                    value={profileDraft.display_aliases?.hr_admin ?? ""}
+                    value={profileDraft.display_aliases?.["hr_admin"] ?? ""}
                     placeholder="HR / Admin (e.g. People Operations)"
                     onChange={(e) =>
                       setProfileDraft({
@@ -747,7 +747,7 @@ export function OrganizationSettingsPage() {
                   <Label htmlFor="alias-team">Team Display Label</Label>
                   <Input
                     id="alias-team"
-                    value={profileDraft.display_aliases?.team ?? ""}
+                    value={profileDraft.display_aliases?.["team"] ?? ""}
                     placeholder="Team (e.g. Department, Division, Unit)"
                     onChange={(e) =>
                       setProfileDraft({

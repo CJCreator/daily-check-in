@@ -260,6 +260,33 @@ export type Database = {
           },
         ]
       }
+      clearance_checkpoints_catalog: {
+        Row: {
+          created_at: string
+          department: string
+          description: string | null
+          id: string
+          sort_order: number
+          title: string
+        }
+        Insert: {
+          created_at?: string
+          department: string
+          description?: string | null
+          id?: string
+          sort_order?: number
+          title: string
+        }
+        Update: {
+          created_at?: string
+          department?: string
+          description?: string | null
+          id?: string
+          sort_order?: number
+          title?: string
+        }
+        Relationships: []
+      }
       company_holidays: {
         Row: {
           created_at: string
@@ -392,32 +419,148 @@ export type Database = {
         }
         Relationships: []
       }
-      clearance_checkpoints_catalog: {
+      cron_secrets: {
         Row: {
           created_at: string
-          department: string
-          description: string | null
-          id: string
-          sort_order: number
-          title: string
+          name: string
+          token: string
         }
         Insert: {
           created_at?: string
-          department: string
-          description?: string | null
-          id?: string
-          sort_order?: number
-          title: string
+          name: string
+          token?: string
         }
         Update: {
           created_at?: string
-          department?: string
-          description?: string | null
-          id?: string
-          sort_order?: number
-          title?: string
+          name?: string
+          token?: string
         }
         Relationships: []
+      }
+      employees: {
+        Row: {
+          active: boolean
+          base_salary: number | null
+          created_at: string
+          email: string
+          employee_code: string | null
+          esi_number: string | null
+          exit_date: string | null
+          exit_reason: string | null
+          first_login_at: string | null
+          hr_contact_id: string | null
+          id: string
+          is_esi_eligible: boolean
+          is_pf_eligible: boolean
+          join_date: string
+          last_working_day: string | null
+          monthly_tds: number
+          name: string
+          notice_period_days: number | null
+          offboarding_status: string
+          pan: string | null
+          pf_capped: boolean
+          phone_number: string | null
+          reporting_manager_id: string | null
+          resignation_date: string | null
+          skip_level_manager_id: string | null
+          status: string
+          team_id: string | null
+          uan: string | null
+          user_id: string | null
+        }
+        Insert: {
+          active?: boolean
+          base_salary?: number | null
+          created_at?: string
+          email: string
+          employee_code?: string | null
+          esi_number?: string | null
+          exit_date?: string | null
+          exit_reason?: string | null
+          first_login_at?: string | null
+          hr_contact_id?: string | null
+          id?: string
+          is_esi_eligible?: boolean
+          is_pf_eligible?: boolean
+          join_date?: string
+          last_working_day?: string | null
+          monthly_tds?: number
+          name: string
+          notice_period_days?: number | null
+          offboarding_status?: string
+          pan?: string | null
+          pf_capped?: boolean
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          resignation_date?: string | null
+          skip_level_manager_id?: string | null
+          status?: string
+          team_id?: string | null
+          uan?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          active?: boolean
+          base_salary?: number | null
+          created_at?: string
+          email?: string
+          employee_code?: string | null
+          esi_number?: string | null
+          exit_date?: string | null
+          exit_reason?: string | null
+          first_login_at?: string | null
+          hr_contact_id?: string | null
+          id?: string
+          is_esi_eligible?: boolean
+          is_pf_eligible?: boolean
+          join_date?: string
+          last_working_day?: string | null
+          monthly_tds?: number
+          name?: string
+          notice_period_days?: number | null
+          offboarding_status?: string
+          pan?: string | null
+          pf_capped?: boolean
+          phone_number?: string | null
+          reporting_manager_id?: string | null
+          resignation_date?: string | null
+          skip_level_manager_id?: string | null
+          status?: string
+          team_id?: string | null
+          uan?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employees_hr_contact_id_fkey"
+            columns: ["hr_contact_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_reporting_manager_id_fkey"
+            columns: ["reporting_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_skip_level_manager_id_fkey"
+            columns: ["skip_level_manager_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       fnf_clearances: {
         Row: {
@@ -620,149 +763,6 @@ export type Database = {
           },
         ]
       }
-      cron_secrets: {
-        Row: {
-          created_at: string
-          name: string
-          token: string
-        }
-        Insert: {
-          created_at?: string
-          name: string
-          token?: string
-        }
-        Update: {
-          created_at?: string
-          name?: string
-          token?: string
-        }
-        Relationships: []
-      }
-      employees: {
-        Row: {
-          active: boolean
-          base_salary: number | null
-          created_at: string
-          email: string
-          employee_code: string | null
-          esi_number: string | null
-          exit_date: string | null
-          exit_reason: string | null
-          first_login_at: string | null
-          hr_contact_id: string | null
-          id: string
-          is_esi_eligible: boolean
-          is_pf_eligible: boolean
-          join_date: string
-          last_working_day: string | null
-          monthly_tds: number
-          name: string
-          notice_period_days: number | null
-          offboarding_status: string
-          pan: string | null
-          pf_capped: boolean
-          phone_number: string | null
-          reporting_manager_id: string | null
-          resignation_date: string | null
-          skip_level_manager_id: string | null
-          status: string
-          team_id: string | null
-          uan: string | null
-          user_id: string | null
-        }
-        Insert: {
-          active?: boolean
-          base_salary?: number | null
-          created_at?: string
-          email: string
-          employee_code?: string | null
-          esi_number?: string | null
-          exit_date?: string | null
-          exit_reason?: string | null
-          first_login_at?: string | null
-          hr_contact_id?: string | null
-          id?: string
-          is_esi_eligible?: boolean
-          is_pf_eligible?: boolean
-          join_date?: string
-          last_working_day?: string | null
-          monthly_tds?: number
-          name: string
-          notice_period_days?: number | null
-          offboarding_status?: string
-          pan?: string | null
-          pf_capped?: boolean
-          phone_number?: string | null
-          reporting_manager_id?: string | null
-          resignation_date?: string | null
-          skip_level_manager_id?: string | null
-          status?: string
-          team_id?: string | null
-          uan?: string | null
-          user_id?: string | null
-        }
-        Update: {
-          active?: boolean
-          base_salary?: number | null
-          created_at?: string
-          email?: string
-          employee_code?: string | null
-          esi_number?: string | null
-          exit_date?: string | null
-          exit_reason?: string | null
-          first_login_at?: string | null
-          hr_contact_id?: string | null
-          id?: string
-          is_esi_eligible?: boolean
-          is_pf_eligible?: boolean
-          join_date?: string
-          last_working_day?: string | null
-          monthly_tds?: number
-          name?: string
-          notice_period_days?: number | null
-          offboarding_status?: string
-          pan?: string | null
-          pf_capped?: boolean
-          phone_number?: string | null
-          reporting_manager_id?: string | null
-          resignation_date?: string | null
-          skip_level_manager_id?: string | null
-          status?: string
-          team_id?: string | null
-          uan?: string | null
-          user_id?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "employees_hr_contact_id_fkey"
-            columns: ["hr_contact_id"]
-            isOneToOne: false
-            referencedRelation: "employees"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "employees_reporting_manager_id_fkey"
-            columns: ["reporting_manager_id"]
-            isOneToOne: false
-            referencedRelation: "employees"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "employees_skip_level_manager_id_fkey"
-            columns: ["skip_level_manager_id"]
-            isOneToOne: false
-            referencedRelation: "employees"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "employees_team_id_fkey"
-            columns: ["team_id"]
-            isOneToOne: false
-            referencedRelation: "teams"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       leave_balances: {
         Row: {
           accrued_days: number
@@ -799,71 +799,17 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "leave_balances_employee_id_fkey"
-            columns: ["employee_id"]
-            isOneToOne: false
-            referencedRelation: "employees"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "leave_balances_code_id_fkey"
             columns: ["code_id"]
             isOneToOne: false
             referencedRelation: "attendance_codes"
             referencedColumns: ["id"]
           },
-        ]
-      }
-      leave_rules: {
-        Row: {
-          annual_quota: number | null
-          code_id: string
-          created_at: string
-          id: string
-          max_carry_forward: number
-          monthly_allowance: number
-          policy_warning_threshold: number | null
-          requires_balance_check: boolean
-          team_id: string | null
-          updated_at: string
-        }
-        Insert: {
-          annual_quota?: number | null
-          code_id: string
-          created_at?: string
-          id?: string
-          max_carry_forward?: number
-          monthly_allowance?: number
-          policy_warning_threshold?: number | null
-          requires_balance_check?: boolean
-          team_id?: string | null
-          updated_at?: string
-        }
-        Update: {
-          annual_quota?: number | null
-          code_id?: string
-          created_at?: string
-          id?: string
-          max_carry_forward?: number
-          monthly_allowance?: number
-          policy_warning_threshold?: number | null
-          requires_balance_check?: boolean
-          team_id?: string | null
-          updated_at?: string
-        }
-        Relationships: [
           {
-            foreignKeyName: "leave_rules_code_id_fkey"
-            columns: ["code_id"]
+            foreignKeyName: "leave_balances_employee_id_fkey"
+            columns: ["employee_id"]
             isOneToOne: false
-            referencedRelation: "attendance_codes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "leave_rules_team_id_fkey"
-            columns: ["team_id"]
-            isOneToOne: false
-            referencedRelation: "teams"
+            referencedRelation: "employees"
             referencedColumns: ["id"]
           },
         ]
@@ -983,6 +929,60 @@ export type Database = {
           },
         ]
       }
+      leave_rules: {
+        Row: {
+          annual_quota: number | null
+          code_id: string
+          created_at: string
+          id: string
+          max_carry_forward: number
+          monthly_allowance: number
+          policy_warning_threshold: number | null
+          requires_balance_check: boolean
+          team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          annual_quota?: number | null
+          code_id: string
+          created_at?: string
+          id?: string
+          max_carry_forward?: number
+          monthly_allowance?: number
+          policy_warning_threshold?: number | null
+          requires_balance_check?: boolean
+          team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          annual_quota?: number | null
+          code_id?: string
+          created_at?: string
+          id?: string
+          max_carry_forward?: number
+          monthly_allowance?: number
+          policy_warning_threshold?: number | null
+          requires_balance_check?: boolean
+          team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leave_rules_code_id_fkey"
+            columns: ["code_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leave_rules_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       manager_teams: {
         Row: {
           id: string
@@ -1057,6 +1057,36 @@ export type Database = {
           },
         ]
       }
+      notification_templates: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          subject: string
+          template_type: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          subject: string
+          template_type?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          subject?: string
+          template_type?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string
@@ -1087,36 +1117,6 @@ export type Database = {
           related_entity_type?: string | null
           type?: string
           user_id?: string
-        }
-        Relationships: []
-      }
-      notification_templates: {
-        Row: {
-          body: string
-          created_at: string
-          id: string
-          subject: string
-          template_type: string
-          title: string
-          updated_at: string
-        }
-        Insert: {
-          body: string
-          created_at?: string
-          id?: string
-          subject: string
-          template_type?: string
-          title: string
-          updated_at?: string
-        }
-        Update: {
-          body?: string
-          created_at?: string
-          id?: string
-          subject?: string
-          template_type?: string
-          title?: string
-          updated_at?: string
         }
         Relationships: []
       }
@@ -1473,6 +1473,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_access_payslip_file: {
+        Args: { _object_name: string; _user_id: string }
+        Returns: boolean
+      }
       can_edit_attendance:
         | { Args: { _employee_id: string }; Returns: boolean }
         | {
@@ -1498,6 +1502,7 @@ export type Database = {
       is_admin: { Args: never; Returns: boolean }
       is_team_lead_of: { Args: { _team_id: string }; Returns: boolean }
       mark_first_login: { Args: never; Returns: undefined }
+      purge_stale_bulk_uploads: { Args: never; Returns: number }
       run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
     }

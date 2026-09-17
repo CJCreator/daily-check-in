@@ -187,7 +187,7 @@ export function OffboardingPage() {
           notice_waived: noticeWaived,
           notice_waiver_reason: noticeWaiverReason,
           gratuity_waived: gratuityWaived,
-          settlement_tds: overrideTds,
+          ...(overrideTds === undefined ? {} : { settlement_tds: overrideTds }),
         },
       });
     },
