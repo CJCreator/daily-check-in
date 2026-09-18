@@ -183,7 +183,7 @@ async function submitLeaveRequestRangeCore({
       request_id: req.id,
       stage_order: null,
       action: "escalated_to_admin",
-      actor_role: "hr_admin",
+      actor_role: "hr_admin" as const,
       comment:
         "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
     }));
@@ -201,7 +201,7 @@ async function submitLeaveRequestRangeCore({
           userId: uid,
           type: "approval_waiting",
           entityType: "leave_request",
-          entityId: insertedRequests[0].id as string,
+          entityId: insertedRequests[0]!.id as string,
           message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} (no approver assigned — escalated to HR/Admin).`,
         })),
       );
@@ -221,7 +221,7 @@ async function submitLeaveRequestRangeCore({
         userId: uid,
         type: "approval_waiting",
         entityType: "leave_request",
-        entityId: insertedRequests[0].id as string,
+        entityId: insertedRequests[0]!.id as string,
         message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} — waiting for your decision.`,
       })),
     );
@@ -1008,7 +1008,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const samples = uniquePairs.slice(0, 5);
     for (const pair of samples) {
       const [empId, d] = pair.split("|");
-      await notifyRunsReady(db, { employee_id: empId, date: d });
+      await notifyRunsReady(db, { employee_id: empId ?? "", date: d ?? "" });
     }
 
     return { ok: true as const, count: data.entries.length };

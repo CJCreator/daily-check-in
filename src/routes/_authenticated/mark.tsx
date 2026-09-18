@@ -20,7 +20,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { contrastText, formatDays, summarize, SUMMARY_COLUMNS } from "@/lib/attendance";
+import {
+  contrastText,
+  formatDays,
+  summarize,
+  SUMMARY_COLUMNS,
+  type AttendanceEntry,
+} from "@/lib/attendance";
 import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
 import { submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
