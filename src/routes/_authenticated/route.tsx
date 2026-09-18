@@ -22,10 +22,26 @@ export const Route = createFileRoute("/_authenticated")({
     // Fetch user roles and employee info to validate route reachability
     const [{ data: roleRows }, { data: employee }] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", data.user.id),
-      supabase.from("employees").select("id").eq("user_id", data.user.id).maybeSingle(),
+      supabase
+        .from("employees")
+        .select("id, offboarding_status")
+        .eq("user_id", data.user.id)
+        .maybeSingle(),
     ]);
 
     const roles = (roleRows?.map((r: { role: Role }) => r.role) ?? ["employee"]) as Role[];
+    const isSettledAlumni = employee?.offboarding_status === "settled_and_archived";
+
+    // Alumni may only access three pages — enforce before role-based guard.
+    const ALUMNI_ALLOWED = ["/home", "/my-payslips", "/profile"];
+    if (
+      isSettledAlumni &&
+      !ALUMNI_ALLOWED.some(
+        (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
+      )
+    ) {
+      throw redirect({ to: "/home" });
+    }
 
     // Check if user is a skip-level manager for anyone (which unblocks /approvals)
     let skipLevelOverride = false;
@@ -41,7 +57,7 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: "/home" });
     }
 
-    return { user: data.user, roles };
+    return { user: data.user, roles, isSettledAlumni };
   },
   component: () => <Outlet />,
 });

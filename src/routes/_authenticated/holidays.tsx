@@ -8,6 +8,14 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -218,19 +226,23 @@ function HolidaysPage() {
       title="Company Holidays"
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 mr-2">
+          <div className="flex items-center gap-1.5 mr-2">
             <span className="text-xs text-muted-foreground">Year:</span>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="h-8 rounded-md border bg-background px-2 text-xs font-medium"
+            <Select
+              value={String(selectedYear)}
+              onValueChange={(val) => setSelectedYear(Number(val))}
             >
-              {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="h-8 w-24 text-xs font-medium">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                  <SelectItem key={y} value={String(y)} className="text-xs">
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           {isHr && (
             <>
@@ -272,7 +284,7 @@ function HolidaysPage() {
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
+      <DataTableFrame className="rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
@@ -351,7 +363,7 @@ function HolidaysPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </DataTableFrame>
 
       {/* Edit / Add Dialog */}
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>

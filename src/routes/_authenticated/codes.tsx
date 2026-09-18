@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
   Dialog,
   DialogContent,
@@ -190,7 +191,7 @@ function CodesPage() {
         </Button>
       }
     >
-      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
+      <DataTableFrame className="rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
@@ -281,7 +282,7 @@ function CodesPage() {
             })}
           </tbody>
         </table>
-      </div>
+      </DataTableFrame>
       <p className="mt-2.5 text-xs text-muted-foreground">
         Attendance codes actively recorded in employee entries cannot be permanently deleted.
         Archive them to prevent new entries.

@@ -23,6 +23,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
   Dialog,
   DialogContent,
@@ -384,7 +385,7 @@ function OffboardingPage() {
         </div>
 
         {/* Offboarding Records Table */}
-        <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
+        <DataTableFrame className="rounded-md border bg-card text-card-foreground">
           <table className="w-full text-sm">
             <thead className="bg-muted/60 text-xs">
               <tr>
@@ -502,7 +503,7 @@ function OffboardingPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </DataTableFrame>
       </div>
 
       {/* 1. INITIATE OFFBOARDING MODAL */}

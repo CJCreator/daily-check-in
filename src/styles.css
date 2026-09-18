@@ -156,13 +156,6 @@
     outline-offset: -1px;
   }
 
-  /* Calibrated translucent fills for dark mode attendance grid cells (Anti-Glare) */
-  .dark [data-attendance-cell="true"] {
-    background-color: color-mix(in srgb, var(--cell-bg, transparent) 20%, transparent) !important;
-    border: 1px solid color-mix(in srgb, var(--cell-bg, transparent) 35%, transparent) !important;
-    color: var(--color-foreground) !important;
-  }
-
   /* Respect reduced motion preference */
   @media (prefers-reduced-motion: reduce) {
     *,

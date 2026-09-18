@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
   Dialog,
   DialogContent,
@@ -318,32 +319,34 @@ function OrganizationSettingsPage() {
     >
       <div className="space-y-6">
         <Tabs defaultValue="profile" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 h-auto p-1 bg-muted/60">
-            <TabsTrigger value="profile" className="text-xs py-2 gap-1.5">
-              <Building2 className="size-3.5" />
-              Company Profile
-            </TabsTrigger>
-            <TabsTrigger value="payslip" className="text-xs py-2 gap-1.5">
-              <FileText className="size-3.5" />
-              Payslip Template
-            </TabsTrigger>
-            <TabsTrigger value="aliases" className="text-xs py-2 gap-1.5">
-              <Sliders className="size-3.5" />
-              Display Aliases
-            </TabsTrigger>
-            <TabsTrigger value="templates" className="text-xs py-2 gap-1.5">
-              <Mail className="size-3.5" />
-              Email Templates
-            </TabsTrigger>
-            <TabsTrigger value="leaves" className="text-xs py-2 gap-1.5">
-              <Calendar className="size-3.5" />
-              Leave Rules
-            </TabsTrigger>
-            <TabsTrigger value="fnf" className="text-xs py-2 gap-1.5">
-              <LogOut className="size-3.5" />
-              Exit &amp; Settlement
-            </TabsTrigger>
-          </TabsList>
+          <div className="sticky top-12 z-20 bg-background/95 backdrop-blur py-1">
+            <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 h-auto p-1 bg-muted/60">
+              <TabsTrigger value="profile" className="text-xs py-2 gap-1.5">
+                <Building2 className="size-3.5" />
+                Company Profile
+              </TabsTrigger>
+              <TabsTrigger value="payslip" className="text-xs py-2 gap-1.5">
+                <FileText className="size-3.5" />
+                Payslip Template
+              </TabsTrigger>
+              <TabsTrigger value="aliases" className="text-xs py-2 gap-1.5">
+                <Sliders className="size-3.5" />
+                Display Aliases
+              </TabsTrigger>
+              <TabsTrigger value="templates" className="text-xs py-2 gap-1.5">
+                <Mail className="size-3.5" />
+                Email Templates
+              </TabsTrigger>
+              <TabsTrigger value="leaves" className="text-xs py-2 gap-1.5">
+                <Calendar className="size-3.5" />
+                Leave Rules
+              </TabsTrigger>
+              <TabsTrigger value="fnf" className="text-xs py-2 gap-1.5">
+                <LogOut className="size-3.5" />
+                Exit &amp; Settlement
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
           {/* TAB 1: COMPANY PROFILE */}
           <TabsContent value="profile" className="space-y-6">
@@ -802,7 +805,7 @@ function OrganizationSettingsPage() {
                 </Button>
               </div>
 
-              <div className="overflow-hidden rounded-md border">
+              <DataTableFrame className="rounded-md border">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
@@ -853,7 +856,7 @@ function OrganizationSettingsPage() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </DataTableFrame>
             </div>
           </TabsContent>
 
@@ -890,7 +893,7 @@ function OrganizationSettingsPage() {
                 </Button>
               </div>
 
-              <div className="overflow-hidden rounded-md border">
+              <DataTableFrame className="rounded-md border">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
@@ -924,7 +927,9 @@ function OrganizationSettingsPage() {
                             {rule.annual_quota !== null ? `${rule.annual_quota} days` : "Unlimited"}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.max_carry_forward} days
+                            {rule.carry_forward_limit !== null
+                              ? `${rule.carry_forward_limit} days`
+                              : "0 days"}
                           </td>
                           <td className="px-3 py-2 text-right">
                             <div className="flex justify-end gap-1.5">
@@ -949,7 +954,7 @@ function OrganizationSettingsPage() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </DataTableFrame>
             </div>
           </TabsContent>
 
@@ -1152,7 +1157,7 @@ function OrganizationSettingsPage() {
                 </Button>
               </div>
 
-              <div className="overflow-hidden rounded-md border">
+              <DataTableFrame className="rounded-md border">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
@@ -1216,7 +1221,7 @@ function OrganizationSettingsPage() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </DataTableFrame>
             </div>
           </TabsContent>
         </Tabs>

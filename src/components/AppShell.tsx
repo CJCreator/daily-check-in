@@ -20,6 +20,7 @@ import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/securit
 import { getTodayInIst } from "@/lib/timezone";
 import { workSessionsQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
+import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 
 function NavLink({ to, label, onClick }: { to: any; label: string; onClick?: () => void }) {
   return (
@@ -169,20 +170,9 @@ export function AppShell({
                     ? "Shift is actively running — click to view cockpit"
                     : "Not clocked in today — click to check in"
                 }
-                className={cn(
-                  "hidden sm:flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all hover:opacity-90 shadow-2xs",
-                  isClockedIn
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                )}
+                className="hidden sm:inline-flex hover:opacity-90 transition-opacity"
               >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    isClockedIn ? "bg-emerald-500 animate-pulse" : "bg-amber-500",
-                  )}
-                />
-                <span>{isClockedIn ? "Shift Active" : "Check In"}</span>
+                <ShiftStatusBadge active={isClockedIn} />
               </Link>
             )}
 

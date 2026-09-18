@@ -16,6 +16,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
@@ -152,7 +153,7 @@ function MyPayslipsPage() {
 
         {/* Itemized Payslips Table */}
         {payslips.length > 0 && (
-          <div className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs">
+          <DataTableFrame className="rounded-xl border bg-card text-card-foreground shadow-xs">
             <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Published Salary Vouchers &amp; Statements
@@ -211,7 +212,7 @@ function MyPayslipsPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </DataTableFrame>
         )}
 
         <div className="rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">

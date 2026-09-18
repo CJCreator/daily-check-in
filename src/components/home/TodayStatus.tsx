@@ -160,6 +160,7 @@ export function TodayStatus({
 
                             {canEditOthers && (
                               <button
+                                type="button"
                                 onClick={() => {
                                   setTargetEmployee({ id: person.id, name: person.name });
                                   setSelectedCodeId(

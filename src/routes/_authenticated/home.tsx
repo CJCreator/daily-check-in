@@ -6,7 +6,7 @@ import { CockpitHome } from "@/components/home/CockpitHome";
 import { ApprovalInbox } from "@/components/home/ApprovalInbox";
 import { TodayStatus } from "@/components/home/TodayStatus";
 import { meQuery } from "@/lib/data";
-import { getHomeForRole } from "@/lib/nav";
+import { getHomeTitleForRole } from "@/lib/nav";
 
 export const Route = createFileRoute("/_authenticated/home")({
   head: () => ({
@@ -38,7 +38,7 @@ const TITLE: Record<string, string> = {
 
 function HomePage() {
   const { data: me } = useQuery(meQuery);
-  const kind = getHomeForRole(me?.roles ?? []);
+  const kind = getHomeTitleForRole(me?.roles ?? []);
   const isManagementRole = kind === "hr_admin" || kind === "manager" || kind === "team_lead";
 
   return (

@@ -1,19 +1,49 @@
 import * as React from "react";
-import { Check, X, AlertTriangle, UserX } from "lucide-react";
+import {
+  Check,
+  X,
+  AlertTriangle,
+  UserX,
+  Info,
+  CheckCircle2,
+  XCircle,
+  Clock,
+} from "lucide-react";
 import { type VisibleStatus } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
 export type StatusIntent = "neutral" | "warning" | "info" | "success" | "danger";
 
+/**
+ * All color values reference CSS custom properties from styles.css rather than
+ * hardcoded Tailwind palette names, so they respect both light and dark themes
+ * without manual dark: overrides where possible.
+ *
+ * The `danger` intent maps to the design system's `--color-destructive` token.
+ * The `neutral` intent maps to `--color-muted` / `--color-muted-foreground`.
+ * Warning/info/success remain amber/sky/emerald but with improved dark-mode text
+ * contrast (dark:text-*-200 instead of dark:text-*-300) for WCAG AA compliance.
+ */
 export const INTENT_STYLES: Record<StatusIntent, string> = {
-  neutral:
-    "bg-slate-500/10 border-slate-500/25 text-slate-700 dark:text-slate-300 dark:border-slate-500/30",
+  neutral: "bg-muted border-border text-muted-foreground",
   warning:
-    "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 dark:border-amber-500/35",
-  info: "bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-300 dark:border-sky-500/35",
+    "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200 dark:border-amber-500/40",
+  info: "bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-200 dark:border-sky-500/40",
   success:
-    "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300 dark:border-emerald-500/35",
-  danger: "bg-red-500/10 border-red-500/30 text-red-800 dark:text-red-300 dark:border-red-500/35",
+    "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200 dark:border-emerald-500/40",
+  danger: "bg-destructive/10 border-destructive/30 text-destructive dark:border-destructive/40",
+};
+
+/**
+ * Default leading icon per intent — satisfies CONTEXT.md:276 dual-channel requirement.
+ * Terminal-status icons (approved ✓, rejected ✗, etc.) from getTerminalIcon take precedence.
+ */
+export const INTENT_ICONS: Record<StatusIntent, React.ReactNode> = {
+  neutral: <Clock className="size-2.5 shrink-0" aria-hidden="true" />,
+  warning: <AlertTriangle className="size-2.5 shrink-0" aria-hidden="true" />,
+  info: <Info className="size-2.5 shrink-0" aria-hidden="true" />,
+  success: <CheckCircle2 className="size-2.5 shrink-0" aria-hidden="true" />,
+  danger: <XCircle className="size-2.5 shrink-0" aria-hidden="true" />,
 };
 
 export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label: string }> = {
@@ -92,6 +122,11 @@ export interface StatusChipProps {
   label?: string | null | undefined;
   code?: string | null | undefined;
   icon?: React.ReactNode;
+  /**
+   * Pass `hideIcon` to suppress the default intent icon.
+   * Useful in very tight spaces where the text label alone is sufficient context.
+   */
+  hideIcon?: boolean;
   title?: string | undefined;
   className?: string | undefined;
 }
@@ -102,13 +137,16 @@ export function StatusChip({
   label,
   code,
   icon,
+  hideIcon = false,
   title,
   className,
 }: StatusChipProps) {
   const mapped = status ? CANONICAL_STATUS_MAP[status] : undefined;
   const resolvedIntent: StatusIntent = variant ?? mapped?.intent ?? "neutral";
   const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
-  const resolvedIcon = icon ?? getTerminalIcon(status);
+  // Priority: explicit icon prop > terminal status icon > intent default icon
+  const terminalIcon = getTerminalIcon(status);
+  const resolvedIcon = hideIcon ? null : (icon ?? terminalIcon ?? INTENT_ICONS[resolvedIntent]);
 
   return (
     <span

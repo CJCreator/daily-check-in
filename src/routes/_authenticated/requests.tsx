@@ -9,6 +9,7 @@ import { AppShell } from "@/components/AppShell";
 import { RequestHistory } from "@/components/RequestHistory";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
   Dialog,
   DialogContent,
@@ -165,7 +166,7 @@ function RequestsPage() {
 
     const iso = isoDate(target);
     try {
-      await applyRange({
+      const result: any = await applyRange({
         data: {
           startDate: iso,
           endDate: iso,
@@ -175,7 +176,19 @@ function RequestsPage() {
       });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
-      toast.success(`1-Click Leave request submitted for ${iso}! 🎉`);
+
+      const createdId = result?.id || (Array.isArray(result) ? result[0]?.id : null);
+      if (createdId) {
+        toast.success(`1-Click Leave request submitted for ${iso}! 🎉`, {
+          action: {
+            label: "Undo",
+            onClick: () => cancel.mutate(createdId),
+          },
+          duration: 6000,
+        });
+      } else {
+        toast.success(`1-Click Leave request submitted for ${iso}! 🎉`);
+      }
     } catch (e: any) {
       toast.error(e.message || "Failed to submit leave");
     }
@@ -248,7 +261,7 @@ function RequestsPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
+      <DataTableFrame className="rounded-md border bg-card text-card-foreground">
         <table className="w-full text-xs">
           <thead className="bg-muted/60">
             <tr>
@@ -326,7 +339,7 @@ function RequestsPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </DataTableFrame>
 
       {/* Audit History Modal */}
       <Dialog open={!!activeHistory} onOpenChange={(open) => !open && setActiveHistory(null)}>

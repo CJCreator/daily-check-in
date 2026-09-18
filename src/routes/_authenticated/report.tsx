@@ -11,6 +11,7 @@ import {
   Sparkles,
   Users,
   X,
+  Table as TableIcon,
 } from "lucide-react";
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -803,10 +805,15 @@ function ReportPage() {
             {rows.length === 0 && (
               <tr>
                 <td
-                  className="px-3 py-8 text-center text-xs text-muted-foreground"
+                  className="p-0"
                   colSpan={2 + days.length + SUMMARY_COLUMNS.length}
                 >
-                  No employees match this filter. Adjust your search or team selector.
+                  <EmptyState
+                    icon={TableIcon}
+                    heading="No attendance records"
+                    subtext="No employees match this filter. Adjust your search or team selector."
+                    className="py-12"
+                  />
                 </td>
               </tr>
             )}

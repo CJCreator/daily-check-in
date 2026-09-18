@@ -48,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StatusChip } from "@/components/StatusChip";
 import { supabase } from "@/integrations/supabase/client";
 import {
   DEPARTMENT_METADATA,
@@ -616,19 +617,19 @@ export function HrWorkHoursDashboard() {
                   All Statuses
                 </SelectItem>
                 <SelectItem value="working" className="text-xs">
-                  🟢 Working ({dashboard.workingCount})
+                  Working ({dashboard.workingCount})
                 </SelectItem>
                 <SelectItem value="on_break" className="text-xs">
-                  🟡 On Break ({dashboard.onBreakCount})
+                  On Break ({dashboard.onBreakCount})
                 </SelectItem>
                 <SelectItem value="on_lunch" className="text-xs">
-                  🟠 On Lunch ({dashboard.onLunchCount})
+                  On Lunch ({dashboard.onLunchCount})
                 </SelectItem>
                 <SelectItem value="checked_out" className="text-xs">
-                  ⚪ Checked Out ({dashboard.checkedOutCount})
+                  Checked Out ({dashboard.checkedOutCount})
                 </SelectItem>
                 <SelectItem value="not_checked_in" className="text-xs">
-                  🔴 Not In ({dashboard.notCheckedInCount})
+                  Not In ({dashboard.notCheckedInCount})
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -1215,43 +1216,23 @@ function EmployeeTable({
   );
 }
 
+const LIVE_STATUS_CHIP_MAP: Record<
+  LiveAttendanceStatus,
+  { intent: "success" | "warning" | "info" | "neutral" | "danger"; label: string }
+> = {
+  working: { intent: "success", label: "Working" },
+  on_break: { intent: "warning", label: "On Break" },
+  on_lunch: { intent: "info", label: "On Lunch" },
+  checked_out: { intent: "neutral", label: "Checked Out" },
+  not_checked_in: { intent: "danger", label: "Not In" },
+};
+
 function StatusPill({ status }: { status: LiveAttendanceStatus }) {
-  switch (status) {
-    case "working":
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-          <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Working
-        </span>
-      );
-    case "on_break":
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400 border border-amber-500/20">
-          <Coffee className="size-2.5" />
-          On Break
-        </span>
-      );
-    case "on_lunch":
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/10 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-400 border border-purple-500/20">
-          <Utensils className="size-2.5" />
-          On Lunch
-        </span>
-      );
-    case "checked_out":
-      return (
-        <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          Checked Out
-        </span>
-      );
-    case "not_checked_in":
-    default:
-      return (
-        <span className="inline-flex items-center rounded bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground/80">
-          Not Logged In
-        </span>
-      );
-  }
+  const { intent, label } = LIVE_STATUS_CHIP_MAP[status] ?? {
+    intent: "neutral" as const,
+    label: status,
+  };
+  return <StatusChip variant={intent} label={label} />;
 }
 
 function EmployeeShiftEditor({

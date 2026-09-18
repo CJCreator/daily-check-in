@@ -1,0 +1,360 @@
+# Comprehensive Redesign Audit — Attendance & Payroll
+
+**Repository:** `daily-check-in` (TanStack Start + React 19 + Tailwind CSS v4 + Supabase)  
+**Date:** 2026-09-18  
+**Method:** Full codebase review (no live browser inspection)
+
+---
+
+## 1. User Roles & Permissions Matrix
+
+### 1.1 Canonical Roles (src/lib/roles.ts:1-8)
+
+| Role | Label | Rank | Source |
+|------|-------|------|--------|
+| `employee` | Employee | 0 | Default for every account |
+| `team_lead` | Team Lead | 1 | `teams.lead_employee_id` + role |
+| `manager` | Manager | 2 | `manager_teams` + role |
+| `hr_admin` | HR / Admin | 3 | Role assignment |
+
+### 1.2 Special Relationships (not roles)
+| Relationship | Description | Effect |
+|--------------|-------------|--------|
+| `skip_level_manager_id` | Employee field linking a manager to skip-level reports | Grants override on approvals + attendance edit for those reports |
+| `isSettledAlumni` | `offboarding_status === "settled_and_archived"` | Alumni Vault nav only |
+
+### 1.3 Route Guard Logic (src/routes/_authenticated/route.tsx:18-45)
+
+The single guard in `beforeLoad`:
+1. Validates Supabase auth session
+2. Fetches `user_roles` + `employees` row
+3. Computes `skipLevelOverride` (counts skip-level reports)
+4. Calls `canReachPath(roles, pathname, { skipLevelOverride })`
+5. Redirects to `/home` if unauthorized
+
+**RLS is the authoritative security layer** — `canReachPath` is ergonomics only (PROJECT-DOCUMENTATION.md:44-46).
+
+### 1.4 Role × Screen/Action Permissions (PROJECT-DOCUMENTATION.md:50-68)
+
+| Role | Screen / Action | Allowed | Enforcement |
+|------|-----------------|---------|-------------|
+| all | `/home`, `/mark`, `/requests`, `/my-payslips`, `/profile`, `/holidays` | yes | `basePaths` + per-table RLS |
+| Employee | Mark own attendance (today only, IST) | scoped: self | `can_edit_attendance` self-clause |
+| Employee | Edit past day | no | `can_edit_attendance` date clause |
+| Employee | View own payslip | scoped: published runs only | `payslips` policy + `run_is_published` |
+| Employee | See other employees | no | `can_view_employee` |
+| Team Lead | `/approvals`, act on `team_lead` stages for own team | scoped | `canActOnStage` + `is_team_lead_of` |
+| Team Lead | `/report` | edit for own team | `canEditReport` + `can_edit_attendance` (team-scoped) |
+| Team Lead | salary / payroll / codes / chains | no | `canReachPath` + `has_role('hr_admin')` |
+| Manager | `/employees`, `/onboard`, bulk upload | scoped to managed teams | `can_manage_team`, `can_manage_employee` |
+| Manager | Edit attendance in managed teams | scoped | `can_edit_attendance` → `can_manage_team` |
+| Manager | Act on `team_lead` and `manager` stages | scoped | `canActOnStage` |
+| Manager | `attendance_codes` write | no | Restricted to `has_role('hr_admin')` (migration 0016) |
+| Manager | payroll, salary rules, chains | no | `has_role('hr_admin')` |
+| Skip-Level Mgr | `/approvals` even without role | yes | `skipLevelOverride` flag |
+| Skip-Level Mgr | Override approve/reject, edit attendance for skip-level reports | scoped | `can_override` (additive OR in RLS) |
+| HR / Admin | everything | yes | `has_role(auth.uid(),'hr_admin')` bypass in every helper |
+
+---
+
+## 2. Page Inventory & Role Visibility
+
+### 2.1 Public / Auth Routes
+| Route | File | Purpose | Auth Required |
+|-------|------|---------|---------------|
+| `/` | `src/routes/index.tsx` | Redirects to `/home` or `/auth` | No |
+| `/auth` | `src/routes/auth.tsx` | Sign in / first admin signup | No |
+| `/set-password` | `src/routes/set-password.tsx` | Password setup from invite | No |
+
+### 2.2 Authenticated Routes (all under `/_authenticated`)
+
+| Route | File | Roles Visible | Key Features | Hidden For |
+|-------|------|---------------|--------------|------------|
+| `/home` | `home.tsx` | **All** | CockpitHome + (ApprovalInbox + TodayStatus for mgmt) | — |
+| `/mark` | `mark.tsx` | **All** (settled alumni blocked) | Month calendar, fast-mark brush, quick-punch, StatRow summary | Settled alumni get retired banner |
+| `/requests` | `requests.tsx` | **All** | Leave request table, quick presets (tomorrow/Friday/Monday), audit history modal, apply modal | — |
+| `/my-payslips` | `my-payslips.tsx` | **All** | Payslip table, PDF download, financial highlights, alumni archive view | — |
+| `/profile` | `profile.tsx` | **All** | Employment details, reporting line (manager, skip-level, HR contact) | — |
+| `/approvals` | `approvals.tsx` | team_lead, manager, hr_admin, skip-level | Waiting list, bulk approve/reject, stage panel, skip-level section | Employee sees nothing (blocked by guard) |
+| `/report` | `report.tsx` | team_lead, manager, hr_admin | Spreadsheet grid, sticky headers, bulk edit, CSV/Excel export, search, team filter | Employee blocked |
+| `/work-hours` | `work-hours.tsx` | hr_admin only | HrWorkHoursDashboard (dept/team hours, breaks, lunch) | All non-HR blocked |
+| `/employees` | `employees.tsx` | manager, hr_admin | Directory table, role select (HR), salary set (HR), offboard (HR), team lead assign, team CRUD | Employee, team_lead blocked |
+| `/onboard` | `onboard.tsx` | manager, hr_admin | Create employee + invite, role/team scoping, pending first-login table | Employee, team_lead blocked |
+| `/payroll-runs` | `payroll-runs.tsx` | hr_admin only | Run lifecycle (create/calculate/finalize/publish), blockers, payslip table with inline deduction edit (draft), register export, publish verification modal | All non-HR blocked |
+| `/salary-rules` | `salary-rules.tsx` | hr_admin only | Org default + team overrides, statutory rates (org-only), week-off patterns | All non-HR blocked |
+| `/holidays` | `holidays.tsx` | hr_admin (write), all (read) | Year selector, CRUD, bulk import (Excel), mandatory/optional toggle | Non-HR read-only |
+| `/codes` | `codes.tsx` | hr_admin only | Attendance codes CRUD, color picker, payroll treatment select, auto-chain scaffold | All non-HR blocked |
+| `/chains` | `chains.tsx` | hr_admin only | Per-code default + team overrides, stage editor (role + timeout), validation | All non-HR blocked |
+| `/settings/organization` | `settings_.organization.tsx` | hr_admin only | 6 tabs: Company Profile, Payslip Template, Display Aliases, Email Templates, Leave Rules, Exit & Settlement (F&F config, clearance catalog) | All non-HR blocked |
+| `/system-health` | `system-health.tsx` | hr_admin only | Cron sweep log + manual trigger, leave balance editor (per employee/year) | All non-HR blocked |
+| `/employees/bulk-upload` | `employees_.bulk-upload.tsx` | manager, hr_admin | Excel template, validation preview, partial commit, team auto-create (HR) | Employee, team_lead blocked |
+| `/employees/bulk-salaries` | `employees_.bulk-salaries.tsx` | hr_admin only | Excel salary update, validation preview | All non-HR blocked |
+| `/employees/offboarding` | `employees_.offboarding.tsx` | hr_admin only | Pipeline tabs (notice/clearance/draft/settled), clearance checklist modal, F&F inspector with waivers, PDF downloads, finalize & settle | All non-HR blocked |
+
+---
+
+## 3. Navigation Structure
+
+### 3.1 Single Source of Truth: `src/lib/nav.ts`
+
+- `getNavForRole(roles, opts?)` — returns union of nav items across all held roles (multi-role union, not highest-only)
+- `getHomeForRole(roles)` — returns highest-rank role for home screen variant
+- `canReachPath(roles, path, opts?)` — route guard logic
+- `NAV_BY_ROLE` (lines 98-103) defines base items per role
+
+### 3.2 Nav Items by Role (nav.ts:44-103)
+
+| Role | Nav Items (label → path) |
+|------|--------------------------|
+| **employee** | Home → `/home`, Mark Attendance → `/mark`, My Requests → `/requests`, My Payslips → `/my-payslips`, My Profile → `/profile` |
+| **team_lead** | + Approvals → `/approvals`, Report → `/report`, Work Hours → `/work-hours` |
+| **manager** | + Employees & Teams → `/employees` |
+| **hr_admin** | + People (dropdown: Directory, Daily Hours Dashboard, Onboard, Offboarding) → `/employees` + sub, Payroll → `/payroll-runs`, Policies (dropdown: Approval Chains, Holidays, Attendance Codes, Salary Rules) → `/chains`, Settings (dropdown: Organization & Payslips, System Health & Balances) → `/settings/organization` |
+
+### 3.3 Alumni Override (nav.ts:112-117)
+```typescript
+if (opts?.isSettledAlumni) {
+  return [
+    { to: "/home", label: "Alumni Vault" },
+    { to: "/my-payslips", label: "My Payslips" },
+    { to: "/profile", label: "My Profile" },
+  ];
+}
+```
+
+### 3.4 Rendering: `src/components/AppShell.tsx`
+
+- **Desktop (≥lg/1024px)**: Horizontal top bar with dropdown menus for items with children (`hidden lg:flex`)
+- **Mobile (<lg)**: Hamburger → slide-out drawer (`lg:hidden`) with grouped sections, auto-close on selection
+- **Active state**: `NavLink` uses TanStack Router `activeProps={{ className: "bg-accent text-foreground font-semibold" }}`
+- **Role badge**: Shows `[HR / Admin]`, `[Manager]`, `[Team Lead]` next to page title (AppShell:268-272)
+- **Clock-in badge**: Top-right shows "Shift Active" (emerald) or "Check In" (amber) with pulse dot (AppShell:164-187)
+- **Profile button**: Name + roles (AppShell:189-201)
+- **ThemeToggle + NotificationBell + SignOut** always visible
+
+**No left sidebar exists** — the subagent report incorrectly described a sidebar. Navigation is top-bar + mobile drawer only.
+
+---
+
+## 4. Controls, Menus, Actions, Filters, Utility Options
+
+### 4.1 UI Primitive Inventory (shadcn/Radix based)
+
+| Primitive | File | Usage Consistency |
+|-----------|------|-------------------|
+| Button | `ui/button.tsx` | Consistent: variants (default/destructive/outline/secondary/ghost), sizes (default/sm/lg/icon) |
+| Dialog | `ui/dialog.tsx` | Consistent: Header/Title/Description/Footer/Content across 20+ modals |
+| Table | `ui/table.tsx` | Consistent: Table/Header/Body/Row/Head/Cell/Caption |
+| Select | `ui/select.tsx` | Consistent: Trigger/Content/Item/Value |
+| Input | `ui/input.tsx` | Consistent: h-8 text-xs for table tier, h-9 text-sm for form tier |
+| StatusChip | `components/StatusChip.tsx` | **Custom** — variants: default/neutral/warning/success/danger; **uses hardcoded Tailwind colors** (not design system CSS vars) |
+| Panel/Stat/StatRow/Empty | `home/HomeBits.tsx` | Consistent wrapper components used across home cockpits |
+| Toast | `ui/sonner.tsx` | Consistent: `toast.success/error/info` everywhere |
+| Tabs | `ui/tabs.tsx` | Used in settings (6 tabs) and offboarding (5 tabs) |
+| Checkbox/Switch/Radio | respective files | Consistent |
+| Tooltip/Popover/HoverCard | respective files | Used sparingly |
+| Avatar/Badge/Accordion | respective files | Available, used in few places |
+
+### 4.2 Custom Controls & Patterns
+
+| Control | Location | Purpose |
+|---------|----------|---------|
+| **Fast-Mark Brush** | `mark.tsx:384-437` | Click a code → brush mode → click dates to apply in 1 tap; Eraser mode to clear |
+| **Bulk Edit Mode** | `approvals.tsx:356-445`, `report.tsx:658-665`, `ApprovalInbox.tsx:161-215` | Checkbox selection → bulk approve/reject with conflict/notes warnings |
+| **Quick Leave Presets** | `requests.tsx:212-248`, `HomeHero.tsx:375-371`, `VariantA.tsx:434-487` | 1-click "Tomorrow/Friday/Monday" leave (CL) |
+| **Inline Attendance Grid** | `report.tsx:698-815` (ReportCell memo), `mark.tsx:451-483` | Sticky employee column + date headers; cell buttons with `data-attendance-cell` |
+| **Rolling Timeline Rail** | `VariantB.tsx:329-350`, `CockpitHome.tsx:390-411` | 10-14 day clickable cards → inline detail box |
+| **Shift Arc Gauge** | `CockpitHome.tsx:266-295`, `VariantB.tsx:221-250` | SVG circular progress (worked minutes / 8.5h target) |
+| **Prototype Switcher** | `PrototypeSwitcher.tsx` | Fixed bottom-center UI to cycle Variant A/B/C via arrows/keys; **renders in production** (AppShell does NOT import it — see finding) |
+
+### 4.3 Filters & Search
+
+| Page | Filters |
+|------|---------|
+| `/report` | Month picker, Team dropdown, Employee search (name/email) |
+| `/employees` | None (full table); checkbox multi-select for notify |
+| `/payroll-runs` | Month input, Team scope dropdown |
+| `/holidays` | Year dropdown (current-1, current, current+1) |
+| `/system-health` | Year dropdown for leave balances |
+| `/employees/offboarding` | Pipeline tabs (all/notice/clearance/draft/settled), search by name/code/email |
+| `/approvals` | Implicit filter: only requests awaiting current user's decision (plus skip-level) |
+
+---
+
+## 5. Variant B / Prototype Workflow State
+
+### 5.1 Prototype Files
+| File | Description |
+|------|-------------|
+| `src/components/home/prototype/VariantA.tsx` | "Omni-Action Console" — unified command bar, quick leave presets, 7-day ribbon |
+| `src/components/home/prototype/VariantB.tsx` | **"Split Timeline Cockpit"** — dual-column: left shift arc + actions, right 10-day interactive rail + inline detail |
+| `src/components/home/prototype/VariantC.tsx` | "Modular Bento Focus Deck" — widget grid: instant mode switcher, payable tracker, month heatmap, predictive assistant |
+| `src/components/PrototypeSwitcher.tsx` | Fixed bottom UI to cycle variants; keyboard arrows; localStorage persistence |
+
+### 5.2 Current Production Home Screen
+- **`src/routes/_authenticated/home.tsx:48`** renders `<CockpitHome />` (finalized design)
+- `CockpitHome.tsx` comment (line 60): "Finalized Split Timeline Cockpit" — **directly evolved from Variant B**
+- Variant B code is **not used in production** — exists only in prototype folder
+- `PrototypeSwitcher` is **NOT imported or rendered in AppShell** (contrary to subagent claim) — it exists but is dead code
+
+### 5.3 Design Doc Alignment
+- `docs/AUDIT-2026-09-17.md` references Variant B as "current target" (outdated)
+- `CockpitHome` supersedes all three variants but transition is **undocumented**
+
+---
+
+## 6. Design System Conformance (styles.css vs Implementation)
+
+### 6.1 Design System Tokens (styles.css:17-122)
+- **6-tone palette** (light/dark) via CSS custom properties (`--color-*`)
+- **Radius scale**: `--radius-sm: 0.125rem` → `--radius-xl: 0.5rem` (4px base)
+- **Font**: Inter, tabular-nums on financial/date fields
+- **Focus**: `:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 1px }`
+- **Dark mode anti-glare**: `.dark [data-attendance-cell="true"]` (line 160) — **dead code**: no component sets this attribute
+
+### 6.2 Conformance Findings
+
+| Finding | Evidence | Severity |
+|---------|----------|----------|
+| **StatusChip bypasses palette** | Uses `bg-emerald-100 text-emerald-800`, `bg-amber-100 text-amber-800`, `bg-red-100 text-red-800`, `bg-blue-100 text-blue-800`, `bg-gray-100 text-gray-800` — hardcoded Tailwind colors | Medium |
+| **HrWorkHoursDashboard inline colors** | Lines 1218-1237: `bg-emerald-500/10 text-emerald-700`, `bg-amber-500/10`, `bg-purple-500/10`, `text-purple-700` — not in 6-tone palette | Medium |
+| **HomeHero alumni border** | Line 180: `border-amber-500/40 border-l-4 border-l-amber-500` — arbitrary amber | Low |
+| **Emoji in Select items** | `HrWorkHoursDashboard.tsx:619-631` uses 🟢🟡🟠⚪🔴 as status indicators | Low (a11y) |
+| **Tabular nums correctly applied** | `styles.css:139-144` + `tabular-nums` class used everywhere | Pass |
+| **Radius consistency** | Components use `rounded-md` (4px), `rounded-lg` (6px), `rounded` (4px), `rounded-sm` (2px), `rounded-full` — map to scale | Pass |
+| **Font stack consistent** | No component overrides `--font-sans` | Pass |
+| **Focus indicators present** | Base CSS + Tailwind `focus-visible:ring-*` on buttons; some custom buttons in HomeBits lack `type="button"` | Low |
+
+---
+
+## 7. Responsive Behavior
+
+| Breakpoint | Behavior |
+|------------|----------|
+| **≥lg (1024px)** | Horizontal nav with dropdowns; widescreen content (`max-w-[1600px]` for admin, `max-w-3xl` for employee) |
+| **768–1023px (tablet)** | Nav collapses to hamburger + drawer; tables horizontal scroll; HrWorkHoursDashboard KPI grid → 3 cols |
+| **<768px (mobile)** | Single-column centered; HomeHero buttons stack; dialogs become bottom sheets; `h-8` inputs for touch |
+
+**Implementation**: `hidden lg:flex` for desktop nav, `lg:hidden` for hamburger; `use-mobile` hook (`src/hooks/use-mobile.tsx`) for conditional rendering.
+
+---
+
+## 8. Accessibility (Code Review Only)
+
+| Check | Status | Evidence |
+|-------|--------|----------|
+| Semantic HTML (button, table, dialog) | Pass | Radix primitives + native elements |
+| Focus visible | Pass | CSS `:focus-visible` + Tailwind rings |
+| Labels on inputs | Pass | `<Label htmlFor>` linked to `<Input id>` |
+| ARIA on dialogs/selects | Pass | Radix provides |
+| Reduced motion | Pass | `styles.css:167-176` |
+| Color-only signaling | **Fail** | StatusChip variants differ only by color (amber/emerald/red/blue) — no pattern/icon for colorblind; CONTEXT.md:276 requires dual-channel but not implemented |
+| Emoji in UI | **Fail** | HrWorkHoursDashboard Select items use emoji |
+| PrototypeSwitcher visible | N/A | Dead code (not rendered) |
+
+---
+
+## 9. Incomplete / Pending Design Updates
+
+| # | Area | Detail | Location |
+|---|------|--------|----------|
+| 1 | **Dead prototype code** | VariantA/B/C + PrototypeSwitcher ship in bundle but unused | `src/components/home/prototype/`, `PrototypeSwitcher.tsx` |
+| 2 | **StatusChip color system** | Hardcoded Tailwind colors; should map to design system CSS vars | `StatusChip.tsx` |
+| 3 | **HrWorkHoursDashboard colors** | Emerald/amber/purple inline; not in palette | `HrWorkHoursDashboard.tsx:1218-1237` |
+| 4 | **Dead CSS rule** | `.dark [data-attendance-cell="true"]` has no attribute set anywhere | `styles.css:160` |
+| 5 | **HomeHero alumni border** | Arbitrary amber border, not in palette | `HomeHero.tsx:180` |
+| 6 | **CockpitHome vs prototypes divergence unrecorded** | Audit doc still references Variant B as target | `docs/AUDIT-2026-09-17.md` |
+| 7 | **EmployeeHome StatRow "Applied" hint** | `hint="awaiting approval"` but no visual link to panel count | `EmployeeHome.tsx:94` |
+| 8 | **HrWorkHoursDashboard animation** | `duration-200 animate-in fade-in-0` may need Tailwind v4 config | `HrWorkHoursDashboard.tsx:498` |
+| 9 | **Bulk mode empty state** | ApprovalInbox has no empty state when bulk active but no requests | `ApprovalInbox.tsx` |
+| 10 | **Custom buttons missing `type="button"`** | HomeBits leave picker, TodayStatus code picker inside forms/dialogs | `EmployeeHome.tsx`, `TodayStatus.tsx` |
+
+---
+
+## 10. Production-Readiness Assessment
+
+### 10.1 Cross-Reference with TECHNICAL-AUDIT-AND-REMEDIATION.md
+
+| Doc Item | Code Status | Verified |
+|----------|-------------|----------|
+| PII column grants revoked (F2) | `data.ts:51-52` EMPLOYEE_COLUMNS excludes base_salary, pan, uan, esi, monthly_tds | Yes |
+| Audit logging (F3) | Server-side only; no UI surface | Yes |
+| 12 indexes added (F4) | Migration-level | Yes |
+| Idle timeout in AppShell (F11) | `AppShell.tsx:68-112` (30m HR, 60m Manager/TL) | Yes |
+| Post-exit refusal banner (R4/R5) | `HomeHero.tsx:176-282` Alumni Separation Vault | Yes |
+| Alumni 90-day cutoff | Server-side; UI shows vault | Yes |
+| Cron endpoints (R1) | Infrastructure; not in UI | Per doc: "Ready for sync" |
+
+### 10.2 Critical Production Defects
+
+| ID | Defect | Impact | Location |
+|----|--------|--------|----------|
+| **P1** | **StatusChip hardcoded colors** | Violates design system; likely WCAG AA failures in dark mode (amber/emerald vs `--color-card`) | `StatusChip.tsx` |
+| **P2** | **HrWorkHoursDashboard inline colors** | Same as P1; creates visual inconsistency | `HrWorkHoursDashboard.tsx` |
+| **P3** | **Color-only status signaling** | StatusChip variants lack dual-channel encoding (icon/text pattern) per CONTEXT.md:276 | `StatusChip.tsx` |
+| **P4** | **Dead prototype bundle bloat** | ~1,300 lines of unused prototype code in production bundle | `src/components/home/prototype/`, `PrototypeSwitcher.tsx` |
+| **P5** | **axe-core unexecuted** | TECHNICAL-AUDIT requires "axe-core runs over main screens with no serious/critical violations" — unverified | — |
+
+### 10.3 Elements Ready for Internal-Tool Deployment
+
+| Area | Readiness | Notes |
+|------|-----------|-------|
+| **Auth & route guards** | ✅ | SSR off for auth, client guards + RLS |
+| **Attendance marking (Mark)** | ✅ | Fast-punch, brush tool, past-lock, future-gate |
+| **Leave requests + approvals** | ✅ | Chain routing, timeouts, skip-level, batch actions |
+| **Payroll lifecycle** | ✅ | Draft → calculate → finalize → publish (immutable), blockers, register export |
+| **Employee directory + onboarding** | ✅ | Bulk upload with validation/preview/partial commit |
+| **Offboarding & F&F** | ✅ | Pipeline, clearance checklist, deterministic F&F, PDF artifacts |
+| **Settings (6 tabs)** | ✅ | Company profile, payslip template, aliases, templates, leave rules, F&F config |
+| **System health** | ✅ | Cron log + manual sweep, leave balance editor |
+| **Responsive layout** | ✅ | Mobile-first employee, widescreen admin, drawer nav |
+| **Toast/notifications** | ✅ | Sonner + in-app + Zoho Cliq mirror |
+
+---
+
+## 11. Recommendations (Prioritized)
+
+### 11.1 Critical (Do Before Production)
+
+1. **Migrate StatusChip to design system colors** — replace hardcoded Tailwind classes with CSS variables or a neutral palette mapped to `--color-*` tokens. Add dual-channel encoding (icon + text) per CONTEXT.md:276.
+2. **Fix HrWorkHoursDashboard colors** — map emerald/amber/purple status pills to design system (e.g., `success`/`warning`/`info` semantic tokens).
+3. **Remove dead prototype code** — delete `src/components/home/prototype/` and `PrototypeSwitcher.tsx` (or gate behind `import.meta.env.DEV`).
+4. **Run axe-core on all main screens** — fix any serious/critical violations before internal rollout.
+5. **Add `type="button"` to custom buttons in forms/dialogs** — prevent accidental form submission (`HomeBits.tsx`, `TodayStatus.tsx`).
+
+### 11.2 High (Design Consistency)
+
+6. **Document CockpitHome as final design** — update `docs/AUDIT-2026-09-17.md` and any prototype references.
+7. **Remove dead CSS rule** — `.dark [data-attendance-cell="true"]` or implement the attribute on attendance cells.
+8. **Standardize alumni banner colors** — use design system tokens instead of hardcoded amber.
+9. **Replace emoji in HrWorkHoursDashboard Select** — use StatusChip or text labels.
+
+### 11.3 Medium (Usability & Polish)
+
+10. **Add empty state for ApprovalInbox bulk mode** — when bulk active but no requests.
+11. **Ensure `animate-in`/`fade-in-0` utilities exist in Tailwind v4 config** — or replace with standard transitions.
+12. **Link EmployeeHome "Applied" hint to panel count** — visual connection between StatRow and "My requests" panel.
+13. **Add keyboard shortcut hints** — e.g., Ctrl+B for sidebar (already in sidebar.tsx but not surfaced).
+
+### 11.4 Low (Nice-to-Have)
+
+14. **Consider a design-system Storybook** — document StatusChip, Panel, Stat, Button variants.
+15. **Extract PrototypeSwitcher to dev-only build** — if team wants to keep for future exploration.
+
+---
+
+## 12. Summary Scorecard
+
+| Category | Score | Key Defects |
+|----------|-------|-------------|
+| Role & permission model | **10/10** | Clean, documented, RLS-enforced |
+| Navigation & IA | **10/10** | Single source of truth, multi-role union, mobile drawer |
+| Page/feature coverage | **9/10** | All core flows implemented; offboarding/F&F complete |
+| UI primitive consistency | **9/10** | shadcn/Radix used throughout; custom wrappers consistent |
+| Design system conformance | **6/10** | StatusChip + HrWorkHoursDashboard bypass palette |
+| Prototype/Variant B state | **4/10** | Dead code in bundle; divergence undocumented |
+| Accessibility | **7/10** | Good ARIA; color-only signals, unexecuted axe-core |
+| Responsive behavior | **9/10** | Solid across personas |
+| Production readiness | **5/10** | 5 critical defects (P1–P5) block internal-tool confidence |
+
+**Overall: 7.5/10** — Strong architectural foundation with excellent role-based UX; primary risks are design system drift in high-visibility components and unverified accessibility. Fix P1–P5 before internal deployment.

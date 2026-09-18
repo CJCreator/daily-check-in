@@ -10,6 +10,8 @@ import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { NotifyDialog } from "@/components/NotifyDialog";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -257,7 +259,7 @@ function EmployeesPage() {
   return (
     <AppShell
       wide
-      title="Employees"
+      title="People & Teams"
       actions={
         <div className="flex flex-wrap gap-2">
           <Button
@@ -311,7 +313,7 @@ function EmployeesPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs">
+      <DataTableFrame className="rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
@@ -336,169 +338,188 @@ function EmployeesPage() {
             </tr>
           </thead>
           <tbody>
-            {employees.map((employee) => {
-              const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
-              return (
-                <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
-                  <td className="px-3 py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${employee.name}`}
-                      checked={selected.includes(employee.id)}
-                      onChange={(e) =>
-                        setSelected((prev) =>
-                          e.target.checked
-                            ? [...prev, employee.id]
-                            : prev.filter((id) => id !== employee.id),
-                        )
-                      }
-                    />
-                  </td>
-                  <td className="px-3 py-2 font-medium">
-                    <button
-                      type="button"
-                      onClick={() => setViewingEmployeeId(employee.id)}
-                      className="hover:underline text-left cursor-pointer font-medium text-foreground hover:text-primary transition-colors"
-                      title="View full profile"
-                    >
-                      {employee.name}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
-                  <td className="px-3 py-2 tabular-nums text-xs text-muted-foreground">
-                    {employee.employee_code ?? "—"}
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {employee.team_id ? teamById.get(employee.team_id) : "—"}
-                  </td>
-
-                  <td className="px-3 py-2">
-                    {isHr && employee.user_id ? (
+            {employees.length === 0 ? (
+              <tr>
+                <td colSpan={isHr ? 11 : 10} className="p-0">
+                  <EmptyState
+                    icon={Users}
+                    heading="No employees found"
+                    subtext="No active employees or team members match your current view."
+                  />
+                </td>
+              </tr>
+            ) : (
+              employees.map((employee) => {
+                const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
+                return (
+                  <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${employee.name}`}
+                        checked={selected.includes(employee.id)}
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked
+                              ? [...selected, employee.id]
+                              : selected.filter((x) => x !== employee.id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-2 font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEmployeeId(employee.id)}
+                        className="text-left hover:underline hover:text-primary transition-colors cursor-pointer"
+                        title="View employee profile"
+                      >
+                        {employee.name}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
+                    <td className="px-3 py-2 text-xs font-mono text-muted-foreground">
+                      {employee.employee_code ?? "—"}
+                    </td>
+                    <td className="px-3 py-2">
                       <select
-                        aria-label={`Role for ${employee.name}`}
-                        value={roles[0] ?? "employee"}
-                        onChange={(e) => setRole.mutate({ employee, role: e.target.value as Role })}
+                        aria-label={`Team for ${employee.name}`}
+                        value={employee.team_id ?? ""}
+                        onChange={(e) =>
+                          assignTeam.mutate({
+                            employeeId: employee.id,
+                            teamId: e.target.value || null,
+                          })
+                        }
                         className="h-8 rounded-md border bg-background px-2 text-xs"
                       >
-                        {ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {ROLE_LABEL[r]}
+                        <option value="">No team</option>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
                           </option>
                         ))}
                       </select>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        {roles.map((r) => ROLE_LABEL[r]).join(", ") || "Employee"}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    <span
-                      title={[
-                        `Skip level: ${nameById.get(employee.skip_level_manager_id ?? "") ?? "—"}`,
-                        `HR contact: ${nameById.get(employee.hr_contact_id ?? "") ?? "—"}`,
-                      ].join("\n")}
-                    >
-                      {nameById.get(employee.reporting_manager_id ?? "") ?? "—"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusChip
-                      status={
-                        !employee.active
-                          ? "offboarded"
-                          : employee.status === "pending"
-                            ? "pending_first_login"
-                            : "active"
-                      }
-                      {...(!employee.active
-                        ? {
-                            label: `Offboarded${employee.exit_date ? ` (${employee.exit_date})` : ""}`,
-                          }
-                        : {})}
-                    />
-                  </td>
-                  {isHr && (
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      <button
-                        className="rounded-md px-2 py-0.5 hover:bg-accent"
-                        onClick={() =>
-                          setSalaryDraft({
-                            id: employee.id,
-                            name: employee.name,
-                            amount:
-                              salaries[employee.id] === null || salaries[employee.id] === undefined
-                                ? ""
-                                : String(salaries[employee.id]),
-                          })
-                        }
-                      >
-                        {salaries[employee.id] === null || salaries[employee.id] === undefined
-                          ? "Set"
-                          : formatMoney(Number(salaries[employee.id]))}
-                      </button>
                     </td>
-                  )}
-                  <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
-                  <td className="px-3 py-2 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setDraft({
-                            id: employee.id,
-                            name: employee.name,
-                            email: employee.email,
-                            team_id: employee.team_id ?? "",
-                            join_date: employee.join_date,
-                            phone_number: employee.phone_number ?? "",
-                            employee_code: employee.employee_code ?? "",
-                            reporting_manager_id: employee.reporting_manager_id ?? "",
-                            skip_level_manager_id: employee.skip_level_manager_id ?? "",
-                            hr_contact_id: employee.hr_contact_id ?? "",
-                            pan: statutoryById.get(employee.id)?.pan ?? "",
-                            uan: statutoryById.get(employee.id)?.uan ?? "",
-                            esi_number: statutoryById.get(employee.id)?.esi_number ?? "",
-                            is_pf_eligible: employee.is_pf_eligible ?? true,
-                            pf_capped: employee.pf_capped ?? true,
-                            is_esi_eligible: employee.is_esi_eligible ?? true,
-                            monthly_tds: String(statutoryById.get(employee.id)?.monthly_tds ?? ""),
-                          })
+                    <td className="px-3 py-2">
+                      {isHr ? (
+                        <div className="flex flex-col gap-1">
+                          <select
+                            aria-label={`Role for ${employee.name}`}
+                            disabled={isSoleActiveAdmin(employee.id)}
+                            value={roles[0] ?? "employee"}
+                            onChange={(e) =>
+                              setRole.mutate({
+                                employeeId: employee.id,
+                                role: e.target.value as Role,
+                              })
+                            }
+                            className="h-8 rounded-md border bg-background px-2 text-xs"
+                          >
+                            {ASSIGNEE_ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABEL[r]}
+                              </option>
+                            ))}
+                          </select>
+                          {isSoleActiveAdmin(employee.id) && (
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                              Sole HR Admin — cannot demote
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") || "Employee"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-xs">
+                      {managerByEmployee.get(employee.id)?.manager_name ?? "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusChip
+                        status={
+                          !employee.active
+                            ? "offboarded"
+                            : !employee.user_id
+                              ? "pending_first_login"
+                              : "active"
                         }
-                      >
-                        Edit
-                      </Button>
-                      {isHr && employee.active && (
+                      />
+                    </td>
+                    {isHr && (
+                      <td className="px-3 py-2 text-right">
+                        {salaryByEmployee.has(employee.id) ? (
+                          <span className="font-mono text-xs">
+                            {formatMoney(salaryByEmployee.get(employee.id) ?? 0)}
+                          </span>
+                        ) : (
+                          <StatusChip status="missing_salary" />
+                        )}
+                      </td>
+                    )}
+                    <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
+                    <td className="px-3 py-2 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Button
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
-                          disabled={isSoleActiveAdmin(employee.id)}
-                          title={
-                            isSoleActiveAdmin(employee.id)
-                              ? "Cannot offboard the only active HR Admin."
-                              : undefined
-                          }
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                           onClick={() =>
-                            setOffboardDraft({
+                            setDraft({
                               id: employee.id,
                               name: employee.name,
-                              exitDate: getTodayInIst(),
+                              email: employee.email,
+                              team_id: employee.team_id ?? "",
+                              join_date: employee.join_date,
+                              phone_number: employee.phone_number ?? "",
+                              employee_code: employee.employee_code ?? "",
+                              reporting_manager_id: employee.reporting_manager_id ?? "",
+                              skip_level_manager_id: employee.skip_level_manager_id ?? "",
+                              hr_contact_id: employee.hr_contact_id ?? "",
+                              pan: statutoryById.get(employee.id)?.pan ?? "",
+                              uan: statutoryById.get(employee.id)?.uan ?? "",
+                              esi_number: statutoryById.get(employee.id)?.esi_number ?? "",
+                              is_pf_eligible: employee.is_pf_eligible ?? true,
+                              pf_capped: employee.pf_capped ?? true,
+                              is_esi_eligible: employee.is_esi_eligible ?? true,
+                              monthly_tds: String(statutoryById.get(employee.id)?.monthly_tds ?? ""),
                             })
                           }
                         >
-                          Offboard
+                          Edit
                         </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+                        {isHr && employee.active && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isSoleActiveAdmin(employee.id)}
+                            title={
+                              isSoleActiveAdmin(employee.id)
+                                ? "Cannot offboard the only active HR Admin."
+                                : undefined
+                            }
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                            onClick={() =>
+                              setOffboardDraft({
+                                id: employee.id,
+                                name: employee.name,
+                                exitDate: getTodayInIst(),
+                              })
+                            }
+                          >
+                            Offboard
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
-      </div>
+      </DataTableFrame>
 
       <h2 className="mt-8 text-base font-semibold tracking-tight">Teams</h2>
       <div className="mt-3 overflow-hidden rounded-md border bg-card">

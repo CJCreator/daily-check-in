@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCheck, CheckSquare, XCircle } from "lucide-react";
+import { CheckCheck, CheckSquare, Inbox, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,7 @@ import { RequestHistory } from "@/components/RequestHistory";
 import { StagePanel } from "@/components/StagePanel";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -78,6 +79,7 @@ function ApprovalsPage() {
   const [batchRejectModalOpen, setBatchRejectModalOpen] = useState(false);
   const [batchRejectReason, setBatchRejectReason] = useState("");
   const [batchApproveComment, setBatchApproveComment] = useState("");
+  const [approveAllDialogOpen, setApproveAllDialogOpen] = useState(false);
 
   const sweep = useServerFn(runApprovalTimeouts);
   const decide = useServerFn(decideLeaveRequest);
@@ -358,17 +360,11 @@ function ApprovalsPage() {
             <Button
               size="sm"
               disabled={batchAct.isPending}
-              onClick={() =>
-                batchAct.mutate({
-                  requestIds: waiting.map((w) => w.request.id),
-                  action: "approve",
-                  comment: "1-Click automated sign-off",
-                })
-              }
+              onClick={() => setApproveAllDialogOpen(true)}
               className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium cursor-pointer"
             >
               <CheckCheck className="size-3.5" />
-              1-Click Approve All ({waiting.length})
+              Approve All ({waiting.length})
             </Button>
             <Button
               variant={bulkMode ? "secondary" : "outline"}
@@ -539,12 +535,47 @@ function ApprovalsPage() {
           );
         })}
         {waiting.length === 0 && (
-          <div className="rounded-md border border-dashed p-8 text-center text-xs text-muted-foreground">
-            No leave requests waiting for your decision. New requests from your team will appear
-            here.
-          </div>
+          <EmptyState
+            icon={Inbox}
+            heading="All caught up"
+            subtext="No leave requests waiting for your decision. New requests from your team will appear here."
+            className="rounded-md border border-dashed py-12"
+          />
         )}
       </div>
+
+      {/* Approve All Confirmation Dialog */}
+      <Dialog open={approveAllDialogOpen} onOpenChange={setApproveAllDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Approve {waiting.length} Requests?</DialogTitle>
+            <DialogDescription>
+              This will immediately sign off all {waiting.length} pending request{waiting.length !== 1 ? "s" : ""} in your queue.
+              This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" onClick={() => setApproveAllDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={batchAct.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => {
+                batchAct.mutate({
+                  requestIds: waiting.map((w) => w.request.id),
+                  action: "approve",
+                  comment: "Bulk automated sign-off",
+                });
+                setApproveAllDialogOpen(false);
+              }}
+            >
+              Confirm &amp; Approve All
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Bulk Approval Dialog */}
       <Dialog open={batchModalOpen} onOpenChange={setBatchModalOpen}>

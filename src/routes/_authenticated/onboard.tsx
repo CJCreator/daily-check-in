@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { DataTableFrame } from "@/components/ui/data-table-frame";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
@@ -245,7 +246,7 @@ function OnboardPage() {
       <h2 className="mt-8 text-base font-semibold tracking-tight text-foreground">
         Pending first login
       </h2>
-      <div className="mt-3 overflow-hidden rounded-md border bg-card text-card-foreground">
+      <DataTableFrame className="mt-3 rounded-md border bg-card text-card-foreground">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
@@ -281,7 +282,7 @@ function OnboardPage() {
             ))}
           </tbody>
         </table>
-      </div>
+      </DataTableFrame>
     </AppShell>
   );
 }

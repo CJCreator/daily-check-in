@@ -47,6 +47,7 @@ const BASE: NavItem[] = [
   { to: "/requests", label: "My Requests" },
   { to: "/my-payslips", label: "My Payslips" },
   { to: "/profile", label: "My Profile" },
+  { to: "/holidays", label: "Holidays" },
 ];
 
 const APPROVER: NavItem[] = [
@@ -55,7 +56,7 @@ const APPROVER: NavItem[] = [
   { to: "/work-hours", label: "Work Hours" },
 ];
 
-const MANAGER: NavItem[] = [{ to: "/employees", label: "Employees & Teams" }];
+const MANAGER: NavItem[] = [{ to: "/employees", label: "People & Teams" }];
 
 const HR_POLICIES: NavItem = {
   to: "/chains",
@@ -139,7 +140,7 @@ export function getNavForRole(
 
 export type HomeKind = Role;
 
-export function getHomeForRole(roles: Role[]): HomeKind {
+export function getHomeTitleForRole(roles: Role[]): HomeKind {
   return primaryRole(roles);
 }
 
@@ -197,7 +198,8 @@ export function canReachPath(
     return has("hr_admin");
   }
 
-  return true;
+  // Deny-by-default: any authenticated path not explicitly classified above is blocked.
+  return false;
 }
 
 /** Team leads, managers, and HR edit attendance reports in their respective scopes. */

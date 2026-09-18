@@ -29,6 +29,7 @@ import { toast } from "sonner";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDays, summarize } from "@/lib/attendance";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
@@ -240,9 +241,8 @@ export function CockpitHome() {
           <span>Operational Hub: Asia/Kolkata (IST)</span>
           <span className="text-foreground font-medium">• Target Shift: 8h 30m</span>
         </div>
-        <div className="flex items-center gap-1">
-          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Live Active</span>
+        <div className="flex items-center gap-1.5">
+          <ShiftStatusBadge active={Boolean(session?.check_in_at && !isDone)} />
         </div>
       </div>
 
