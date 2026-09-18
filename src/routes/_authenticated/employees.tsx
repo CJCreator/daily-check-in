@@ -129,6 +129,18 @@ function EmployeesPage() {
     queryFn: async () => loadSalaries({}),
   });
 
+  const { data: statutoryRows = [] } = useQuery({
+    queryKey: ["statutory-details"],
+    enabled: isHr,
+    queryFn: async () => listStatutoryDetails({}),
+  });
+
+  const statutoryById = useMemo(
+    () => new Map(statutoryRows.map((r) => [r.id, r])),
+    [statutoryRows],
+  );
+
+
   const saveSalary = useMutation({
     mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
       const trimmed = amount.trim();
