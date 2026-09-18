@@ -160,7 +160,7 @@ function MarkPage() {
         if (idx >= 0) {
           updated = [...previous];
           updated[idx] = {
-            ...updated[idx],
+            ...updated[idx]!,
             code_id: codeId,
             note: note.trim() || null,
             approval_state: approvalState,

@@ -346,7 +346,7 @@ function ReportPage() {
           if (idx >= 0) {
             updated = [...previous];
             updated[idx] = {
-              ...updated[idx],
+              ...updated[idx]!,
               code_id: newEntry.codeId,
               approval_state: "approved",
               leave_request_id: null,
