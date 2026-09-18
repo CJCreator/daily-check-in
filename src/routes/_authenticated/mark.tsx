@@ -1,7 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Briefcase,
+  Building2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  Paintbrush,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -66,6 +76,8 @@ function MarkPage() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [note, setNote] = useState("");
 
+  const [brushMode, setBrushMode] = useState<string | "clear" | null>(null);
+
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const roles: Role[] = me?.roles ?? [];
@@ -83,6 +95,8 @@ function MarkPage() {
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries]);
   const activeCodes = codes.filter((c) => !c.archived);
+  const officeCode = useMemo(() => codes.find((c) => c.short_code === "P" && !c.requires_approval), [codes]);
+  const wfhCode = useMemo(() => codes.find((c) => c.short_code === "WFH" && !c.requires_approval), [codes]);
   const today = getTodayInIst();
 
   /** Only approved days count towards the month-to-date totals. */
@@ -264,6 +278,18 @@ function MarkPage() {
     setNote(entryByDate.get(date)?.note ?? "");
   }
 
+  function handleCellClick(date: string) {
+    if (brushMode === "clear") {
+      clear.mutate(date);
+      return;
+    }
+    if (brushMode) {
+      save.mutate({ date, codeId: brushMode });
+      return;
+    }
+    openDay(date);
+  }
+
   const selectedEntry = selectedDay ? entryByDate.get(selectedDay) : undefined;
   const selectedState = (selectedEntry?.approval_state ?? null) as VisibleStatus | null;
 
@@ -294,6 +320,8 @@ function MarkPage() {
     );
   }
 
+  const myTodayEntry = entryByDate.get(today);
+
   return (
     <AppShell
       title="Mark Attendance"
@@ -310,6 +338,103 @@ function MarkPage() {
       }
     >
       <WorkClock />
+
+      {/* 1-Click Fast Punch for Today */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-card p-3.5 shadow-xs">
+        <div className="flex items-center gap-2">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Zap className="size-4" />
+          </div>
+          <div>
+            <div className="text-xs font-bold text-foreground">Today's Quick-Punch ({today})</div>
+            <div className="text-[11px] text-muted-foreground">
+              {myTodayEntry
+                ? `Marked as ${codeById.get(myTodayEntry.code_id)?.label ?? "Present"}`
+                : "Unmarked for today. Mark in 1 click below:"}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {officeCode && (
+            <Button
+              size="sm"
+              disabled={save.isPending}
+              onClick={() => save.mutate({ date: today, codeId: officeCode.id })}
+              className="gap-1 text-xs h-8"
+            >
+              <Building2 className="size-3.5" /> Mark Office (P)
+            </Button>
+          )}
+          {wfhCode && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={save.isPending}
+              onClick={() => save.mutate({ date: today, codeId: wfhCode.id })}
+              className="gap-1 text-xs h-8"
+            >
+              <Briefcase className="size-3.5" /> Remote (WFH)
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Fast-Mark Brush Toolbar */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2 text-xs">
+        <div className="flex items-center gap-2">
+          <Paintbrush className="size-3.5 text-primary" />
+          <span className="font-semibold text-foreground">1-Click Fast-Mark Brush:</span>
+          <span className="text-[11px] text-muted-foreground hidden sm:inline">
+            {brushMode
+              ? "Active: Click any date to mark it in 1 tap!"
+              : "Select a brush to mark days in 1 click without popups"}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeCodes.map((c) => {
+            const isSelected = brushMode === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setBrushMode(isSelected ? null : c.id)}
+                className={cn(
+                  "rounded-md border px-2 py-1 text-[11px] font-medium transition-all cursor-pointer",
+                  isSelected
+                    ? "border-primary bg-primary text-primary-foreground font-semibold shadow-xs"
+                    : "border-border/80 bg-background hover:bg-muted text-foreground",
+                )}
+              >
+                {c.short_code} • {c.label}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setBrushMode(brushMode === "clear" ? null : "clear")}
+            className={cn(
+              "rounded-md border px-2 py-1 text-[11px] font-medium transition-all flex items-center gap-1 cursor-pointer",
+              brushMode === "clear"
+                ? "border-destructive bg-destructive text-destructive-foreground font-semibold shadow-xs"
+                : "border-border/80 bg-background hover:bg-muted text-muted-foreground",
+            )}
+          >
+            <Eraser className="size-3" /> Eraser
+          </button>
+          {brushMode && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setBrushMode(null)}
+              className="h-6 px-1.5 text-[10px] text-muted-foreground"
+            >
+              Turn Off
+            </Button>
+          )}
+        </div>
+      </div>
 
       {me && !employeeId && (
         <p className="mb-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
@@ -338,7 +463,7 @@ function MarkPage() {
                 key={date}
                 type="button"
                 data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
-                onClick={() => openDay(date)}
+                onClick={() => handleCellClick(date)}
                 style={code ? cellStyle(state, code.color, contrastText) : undefined}
                 className={cn(
                   "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors",

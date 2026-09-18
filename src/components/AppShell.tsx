@@ -17,6 +17,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { isSkipLevelOverriderQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
 import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/security";
+import { getTodayInIst } from "@/lib/timezone";
+import { workSessionsQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 
 function NavLink({ to, label, onClick }: { to: any; label: string; onClick?: () => void }) {
@@ -68,6 +70,11 @@ export function AppShell({
     : isManagerOrLead
       ? MANAGER_IDLE_TIMEOUT_MS
       : null;
+  const today = getTodayInIst();
+  const { data: sessions = [] } = useQuery(workSessionsQuery(today));
+  const mySession = sessions.find((s) => s.employee_id === me?.employee?.id);
+  const isClockedIn = Boolean(mySession?.check_in_at && !mySession?.check_out_at);
+
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -153,7 +160,32 @@ export function AppShell({
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            {me?.employee && (
+              <Link
+                to="/home"
+                title={
+                  isClockedIn
+                    ? "Shift is actively running — click to view cockpit"
+                    : "Not clocked in today — click to check in"
+                }
+                className={cn(
+                  "hidden sm:flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all hover:opacity-90 shadow-2xs",
+                  isClockedIn
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    isClockedIn ? "bg-emerald-500 animate-pulse" : "bg-amber-500",
+                  )}
+                />
+                <span>{isClockedIn ? "Shift Active" : "Check In"}</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={() => setProfileOpen(true)}

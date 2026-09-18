@@ -2,10 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
 import { AppShell } from "@/components/AppShell";
-import { EmployeeHome } from "@/components/home/EmployeeHome";
-import { HrHome } from "@/components/home/HrHome";
-import { ManagerHome } from "@/components/home/ManagerHome";
-import { TeamLeadHome } from "@/components/home/TeamLeadHome";
+import { CockpitHome } from "@/components/home/CockpitHome";
+import { ApprovalInbox } from "@/components/home/ApprovalInbox";
+import { TodayStatus } from "@/components/home/TodayStatus";
 import { meQuery } from "@/lib/data";
 import { getHomeForRole } from "@/lib/nav";
 
@@ -16,12 +15,12 @@ export const Route = createFileRoute("/_authenticated/home")({
       {
         name: "description",
         content:
-          "Your day at a glance: attendance, leave requests, approvals and payroll, shaped by your role.",
+          "Your day at a glance: attendance, live shift progress, approvals and team overview.",
       },
       { property: "og:title", content: "Home — Attendance Tracker" },
       {
         property: "og:description",
-        content: "A role-specific home for attendance, approvals and payroll.",
+        content: "A unified cockpit for attendance, work clock and team approvals.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -40,13 +39,32 @@ const TITLE: Record<string, string> = {
 function HomePage() {
   const { data: me } = useQuery(meQuery);
   const kind = getHomeForRole(me?.roles ?? []);
+  const isManagementRole = kind === "hr_admin" || kind === "manager" || kind === "team_lead";
 
   return (
-    <AppShell wide={kind !== "employee"} title={TITLE[kind] ?? "Home"}>
-      {kind === "hr_admin" && <HrHome />}
-      {kind === "manager" && <ManagerHome />}
-      {kind === "team_lead" && <TeamLeadHome />}
-      {kind === "employee" && <EmployeeHome />}
+    <AppShell wide={true} title={TITLE[kind] ?? "Home"}>
+      <div className="space-y-6 pb-12">
+        {/* Finalized Cockpit Design */}
+        <CockpitHome />
+
+        {/* Manager & Approver Operations for supervisory roles */}
+        {isManagementRole && (
+          <div className="mt-8 pt-6 border-t border-border space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  Manager &amp; Approver Operations
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Pending actions and team attendance status for your role ({TITLE[kind]}).
+                </p>
+              </div>
+            </div>
+            <ApprovalInbox />
+            <TodayStatus />
+          </div>
+        )}
+      </div>
     </AppShell>
   );
 }

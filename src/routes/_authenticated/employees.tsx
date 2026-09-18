@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Mail, Plus, Upload } from "lucide-react";
+import { Activity, Mail, Plus, Sparkles, Upload, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -289,7 +289,29 @@ function EmployeesPage() {
         </div>
       }
     >
-      <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
+      {/* Cockpit Operational Banner */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="flex items-center gap-2">
+          <Activity className="size-3.5 text-primary" />
+          <span className="font-semibold text-foreground">
+            {isHr
+              ? "Organization Directory & Role Governance"
+              : "People & Team Directory"}
+          </span>
+          <span>• Asia/Kolkata (IST)</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-foreground font-medium">
+            {employees.length} Active Member{employees.length === 1 ? "" : "s"} across {teams.length} Teams
+          </span>
+          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            Active Roster
+          </span>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>

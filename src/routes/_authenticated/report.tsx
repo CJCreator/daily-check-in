@@ -1,7 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckSquare, ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
+import {
+  Activity,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Pencil,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -656,11 +666,35 @@ function ReportPage() {
         </div>
       }
     >
+      {/* Cockpit Operational Banner */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="flex items-center gap-2">
+          <Activity className="size-3.5 text-primary" />
+          <span className="font-semibold text-foreground">
+            {roles.includes("hr_admin")
+              ? "Organization-Wide Attendance Matrix"
+              : roles.includes("manager")
+                ? "Departmental Attendance Matrix"
+                : "Team Attendance Matrix"}
+          </span>
+          <span>• Asia/Kolkata (IST)</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-foreground font-medium">
+            {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
+          </span>
+          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            Live Matrix
+          </span>
+        </div>
+      </div>
+
       <div
         tabIndex={0}
         role="region"
         aria-label="Monthly attendance report"
-        className="max-h-[72vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="max-h-[72vh] overflow-auto rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <table className="w-max border-collapse text-xs">
           <thead>

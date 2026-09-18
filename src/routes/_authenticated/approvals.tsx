@@ -354,19 +354,36 @@ function ApprovalsPage() {
           Waiting for your decision
         </h2>
         {waiting.length > 0 && (
-          <Button
-            variant={bulkMode ? "secondary" : "outline"}
-            size="sm"
-            onClick={() => {
-              const next = !bulkMode;
-              setBulkMode(next);
-              if (!next) setSelectedIds(new Set());
-            }}
-            className="h-7 text-xs gap-1.5"
-          >
-            <CheckSquare className="size-3.5" />
-            {bulkMode ? "Exit bulk mode" : "Bulk edit"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              disabled={batchAct.isPending}
+              onClick={() =>
+                batchAct.mutate({
+                  requestIds: waiting.map((w) => w.request.id),
+                  action: "approve",
+                  comment: "1-Click automated sign-off",
+                })
+              }
+              className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium cursor-pointer"
+            >
+              <CheckCheck className="size-3.5" />
+              1-Click Approve All ({waiting.length})
+            </Button>
+            <Button
+              variant={bulkMode ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => {
+                const next = !bulkMode;
+                setBulkMode(next);
+                if (!next) setSelectedIds(new Set());
+              }}
+              className="h-7 text-xs gap-1.5 cursor-pointer"
+            >
+              <CheckSquare className="size-3.5" />
+              {bulkMode ? "Exit selection" : "Select specific"}
+            </Button>
+          </div>
         )}
       </div>
 

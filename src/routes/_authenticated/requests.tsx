@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, History, Plus } from "lucide-react";
+import { Calendar, History, Plus, Sparkles, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -143,6 +143,44 @@ function RequestsPage() {
     return "Waiting for first sign-off";
   }
 
+  const handleQuickPreset = async (type: "tomorrow" | "friday" | "monday") => {
+    const clCode = leaveCodes.find((c) => c.short_code === "CL") || leaveCodes[0];
+    if (!clCode) {
+      toast.error("Casual leave code not configured");
+      return;
+    }
+    const now = new Date();
+    const target = new Date();
+    if (type === "tomorrow") {
+      target.setDate(now.getDate() + 1);
+    } else if (type === "friday") {
+      const day = now.getDay();
+      const diff = day <= 5 ? 5 - day : 5 + 7 - day;
+      target.setDate(now.getDate() + (diff === 0 ? 7 : diff));
+    } else if (type === "monday") {
+      const day = now.getDay();
+      const diff = (8 - day) % 7 || 7;
+      target.setDate(now.getDate() + diff);
+    }
+
+    const iso = isoDate(target);
+    try {
+      await applyRange({
+        data: {
+          startDate: iso,
+          endDate: iso,
+          codeId: clCode.id,
+          note: `Automated 1-click leave (${type})`,
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      toast.success(`1-Click Leave request submitted for ${iso}! 🎉`);
+    } catch (e: any) {
+      toast.error(e.message || "Failed to submit leave");
+    }
+  };
+
   return (
     <AppShell
       title="My Requests"
@@ -155,10 +193,61 @@ function RequestsPage() {
           }}
           className="gap-1.5"
         >
-          <Plus className="size-4" /> Apply for Leave
+          <Plus className="size-4" /> Apply Custom Range
         </Button>
       }
     >
+      {/* Automated Quick-Leave Presets Deck */}
+      <div className="mb-4 rounded-xl border border-primary/20 bg-card p-4 shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-4 text-amber-500" />
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+              Automated 1-Click Leave Presets
+            </span>
+          </div>
+          <span className="text-[11px] text-muted-foreground">Zero-modal submission • 1 tap apply</span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => handleQuickPreset("tomorrow")}
+            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-semibold text-foreground">Tomorrow Off</div>
+              <div className="text-[10px] text-muted-foreground">1-Day Casual Leave</div>
+            </div>
+            <Zap className="size-3.5 text-primary" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQuickPreset("friday")}
+            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-semibold text-foreground">This Friday Off</div>
+              <div className="text-[10px] text-muted-foreground">Extend your upcoming weekend</div>
+            </div>
+            <Zap className="size-3.5 text-primary" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQuickPreset("monday")}
+            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-semibold text-foreground">Next Monday Off</div>
+              <div className="text-[10px] text-muted-foreground">Long weekend recharge</div>
+            </div>
+            <Zap className="size-3.5 text-primary" />
+          </button>
+        </div>
+      </div>
+
       <div className="overflow-hidden rounded-md border bg-card text-card-foreground">
         <table className="w-full text-xs">
           <thead className="bg-muted/60">

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Download } from "lucide-react";
+import { Activity, Download, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -213,7 +213,24 @@ function PayrollRunsPage() {
 
   return (
     <AppShell wide title="Payroll Runs">
-      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-md border border-border bg-card p-3.5 shadow-none">
+      {/* Cockpit Operational Banner */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="flex items-center gap-2">
+          <Activity className="size-3.5 text-primary" />
+          <span className="font-semibold text-foreground">
+            HR Operations: Monthly Payroll &amp; Statutory Settlement Cockpit
+          </span>
+          <span>• Asia/Kolkata (IST)</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            Compliant Pipeline
+          </span>
+        </div>
+      </div>
+
+      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-xl border border-border/80 bg-card p-4 shadow-xs">
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-muted-foreground" htmlFor="run-month">
             Period

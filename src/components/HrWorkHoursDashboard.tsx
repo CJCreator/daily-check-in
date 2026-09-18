@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   Briefcase,
@@ -236,8 +237,36 @@ export function HrWorkHoursDashboard() {
 
   const allFilteredCount = filteredFlatEmployees.length;
 
+  const roleTitle = isHr
+    ? "Daily Hours & Breaks Dashboard"
+    : isManager
+      ? "Management: Shift Hours & Breaks"
+      : "Team Shift Hours & Ergonomics";
+
   return (
-    <AppShell title="HR Daily Hours & Breaks Dashboard" wide>
+    <AppShell title={roleTitle} wide>
+      {/* Cockpit Operational Banner */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="flex items-center gap-2">
+          <Activity className="size-3.5 text-primary" />
+          <span className="font-semibold text-foreground">
+            {isHr
+              ? "Organization Shift Hours & Telemetry"
+              : isManager
+                ? "Departmental Shift Hours Cockpit"
+                : "Team Shift Hours & Ergonomics"}
+          </span>
+          <span>• Asia/Kolkata (IST)</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-foreground font-medium">Standard Shift: 8h 30m</span>
+          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            Live Telemetry
+          </span>
+        </div>
+      </div>
+
       {/* Top Controls & Navigation Bar */}
       <div className="mb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
