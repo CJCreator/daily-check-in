@@ -45,7 +45,7 @@ async function countActiveHrAdmins(db: AdminClient): Promise<number> {
 
 export const saveEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id?: string;
       name: string;
@@ -138,7 +138,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
 export const setEmployeeRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { userId: string; role: Role }) => {
+  .validator((input: { userId: string; role: Role }) => {
     const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
     if (!input?.userId) throw new Error("User ID is required.");
     if (!ROLES.includes(input.role)) throw new Error("Invalid role.");
@@ -184,7 +184,7 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
 
 export const offboardEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { employeeId: string; exitDate: string }) => {
+  .validator((input: { employeeId: string; exitDate: string }) => {
     if (!input?.employeeId) throw new Error("Employee ID required.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.exitDate ?? ""))) {
       throw new Error("Valid exit date required (YYYY-MM-DD).");

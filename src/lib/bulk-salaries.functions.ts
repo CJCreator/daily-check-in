@@ -127,7 +127,7 @@ function checkRow(
 
 export const validateSalaryBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(cleanRows)
+  .validator(cleanRows)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const scope = await salaryScope(supabase, userId);
@@ -199,7 +199,7 @@ type CommitInput = { batchId: string; rowNumbers: number[] };
 
 export const commitSalaryBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: CommitInput): CommitInput => {
+  .validator((input: CommitInput): CommitInput => {
     if (!input?.batchId) throw new Error("Upload a file first.");
     return {
       batchId: String(input.batchId),

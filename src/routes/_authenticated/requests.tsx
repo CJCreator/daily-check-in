@@ -23,7 +23,7 @@ import { contrastText } from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
 import {
   runApprovalTimeouts,
-  submitLeaveRequest,
+  submitLeaveRequestRange,
   withdrawLeaveRequest,
 } from "@/lib/approvals.functions";
 import { codesQuery, employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
@@ -68,7 +68,7 @@ function RequestsPage() {
 
   const sweep = useServerFn(runApprovalTimeouts);
   const withdraw = useServerFn(withdrawLeaveRequest);
-  const apply = useServerFn(submitLeaveRequest);
+  const applyRange = useServerFn(submitLeaveRequestRange);
 
   useEffect(() => {
     sweep({})
@@ -103,17 +103,14 @@ function RequestsPage() {
       if (!selectedCodeId) throw new Error("Please select a leave code");
       if (startDate > endDate) throw new Error("Start date cannot be after end date");
 
-      const cur = new Date(startDate);
-      const end = new Date(endDate);
-      const dates: string[] = [];
-      while (cur <= end) {
-        dates.push(isoDate(cur));
-        cur.setDate(cur.getDate() + 1);
-      }
-
-      for (const d of dates) {
-        await apply({ data: { date: d, codeId: selectedCodeId, note: leaveNote.trim() || null } });
-      }
+      await applyRange({
+        data: {
+          startDate,
+          endDate,
+          codeId: selectedCodeId,
+          note: leaveNote.trim() || null,
+        },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["requests"] });

@@ -26,12 +26,17 @@ export async function scopeEmployees(
   db: Db,
   teamId: string | null,
   periodStart?: string,
+  periodEnd?: string,
 ): Promise<ScopedEmployee[]> {
   let q = db
     .from("employees")
     .select(
       "id, name, team_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds",
     );
+
+  if (periodEnd) {
+    q = q.lte("join_date", periodEnd);
+  }
 
   if (periodStart) {
     q = q.or(`active.eq.true,exit_date.gte.${periodStart}`);
@@ -59,7 +64,9 @@ export async function runBlockers(
   run: any,
   preloadedEmployees?: ScopedEmployee[],
 ): Promise<RunBlocker[]> {
-  const employees = preloadedEmployees ?? (await scopeEmployees(db, run.team_id, run.period_start));
+  const employees =
+    preloadedEmployees ??
+    (await scopeEmployees(db, run.team_id, run.period_start, run.period_end));
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 

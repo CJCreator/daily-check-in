@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { sanitizeRedirectUrl } from "@/lib/security";
 
 const ROLES = ["employee", "team_lead", "manager", "hr_admin"] as const;
 type Role = (typeof ROLES)[number];
@@ -25,12 +26,11 @@ function validate(input: OnboardInput): OnboardInput {
     .toLowerCase();
   const role = input?.role;
   const teamId = input?.teamId ? String(input.teamId) : null;
-  const redirectTo = String(input?.redirectTo ?? "");
+  const redirectTo = sanitizeRedirectUrl(String(input?.redirectTo ?? ""));
 
   if (!name || name.length > 100) throw new Error("A name is required.");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("A valid email is required.");
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
-  if (!/^https?:\/\//.test(redirectTo)) throw new Error("Invalid redirect.");
 
   return {
     name,
@@ -48,7 +48,7 @@ function validate(input: OnboardInput): OnboardInput {
 
 export const onboardUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(validate)
+  .validator(validate)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { loadScope, assertAllowed, createPendingAccount } =

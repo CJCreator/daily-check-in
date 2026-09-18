@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS, seedDatabase } from "../fixtures/seed";
 import { AUTH_FIXTURES } from "../fixtures/auth-fixtures";
-import { runBlockers } from "../../src/lib/blockers.server";
+import { runBlockers, scopeEmployees } from "../../src/lib/blockers.server";
 import { notify } from "../../src/lib/notify.server";
 
 test("Server Functions: Bulk onboarding validation, duplicate detection, and partial commit", async () => {
@@ -186,13 +186,34 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
   const blockersAfterOverride = await runBlockers(admin, run);
   assert.equal(blockersAfterOverride.length, 0, "Overridden blocker must disappear");
 
-  // 3. Finalize run locks status
+  // 3. Future hires onboarding after period_end are NOT scoped and do NOT block
+  const futureEmpId = "emp-future-hire";
+  db.tables.employees.push({
+    id: futureEmpId,
+    name: "Future Onboardee",
+    team_id: TEST_IDS.teams.withLead,
+    join_date: "2026-10-15", // After September 30!
+    active: true,
+    base_salary: null, // Would block if scoped!
+  });
+
+  const scoped = await scopeEmployees(admin, run.team_id, run.period_start, run.period_end);
+  assert.ok(!scoped.some((e: any) => e.id === futureEmpId), "Future hire must not be scoped into September run");
+
+  const blockersWithFutureHire = await runBlockers(admin, run);
+  assert.equal(
+    blockersWithFutureHire.filter((b) => b.employee_id === futureEmpId).length,
+    0,
+    "Future hire must not generate a missing salary blocker for past period",
+  );
+
+  // 4. Finalize run locks status
   run.status = "finalized";
 
-  // 4. Publish run
+  // 5. Publish run
   run.status = "published";
 
-  // 5. Database-level immutability: published run rejects direct updates
+  // 6. Database-level immutability: published run rejects direct updates
   const client = db.createClient(AUTH_FIXTURES.hrAdmin);
   const updateAttempt = await client
     .from("payroll_runs")

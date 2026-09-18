@@ -44,7 +44,7 @@ export const listNotificationTemplates = createServerFn({ method: "GET" })
 
 export const saveNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id?: string;
       title: string;
@@ -90,7 +90,7 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
 
 export const deleteNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id: string }) => {
+  .validator((input: { id: string }) => {
     if (!input?.id) throw new Error("Template ID is required.");
     return { id: String(input.id) };
   })

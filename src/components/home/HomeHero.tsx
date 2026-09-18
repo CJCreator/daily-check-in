@@ -27,7 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { submitLeaveRequest } from "@/lib/approvals.functions";
+import { submitLeaveRequestRange } from "@/lib/approvals.functions";
 import { codesQuery, dayEntriesQuery, meQuery } from "@/lib/data";
 import {
   getMyFnfSettlement,
@@ -59,7 +59,7 @@ export function HomeHero() {
 
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: todayEntries = [] } = useQuery(dayEntriesQuery(today));
-  const apply = useServerFn(submitLeaveRequest);
+  const applyRange = useServerFn(submitLeaveRequestRange);
 
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [startDate, setStartDate] = useState(today);
@@ -148,18 +148,14 @@ export function HomeHero() {
       if (!selectedCodeId) throw new Error("Please select a leave code");
       if (startDate > endDate) throw new Error("Start date cannot be after end date");
 
-      // Generate date range
-      const cur = new Date(startDate);
-      const end = new Date(endDate);
-      const dates: string[] = [];
-      while (cur <= end) {
-        dates.push(isoDate(cur));
-        cur.setDate(cur.getDate() + 1);
-      }
-
-      for (const d of dates) {
-        await apply({ data: { date: d, codeId: selectedCodeId, note: leaveNote.trim() || null } });
-      }
+      await applyRange({
+        data: {
+          startDate,
+          endDate,
+          codeId: selectedCodeId,
+          note: leaveNote.trim() || null,
+        },
+      });
     },
     onSuccess: () => {
       refresh();

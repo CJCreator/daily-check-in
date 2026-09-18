@@ -39,7 +39,7 @@ export type CompanyHoliday = {
 
 export const listCompanyHolidays = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input?: { year?: number }) => {
+  .validator((input?: { year?: number }) => {
     return { year: input?.year ?? getCurrentYearInIst() };
   })
   .handler(async ({ data }) => {
@@ -66,7 +66,7 @@ export const listCompanyHolidays = createServerFn({ method: "GET" })
 
 export const saveCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { id?: string; holiday_date: string; name: string; is_optional?: boolean }) => {
       const name = String(input?.name ?? "").trim();
       if (!name) throw new Error("Holiday name is required.");
@@ -109,7 +109,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
 
 export const deleteCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id: string }) => {
+  .validator((input: { id: string }) => {
     if (!input?.id) throw new Error("Holiday ID is required.");
     return { id: String(input.id) };
   })
@@ -127,7 +127,7 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
 
 export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { holidays: Array<{ holiday_date: string; name: string; is_optional?: boolean }> }) => {
       if (!Array.isArray(input?.holidays) || input.holidays.length === 0) {
         throw new Error("No holidays provided for import.");

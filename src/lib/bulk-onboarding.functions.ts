@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { EMPLOYEE_BULK_SPEC } from "@/lib/bulk-employees";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
+import { sanitizeRedirectUrl } from "@/lib/security";
 
 const ROLE_VALUES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -213,7 +214,7 @@ async function runValidation(
 
 export const validateEmployeeBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(validateInput)
+  .validator(validateInput)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { loadScope } = await import("@/lib/onboarding.server");
@@ -275,13 +276,13 @@ type CommitInput = { batchId: string; rowNumbers: number[]; redirectTo: string }
 
 export const commitEmployeeBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: CommitInput): CommitInput => {
+  .validator((input: CommitInput): CommitInput => {
     if (!input?.batchId) throw new Error("Upload a file first.");
-    if (!/^https?:\/\//.test(String(input?.redirectTo ?? ""))) throw new Error("Invalid redirect.");
+    const sanitizedRedirect = sanitizeRedirectUrl(String(input?.redirectTo ?? ""));
     return {
       batchId: String(input.batchId),
       rowNumbers: Array.isArray(input.rowNumbers) ? input.rowNumbers.map(Number) : [],
-      redirectTo: String(input.redirectTo),
+      redirectTo: sanitizedRedirect,
     };
   })
   .handler(async ({ data, context }) => {

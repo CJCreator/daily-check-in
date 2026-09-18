@@ -7,6 +7,8 @@ import {
   getRecentPiiAccessLogs,
   HR_ADMIN_IDLE_TIMEOUT_MS,
   MANAGER_IDLE_TIMEOUT_MS,
+  sanitizeRedirectUrl,
+  recordAuditLog,
 } from "../../src/lib/security.ts";
 
 test("Password complexity validation enforces 8+ chars, upper, lower, digit, and special char", () => {
@@ -57,3 +59,62 @@ test("Sensitive statutory PII access logging records actor, target, fields, and 
     recents.some((r) => r.actorUserId === "user-hr-123" && r.targetEmployeeId === "emp-456"),
   );
 });
+
+test("Redirect URL sanitization rejects open redirect and phishing destinations", () => {
+  // 1. Valid set-password path succeeds
+  const valid = sanitizeRedirectUrl("https://company.lovable.app/set-password");
+  assert.equal(valid, "https://company.lovable.app/set-password");
+
+  // 2. Non-auth arbitrary destination is rejected
+  assert.throws(
+    () => sanitizeRedirectUrl("https://company.lovable.app/dashboard"),
+    /designated authentication path/i,
+  );
+
+  // 3. Javascript protocol is rejected
+  assert.throws(
+    () => sanitizeRedirectUrl("javascript:alert(1)"),
+    /must use http or https/i,
+  );
+
+  // 4. Host header mismatch rejects external phishing domain
+  assert.throws(
+    () => sanitizeRedirectUrl("https://evil-phishing.test/set-password", "company.lovable.app"),
+    /host does not match application host/i,
+  );
+});
+
+test("Audit log persistence records audit action with metadata to database table", async () => {
+  const insertedRows = [];
+  const mockDb = {
+    from: (tableName) => {
+      assert.equal(tableName, "audit_logs");
+      return {
+        insert: async (payload) => {
+          insertedRows.push(payload);
+          return { error: null };
+        },
+      };
+    },
+  };
+
+  await recordAuditLog(mockDb, {
+    actorUserId: "usr-admin-789",
+    action: "payroll_override",
+    entityType: "payroll_run",
+    entityId: "run-2026-09",
+    metadata: { reason: "Manual blocker bypass for approved exception" },
+    ipAddress: "192.168.1.50",
+    userAgent: "Mozilla/5.0",
+  });
+
+  assert.equal(insertedRows.length, 1);
+  assert.equal(insertedRows[0].actor_user_id, "usr-admin-789");
+  assert.equal(insertedRows[0].action, "payroll_override");
+  assert.equal(insertedRows[0].entity_type, "payroll_run");
+  assert.equal(insertedRows[0].entity_id, "run-2026-09");
+  assert.equal(insertedRows[0].metadata.reason, "Manual blocker bypass for approved exception");
+  assert.equal(insertedRows[0].ip_address, "192.168.1.50");
+});
+
+

@@ -8,6 +8,7 @@ import {
   SKIP_OVERRIDE_REJECT,
   type ChainStage,
 } from "@/lib/approval";
+import { isoDate } from "@/lib/month";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -35,9 +36,207 @@ async function myContext(supabase: any, userId: string) {
 
 /* ---------------------------------------------------------------- submit */
 
+interface SubmitLeaveRangeParams {
+  startDate: string;
+  endDate: string;
+  codeId: string;
+  note?: string | null;
+  context: { supabase: any; userId: string };
+}
+
+async function submitLeaveRequestRangeCore({
+  startDate,
+  endDate,
+  codeId,
+  note,
+  context,
+}: SubmitLeaveRangeParams) {
+  const { supabase, userId } = context;
+  const { employee } = await myContext(supabase, userId);
+  if (!employee) throw new Error("Your account isn't linked to an employee record.");
+
+  const cur = new Date(startDate);
+  const end = new Date(endDate);
+  const dates: string[] = [];
+  while (cur <= end) {
+    dates.push(isoDate(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+
+  if (dates.length === 0) throw new Error("No dates in range.");
+  if (dates.length > 90) throw new Error("Cannot request more than 90 days of leave at once.");
+
+  const db = await admin();
+  const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
+    await flow();
+
+  const { data: code } = await db
+    .from("attendance_codes")
+    .select("id, requires_approval, archived")
+    .eq("id", codeId)
+    .maybeSingle();
+  if (!code || code.archived) throw new Error("That status code isn't available.");
+  if (!code.requires_approval) throw new Error("That status code doesn't need approval.");
+
+  // The team's own route for this code wins; otherwise the org-wide one.
+  const { data: chainRows } = await db
+    .from("approval_chains")
+    .select("id, code_id, team_id")
+    .eq("code_id", code.id);
+  const chain = pickChain(
+    (chainRows ?? []) as { id: string; code_id: string; team_id: string | null }[],
+    code.id,
+    employee.team_id,
+  );
+  if (!chain) throw new Error("No approval route is configured for this status yet.");
+
+  const stages = await loadStages(db, chain.id);
+  const check = validateChain(stages);
+  if (!check.ok) throw new Error(check.message ?? "The approval route is invalid.");
+
+  const { data: active } = await db
+    .from("leave_requests")
+    .select("id, date")
+    .eq("employee_id", employee.id)
+    .in("date", dates)
+    .in("status", ["pending", "approved"]);
+  if (active && active.length > 0) {
+    const conflicted = active.map((a: any) => a.date).join(", ");
+    throw new Error(`There is already a request for: ${conflicted}`);
+  }
+
+  // Skip any leading stage nobody can act on rather than stalling the request.
+  const { stage: first, skipped } = await findActionableStage(
+    db,
+    stages,
+    stages[0]!.stage_order,
+    employee.id,
+  );
+  const landing = first ?? stages[stages.length - 1]!;
+  const now = new Date().toISOString();
+
+  // 1. Batch insert into leave_requests
+  const rowsToInsert = dates.map((date) => ({
+    employee_id: employee.id,
+    code_id: code.id,
+    date,
+    note: note ?? null,
+    chain_id: chain.id,
+    current_stage: landing.stage_order,
+    status: "pending",
+    visible_status: "applied",
+    stage_entered_at: now,
+  }));
+
+  const { data: insertedRequests, error: insertError } = await db
+    .from("leave_requests")
+    .insert(rowsToInsert)
+    .select("id, date");
+  if (insertError || !insertedRequests || insertedRequests.length === 0) {
+    throw new Error(insertError?.message || "Failed to create leave requests.");
+  }
+
+  // 2. Batch insert submission events
+  const eventsToInsert = insertedRequests.map((req) => ({
+    request_id: req.id,
+    stage_order: null,
+    action: "submitted",
+    actor_employee_id: employee.id,
+    comment: note ?? null,
+  }));
+  await db.from("leave_request_events").insert(eventsToInsert);
+
+  // 3. Record skips for all inserted requests
+  for (const req of insertedRequests) {
+    await recordSkips(db, req.id, skipped);
+  }
+
+  // 4. Batch upsert attendance entries
+  const entriesToUpsert = insertedRequests.map((req) => ({
+    employee_id: employee.id,
+    date: req.date,
+    code_id: code.id,
+    note: note ?? null,
+    approval_state: "applied",
+    leave_request_id: req.id,
+  }));
+  await db.from("attendance_entries").upsert(entriesToUpsert, {
+    onConflict: "employee_id,date",
+  });
+
+  // 5. Consolidated Notification
+  const { notify } = await import("@/lib/notify.server");
+  const { data: self } = await db
+    .from("employees")
+    .select("name")
+    .eq("id", employee.id)
+    .maybeSingle();
+
+  const dateLabel =
+    dates.length === 1
+      ? dates[0]
+      : `${dates.length} days (${startDate} to ${endDate})`;
+
+  if (!first) {
+    // Every stage was skipped (no active approvers) — route to HR/Admin rather than auto-approving.
+    const adminEvents = insertedRequests.map((req) => ({
+      request_id: req.id,
+      stage_order: null,
+      action: "escalated_to_admin",
+      actor_role: "hr_admin",
+      comment:
+        "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
+    }));
+    await db.from("leave_request_events").insert(adminEvents);
+
+    const { data: hrAdmins } = await db
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "hr_admin");
+    const hrUserIds = (hrAdmins ?? []).map((r) => r.user_id as string).filter(Boolean);
+    if (hrUserIds.length > 0) {
+      await notify(
+        db,
+        hrUserIds.map((uid) => ({
+          userId: uid,
+          type: "approval_waiting",
+          entityType: "leave_request",
+          entityId: insertedRequests[0].id as string,
+          message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} (no approver assigned — escalated to HR/Admin).`,
+        })),
+      );
+    }
+    return {
+      ok: true as const,
+      requestIds: insertedRequests.map((r) => r.id as string),
+      count: insertedRequests.length,
+    };
+  }
+
+  const approvers = await activeApproverUserIds(db, first, employee.id);
+  if (approvers.length > 0) {
+    await notify(
+      db,
+      approvers.map((uid) => ({
+        userId: uid,
+        type: "approval_waiting",
+        entityType: "leave_request",
+        entityId: insertedRequests[0].id as string,
+        message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} — waiting for your decision.`,
+      })),
+    );
+  }
+
+  return {
+    ok: true as const,
+    requestIds: insertedRequests.map((r) => r.id as string),
+    count: insertedRequests.length,
+  };
+}
+
 export const submitLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { date: string; codeId: string; note?: string | null }) => {
+  .validator((input: { date: string; codeId: string; note?: string | null }) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.date ?? ""))) throw new Error("Invalid date.");
     if (!input?.codeId) throw new Error("Pick a status code.");
     return {
@@ -47,145 +246,46 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
-
-    const db = await admin();
-    const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
-      await flow();
-
-    const { data: code } = await db
-      .from("attendance_codes")
-      .select("id, requires_approval, archived")
-      .eq("id", data.codeId)
-      .maybeSingle();
-    if (!code || code.archived) throw new Error("That status code isn't available.");
-    if (!code.requires_approval) throw new Error("That status code doesn't need approval.");
-
-    // The team's own route for this code wins; otherwise the org-wide one.
-    const { data: chainRows } = await db
-      .from("approval_chains")
-      .select("id, code_id, team_id")
-      .eq("code_id", code.id);
-    const chain = pickChain(
-      (chainRows ?? []) as { id: string; code_id: string; team_id: string | null }[],
-      code.id,
-      employee.team_id,
-    );
-    if (!chain) throw new Error("No approval route is configured for this status yet.");
-
-    const stages = await loadStages(db, chain.id);
-    const check = validateChain(stages);
-    if (!check.ok) throw new Error(check.message ?? "The approval route is invalid.");
-
-    const { data: active } = await db
-      .from("leave_requests")
-      .select("id")
-      .eq("employee_id", employee.id)
-      .eq("date", data.date)
-      .in("status", ["pending", "approved"])
-      .maybeSingle();
-    if (active) throw new Error("There is already a request for that day.");
-
-    // Skip any leading stage nobody can act on rather than stalling the request.
-    const { stage: first, skipped } = await findActionableStage(
-      db,
-      stages,
-      stages[0]!.stage_order,
-      employee.id,
-    );
-    const landing = first ?? stages[stages.length - 1]!;
-
-    const { data: request, error } = await db
-      .from("leave_requests")
-      .insert({
-        employee_id: employee.id,
-        code_id: code.id,
-        date: data.date,
-        note: data.note,
-        chain_id: chain.id,
-        current_stage: landing.stage_order,
-        status: "pending",
-        visible_status: "applied",
-        stage_entered_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-
-    await db.from("leave_request_events").insert({
-      request_id: request.id,
-      stage_order: null,
-      action: "submitted",
-      actor_employee_id: employee.id,
-      comment: data.note,
+    const res = await submitLeaveRequestRangeCore({
+      startDate: data.date,
+      endDate: data.date,
+      codeId: data.codeId,
+      note: data.note,
+      context,
     });
-    await recordSkips(db, request.id, skipped);
+    return { ok: true as const, requestId: res.requestIds[0] };
+  });
 
-    await db.from("attendance_entries").upsert(
-      {
-        employee_id: employee.id,
-        date: data.date,
-        code_id: code.id,
-        note: data.note,
-        approval_state: "applied",
-        leave_request_id: request.id,
-      },
-      { onConflict: "employee_id,date" },
-    );
-
-    const { notify, notifyRunsReady } = await import("@/lib/notify.server");
-    const { data: self } = await db
-      .from("employees")
-      .select("name")
-      .eq("id", employee.id)
-      .maybeSingle();
-
-    if (!first) {
-      // Every stage was skipped (no active approvers) — route to HR/Admin rather than auto-approving.
-      await db.from("leave_request_events").insert({
-        request_id: request.id,
-        stage_order: null,
-        action: "escalated_to_admin",
-        actor_role: "hr_admin",
-        comment:
-          "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
-      });
-
-      const { data: hrAdmins } = await db
-        .from("user_roles")
-        .select("user_id")
-        .eq("role", "hr_admin");
-      const hrUserIds = (hrAdmins ?? []).map((r) => r.user_id as string).filter(Boolean);
-      if (hrUserIds.length > 0) {
-        await notify(
-          db,
-          hrUserIds.map((uid) => ({
-            userId: uid,
-            type: "approval_waiting",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `${self?.name ?? "An employee"} applied for leave on ${data.date} (no approver assigned — escalated to HR/Admin).`,
-          })),
-        );
+export const submitLeaveRequestRange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (input: { startDate: string; endDate: string; codeId: string; note?: string | null }) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.startDate ?? ""))) {
+        throw new Error("Invalid start date.");
       }
-      return { ok: true as const, requestId: request.id };
-    }
-
-    const approvers = await activeApproverUserIds(db, first, employee.id);
-    await notify(
-      db,
-      approvers.map((uid) => ({
-        userId: uid,
-        type: "approval_waiting",
-        entityType: "leave_request",
-        entityId: request.id as string,
-        message: `${self?.name ?? "An employee"} applied for leave on ${data.date} — waiting for your decision.`,
-      })),
-    );
-
-    return { ok: true as const, requestId: request.id };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.endDate ?? ""))) {
+        throw new Error("Invalid end date.");
+      }
+      if (input.startDate > input.endDate) {
+        throw new Error("Start date cannot be after end date.");
+      }
+      if (!input?.codeId) throw new Error("Pick a status code.");
+      return {
+        startDate: input.startDate,
+        endDate: input.endDate,
+        codeId: String(input.codeId),
+        note: input.note ? String(input.note).slice(0, 200) : null,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    return submitLeaveRequestRangeCore({
+      startDate: data.startDate,
+      endDate: data.endDate,
+      codeId: data.codeId,
+      note: data.note,
+      context,
+    });
   });
 
 /* ---------------------------------------------------------------- decide */
@@ -347,7 +447,7 @@ async function processLeaveDecision(
 
 export const decideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
@@ -379,7 +479,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
 
 export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { requestIds: string[]; action: "approve" | "reject"; comment?: string | null }) => {
       if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
         throw new Error("No requests selected.");
@@ -413,7 +513,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
 
 export const withdrawLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { requestId: string }) => {
+  .validator((input: { requestId: string }) => {
     if (!input?.requestId) throw new Error("Missing request.");
     return { requestId: String(input.requestId) };
   })
@@ -477,7 +577,7 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
  */
 export const overrideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
@@ -592,7 +692,7 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
  */
 export const overrideAttendanceEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       employeeId: string;
       date: string;
@@ -729,7 +829,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
  */
 export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       entries: Array<{
         employeeId: string;

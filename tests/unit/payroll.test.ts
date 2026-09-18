@@ -407,3 +407,30 @@ test("Payroll: Manual deduction overrides and legacy flat deduction handling", (
   assert.ok(payslipLegacy.deduction_other > 0);
   assert.equal(payslipLegacy.total_deductions, 5000);
 });
+
+test("Payroll: 31-day month full attendance clamps to base salary without inflation", () => {
+  // In July / August (31 days), 31 approved codes with standard 30-day divisor
+  const resFull31 = computePayslip({
+    approvedCodes: Array(31).fill("P"),
+    scopedDays: 31,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE, // standard_days_per_period = 30
+  });
+
+  assert.equal(resFull31.payable_days, 31);
+  assert.equal(resFull31.loss_of_pay_days, 0);
+  assert.equal(resFull31.gross_pay, 30000, "Gross pay must clamp to base salary and not inflate to 31000");
+
+  // 1 day absent in 31-day month docks exactly 1 day (30000 - 1000 = 29000)
+  const resAbsent1 = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 31,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+  });
+
+  assert.equal(resAbsent1.payable_days, 30);
+  assert.equal(resAbsent1.loss_of_pay_days, 1);
+  assert.equal(resAbsent1.gross_pay, 29000, "1 day LOP in 31-day month must dock exactly 1 day");
+});
+

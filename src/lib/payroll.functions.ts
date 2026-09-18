@@ -55,7 +55,7 @@ export const listBaseSalaries = createServerFn({ method: "POST" })
 
 export const setBaseSalary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { employeeId: string; amount: number | null }) => {
+  .validator((input: { employeeId: string; amount: number | null }) => {
     if (!input?.employeeId) throw new Error("Missing employee.");
     const amount =
       input.amount === null || input.amount === undefined || Number.isNaN(Number(input.amount))
@@ -78,9 +78,14 @@ export const setBaseSalary = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------- scoping */
 
-async function scopeEmployees(db: AdminClient, teamId: string | null, periodStart?: string) {
+async function scopeEmployees(
+  db: AdminClient,
+  teamId: string | null,
+  periodStart?: string,
+  periodEnd?: string,
+) {
   const mod = await import("@/lib/blockers.server");
-  return mod.scopeEmployees(db, teamId, periodStart);
+  return mod.scopeEmployees(db, teamId, periodStart, periodEnd);
 }
 
 async function loadRun(db: AdminClient, runId: string) {
@@ -98,7 +103,7 @@ async function blockersFor(db: AdminClient, run: any, preloadedEmployees?: any[]
 
 export const createPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { month: string; teamId?: string | null }) => {
+  .validator((input: { month: string; teamId?: string | null }) => {
     if (!/^\d{4}-\d{2}$/.test(String(input?.month ?? ""))) throw new Error("Pick a month.");
     return { month: input.month, teamId: input.teamId ? String(input.teamId) : null };
   })
@@ -149,7 +154,7 @@ export const createPayrollRun = createServerFn({ method: "POST" })
 
 export const listRunBlockers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
@@ -162,7 +167,7 @@ export const listRunBlockers = createServerFn({ method: "POST" })
 
 export const overrideBlocker = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       runId: string;
       leaveRequestId?: string | null;
@@ -213,7 +218,7 @@ export const overrideBlocker = createServerFn({ method: "POST" })
 
 export const calculatePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
@@ -223,7 +228,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft") throw new Error("Only a draft run can be recalculated.");
 
-    const employees = await scopeEmployees(db, run.team_id, run.period_start);
+    const employees = await scopeEmployees(db, run.team_id, run.period_start, run.period_end);
     if (employees.length === 0) throw new Error("No active or eligible employees in this scope.");
 
     const blockers = await blockersFor(db, run, employees);
@@ -423,7 +428,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
 export const setPayslipDeduction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       payslipId: string;
       deductions?: number;
@@ -499,7 +504,7 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
 
 export const finalizePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
@@ -694,7 +699,7 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
 
 export const publishPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
@@ -786,7 +791,7 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
 
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { payslipId: string }) => {
+  .validator((input: { payslipId: string }) => {
     if (!input?.payslipId) throw new Error("Missing payslip.");
     return { payslipId: String(input.payslipId) };
   })

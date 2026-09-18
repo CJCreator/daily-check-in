@@ -56,7 +56,7 @@ export const listLeaveRules = createServerFn({ method: "GET" })
 
 export const saveLeaveRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id?: string;
       code_id: string;
@@ -111,7 +111,7 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
 
 export const deleteLeaveRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id: string }) => {
+  .validator((input: { id: string }) => {
     if (!input?.id) throw new Error("Leave rule ID required.");
     return { id: String(input.id) };
   })

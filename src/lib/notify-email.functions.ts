@@ -13,7 +13,7 @@ type SendInput = {
 
 export const sendNotificationEmails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: SendInput): SendInput => {
+  .validator((input: SendInput): SendInput => {
     const employeeIds = Array.isArray(input?.employeeIds) ? input.employeeIds.map(String) : [];
     if (!employeeIds.length) throw new Error("Pick at least one person.");
     if (employeeIds.length > 200) throw new Error("Send to at most 200 people at a time.");

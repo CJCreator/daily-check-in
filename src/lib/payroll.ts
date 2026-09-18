@@ -232,7 +232,17 @@ export function computePayslip(input: {
 
   const baseSalary = round2(input.baseSalary || 0);
   const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);
-  const gross = round2(perDay * payable);
+  let gross: number;
+  if (input.scopedDays < rule.standard_days_per_period) {
+    // Mid-period join / exit proration:
+    gross = round2(perDay * payable);
+  } else if (lossOfPay === 0) {
+    // Full period worked with zero loss of pay clamps exactly to base salary:
+    gross = baseSalary;
+  } else {
+    // Full period with loss of pay: dock per-day rate per LOP day, floored at 0:
+    gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+  }
   const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
 
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)

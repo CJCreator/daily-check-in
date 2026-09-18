@@ -67,3 +67,81 @@ export function logPiiAccess(entry: Omit<PiiAccessLogEntry, "timestamp">): PiiAc
 export function getRecentPiiAccessLogs(limit: number = 50): PiiAccessLogEntry[] {
   return accessLogBuffer.slice(-limit);
 }
+
+export type AuditLogInput = {
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  metadata?: Record<string, any>;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+};
+
+/**
+ * Persists an audit log entry to public.audit_logs for statutory compliance and forensic tracking.
+ */
+export async function recordAuditLog(db: any, entry: AuditLogInput): Promise<void> {
+  try {
+    if (db?.from) {
+      await db.from("audit_logs").insert({
+        actor_user_id: entry.actorUserId,
+        action: entry.action,
+        entity_type: entry.entityType,
+        entity_id: entry.entityId ?? null,
+        metadata: entry.metadata ?? {},
+        ip_address: entry.ipAddress ?? null,
+        user_agent: entry.userAgent ?? null,
+      });
+    }
+  } catch (err) {
+    console.error("Failed to persist audit log:", err);
+  }
+}
+
+
+/**
+ * Validates and sanitizes redirect URLs for invite/auth flows to prevent open redirect
+ * and phishing attacks. Enforces http/https protocol, ensures target path is an allowed
+ * auth route (like /set-password), and verifies that domain matches the application origin.
+ */
+export function sanitizeRedirectUrl(urlStr: string, hostHeader?: string | null): string {
+  if (!urlStr || typeof urlStr !== "string") {
+    throw new Error("Invalid redirect URL.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    throw new Error("Invalid redirect URL format.");
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Redirect URL must use http or https.");
+  }
+
+  if (parsed.pathname !== "/set-password" && parsed.pathname !== "/auth") {
+    throw new Error("Redirect destination must be a designated authentication path.");
+  }
+
+  const appUrl = process.env["APP_URL"];
+  if (appUrl) {
+    try {
+      const allowedOrigin = new URL(appUrl).origin;
+      if (parsed.origin !== allowedOrigin) {
+        throw new Error("Redirect URL domain does not match configured application domain.");
+      }
+    } catch {
+      // Ignore invalid APP_URL in env
+    }
+  } else if (hostHeader) {
+    const hostWithoutPort = hostHeader.split(":")[0];
+    const parsedHostWithoutPort = parsed.hostname;
+    if (parsedHostWithoutPort !== hostWithoutPort && hostWithoutPort !== "localhost") {
+      throw new Error("Redirect URL host does not match application host.");
+    }
+  }
+
+  return parsed.toString();
+}
+

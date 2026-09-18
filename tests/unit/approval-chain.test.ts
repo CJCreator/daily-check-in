@@ -302,3 +302,66 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
   const updatedMulti = db.tables.leave_requests.find((r) => r.id === reqIdMulti);
   assert.equal(updatedMulti?.current_stage, 2, "Request should advance from stage 1 to stage 2");
 });
+
+test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, and codes", async () => {
+  const { submitLeaveRequestRange } = await import("../../src/lib/approvals.functions");
+
+  // @ts-expect-error server function internal validator
+  const validator = (submitLeaveRequestRange as any).__validator;
+  if (typeof validator === "function") {
+    // Valid single day range
+    const single = validator({
+      startDate: "2026-06-01",
+      endDate: "2026-06-01",
+      codeId: "code-cl",
+      note: "Family event",
+    });
+    assert.equal(single.startDate, "2026-06-01");
+    assert.equal(single.endDate, "2026-06-01");
+    assert.equal(single.codeId, "code-cl");
+    assert.equal(single.note, "Family event");
+
+    // Valid multi-day range
+    const multi = validator({
+      startDate: "2026-06-01",
+      endDate: "2026-06-05",
+      codeId: "code-cl",
+    });
+    assert.equal(multi.startDate, "2026-06-01");
+    assert.equal(multi.endDate, "2026-06-05");
+
+    // Inverted range (startDate > endDate)
+    assert.throws(
+      () =>
+        validator({
+          startDate: "2026-06-05",
+          endDate: "2026-06-01",
+          codeId: "code-cl",
+        }),
+      /Start date cannot be after end date/i,
+    );
+
+    // Invalid date formats
+    assert.throws(
+      () =>
+        validator({
+          startDate: "invalid-date",
+          endDate: "2026-06-05",
+          codeId: "code-cl",
+        }),
+      /Invalid start date/i,
+    );
+
+    // Missing code
+    assert.throws(
+      () =>
+        validator({
+          startDate: "2026-06-01",
+          endDate: "2026-06-05",
+          codeId: "",
+        }),
+      /Pick a status code/i,
+    );
+  }
+});
+

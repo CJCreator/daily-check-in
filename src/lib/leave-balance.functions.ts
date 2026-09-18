@@ -12,7 +12,7 @@ async function assertHrAdmin(supabase: any, userId: string) {
 
 export const updateLeaveBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { id: string; carriedForwardDays: number; accruedDays: number; usedDays: number }) => {
       if (!input?.id) throw new Error("Missing leave balance ID.");
       return {

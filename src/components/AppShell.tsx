@@ -16,7 +16,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { isSkipLevelOverriderQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
-import { PRIVILEGED_IDLE_TIMEOUT_MS } from "@/lib/security";
+import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/security";
 import { cn } from "@/lib/utils";
 
 function NavLink({ to, label, onClick }: { to: any; label: string; onClick?: () => void }) {
@@ -62,6 +62,12 @@ export function AppShell({
   );
   const nav = getNavForRole(roles, { skipLevelOverride, isSettledAlumni });
   const isHr = roles.includes("hr_admin");
+  const isManagerOrLead = roles.includes("manager") || roles.includes("team_lead");
+  const timeoutMs = isHr
+    ? HR_ADMIN_IDLE_TIMEOUT_MS
+    : isManagerOrLead
+      ? MANAGER_IDLE_TIMEOUT_MS
+      : null;
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -74,7 +80,7 @@ export function AppShell({
   }
 
   useEffect(() => {
-    if (!isHr) return;
+    if (!timeoutMs) return;
 
     const resetTimer = () => {
       lastActivityRef.current = Date.now();
@@ -84,9 +90,10 @@ export function AppShell({
     events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
 
     const checkInterval = setInterval(() => {
-      if (Date.now() - lastActivityRef.current > PRIVILEGED_IDLE_TIMEOUT_MS) {
+      if (Date.now() - lastActivityRef.current > timeoutMs) {
         clearInterval(checkInterval);
-        toast.error("Session timed out after 30 minutes of inactivity.");
+        const minutes = Math.round(timeoutMs / 60000);
+        toast.error(`Session timed out after ${minutes} minutes of inactivity.`);
         signOut();
       }
     }, 15000);
@@ -95,7 +102,7 @@ export function AppShell({
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
       clearInterval(checkInterval);
     };
-  }, [isHr]);
+  }, [timeoutMs]);
 
   return (
     <div className="min-h-screen bg-background text-foreground antialiased">

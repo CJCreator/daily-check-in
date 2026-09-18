@@ -86,7 +86,7 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
 
 export const saveCompanyProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: Partial<CompanyProfile>) => {
+  .validator((input: Partial<CompanyProfile>) => {
     const legalName = String(input?.legal_name ?? "").trim();
     if (!legalName) throw new Error("Company Legal Name is required.");
     return {
