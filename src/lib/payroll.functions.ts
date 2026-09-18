@@ -122,17 +122,31 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       return { ok: true as const, runId: existing.id as string, existed: true as const };
 
     const { data: rules } = await db.from("salary_rules").select("*");
+    // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
+    // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
+    const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
     const snapshot = buildSnapshot(
       ((rules ?? []) as any[]).map((r) => ({
         id: r.id,
         team_id: r.team_id,
-        standard_days_per_period: Number(r.standard_days_per_period),
-        cl_monthly_allowance: Number(r.cl_monthly_allowance),
-        late_arrivals_per_lop: Number(r.late_arrivals_per_lop),
-        basic_percentage: Number(r.basic_percentage ?? 50),
-        pt_amount: Number(r.pt_amount ?? 200),
-        pt_threshold_gross: Number(r.pt_threshold_gross ?? 15000),
-        max_cl_carry_forward: Number(r.max_cl_carry_forward ?? 3),
+        standard_days_per_period: num(r.standard_days_per_period),
+        cl_monthly_allowance: num(r.cl_monthly_allowance),
+        late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+        basic_percentage: num(r.basic_percentage),
+        pt_amount: num(r.pt_amount),
+        pt_threshold_gross: num(r.pt_threshold_gross),
+        max_cl_carry_forward: num(r.max_cl_carry_forward),
+        // Statutory + calendar parameters were previously dropped from the
+        // snapshot, so every run silently used hardcoded PF/ESI defaults and a
+        // five-day week-off pattern regardless of configuration.
+        pf_rate_percentage: num(r.pf_rate_percentage),
+        pf_wage_ceiling: num(r.pf_wage_ceiling),
+        esi_rate_percentage: num(r.esi_rate_percentage),
+        esi_wage_ceiling: num(r.esi_wage_ceiling),
+        week_off_pattern: r.week_off_pattern ?? null,
+        custom_week_off_days: Array.isArray(r.custom_week_off_days)
+          ? r.custom_week_off_days.map((d: unknown) => Number(d))
+          : null,
       })) as SalaryRule[],
     );
 
