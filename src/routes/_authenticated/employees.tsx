@@ -867,6 +867,7 @@ function EmployeesPage() {
         open={!!viewingEmployeeId}
         onOpenChange={(open) => !open && setViewingEmployeeId(null)}
         employeeId={viewingEmployeeId}
+        statutory={viewingEmployeeId ? statutoryById.get(viewingEmployeeId) : undefined}
       />
     </AppShell>
   );

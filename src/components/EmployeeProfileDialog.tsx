@@ -41,7 +41,7 @@ type Props = {
   statutory?: { pan: string | null; uan: string | null; esi_number: string | null } | undefined;
 };
 
-export function EmployeeProfileDialog({ open, onOpenChange, employeeId }: Props) {
+export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutory }: Props) {
   const { data: me } = useQuery(meQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
