@@ -36,6 +36,7 @@ import {
   saveEmployee as saveEmployeeFn,
   setEmployeeRole as setEmployeeRoleFn,
   offboardEmployee as offboardEmployeeFn,
+  listStatutoryDetails,
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
@@ -421,14 +422,13 @@ function EmployeesPage() {
                             reporting_manager_id: employee.reporting_manager_id ?? "",
                             skip_level_manager_id: employee.skip_level_manager_id ?? "",
                             hr_contact_id: employee.hr_contact_id ?? "",
-                            pan: employee.pan ?? "",
-                            uan: employee.uan ?? "",
-                            esi_number: employee.esi_number ?? "",
+                            pan: statutoryById.get(employee.id)?.pan ?? "",
+                            uan: statutoryById.get(employee.id)?.uan ?? "",
+                            esi_number: statutoryById.get(employee.id)?.esi_number ?? "",
                             is_pf_eligible: employee.is_pf_eligible ?? true,
                             pf_capped: employee.pf_capped ?? true,
                             is_esi_eligible: employee.is_esi_eligible ?? true,
-                            monthly_tds:
-                              employee.monthly_tds != null ? String(employee.monthly_tds) : "",
+                            monthly_tds: String(statutoryById.get(employee.id)?.monthly_tds ?? ""),
                           })
                         }
                       >
