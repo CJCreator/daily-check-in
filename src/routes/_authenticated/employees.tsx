@@ -192,6 +192,7 @@ function EmployeesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["statutory-details"] });
       setDraft(null);
       toast.success("Employee saved");
     },

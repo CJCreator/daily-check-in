@@ -37,6 +37,8 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   employeeId: string | null;
+  /** Statutory identifiers, supplied only where HR has loaded them server-side. */
+  statutory?: { pan: string | null; uan: string | null; esi_number: string | null } | undefined;
 };
 
 export function EmployeeProfileDialog({ open, onOpenChange, employeeId }: Props) {
@@ -156,7 +158,7 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId }: Props)
           </div>
 
           {/* Statutory Details (if set) */}
-          {(employee.pan || employee.uan || employee.esi_number) && (
+          {(statutory?.pan || statutory?.uan || statutory?.esi_number) && (
             <div className="rounded-md border bg-card p-3 space-y-2">
               <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
                 <IdCard className="size-3.5 text-muted-foreground" /> Statutory Details
@@ -165,19 +167,19 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId }: Props)
                 <div>
                   <span className="text-[10px] text-muted-foreground block">PAN</span>
                   <span className="font-mono text-foreground font-medium">
-                    {employee.pan ?? "—"}
+                    {statutory?.pan ?? "—"}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground block">UAN</span>
                   <span className="font-mono text-foreground font-medium">
-                    {employee.uan ?? "—"}
+                    {statutory?.uan ?? "—"}
                   </span>
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground block">ESI Number</span>
                   <span className="font-mono text-foreground font-medium">
-                    {employee.esi_number ?? "—"}
+                    {statutory?.esi_number ?? "—"}
                   </span>
                 </div>
                 <div>
