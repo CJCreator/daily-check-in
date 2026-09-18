@@ -9,6 +9,7 @@ import {
   computeNoticeShortfall,
   computeFnfSettlement,
   DEFAULT_FNF_SETTINGS,
+  isAlumniAccessActive,
   resolveDivisor,
   round2,
   type ClearanceCheckpointCatalog,
@@ -17,6 +18,7 @@ import {
   type FnfSettings,
   type FnfSettlement,
 } from "@/lib/fnf";
+import { buildSnapshot, ruleFor } from "@/lib/payroll";
 import { buildPdf, type PdfLine } from "@/lib/pdf.server";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -72,6 +74,25 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
 
     if (empErr || !employee) return null;
 
+    if (employee.offboarding_status === "settled_and_archived") {
+      const { data: fnfSettings } = await db
+        .from("fnf_settings")
+        .select("alumni_portal_days")
+        .eq("id", 1)
+        .maybeSingle();
+      const allowedDays =
+        fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
+      const lwd = employee.last_working_day || employee.exit_date;
+      const isActive = isAlumniAccessActive(lwd, allowedDays);
+      if (!isActive) {
+        return {
+          employee,
+          settlement: null,
+          accessExpired: true,
+        };
+      }
+    }
+
     const { data: settlement } = await db
       .from("fnf_settlements")
       .select("*")
@@ -81,6 +102,7 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
     return {
       employee,
       settlement: settlement ?? null,
+      accessExpired: false,
     };
   });
 
@@ -437,8 +459,14 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       0,
     );
 
+    // Fetch salary rules and resolve the employee's team rule (O2)
+    const { data: salaryRules } = await db.from("salary_rules").select("*");
+    const ruleSnapshot = buildSnapshot(salaryRules ?? []);
+    const employeeRule = ruleFor(ruleSnapshot, employee.team_id);
+    const basicPercentage = employeeRule.basic_percentage;
+    const standardDays = employeeRule.standard_days_per_period;
+
     const baseSalary = Number(employee.base_salary || 0);
-    const basicPercentage = 50; // default Indian wage structure
     const basicWage = round2((baseSalary * basicPercentage) / 100);
 
     // 1. Notice period calculation
@@ -453,8 +481,8 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
 
     const divisor = resolveDivisor({
       divisorType: settings.encashment_divisor as any,
-      standardDays: 30,
-      calendarDaysInMonth: 30,
+      standardDays,
+      calendarDaysInMonth: standardDays,
     });
 
     const noticeRecovery = computeNoticeRecovery({
@@ -476,12 +504,34 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       forceWaiveTenure: settlement.gratuity_waived,
     });
 
-    // 3. Prorated salary for exit month up to LWD
-    // For simplicity and predictability: LWD day of month is the served day count in final month
+    // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
+    // Check whether an issued payslip in a finalized/published payroll run covers the exit period up to LWD
+    const { data: lockedRuns } = await db
+      .from("payroll_runs")
+      .select("id")
+      .lte("period_start", settlement.last_working_day)
+      .gte("period_end", settlement.last_working_day)
+      .in("status", ["finalized", "published"]);
+
+    let lockedSlip: any = null;
+    if (lockedRuns && lockedRuns.length > 0) {
+      const { data: slip } = await db
+        .from("payslips")
+        .select("id")
+        .eq("employee_id", employee.id)
+        .in(
+          "payroll_run_id",
+          lockedRuns.map((r: any) => r.id),
+        )
+        .maybeSingle();
+      lockedSlip = slip;
+    }
+
+    const exitMonthAlreadyPaid = Boolean(lockedSlip);
     const exitMonthDay = lwdDate.getUTCDate();
-    const proratedPayableDays = Math.min(30, exitMonthDay);
-    const perDaySalary = baseSalary / 30;
-    const proratedSalary = round2(perDaySalary * proratedPayableDays);
+    const proratedPayableDays = exitMonthAlreadyPaid ? 0 : Math.min(standardDays, exitMonthDay);
+    const perDaySalary = baseSalary / standardDays;
+    const proratedSalary = exitMonthAlreadyPaid ? 0 : round2(perDaySalary * proratedPayableDays);
 
     // 4. Leave encashment
     const encashmentWageBasis =
@@ -527,6 +577,9 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       gratuity_waived: settlement.gratuity_waived,
       prorated_payable_days: proratedPayableDays,
       prorated_salary_amount: proratedSalary,
+      exit_month_already_paid: exitMonthAlreadyPaid,
+      basic_percentage: basicPercentage,
+      standard_days: standardDays,
       total_leave_balance: totalLeaveBalance,
       leave_encashment_amount: leaveEncashment,
       asset_recovery_amount: assetRecovery,
@@ -663,6 +716,19 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       .eq("employee_id", settlement.employee_id)
       .gt("date", settlement.last_working_day)
       .eq("status", "applied" as any);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: context.userId,
+      action: "finalize_fnf_settlement",
+      entityType: "fnf_settlements",
+      entityId: settlement.id,
+      metadata: {
+        settlementId: settlement.id,
+        employeeId: settlement.employee_id,
+        settledAt,
+      },
+    });
 
     return { ok: true as const, settledAt };
   });

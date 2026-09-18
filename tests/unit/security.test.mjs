@@ -9,6 +9,7 @@ import {
   MANAGER_IDLE_TIMEOUT_MS,
   sanitizeRedirectUrl,
   recordAuditLog,
+  safeCompareTokens,
 } from "../../src/lib/security.ts";
 
 test("Password complexity validation enforces 8+ chars, upper, lower, digit, and special char", () => {
@@ -115,6 +116,24 @@ test("Audit log persistence records audit action with metadata to database table
   assert.equal(insertedRows[0].entity_id, "run-2026-09");
   assert.equal(insertedRows[0].metadata.reason, "Manual blocker bypass for approved exception");
   assert.equal(insertedRows[0].ip_address, "192.168.1.50");
+});
+
+test("safeCompareTokens verifies matching tokens and rejects mismatches safely", async () => {
+  const secret = "lovable_super_secret_cron_token_123456";
+
+  // Exact match
+  assert.equal(await safeCompareTokens(secret, secret), true);
+
+  // Different token
+  assert.equal(await safeCompareTokens("wrong_token", secret), false);
+
+  // Substring or prefix
+  assert.equal(await safeCompareTokens(secret.slice(0, 10), secret), false);
+
+  // Missing / empty inputs
+  assert.equal(await safeCompareTokens(null, secret), false);
+  assert.equal(await safeCompareTokens(secret, undefined), false);
+  assert.equal(await safeCompareTokens("", ""), false);
 });
 
 

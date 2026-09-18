@@ -177,6 +177,15 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
       .insert({ user_id: data.userId, role: data.role });
     if (insError) throw new Error(insError.message);
 
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: callerId,
+      action: "set_employee_role",
+      entityType: "user_roles",
+      entityId: data.userId,
+      metadata: { targetUserId: data.userId, role: data.role },
+    });
+
     return { ok: true as const };
   });
 

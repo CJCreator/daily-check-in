@@ -670,6 +670,11 @@ function OffboardingPage() {
                 <div className="flex justify-between">
                   <span>
                     Prorated Monthly Salary ({activeCalculation.prorated_payable_days} Days)
+                    {activeCalculation.exit_month_already_paid && (
+                      <span className="text-[11px] text-amber-600 dark:text-amber-400 ml-1">
+                        (Settled in regular payroll)
+                      </span>
+                    )}
                   </span>
                   <span className="font-semibold tabular-nums">
                     {formatMoney(activeCalculation.prorated_salary_amount)}

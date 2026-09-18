@@ -20,6 +20,8 @@ export type ScopedEmployee = {
   pf_capped: boolean;
   is_esi_eligible: boolean;
   monthly_tds: number;
+  offboarding_status?: string | null;
+  last_working_day?: string | null;
 };
 
 export async function scopeEmployees(
@@ -31,7 +33,7 @@ export async function scopeEmployees(
   let q = db
     .from("employees")
     .select(
-      "id, name, team_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds",
+      "id, name, team_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day",
     );
 
   if (periodEnd) {
@@ -46,7 +48,33 @@ export async function scopeEmployees(
 
   if (teamId) q = q.eq("team_id", teamId);
   const { data } = await q.order("name");
-  return (data ?? []) as ScopedEmployee[];
+  const employees = (data ?? []) as any[];
+
+  // Also query settled fnf_settlements to exclude settled leavers
+  let settledEmployeeIds = new Set<string>();
+  try {
+    const { data: settledFnf } = await db
+      .from("fnf_settlements")
+      .select("employee_id")
+      .eq("status", "settled");
+    settledEmployeeIds = new Set(
+      ((settledFnf ?? []) as any[]).map((s: any) => s.employee_id).filter(Boolean),
+    );
+  } catch {
+    // If table or mock client has no fnf_settlements
+  }
+
+  const filtered = employees.filter((emp) => {
+    if (emp.offboarding_status === "settled_and_archived") return false;
+    if (settledEmployeeIds.has(emp.id)) return false;
+    if (periodStart) {
+      if (emp.last_working_day && emp.last_working_day < periodStart) return false;
+      if (emp.exit_date && emp.exit_date < periodStart) return false;
+    }
+    return true;
+  });
+
+  return filtered as ScopedEmployee[];
 }
 
 export type RunBlocker = {

@@ -71,9 +71,11 @@ function MarkPage() {
   const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
   const employeeId = me?.employee?.id;
+  const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
+  const lastWorkingDay = me?.employee?.last_working_day || me?.employee?.exit_date;
   const { data: entries = [] } = useQuery({
     ...monthEntriesQuery(month, employeeId),
-    enabled: !!employeeId,
+    enabled: !!employeeId && !isSettled,
   });
 
   const apply = useServerFn(submitLeaveRequest);
@@ -103,6 +105,16 @@ function MarkPage() {
   const save = useMutation({
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
       if (!employeeId) throw new Error("No employee record linked to your account");
+      if (isSettled) {
+        throw new Error(
+          "Your account has completed Full & Final settlement. Attendance marking is disabled.",
+        );
+      }
+      if (lastWorkingDay && date > lastWorkingDay) {
+        throw new Error(
+          `Cannot mark attendance after your Last Working Day (${lastWorkingDay}).`,
+        );
+      }
       const code = codeById.get(codeId);
       const isApproverOrAdmin = roles.some(
         (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
@@ -254,6 +266,33 @@ function MarkPage() {
 
   const selectedEntry = selectedDay ? entryByDate.get(selectedDay) : undefined;
   const selectedState = (selectedEntry?.approval_state ?? null) as VisibleStatus | null;
+
+  if (isSettled) {
+    return (
+      <AppShell title="Mark Attendance">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
+          <div className="inline-flex items-center justify-center size-12 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 mx-auto text-xl">
+            🏛️
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-foreground">
+              Tenure Concluded — Attendance Retired
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Your employment tenure has concluded and your Full &amp; Final (F&amp;F) settlement is
+              finalized. Daily attendance marking is disabled. Please visit the Alumni Vault on the
+              home page to download your official separation documents and past payslips.
+            </p>
+          </div>
+          <div>
+            <Button asChild variant="default" size="sm">
+              <Link to="/">Go to Alumni Vault</Link>
+            </Button>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell

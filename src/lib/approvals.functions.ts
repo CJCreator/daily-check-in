@@ -25,12 +25,23 @@ async function flow() {
 async function myContext(supabase: any, userId: string) {
   const [{ data: roleRows }, { data: employee }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
-    supabase.from("employees").select("id, name, team_id").eq("user_id", userId).maybeSingle(),
+    supabase
+      .from("employees")
+      .select("id, name, team_id, offboarding_status, last_working_day, exit_date")
+      .eq("user_id", userId)
+      .maybeSingle(),
   ]);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
   return {
     roles,
-    employee: employee as { id: string; name: string | null; team_id: string | null } | null,
+    employee: employee as {
+      id: string;
+      name: string | null;
+      team_id: string | null;
+      offboarding_status?: string | null;
+      last_working_day?: string | null;
+      exit_date?: string | null;
+    } | null,
   };
 }
 
@@ -54,6 +65,17 @@ async function submitLeaveRequestRangeCore({
   const { supabase, userId } = context;
   const { employee } = await myContext(supabase, userId);
   if (!employee) throw new Error("Your account isn't linked to an employee record.");
+
+  if (employee.offboarding_status === "settled_and_archived") {
+    throw new Error(
+      "Your account has completed Full & Final settlement. Leave application is disabled.",
+    );
+  }
+
+  const lwd = employee.last_working_day || employee.exit_date;
+  if (lwd && endDate > lwd) {
+    throw new Error(`Cannot request leave past your Last Working Day (${lwd}).`);
+  }
 
   const cur = new Date(startDate);
   const end = new Date(endDate);

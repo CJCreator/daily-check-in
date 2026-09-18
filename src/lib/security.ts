@@ -99,6 +99,34 @@ export async function recordAuditLog(db: any, entry: AuditLogInput): Promise<voi
   }
 }
 
+/**
+ * Timing-safe comparison of two secrets/tokens to prevent timing oracle attacks.
+ * Computes SHA-256 digests before comparison so lengths and partial prefixes do not leak.
+ */
+export async function safeCompareTokens(
+  provided: string | null | undefined,
+  expected: string | null | undefined,
+): Promise<boolean> {
+  if (!provided || !expected) return false;
+  try {
+    const enc = new TextEncoder();
+    const hashA = new Uint8Array(
+      await globalThis.crypto.subtle.digest("SHA-256", enc.encode(provided)),
+    );
+    const hashB = new Uint8Array(
+      await globalThis.crypto.subtle.digest("SHA-256", enc.encode(expected)),
+    );
+    if (hashA.length !== hashB.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hashA.length; i++) {
+      diff |= hashA[i]! ^ hashB[i]!;
+    }
+    return diff === 0;
+  } catch {
+    return false;
+  }
+}
+
 
 /**
  * Validates and sanitizes redirect URLs for invite/auth flows to prevent open redirect

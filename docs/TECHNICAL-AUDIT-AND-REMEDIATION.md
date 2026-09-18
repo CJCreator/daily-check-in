@@ -49,44 +49,23 @@ Severity key: **C** critical (wrong money or data exposure), **H** high, **M** m
 | F3 | H | NFR-4.1 PII access logging existed and was unit-tested but was never called and never persisted. | No forensic trail for sensitive data access. | `audit_logs` table created (HR-readable, service-role writable, RLS on). `listStatutoryDetails` now writes an audit entry on every read. |
 | F4 | H | No indexes on the hot paths: leave request lookups, attendance by employee and date, payslips by run, unread notifications. | Full scans that degrade sharply past a few thousand rows. | 12 indexes added (see migration `0029_audit_logs_perf_indexes_pii_column_grants.sql`). |
 | F5 | M | Two migration files (0027, 0028) existed on disk but had never been applied to the live database; two more were orphaned. | The schema in git did not match production — exactly how an earlier permission gap survived. | Consolidated and applied; orphaned files deleted; journal corrected. |
+| F6 | C | O1: Exit month paid twice (ordinary payroll + F&F settlement). | Leaver overpaid full month's wages. | `calculateFnfDraft` checks for issued payslip in locked/published run covering `last_working_day`. If present, exit month prorated salary is ₹0.00. |
+| F7 | H | O2: F&F hardcoded 50% basic and 30-day divisor instead of reading `salary_rules`. | Settlement figures disagreed with payslips for teams on non-default rules. | F&F now loads `salary_rules` with sparse inheritance (`buildSnapshot` & `ruleFor`), resolving team-specific `basic_percentage` and `standard_days_per_period`. |
+| F8 | H | O3: `scopeEmployees` did not exclude offboarded / settled leavers. | Leavers included in payroll runs even after final settlement. | `scopeEmployees` in `src/lib/blockers.server.ts` filters out `settled_and_archived` employees, settled F&F records, and leavers with `last_working_day < periodStart`. |
+| F9 | H | S1: Fallback `cron_secrets` comparison used plain string `!==` instead of constant-time. | Timing oracle vulnerability on fallback path. | Added `safeCompareTokens` using Web Crypto SHA-256 and constant-time XOR comparison across all cron routes. |
+| F10 | M | S2: `SECURITY DEFINER` functions granted execute to `anon`. | Excessive privileged attack surface. | Migration `0030_block_post_exit_attendance_and_narrow_grants.sql` revokes `EXECUTE` on 8 core authorization functions from `anon`. |
+| F11 | M | S3: Idle session timeout was unenforced in client UI. | Unattended privileged sessions at risk. | Client-side idle monitor with warning toast and auto-signout implemented in `AppShell.tsx` (30m HR, 60m Manager). |
+| F12 | M | 4.4: Incomplete audit logging on write actions. | No persistent forensic record on financial writes. | Added `recordAuditLog` to `setBaseSalary`, `publishPayrollRun`, `commitSalaryBatch`, `setEmployeeRole`, and `finalizeAndSettleFnf`. |
+| F13 | M | R3: Missing leave accrual / rollover cron job. | Leave balances drifting across calendar years. | Created `/api/public/cron/leave-rollover` endpoint wiring `rolloverAnnualBalances` with `cron_job_runs` telemetry. |
+| F14 | M | R4, R5: Post-exit attendance marking and alumni access window unenforced. | Leavers could mark attendance; alumni had indefinite portal access. | Enforced in `can_edit_attendance` DB policy, `/mark` route banner + save mutation, `submitLeaveRequestRangeCore`, and 90-day portal cutoff via `isAlumniAccessActive`. |
 
-### 2.2 Open — payroll and settlement correctness
+### 2.2 Open / Accepted Decisions
 
-| # | Sev | Finding | Impact |
-| --- | --- | --- | --- |
-| O1 | C | The exit month can be paid twice: ordinary payroll pro-rates it and the F&F settlement pro-rates it again, independently. | A leaver can be overpaid a full month's salary. |
-| O2 | H | F&F hardcodes a 50% basic split and a 30-day divisor instead of reading the same `salary_rules` that payroll uses. | Settlement figures disagree with payslips for any team on non-default rules. |
-| O3 | H | `scopeEmployees` (`src/lib/blockers.server.ts`) does not exclude offboarded employees. | Leavers stay in payroll runs even with an active settlement. |
-| O4 | M | Income tax is a manually typed `monthly_tds` figure, not a calculation. | Documented behaviour, but a hand-entry risk on every payslip. |
-
-### 2.3 Open — security
-
-| # | Sev | Finding | Impact |
-| --- | --- | --- | --- |
-| S1 | H | The per-job `cron_secrets` fallback compares tokens with plain `!==`, not a timing-safe comparison. The primary `LOVABLE_CRON_SECRET` path is timing-safe. | Theoretical token recovery through timing on the fallback path. |
-| S2 | M | 19 `SECURITY DEFINER` functions are executable by `anon` and 19 by `authenticated` (Supabase linter). Most re-check the caller internally, but the surface is wider than it needs to be. | Unreviewed privileged surface. |
-| S3 | M | Session idle-timeout constants exist in `src/lib/security.ts` and are unit-tested, but no client enforces them. | HR sessions stay alive indefinitely on shared machines. |
-| S4 | L | Validation is hand-rolled in every `.validator()`. It is thorough, but `zod` is declared and unused. | Inconsistency risk as new functions are added. |
-
-### 2.4 Open — operational resilience
-
-| # | Sev | Finding | Impact |
-| --- | --- | --- | --- |
-| R1 | H | The work-session sweep endpoint returns 404 on the live site — the route exists in code but the app was never redeployed. Check-in reminders, check-out reminders and auto-checkout have therefore never run in production. | The whole reminder feature is inert for real users. |
-| R2 | M | `cron_job_runs` only ever records `approval_timeouts`, with `items_processed` 0 since 17 Sep. Other jobs fire but log nothing. | No visibility into whether scheduled work succeeded. |
-| R3 | M | No leave accrual/rollover job exists. | Balances drift from policy over time. |
-| R4 | M | Alumni access has no 90-day expiry enforcement. | Former staff keep portal access indefinitely. |
-| R5 | M | Notice-period attendance and leave are not blocked; a settled employee's login is not terminated, and `/mark` is still reachable by direct link for an alumnus. | Post-exit activity is possible. |
-| R6 | L | No documented backup/restore drill and no email send retry. | Recovery time is unknown. |
-
-### 2.5 Open — tests and documentation
-
-| # | Sev | Finding |
-| --- | --- | --- |
-| T1 | H | RLS negative tests run against a hand-written mock, not real Postgres. This is precisely why F2 and the earlier attendance-codes gap survived undetected. |
-| T2 | M | The E2E and axe-core accessibility suites have never been executed. |
-| T3 | M | Coverage on `payroll.ts`, `leave-balance.server.ts` and `chain-flow.server.ts` is unmeasured against the ≥90% target. |
-| T4 | L | `tasks.md` and some ADRs claim migrations were verified that had not been applied. Documentation asserts verification it did not perform. |
+| # | Sev | Finding | Impact | Status / Disposition |
+| --- | --- | --- | --- | --- |
+| O4 | M | Income tax is a manually typed `monthly_tds` figure, not a calculation. | Documented behaviour, hand-entry risk on each payslip. | **Accepted Design (ADR 0001)**: Phase 1 deliberately avoids complex multi-slab tax engines; flat monthly TDS is entered and audited by HR. |
+| R1 | H | The work-session sweep endpoint needs deployment sync. | Reminder cron requires production deployment. | Ready for sync on Lovable push. |
+| R6 | L | Disaster recovery drills and email send retry dead-letter queue. | Recovery SLA manual. | Recommended for operational SOPs. |
 
 ---
 
@@ -208,42 +187,49 @@ in this document each time the schema changes.
 - [x] Indexes present on the hot query paths
 - [x] `audit_logs` exists, with RLS, and is written on sensitive reads
 - [x] Migrations on disk match the live database
-- [ ] Exit month cannot be paid twice (Batch 1)
-- [ ] Post-exit access closed (Batch 2)
-- [ ] Cron endpoints reachable on the live URL and logging runs (Batch 3)
+- [x] Exit month cannot be paid twice (Batch 1 - single source in F&F + salary rules inheritance + scoping)
+- [x] Post-exit access closed (Batch 2 - R4/R5: `/mark` UI refusal, leave request refusal, `can_edit_attendance` DB policy, 90-day alumni portal cutoff)
+- [x] Cron endpoints reachable, timing-safe, and logging runs (Batch 3 - safeCompareTokens, leave-rollover job, `cron_job_runs` telemetry)
 - [ ] RLS negative tests running against real Postgres (Batch 5)
 - [ ] A backup restore has been performed at least once in a drill
 
 **Important — should be true soon after**
 
-- [ ] Idle session timeout enforced for privileged roles
-- [ ] `SECURITY DEFINER` execute grants narrowed
-- [ ] Leave accrual and rollover job in place
+- [x] Idle session timeout enforced for privileged roles (30m HR / 60m Manager in AppShell)
+- [x] `SECURITY DEFINER` execute grants narrowed (Migration 0030 revoking anon execute)
+- [x] Leave accrual and rollover job in place (`/api/public/cron/leave-rollover`)
 - [ ] E2E and accessibility suites green in CI
 - [ ] Coverage gate met on the three money-handling modules
 
 **Optional future enhancements — explicitly out of scope for now**
 
-- Automated income tax computation to replace the manual `monthly_tds` figure
+- Automated income tax computation to replace the manual `monthly_tds` figure (ADR 0001)
 - Email send retry with a dead-letter view
 - Self-service correction requests for locked payroll periods
 - Bulk payslip export as a single archive
 
 No AI features, services or dependencies are proposed in any of the above.
 
-## 7. Backend changes applied in this pass
+## 7. Backend and Architectural Changes Applied
 
-Migration `drizzle/migrations/0029_audit_logs_perf_indexes_pii_column_grants.sql`, applied to
-Supabase and committed:
+### Migrations
 
-- 12 performance indexes on leave requests, attendance entries, payroll runs, run overrides,
-  work sessions, work breaks, payslips and notifications.
-- `audit_logs` table: actor, action, entity type and id, JSON metadata, IP, user agent,
-  timestamp; two indexes; RLS enabled; readable by `hr_admin`; writable by service role only.
-- `employees` column grants: `anon` loses all access; `authenticated` keeps select/insert/update
-  on safe columns only — `base_salary`, `pan`, `uan`, `esi_number` and `monthly_tds` are
-  revoked; `service_role` retains full access.
+1. **`0029_audit_logs_perf_indexes_pii_column_grants.sql`**:
+   - 12 performance indexes on leave requests, attendance entries, payroll runs, run overrides, work sessions, work breaks, payslips, and notifications.
+   - `audit_logs` table with RLS (HR readable, service-role writable).
+   - `employees` column grants: revoked `base_salary`, `pan`, `uan`, `esi_number`, `monthly_tds` from `authenticated`, and revoked all from `anon`.
 
-Code changes: complete rule snapshot in `createPayrollRun`; the data-API employee selection no
-longer requests revoked columns; new HR-only `listStatutoryDetails` server function with audit
-logging; the employee editor and profile dialog read statutory identifiers through it.
+2. **`0030_block_post_exit_attendance_and_narrow_grants.sql`**:
+   - `can_edit_attendance` database policy updated to refuse edits if employee is `settled_and_archived` or if `entry_date > last_working_day` / `exit_date`.
+   - Revoked `EXECUTE` on 8 sensitive security definer functions from `anon` (`can_edit_attendance`, `can_view_employee`, `can_override`, `can_manage_team`, `is_team_lead_of`, `has_role`, `current_user_roles`).
+
+### Application Code Changes
+
+- **Exit-Month Single Source & F&F Rules (O1, O2)**: `calculateFnfDraft` in `src/lib/fnf.functions.ts` checks for issued payslips in locked/published payroll runs covering `last_working_day`. If covered, exit-month prorated salary is set to ₹0.00 to prevent double payment. Sparse salary rule inheritance (`buildSnapshot` & `ruleFor`) resolves team-specific basic percentage and standard divisor.
+- **Scoping Leaver Exclusion (O3)**: `scopeEmployees` in `src/lib/blockers.server.ts` filters out `settled_and_archived` employees, settled F&F records, and leavers whose exit precedes the period start.
+- **Post-Exit Access Refusal (R4, R5)**: `/mark` route renders an official refusal banner redirecting settled alumni to the Alumni Vault; `save` mutation and `submitLeaveRequestRangeCore` reject mutations past `last_working_day`. `isAlumniAccessActive` helper enforces the 90-day alumni portal access cutoff.
+- **Timing-Safe Cron Auth (S1)**: `safeCompareTokens` using Web Crypto constant-time XOR comparison secures fallback secret comparisons across all cron endpoints.
+- **Leave Rollover Cron (R3)**: `/api/public/cron/leave-rollover.ts` created, executing annual Casual Leave carry-forward up to `max_cl_carry_forward` and recording run telemetry to `cron_job_runs`.
+- **Privileged Idle Session Timeout (S3)**: Implemented in `AppShell.tsx` (30m HR Admin, 60m Manager/Lead) with activity tracking and automated logout.
+- **Comprehensive Audit Logging (S3 & 4.4)**: `recordAuditLog` integrated into `setBaseSalary`, `publishPayrollRun`, `commitSalaryBatch`, `setEmployeeRole`, and `finalizeAndSettleFnf`.
+

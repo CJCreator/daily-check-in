@@ -9,9 +9,11 @@ import {
   computeNoticeShortfall,
   computeNoticeRecovery,
   computeFnfSettlement,
+  isAlumniAccessActive,
   resolveDivisor,
   round2,
 } from "../../src/lib/fnf";
+import { buildSnapshot, ruleFor } from "../../src/lib/payroll";
 
 test("F&F: Gratuity calculation at exactly 5 years, just under, and just over", () => {
   const basicWage = 30000;
@@ -186,3 +188,72 @@ test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check
     { numRuns: 100 },
   );
 });
+
+test("F&F: isAlumniAccessActive window enforcement (Day 89 vs Day 91)", () => {
+  const lwd = "2026-06-01";
+  const lwdMs = new Date(lwd + "T00:00:00Z").getTime();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  // Day 0 (LWD itself): active
+  assert.equal(isAlumniAccessActive(lwd, 90, lwdMs), true);
+
+  // Day 89: within 90-day window -> active
+  const day89Ms = lwdMs + 89 * DAY_MS;
+  assert.equal(isAlumniAccessActive(lwd, 90, day89Ms), true);
+
+  // Day 90: last day of window -> active
+  const day90Ms = lwdMs + 90 * DAY_MS;
+  assert.equal(isAlumniAccessActive(lwd, 90, day90Ms), true);
+
+  // Day 91: beyond 90-day window -> expired
+  const day91Ms = lwdMs + 91 * DAY_MS;
+  assert.equal(isAlumniAccessActive(lwd, 90, day91Ms), false);
+
+  // Missing or null LWD -> false
+  assert.equal(isAlumniAccessActive(null, 90), false);
+  assert.equal(isAlumniAccessActive(undefined, 90), false);
+  assert.equal(isAlumniAccessActive("invalid-date", 90), false);
+});
+
+test("F&F: Salary rules sparse inheritance resolves team basic percentage and standard days", () => {
+  const rules = [
+    {
+      id: "org-rule",
+      team_id: null,
+      basic_percentage: 50,
+      standard_days_per_period: 30,
+    },
+    {
+      id: "eng-rule",
+      team_id: "team-eng",
+      basic_percentage: 60, // Custom basic wage structure
+      standard_days_per_period: 26, // Custom standard days
+    },
+  ];
+
+  const snapshot = buildSnapshot(rules as any);
+
+  // General team employee uses org default
+  const generalRule = ruleFor(snapshot, null);
+  assert.equal(generalRule.basic_percentage, 50);
+  assert.equal(generalRule.standard_days_per_period, 30);
+
+  // Engineering employee inherits team override
+  const engRule = ruleFor(snapshot, "team-eng");
+  assert.equal(engRule.basic_percentage, 60);
+  assert.equal(engRule.standard_days_per_period, 26);
+
+  // Using team rule for F&F basic wage calculation
+  const baseSalary = 100000;
+  const engBasicWage = round2((baseSalary * engRule.basic_percentage) / 100);
+  assert.equal(engBasicWage, 60000);
+
+  // Standard days divisor from team rule
+  const divisor = resolveDivisor({
+    divisorType: "standard_days",
+    standardDays: engRule.standard_days_per_period,
+    calendarDaysInMonth: 30,
+  });
+  assert.equal(divisor, 26);
+});
+

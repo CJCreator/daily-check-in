@@ -23,7 +23,9 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
             .eq("name", "work_sessions")
             .maybeSingle();
           const expected = (row as { token: string } | null)?.token;
-          if (!token || !expected || token !== expected) {
+          const { safeCompareTokens } = await import("@/lib/security");
+          const matches = await safeCompareTokens(token, expected);
+          if (!matches) {
             return new Response("Unauthorized", { status: 401 });
           }
         }

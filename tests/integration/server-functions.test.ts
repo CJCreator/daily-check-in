@@ -200,6 +200,26 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
   const scoped = await scopeEmployees(admin, run.team_id, run.period_start, run.period_end);
   assert.ok(!scoped.some((e: any) => e.id === futureEmpId), "Future hire must not be scoped into September run");
 
+  // Verify O3: Exclude settled leavers from payroll scoping
+  const settledLeaverId = "emp-settled-leaver";
+  db.tables.employees.push({
+    id: settledLeaverId,
+    name: "Settled Leaver",
+    team_id: TEST_IDS.teams.withLead,
+    join_date: "2025-01-01",
+    last_working_day: "2026-08-31", // Exited before September periodStart (2026-09-01)
+    exit_date: "2026-08-31",
+    active: false,
+    offboarding_status: "settled_and_archived",
+    base_salary: 50000,
+  });
+
+  const scopedWithLeaver = await scopeEmployees(admin, run.team_id, run.period_start, run.period_end);
+  assert.ok(
+    !scopedWithLeaver.some((e: any) => e.id === settledLeaverId),
+    "Settled leaver with exit before period must not be scoped into payroll run",
+  );
+
   const blockersWithFutureHire = await runBlockers(admin, run);
   assert.equal(
     blockersWithFutureHire.filter((b) => b.employee_id === futureEmpId).length,

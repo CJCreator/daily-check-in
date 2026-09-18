@@ -153,6 +153,13 @@ export class InMemoryTestDatabase {
     const emp = this.tables.employees.find((e) => e.id === employeeId);
     if (!emp) return false;
 
+    // Disallow edits if employee is settled and archived
+    if (emp.offboarding_status === "settled_and_archived") return false;
+
+    // Disallow edits after last working day or exit date
+    if (emp.last_working_day && entryDate > emp.last_working_day) return false;
+    if (emp.exit_date && entryDate > emp.exit_date) return false;
+
     // Disallow edits if period is locked by finalized or published payroll run
     const lockedRun = this.tables.payroll_runs.find(
       (pr) =>

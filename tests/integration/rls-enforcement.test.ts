@@ -186,6 +186,33 @@ test("Integration RLS: Direct database functions verification (can_view_employee
   // Edits inside the locked period must now be rejected for ALL roles!
   assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", tlUserId, today), false);
   assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", hrUserId, today), false);
+
+  // --- Post-Exit and Settled Alumni lockout tests (R4) ---
+  const exitingEmpId = "emp-exiting";
+  db.tables.employees.push({
+    id: exitingEmpId,
+    name: "Exiting Employee",
+    user_id: "user-exiting",
+    team_id: TEST_IDS.teams.withLead,
+    join_date: "2024-01-01",
+    last_working_day: "2026-06-15",
+    exit_date: "2026-06-15",
+    offboarding_status: "notice_period",
+    active: true,
+  });
+
+  // Allowed on or before LWD:
+  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today), true);
+  // Refused strictly after LWD:
+  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-16", hrUserId, today), false);
+  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-16", "user-exiting", "2026-06-16"), false);
+
+  // When transitioned to settled_and_archived: refused for all dates and all roles!
+  const settledEmp = db.tables.employees.find((e) => e.id === exitingEmpId);
+  settledEmp.offboarding_status = "settled_and_archived";
+  settledEmp.active = false;
+  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today), false);
+  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", "user-exiting", today), false);
 });
 
 test("Integration RLS: Sensitive PII column grants masking (base_salary, PAN, UAN, ESI)", async () => {

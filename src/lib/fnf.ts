@@ -252,3 +252,19 @@ export function computeFnfSettlement({
     recoveryDemandAmount: 0,
   };
 }
+
+/**
+ * Validates whether an employee's alumni portal access window is active.
+ * Defaults to 90 days from last_working_day.
+ */
+export function isAlumniAccessActive(
+  lastWorkingDay: string | null | undefined,
+  allowedDays: number = DEFAULT_FNF_SETTINGS.alumni_portal_days,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!lastWorkingDay) return false;
+  const lwdDate = new Date(lastWorkingDay + "T00:00:00Z");
+  if (Number.isNaN(lwdDate.getTime())) return false;
+  const windowMs = allowedDays * 24 * 60 * 60 * 1000;
+  return nowMs <= lwdDate.getTime() + windowMs;
+}

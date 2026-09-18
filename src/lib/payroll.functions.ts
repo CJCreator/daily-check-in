@@ -73,6 +73,16 @@ export const setBaseSalary = createServerFn({ method: "POST" })
       .update({ base_salary: data.amount })
       .eq("id", data.employeeId);
     if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: context.userId,
+      action: "set_base_salary",
+      entityType: "employee",
+      entityId: data.employeeId,
+      metadata: { employeeId: data.employeeId, amount: data.amount },
+    });
+
     return { ok: true as const };
   });
 
@@ -777,6 +787,20 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
       .eq("id", run.id)
       .eq("status", "finalized");
     if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: context.userId,
+      action: "publish_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id,
+      metadata: {
+        runId: run.id,
+        periodStart: run.period_start,
+        periodEnd: run.period_end,
+        payslipCount: payslips.length,
+      },
+    });
 
     const period = monthLabel(run.period_start.slice(0, 7));
     const { notify } = await import("@/lib/notify.server");

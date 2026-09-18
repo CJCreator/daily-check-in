@@ -296,5 +296,18 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       .update({ status: remaining && remaining > 0 ? "partially_committed" : "committed" })
       .eq("id", data.batchId);
 
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(supabaseAdmin, {
+      actorUserId: context.userId,
+      action: "commit_salary_batch",
+      entityType: "bulk_upload_batches",
+      entityId: data.batchId,
+      metadata: {
+        batchId: data.batchId,
+        createdCount: created.length,
+        failedCount: failed.length,
+      },
+    });
+
     return { created, failed };
   });

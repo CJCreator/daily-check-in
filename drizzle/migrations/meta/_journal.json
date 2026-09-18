@@ -211,6 +211,13 @@
       "when": 1789711263442,
       "tag": "0029_audit_logs_perf_indexes_pii_column_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1789711300000,
+      "tag": "0030_block_post_exit_attendance_and_narrow_grants",
+      "breakpoints": true
     }
   ]
 }
