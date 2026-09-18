@@ -42,9 +42,14 @@ export type Employee = {
   shift_end_time?: string | null;
 };
 
-/** base_salary is deliberately excluded — it is not readable over the data API. */
+/**
+ * base_salary, pan, uan, esi_number and monthly_tds are deliberately excluded —
+ * the database revokes those columns from the `authenticated` role. They are
+ * reachable only through HR-only server functions (listStatutoryDetails,
+ * listBaseSalaries), which record an audit entry for every read.
+ */
 export const EMPLOYEE_COLUMNS =
-  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
+  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, is_pf_eligible, pf_capped, is_esi_eligible, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
 
 export type Team = { id: string; name: string; lead_employee_id: string | null };
 

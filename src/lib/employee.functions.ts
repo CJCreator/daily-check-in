@@ -286,3 +286,41 @@ export const offboardEmployee = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
+
+/* ------------------------------------------- statutory identifiers (HR only) */
+
+/**
+ * PAN / UAN / ESI / monthly TDS are revoked from the `authenticated` role at the
+ * column level, so they can only be read here. Every read is persisted to
+ * public.audit_logs (NFR-4.1).
+ */
+export const listStatutoryDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const { data, error } = await db
+      .from("employees")
+      .select("id, pan, uan, esi_number, monthly_tds")
+      .order("name");
+    if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "read_statutory_identifiers",
+      entityType: "employee",
+      entityId: null,
+      metadata: { fields: ["pan", "uan", "esi_number", "monthly_tds"], count: (data ?? []).length },
+    });
+
+    return (data ?? []) as {
+      id: string;
+      pan: string | null;
+      uan: string | null;
+      esi_number: string | null;
+      monthly_tds: number | null;
+    }[];
+  });

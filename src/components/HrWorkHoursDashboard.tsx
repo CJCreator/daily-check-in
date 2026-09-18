@@ -635,7 +635,8 @@ export function HrWorkHoursDashboard() {
         <div className="space-y-4">
           {filteredDepartments.map((dept) => {
             const isDeptCollapsed = collapsedGroups.has(`dept-${dept.department}`);
-            const meta = DEPARTMENT_METADATA[dept.department] ?? DEPARTMENT_METADATA["General"];
+            const meta = DEPARTMENT_METADATA[dept.department] ??
+              DEPARTMENT_METADATA["General"] ?? { badgeColor: "", description: "" };
 
             return (
               <div
