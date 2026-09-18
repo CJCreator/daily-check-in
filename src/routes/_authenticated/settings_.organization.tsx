@@ -86,7 +86,7 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
   component: OrganizationSettingsPage,
 });
 
-export function OrganizationSettingsPage() {
+function OrganizationSettingsPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);

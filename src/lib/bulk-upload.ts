@@ -4,8 +4,6 @@
  * a BulkSpec and reuses BulkUploadFlow + these helpers.
  */
 
-import * as XLSX from "xlsx";
-
 export type BulkColumn = {
   key: string;
   label: string;
@@ -38,7 +36,8 @@ function normalise(label: string) {
 }
 
 /** Builds and downloads the .xlsx template for a spec, with one example row. */
-export function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
+export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
+  const XLSX = await import("xlsx");
   const header = spec.columns.map((c) => (c.required ? `${c.label} *` : c.label));
   const example = spec.columns.map((c) => c.example);
   const hints = spec.columns.map((c) => c.hint ?? "");
@@ -84,6 +83,7 @@ export function downloadCsvTemplate(spec: BulkSpec) {
  * skipped automatically.
  */
 export async function parseWorkbook(file: File, spec: BulkSpec): Promise<Record<string, string>[]> {
+  const XLSX = await import("xlsx");
   const buffer = await file.arrayBuffer();
   const book = XLSX.read(buffer, { type: "array", cellDates: true });
   const sheetName = book.SheetNames.find((n) => n !== "Notes") ?? book.SheetNames[0];

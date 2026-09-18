@@ -4,7 +4,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { Calendar, Download, Plus, Trash2, Upload } from "lucide-react";
 import { useState, useRef } from "react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
@@ -51,7 +50,7 @@ type Draft = {
   is_optional: boolean;
 };
 
-export function HolidaysPage() {
+function HolidaysPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const isHr = me?.roles.includes("hr_admin") ?? false;
@@ -118,8 +117,9 @@ export function HolidaysPage() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import("xlsx");
         const buffer = evt.target?.result;
         const workbook = XLSX.read(buffer, { type: "binary", cellDates: true });
         const firstSheetName = workbook.SheetNames[0];
@@ -199,7 +199,8 @@ export function HolidaysPage() {
     reader.readAsBinaryString(file);
   };
 
-  const downloadSample = () => {
+  const downloadSample = async () => {
+    const XLSX = await import("xlsx");
     const sampleData = [
       { Date: `${selectedYear}-01-26`, Name: "Republic Day", Optional: "No" },
       { Date: `${selectedYear}-08-15`, Name: "Independence Day", Optional: "No" },

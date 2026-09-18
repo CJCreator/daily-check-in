@@ -134,6 +134,21 @@ export const employeesQuery = queryOptions({
   },
 });
 
+export const isSkipLevelOverriderQuery = (employeeId?: string | null) =>
+  queryOptions({
+    queryKey: ["is-skip-level-overrider", employeeId],
+    queryFn: async (): Promise<boolean> => {
+      if (!employeeId) return false;
+      const { count, error } = await supabase
+        .from("employees")
+        .select("id", { count: "exact", head: true })
+        .eq("skip_level_manager_id", employeeId);
+      if (error) throw error;
+      return (count ?? 0) > 0;
+    },
+    enabled: !!employeeId,
+  });
+
 export const rolesQuery = queryOptions({
   queryKey: ["all-roles"],
   queryFn: async (): Promise<{ user_id: string; role: Role }[]> => {

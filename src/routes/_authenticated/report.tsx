@@ -444,7 +444,7 @@ function ReportPage() {
     XLSX.writeFile(wb, `attendance-${month}.xlsx`);
   }
 
-  const activeCodes = codes.filter((c) => !c.archived);
+  const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
   const today = isoDate(new Date());
 
   const isLocked = useCallback(

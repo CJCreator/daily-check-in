@@ -11,6 +11,7 @@ import {
   type RequestStatus,
   type RequestEvent,
 } from "../../src/lib/approval";
+import { isSkipLevelOverriderQuery } from "../../src/lib/data";
 import { findActionableStage } from "../../src/lib/chain-flow.server";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS, seedDatabase } from "../fixtures/seed";
@@ -161,6 +162,18 @@ test("Approval: isSkipLevelOverrider identifies authorized skip-level relationsh
   assert.equal(isSkipLevelOverrider(employee, "mgr-other-200"), false);
   assert.equal(isSkipLevelOverrider(employee, null), false);
   assert.equal(isSkipLevelOverrider(null, "mgr-skip-100"), false);
+});
+
+test("Approval: isSkipLevelOverriderQuery returns false immediately when employeeId is null/undefined", async () => {
+  const query = isSkipLevelOverriderQuery(null);
+  assert.equal(query.enabled, false);
+  const result = await query.queryFn();
+  assert.equal(result, false);
+
+  const queryUndef = isSkipLevelOverriderQuery(undefined);
+  assert.equal(queryUndef.enabled, false);
+  const resultUndef = await queryUndef.queryFn();
+  assert.equal(resultUndef, false);
 });
 
 test("Approval Property 3: Non-circular strictly terminating chain resolution (fast-check)", () => {

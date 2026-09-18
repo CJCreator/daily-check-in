@@ -217,7 +217,7 @@ function RuleFields({
   );
 }
 
-export function SalaryRulesPage() {
+function SalaryRulesPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const { data: rules = [] } = useQuery(salaryRulesQuery);

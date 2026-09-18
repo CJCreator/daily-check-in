@@ -86,7 +86,7 @@ function formatMoney(amount: number): string {
   }).format(amount);
 }
 
-export function OffboardingPage() {
+function OffboardingPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);

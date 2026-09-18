@@ -14,9 +14,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
-import { employeesQuery, meQuery, ROLE_LABEL } from "@/lib/data";
+import { isSkipLevelOverriderQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
-import { isSkipLevelOverrider } from "@/lib/approval";
 import { PRIVILEGED_IDLE_TIMEOUT_MS } from "@/lib/security";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +46,6 @@ export function AppShell({
   const { data: me } = useQuery(meQuery);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: employees = [] } = useQuery(employeesQuery);
   const roles = me?.roles ?? [];
   const isSettledAlumni = me?.employee?.offboarding_status === "settled_and_archived";
   const primaryRoleBadge = isSettledAlumni
@@ -59,9 +57,9 @@ export function AppShell({
         : roles.includes("team_lead")
           ? "Team Lead"
           : null;
-  const skipLevelOverride =
-    Array.isArray(employees) &&
-    employees.some((e) => isSkipLevelOverrider(e, me?.employee?.id ?? null));
+  const { data: skipLevelOverride = false } = useQuery(
+    isSkipLevelOverriderQuery(me?.employee?.id),
+  );
   const nav = getNavForRole(roles, { skipLevelOverride, isSettledAlumni });
   const isHr = roles.includes("hr_admin");
   const lastActivityRef = useRef(Date.now());
