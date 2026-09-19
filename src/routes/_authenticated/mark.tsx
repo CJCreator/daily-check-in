@@ -327,11 +327,25 @@ function MarkPage() {
       title="Mark Attendance"
       actions={
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon" onClick={() => setMonth(shiftMonth(month, -1))}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Previous month"
+            title="Previous month"
+            className="min-h-11 min-w-11"
+            onClick={() => setMonth(shiftMonth(month, -1))}
+          >
             <ChevronLeft className="size-4" />
           </Button>
           <span className="min-w-36 text-center text-sm font-medium">{monthLabel(month)}</span>
-          <Button variant="outline" size="icon" onClick={() => setMonth(shiftMonth(month, 1))}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Next month"
+            title="Next month"
+            className="min-h-11 min-w-11"
+            onClick={() => setMonth(shiftMonth(month, 1))}
+          >
             <ChevronRight className="size-4" />
           </Button>
         </div>
