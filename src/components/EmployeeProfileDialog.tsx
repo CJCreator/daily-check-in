@@ -63,6 +63,16 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
     return roleRows.filter((r) => r.user_id === employee.user_id).map((r) => r.role);
   }, [employee?.user_id, roleRows]);
 
+  const resendInvite = useServerFn(resendInvitation);
+  const resendMutation = useMutation({
+    mutationFn: async () => {
+      if (!employee) return;
+      return resendInvite({ data: { employeeId: employee.id } });
+    },
+    onSuccess: () => toast.success("Invitation resent successfully."),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   if (!employee) return null;
 
   const reportingManager = employee.reporting_manager_id
@@ -77,13 +87,6 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const isManager = me?.roles.includes("manager") ?? false;
   const canResend = (isHr || isManager) && employee.status === "pending";
-
-  const resendInvite = useServerFn(resendInvitation);
-  const resendMutation = useMutation({
-    mutationFn: async () => resendInvite({ data: { employeeId: employee.id } }),
-    onSuccess: () => toast.success("Invitation resent successfully."),
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
