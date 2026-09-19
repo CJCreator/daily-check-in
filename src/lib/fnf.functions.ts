@@ -289,7 +289,18 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const { data: existingEmp } = await db
+      .from("employees")
+      .select("id, offboarding_status")
+      .eq("id", data.employee_id)
+      .single();
+    if (!existingEmp) throw new Error("Employee not found.");
+    if (existingEmp.offboarding_status === "settled_and_archived") {
+      throw new Error("Cannot initiate offboarding: employee is already settled and archived.");
+    }
+
+    const { getTodayInIst } = await import("@/lib/timezone");
+    const todayStr = getTodayInIst();
     const newStatus = data.last_working_day > todayStr ? "notice_period" : "clearance_pending";
 
     // 1. Update employee record
@@ -657,6 +668,16 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     if (updErr) throw new Error(updErr.message);
 
     // 3. Advance employee status to settlement_drafted
+    const { data: emp } = await db
+      .from("employees")
+      .select("id, offboarding_status")
+      .eq("id", calculated.employee_id)
+      .single();
+
+    if (emp?.offboarding_status === "settled_and_archived") {
+      throw new Error("Cannot modify draft: employee is already settled and archived.");
+    }
+
     await db
       .from("employees")
       .update({ offboarding_status: "settlement_drafted" })
@@ -664,6 +685,132 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
+
+export async function finalizeAndSettleFnfCore(
+  db: AdminClient,
+  settlementId: string,
+  actorUserId?: string,
+) {
+  const { data: settlement, error: setErr } = await db
+    .from("fnf_settlements")
+    .select("*")
+    .eq("id", settlementId)
+    .single();
+  if (setErr) throw new Error(setErr.message);
+
+  if (settlement.status === "settled") {
+    throw new Error("This F&F settlement is already finalized and locked.");
+  }
+
+  const { data: employee } = await db
+    .from("employees")
+    .select("id, offboarding_status")
+    .eq("id", settlement.employee_id)
+    .single();
+
+  if (employee?.offboarding_status === "settled_and_archived") {
+    throw new Error("Cannot finalize settlement: employee is already settled and archived.");
+  }
+  const allowedSettleStatuses = ["settlement_drafted", "clearance_pending"];
+  if (employee?.offboarding_status && !allowedSettleStatuses.includes(employee.offboarding_status)) {
+    throw new Error(
+      `Cannot finalize settlement from status '${employee.offboarding_status}'. Settlement must be drafted first.`,
+    );
+  }
+
+  // Clearance gate: refuse while any fnf_clearances row is pending
+  const { data: clearances } = await db
+    .from("fnf_clearances")
+    .select("id, checkpoint_name, status")
+    .eq("settlement_id", settlement.id);
+
+  const pendingClearances = (clearances ?? []).filter((c: any) => c.status === "pending");
+  if (pendingClearances.length > 0) {
+    const names = pendingClearances.map((c: any) => c.checkpoint_name).join(", ");
+    throw new Error(
+      `Cannot finalize settlement: clearance checkpoints are still pending (${names}). All checkpoints must be cleared or waived first.`,
+    );
+  }
+
+  // Block settle with pending leave on or before LWD
+  const { data: pendingPreLwd } = await db
+    .from("leave_requests")
+    .select("id, date")
+    .eq("employee_id", settlement.employee_id)
+    .lte("date", settlement.last_working_day)
+    .eq("status", "pending");
+
+  if (pendingPreLwd && pendingPreLwd.length > 0) {
+    const dates = pendingPreLwd.map((r: any) => r.date).join(", ");
+    throw new Error(
+      `Cannot finalize settlement: pending leave request(s) exist on or before Last Working Day (${dates}). Please resolve or withdraw them first.`,
+    );
+  }
+
+  const settledAt = new Date().toISOString();
+
+  // 1. Lock settlement
+  const { error: lockErr } = await db
+    .from("fnf_settlements")
+    .update({
+      status: "settled",
+      settled_at: settledAt,
+      updated_at: settledAt,
+    })
+    .eq("id", settlement.id);
+  if (lockErr) throw new Error(lockErr.message);
+
+  // 2. Deactivate employee and transition to settled_and_archived
+  await db
+    .from("employees")
+    .update({
+      offboarding_status: "settled_and_archived",
+      active: false,
+      exit_date: settlement.last_working_day,
+    })
+    .eq("id", settlement.employee_id);
+
+  // 3. Auto-cancel pending leave requests after LWD
+  const { data: pendingRequests } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date")
+    .eq("employee_id", settlement.employee_id)
+    .gt("date", settlement.last_working_day)
+    .eq("status", "pending");
+
+  if (pendingRequests && pendingRequests.length > 0) {
+    const { syncRequest } = await import("@/lib/chain-flow.server");
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    for (const req of pendingRequests) {
+      await db.from("leave_request_events").insert({
+        request_id: req.id,
+        stage_order: null,
+        action: "withdrawn",
+        actor_employee_id: settlement.employee_id,
+        comment: "Auto-withdrawn upon Full & Final settlement",
+      });
+      await syncRequest(db, req.id, "withdrawn");
+      await notifyRunsReady(db, req as { employee_id: string; date: string });
+    }
+  }
+
+  if (actorUserId) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId,
+      action: "finalize_fnf_settlement",
+      entityType: "fnf_settlements",
+      entityId: settlement.id,
+      metadata: {
+        settlementId: settlement.id,
+        employeeId: settlement.employee_id,
+        settledAt,
+      },
+    });
+  }
+
+  return { ok: true as const, settledAt };
+}
 
 export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -674,63 +821,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
-
-    const { data: settlement, error: setErr } = await db
-      .from("fnf_settlements")
-      .select("*")
-      .eq("id", data.settlement_id)
-      .single();
-    if (setErr) throw new Error(setErr.message);
-
-    if (settlement.status === "settled") {
-      throw new Error("This F&F settlement is already finalized and locked.");
-    }
-
-    const settledAt = new Date().toISOString();
-
-    // 1. Lock settlement
-    const { error: lockErr } = await db
-      .from("fnf_settlements")
-      .update({
-        status: "settled",
-        settled_at: settledAt,
-        updated_at: settledAt,
-      })
-      .eq("id", settlement.id);
-    if (lockErr) throw new Error(lockErr.message);
-
-    // 2. Deactivate employee and transition to settled_and_archived
-    await db
-      .from("employees")
-      .update({
-        offboarding_status: "settled_and_archived",
-        active: false,
-        exit_date: settlement.last_working_day,
-      })
-      .eq("id", settlement.employee_id);
-
-    // 3. Auto-cancel pending leave requests after LWD
-    await db
-      .from("leave_requests")
-      .update({ status: "withdrawn" as any })
-      .eq("employee_id", settlement.employee_id)
-      .gt("date", settlement.last_working_day)
-      .eq("status", "applied" as any);
-
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId: context.userId,
-      action: "finalize_fnf_settlement",
-      entityType: "fnf_settlements",
-      entityId: settlement.id,
-      metadata: {
-        settlementId: settlement.id,
-        employeeId: settlement.employee_id,
-        settledAt,
-      },
-    });
-
-    return { ok: true as const, settledAt };
+    return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
   });
 
 // ---------------------- PDF RENDERERS ----------------------

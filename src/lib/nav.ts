@@ -147,55 +147,40 @@ export function getHomeTitleForRole(roles: Role[]): HomeKind {
 export function canReachPath(
   roles: Role[],
   path: string,
-  opts?: { skipLevelOverride?: boolean },
+  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
 ): boolean {
   const cleanPath = (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
-  const has = (r: Role) => roles.includes(r);
+  if (cleanPath === "" || cleanPath === "/" || cleanPath === "/profile") return true;
 
-  // Universal paths for all roles
-  const basePaths = [
-    "",
-    "/",
-    "/home",
-    "/mark",
-    "/requests",
-    "/my-payslips",
-    "/profile",
-    "/holidays",
-  ];
-  if (basePaths.includes(cleanPath)) return true;
-
-  // Approvals queue
-  if (cleanPath === "/approvals") {
-    return has("team_lead") || has("manager") || has("hr_admin") || !!opts?.skipLevelOverride;
+  // Derive allowed routes directly from the nav model
+  const nav = getNavForRole(roles, opts);
+  const reachable = new Set<string>();
+  for (const item of nav) {
+    reachable.add(item.to);
+    if (item.children) {
+      for (const sub of item.children) {
+        reachable.add(sub.to);
+      }
+    }
   }
 
-  // Attendance report and work-hour tracking
-  if (cleanPath === "/report" || cleanPath === "/work-hours") {
-    return has("team_lead") || has("manager") || has("hr_admin");
+  // Related auxiliary / deep-link routes reachable when parent section is accessible
+  if (reachable.has("/employees")) {
+    reachable.add("/employees/bulk-upload");
+    reachable.add("/employees/offboarding");
+    reachable.add("/onboard");
+  }
+  if (reachable.has("/payroll-runs")) {
+    reachable.add("/employees/bulk-salaries");
   }
 
-  // People / Directory, onboarding, offboarding, bulk employee upload
-  if (
-    cleanPath === "/employees" ||
-    cleanPath === "/onboard" ||
-    cleanPath === "/employees/offboarding" ||
-    cleanPath === "/employees/bulk-upload"
-  ) {
-    return has("manager") || has("hr_admin");
-  }
+  if (reachable.has(cleanPath)) return true;
 
-  // HR-only administrative workspaces
-  if (
-    cleanPath === "/payroll-runs" ||
-    cleanPath === "/chains" ||
-    cleanPath === "/codes" ||
-    cleanPath === "/salary-rules" ||
-    cleanPath === "/employees/bulk-salaries" ||
-    cleanPath === "/settings/organization" ||
-    cleanPath === "/system-health"
-  ) {
-    return has("hr_admin");
+  // Check prefix match for nested / parameterized paths (e.g. /employees/123)
+  for (const r of reachable) {
+    if (r !== "/" && cleanPath.startsWith(`${r}/`)) {
+      return true;
+    }
   }
 
   // Deny-by-default: any authenticated path not explicitly classified above is blocked.

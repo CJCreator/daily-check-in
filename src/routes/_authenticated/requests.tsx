@@ -6,6 +6,7 @@ import { Calendar, History, Plus, Sparkles, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { getTodayInIst } from "@/lib/timezone";
 import { RequestHistory } from "@/components/RequestHistory";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/_authenticated/requests")({
 
 function RequestsPage() {
   const queryClient = useQueryClient();
-  const today = isoDate(new Date());
+  const today = getTodayInIst();
   const { data: me } = useQuery(meQuery);
   const employeeId = me?.employee?.id;
   const { data: codes = [] } = useQuery(codesQuery);

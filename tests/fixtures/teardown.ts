@@ -21,6 +21,7 @@ export async function teardownDatabase(db: InMemoryTestDatabase | any = testData
       "leave_requests",
       "attendance_entries",
       "leave_balances",
+      "leave_rules",
       "bulk_upload_rows",
       "bulk_upload_batches",
       "approval_chain_stages",

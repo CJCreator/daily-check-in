@@ -47,6 +47,7 @@ export class InMemoryTestDatabase {
     payslips: [],
     payroll_run_overrides: [],
     leave_balances: [],
+    leave_rules: [],
     fnf_settings: [],
     fnf_settlements: [],
     fnf_clearances: [],

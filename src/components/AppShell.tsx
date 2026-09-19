@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
-import { isSkipLevelOverriderQuery, meQuery, ROLE_LABEL } from "@/lib/data";
+import { companyProfileQuery, isSkipLevelOverriderQuery, meQuery, resolveRoleLabel, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
 import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/security";
 import { getTodayInIst } from "@/lib/timezone";
@@ -50,15 +50,18 @@ export function AppShell({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const roles = me?.roles ?? [];
+  const { data: profile } = useQuery(companyProfileQuery);
+  const aliases = (profile?.display_aliases as Record<string, string> | undefined) ?? null;
+
   const isSettledAlumni = me?.employee?.offboarding_status === "settled_and_archived";
   const primaryRoleBadge = isSettledAlumni
     ? "Alumni"
     : roles.includes("hr_admin")
-      ? "HR / Admin"
+      ? resolveRoleLabel("hr_admin", aliases)
       : roles.includes("manager")
-        ? "Manager"
+        ? resolveRoleLabel("manager", aliases)
         : roles.includes("team_lead")
-          ? "Team Lead"
+          ? resolveRoleLabel("team_lead", aliases)
           : null;
   const { data: skipLevelOverride = false } = useQuery(
     isSkipLevelOverriderQuery(me?.employee?.id),
@@ -185,7 +188,7 @@ export function AppShell({
                 {me?.employee?.name ?? me?.email}
               </div>
               <div className="text-[11px] leading-tight text-muted-foreground">
-                {roles.map((r) => ROLE_LABEL[r]).join(", ") || "—"}
+                {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") || "—"}
               </div>
             </button>
             <ThemeToggle />

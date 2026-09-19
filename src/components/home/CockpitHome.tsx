@@ -32,7 +32,7 @@ import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDays, summarize } from "@/lib/attendance";
-import { submitLeaveRequestRange } from "@/lib/approvals.functions";
+import { punchAttendance, submitLeaveRequestRange } from "@/lib/approvals.functions";
 import {
   codesQuery,
   dayEntriesQuery,
@@ -97,6 +97,7 @@ export function CockpitHome() {
   const activeCode = myTodayEntry ? codeById.get(myTodayEntry.code_id) : null;
   const shift = effectiveShift(employee, settings);
   const applyRange = useServerFn(submitLeaveRequestRange);
+  const punch = useServerFn(punchAttendance);
 
   const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(null);
 
@@ -120,25 +121,7 @@ export function CockpitHome() {
     }
 
     try {
-      await supabase.from("attendance_entries").upsert(
-        {
-          employee_id: employeeId,
-          date: today,
-          code_id: targetCode.id,
-          note: null,
-          approval_state: "approved",
-          leave_request_id: null,
-        },
-        { onConflict: "employee_id,date" },
-      );
-
-      if (!session) {
-        await supabase.from("work_sessions").insert({
-          employee_id: employeeId,
-          date: today,
-          check_in_at: new Date().toISOString(),
-        });
-      }
+      await punch({ data: { codeId: targetCode.id, mode } });
       refresh();
       toast.success(
         mode === "office"

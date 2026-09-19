@@ -8,3 +8,10 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const ALL_ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
+
+export function resolveRoleLabel(role: Role, aliases?: Record<string, string> | null): string {
+  if (aliases?.[role]?.trim()) {
+    return aliases[role].trim();
+  }
+  return ROLE_LABEL[role];
+}

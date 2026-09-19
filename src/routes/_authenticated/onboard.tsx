@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { employeesQuery, meQuery, ROLE_LABEL, teamsQuery, type Role } from "@/lib/data";
 import { onboardUser } from "@/lib/onboarding.functions";
+import { resendInvitation } from "@/lib/employee.functions";
 
 export const Route = createFileRoute("/_authenticated/onboard")({
   head: () => ({
@@ -106,6 +107,17 @@ function OnboardPage() {
       setSkipLevelManagerId("");
       setHrContactId("");
       toast.success("Invitation sent. They'll set their own password from the email.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const resendInvite = useServerFn(resendInvitation);
+  const resendMutation = useMutation({
+    mutationFn: async (employeeId: string) => {
+      return resendInvite({ data: { employeeId } });
+    },
+    onSuccess: () => {
+      toast.success("Invitation resent successfully.");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -252,13 +264,14 @@ function OnboardPage() {
             <tr>
               <th className="px-3 py-2 text-left font-medium text-foreground">Name</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Email</th>
-              <th className="px-3 py-2 text-right font-medium text-foreground">Status</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">Status</th>
+              <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
             </tr>
           </thead>
           <tbody>
             {pending.length === 0 && (
               <tr>
-                <td colSpan={3} className="px-3 py-6 text-center text-xs text-muted-foreground">
+                <td colSpan={4} className="px-3 py-6 text-center text-xs text-muted-foreground">
                   All invited employees have completed their first login.
                 </td>
               </tr>
@@ -267,7 +280,7 @@ function OnboardPage() {
               <tr key={e.id} className="border-t hover:bg-muted/30 transition-colors">
                 <td className="px-3 py-2 font-medium">{e.name}</td>
                 <td className="px-3 py-2 text-muted-foreground">{e.email}</td>
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2">
                   <StatusChip
                     status={
                       !e.active
@@ -277,6 +290,16 @@ function OnboardPage() {
                           : "active"
                     }
                   />
+                </td>
+                <td className="px-3 py-2 text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={resendMutation.isPending}
+                    onClick={() => resendMutation.mutate(e.id)}
+                  >
+                    Resend Invite
+                  </Button>
                 </td>
               </tr>
             ))}

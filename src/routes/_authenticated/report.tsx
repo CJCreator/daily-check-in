@@ -17,6 +17,7 @@ import React, { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { getTodayInIst } from "@/lib/timezone";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -474,7 +475,7 @@ function ReportPage() {
   }
 
   const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
-  const today = isoDate(new Date());
+  const today = getTodayInIst();
 
   const isLocked = useCallback(
     (employeeId: string, date: string) => lockedDatesSet.has(`${employeeId}|${date}`),

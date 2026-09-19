@@ -9,7 +9,7 @@ import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
 import type { PayrollRun, Payslip, SalaryRule } from "@/lib/payroll";
 
 export type { Role } from "@/lib/roles";
-export { ROLE_LABEL } from "@/lib/roles";
+export { ROLE_LABEL, resolveRoleLabel } from "@/lib/roles";
 
 export type Employee = {
   id: string;
@@ -98,6 +98,15 @@ export const meQuery = queryOptions({
       roles: ((roleRows ?? []) as { role: Role }[]).map((r) => r.role),
     };
   },
+});
+
+export const companyProfileQuery = queryOptions({
+  queryKey: ["company_profile"],
+  queryFn: async () => {
+    const { data } = await supabase.from("company_profile").select("*").eq("id", 1).maybeSingle();
+    return data ?? null;
+  },
+  staleTime: 5 * 60 * 1000,
 });
 
 export const signupOpenQuery = queryOptions({

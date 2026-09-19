@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { CockpitHome } from "@/components/home/CockpitHome";
@@ -7,6 +8,7 @@ import { ApprovalInbox } from "@/components/home/ApprovalInbox";
 import { TodayStatus } from "@/components/home/TodayStatus";
 import { meQuery } from "@/lib/data";
 import { getHomeTitleForRole } from "@/lib/nav";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/home")({
   head: () => ({
@@ -40,16 +42,64 @@ function HomePage() {
   const { data: me } = useQuery(meQuery);
   const kind = getHomeTitleForRole(me?.roles ?? []);
   const isManagementRole = kind === "hr_admin" || kind === "manager" || kind === "team_lead";
+  const [activePersona, setActivePersona] = useState<"all" | "personal" | "management">("all");
+
+  const personaSwitcher = isManagementRole ? (
+    <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
+      <button
+        type="button"
+        onClick={() => setActivePersona("all")}
+        className={cn(
+          "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
+          activePersona === "all"
+            ? "bg-background text-foreground shadow-xs"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        Unified View
+      </button>
+      <button
+        type="button"
+        onClick={() => setActivePersona("personal")}
+        className={cn(
+          "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
+          activePersona === "personal"
+            ? "bg-background text-foreground shadow-xs"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        My Day
+      </button>
+      <button
+        type="button"
+        onClick={() => setActivePersona("management")}
+        className={cn(
+          "px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer",
+          activePersona === "management"
+            ? "bg-background text-foreground shadow-xs"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        {kind === "hr_admin" ? "Operations" : "Team & Approvals"}
+      </button>
+    </div>
+  ) : null;
+
+  const showPersonal = !isManagementRole || activePersona === "all" || activePersona === "personal";
+  const showManagement =
+    isManagementRole && (activePersona === "all" || activePersona === "management");
 
   return (
-    <AppShell wide={true} title={TITLE[kind] ?? "Home"}>
+    <AppShell
+      wide={true}
+      title={activePersona === "personal" ? "My Day" : TITLE[kind] ?? "Home"}
+      actions={personaSwitcher}
+    >
       <div className="space-y-6 pb-12">
-        {/* Finalized Cockpit Design */}
-        <CockpitHome />
+        {showPersonal && <CockpitHome />}
 
-        {/* Manager & Approver Operations for supervisory roles */}
-        {isManagementRole && (
-          <div className="mt-8 pt-6 border-t border-border space-y-4">
+        {showManagement && (
+          <div className={cn("space-y-4", showPersonal && "mt-8 pt-6 border-t border-border")}>
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-foreground">

@@ -34,6 +34,8 @@ import {
   saveCompanyHoliday,
   deleteCompanyHoliday,
   bulkImportCompanyHolidays,
+  claimOptionalHoliday,
+  getMyOptionalHolidayClaims,
   type CompanyHoliday,
 } from "@/lib/holidays.functions";
 
@@ -77,10 +79,28 @@ function HolidaysPage() {
   const saveHolidayFn = useServerFn(saveCompanyHoliday);
   const deleteHolidayFn = useServerFn(deleteCompanyHoliday);
   const bulkImportFn = useServerFn(bulkImportCompanyHolidays);
+  const claimHolidayFn = useServerFn(claimOptionalHoliday);
+  const getClaimsFn = useServerFn(getMyOptionalHolidayClaims);
 
   const { data: holidays = [], isLoading } = useQuery({
     queryKey: ["company-holidays", selectedYear],
     queryFn: () => loadHolidaysFn({ data: { year: selectedYear } }),
+  });
+
+  const { data: claimsData } = useQuery({
+    queryKey: ["my-optional-holiday-claims", selectedYear],
+    queryFn: () => getClaimsFn({ data: { year: selectedYear } }),
+  });
+
+  const claimMutation = useMutation({
+    mutationFn: async (holidayId: string) => {
+      return claimHolidayFn({ data: { holidayId } });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["my-optional-holiday-claims", selectedYear] });
+      toast.success("Optional holiday claimed successfully");
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const saveMutation = useMutation({
@@ -276,12 +296,18 @@ function HolidaysPage() {
         </div>
       }
     >
-      <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground">
+      <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           Mandatory company holidays are automatically recognized by the payroll engine. Employees
           on regular working days during a mandatory holiday are credited as Paid Holiday without
           penalizing payable days.
         </p>
+        <div className="text-xs font-medium px-2.5 py-1 rounded bg-muted/60 whitespace-nowrap">
+          Optional Holiday Quota:{" "}
+          <span className="text-foreground font-semibold">
+            {claimsData?.remainingQuota ?? 2} / 2 remaining
+          </span>
+        </div>
       </div>
 
       <DataTableFrame className="rounded-md border bg-card text-card-foreground">
@@ -292,9 +318,7 @@ function HolidaysPage() {
               <th className="px-3 py-2 text-left font-medium text-foreground">Day</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Holiday name</th>
               <th className="px-3 py-2 text-left font-medium text-foreground">Designation</th>
-              {isHr && (
-                <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
-              )}
+              <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -315,6 +339,7 @@ function HolidaysPage() {
               holidays.map((holiday) => {
                 const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
                 const dayName = dateObj.toLocaleDateString("en-US", { weekday: "short" });
+                const isClaimed = claimsData?.claimedDates.includes(holiday.holiday_date);
                 return (
                   <tr key={holiday.id} className="border-t hover:bg-muted/30 transition-colors">
                     <td className="px-3 py-2 text-xs tabular-nums text-foreground">
@@ -328,35 +353,60 @@ function HolidaysPage() {
                         label={holiday.is_optional ? "Optional holiday" : "Company holiday"}
                       />
                     </td>
-                    {isHr && (
-                      <td className="px-3 py-2 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setDraft({
-                                id: holiday.id,
-                                holiday_date: holiday.holiday_date,
-                                name: holiday.name,
-                                is_optional: holiday.is_optional,
-                              })
-                            }
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => deleteMutation.mutate(holiday.id)}
-                            disabled={deleteMutation.isPending}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    )}
+                    <td className="px-3 py-2 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {holiday.is_optional && (
+                          isClaimed ? (
+                            <span className="text-xs text-emerald-600 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
+                              Claimed
+                            </span>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                claimMutation.isPending || (claimsData?.remainingQuota ?? 0) <= 0
+                              }
+                              onClick={() => claimMutation.mutate(holiday.id)}
+                              title={
+                                (claimsData?.remainingQuota ?? 0) <= 0
+                                  ? "Annual quota of 2 optional holidays reached"
+                                  : "Claim this optional holiday"
+                              }
+                            >
+                              Claim
+                            </Button>
+                          )
+                        )}
+                        {isHr && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setDraft({
+                                  id: holiday.id,
+                                  holiday_date: holiday.holiday_date,
+                                  name: holiday.name,
+                                  is_optional: holiday.is_optional,
+                                })
+                              }
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => deleteMutation.mutate(holiday.id)}
+                              disabled={deleteMutation.isPending}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })

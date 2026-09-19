@@ -131,6 +131,27 @@ export const createPayrollRun = createServerFn({ method: "POST" })
     if (existing)
       return { ok: true as const, runId: existing.id as string, existed: true as const };
 
+    const { data: overlappingRuns } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, team_id")
+      .lte("period_start", to)
+      .gte("period_end", from);
+
+    const conflicting = (overlappingRuns ?? []).filter((r: any) => {
+      if (!data.teamId) {
+        return true;
+      } else {
+        return r.team_id === null || r.team_id === data.teamId;
+      }
+    });
+
+    const firstConflicting = conflicting[0];
+    if (firstConflicting) {
+      throw new Error(
+        `An overlapping payroll run (${firstConflicting.period_start} to ${firstConflicting.period_end}) already exists for this scope.`,
+      );
+    }
+
     const { data: rules } = await db.from("salary_rules").select("*");
     // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
     // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
@@ -355,6 +376,23 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
     const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
 
+    const runYear = parseInt(run.period_start.slice(0, 4), 10);
+    const { data: balanceRows } = await db
+      .from("leave_balances")
+      .select("employee_id, carried_forward_days, accrued_days, used_days, code_id")
+      .eq("year", runYear);
+
+    const clCodeId = [...shortById.entries()].find(([_, short]) => short === "CL")?.[0];
+    const balanceByEmployee = new Map<string, { totalEarned: number; used: number }>();
+    for (const b of (balanceRows ?? []) as any[]) {
+      if (clCodeId && b.code_id && b.code_id !== clCodeId) continue;
+      const existing = balanceByEmployee.get(b.employee_id);
+      if (existing && !b.code_id) continue;
+      const totalEarned = Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
+      const used = Number(b.used_days ?? 0);
+      balanceByEmployee.set(b.employee_id, { totalEarned, used });
+    }
+
     // Precompute all ISO date strings in this period once
     const periodDates: string[] = [];
     const pStart = new Date(run.period_start + "T00:00:00Z");
@@ -399,11 +437,20 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
       const prevDeductions = manualDeductionsByEmployee.get(employee.id);
 
+      const empBalance = balanceByEmployee.get(employee.id);
+      let availableLeaveBalance: number | undefined = undefined;
+      if (empBalance !== undefined) {
+        const currentRunCL = codes.filter((c) => c === "CL").length;
+        const priorUsed = Math.max(0, empBalance.used - currentRunCL);
+        availableLeaveBalance = Math.max(0, empBalance.totalEarned - priorUsed);
+      }
+
       const breakdown = computePayslip({
         approvedCodes: codes,
         scopedDays,
         baseSalary: Number(employee.base_salary ?? 0),
         rule: ruleFor(snapshot, employee.team_id),
+        ...(availableLeaveBalance !== undefined ? { availableLeaveBalance } : {}),
         isPfEligible: employee.is_pf_eligible,
         pfCapped: employee.pf_capped,
         isEsiEligible: employee.is_esi_eligible,
@@ -447,6 +494,10 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     await db.from("payslips").delete().eq("payroll_run_id", run.id);
     const { error } = await db.from("payslips").insert(rows as any);
     if (error) throw new Error(error.message);
+
+    const now = new Date().toISOString();
+    await db.from("payroll_runs").update({ calculated_at: now }).eq("id", run.id);
+
     return { ok: true as const, count: rows.length };
   });
 
@@ -537,11 +588,35 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     const db = await admin();
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft") throw new Error("Only a draft run can be finalized.");
+    if (!run.calculated_at) throw new Error("Calculate the run before finalizing it.");
+
     const { count } = await db
       .from("payslips")
       .select("id", { count: "exact", head: true })
       .eq("payroll_run_id", run.id);
     if (!count) throw new Error("Calculate the run before finalizing it.");
+
+    const employees = await scopeEmployees(db, run.team_id, run.period_start, run.period_end);
+    if (employees.length > 0) {
+      const { data: modifiedAttendance } = await db
+        .from("attendance_entries")
+        .select("id")
+        .in(
+          "employee_id",
+          employees.map((e) => e.id),
+        )
+        .gte("date", run.period_start)
+        .lte("date", run.period_end)
+        .gt("updated_at", run.calculated_at)
+        .limit(1);
+
+      if (modifiedAttendance && modifiedAttendance.length > 0) {
+        throw new Error(
+          "Attendance was modified after payroll was calculated. Please recalculate before finalizing.",
+        );
+      }
+    }
+
     const { error } = await db
       .from("payroll_runs")
       .update({ status: "finalized", finalized_at: new Date().toISOString() })

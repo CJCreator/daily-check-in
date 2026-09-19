@@ -1,5 +1,8 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { resendInvitation } from "@/lib/employee.functions";
 import {
   Building2,
   Calendar,
@@ -71,21 +74,45 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
   const hrContact = employee.hr_contact_id ? empById.get(employee.hr_contact_id) : null;
   const teamName = employee.team_id ? teamById.get(employee.team_id) : null;
 
+  const isHr = me?.roles.includes("hr_admin") ?? false;
+  const isManager = me?.roles.includes("manager") ?? false;
+  const canResend = (isHr || isManager) && employee.status === "pending";
+
+  const resendInvite = useServerFn(resendInvitation);
+  const resendMutation = useMutation({
+    mutationFn: async () => resendInvite({ data: { employeeId: employee.id } }),
+    onSuccess: () => toast.success("Invitation resent successfully."),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 pr-4">
             <DialogTitle className="text-base font-semibold">{employee.name}</DialogTitle>
-            <StatusChip
-              status={
-                employee.status === "pending"
-                  ? "pending_first_login"
-                  : employee.active
-                    ? "active"
-                    : "archived"
-              }
-            />
+            <div className="flex items-center gap-2">
+              <StatusChip
+                status={
+                  employee.status === "pending"
+                    ? "pending_first_login"
+                    : employee.active
+                      ? "active"
+                      : "archived"
+                }
+              />
+              {canResend && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-6 text-[11px] px-2"
+                  disabled={resendMutation.isPending}
+                  onClick={() => resendMutation.mutate()}
+                >
+                  Resend Invite
+                </Button>
+              )}
+            </div>
           </div>
           <DialogDescription className="text-xs">
             {employee.employee_code ? `ID: ${employee.employee_code} • ` : ""}

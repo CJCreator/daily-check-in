@@ -333,3 +333,84 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       monthly_tds: number | null;
     }[];
   });
+
+/* -------------------------------------------------------- resend invitation */
+
+export const resendInvitation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeId: string; redirectTo?: string }) => {
+    if (!input?.employeeId) throw new Error("Employee ID is required.");
+    return {
+      employeeId: String(input.employeeId),
+      redirectTo: input.redirectTo ? String(input.redirectTo) : undefined,
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const db = await admin();
+
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+    const isHr = roles.includes("hr_admin");
+    const isManager = roles.includes("manager");
+    if (!isHr && !isManager) {
+      throw new Error("Only HR Admins or Managers can resend invitations.");
+    }
+
+    const { data: emp, error: empErr } = await db
+      .from("employees")
+      .select("id, name, email, status, team_id")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+
+    if (empErr || !emp) throw new Error("Employee not found.");
+    if (emp.status !== "pending") {
+      throw new Error("Employee has already completed their first login.");
+    }
+
+    if (isManager && !isHr) {
+      const { data: myEmp } = await db
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      const { data: mgrTeams } = await db
+        .from("manager_teams")
+        .select("team_id")
+        .eq("manager_employee_id", myEmp?.id ?? "");
+      const managedIds = (mgrTeams ?? []).map((t: any) => t.team_id);
+      if (!emp.team_id || !managedIds.includes(emp.team_id)) {
+        throw new Error("You can only resend invitations for employees in teams you manage.");
+      }
+    }
+
+    const { sanitizeRedirectUrl } = await import("@/lib/security");
+    let redirectTo = data.redirectTo;
+    if (redirectTo) {
+      redirectTo = sanitizeRedirectUrl(redirectTo);
+    }
+
+    const invite = await db.auth.admin.inviteUserByEmail(emp.email, {
+      data: { name: emp.name },
+      ...(redirectTo ? { redirectTo } : {}),
+    });
+
+    if (invite.error) {
+      throw new Error(invite.error.message || "Failed to resend invitation.");
+    }
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "resend_invitation",
+      entityType: "employee",
+      entityId: emp.id,
+      metadata: { email: emp.email },
+    });
+
+    return { ok: true as const };
+  });

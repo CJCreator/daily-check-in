@@ -34,6 +34,7 @@ import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_
 import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
 import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings_.organization'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
+import { Route as ApiPublicCronLeaveAccrualRouteImport } from './routes/api/public/cron/leave-accrual'
 import { Route as ApiPublicCronLeaveRolloverRouteImport } from './routes/api/public/cron/leave-rollover'
 import { Route as ApiPublicCronWorkSessionsRouteImport } from './routes/api/public/cron/work-sessions'
 
@@ -169,6 +170,12 @@ const ApiPublicCronApprovalTimeoutsRoute =
     path: '/api/public/cron/approval-timeouts',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronLeaveAccrualRoute =
+  ApiPublicCronLeaveAccrualRouteImport.update({
+    id: '/api/public/cron/leave-accrual',
+    path: '/api/public/cron/leave-accrual',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronLeaveRolloverRoute =
   ApiPublicCronLeaveRolloverRouteImport.update({
     id: '/api/public/cron/leave-rollover',
@@ -207,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -235,6 +243,7 @@ export interface FileRoutesByTo {
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -265,6 +274,7 @@ export interface FileRoutesById {
   '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/_authenticated/settings_/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/employees/offboarding'
     | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/work-sessions'
   fileRoutesByTo: FileRoutesByTo
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/employees/offboarding'
     | '/settings/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/work-sessions'
   id:
@@ -352,6 +364,7 @@ export interface FileRouteTypes {
     | '/_authenticated/employees_/offboarding'
     | '/_authenticated/settings_/organization'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/work-sessions'
   fileRoutesById: FileRoutesById
@@ -362,6 +375,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   SetPasswordRoute: typeof SetPasswordRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
+  ApiPublicCronLeaveAccrualRoute: typeof ApiPublicCronLeaveAccrualRoute
   ApiPublicCronLeaveRolloverRoute: typeof ApiPublicCronLeaveRolloverRoute
   ApiPublicCronWorkSessionsRoute: typeof ApiPublicCronWorkSessionsRoute
 }
@@ -543,6 +557,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronApprovalTimeoutsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/leave-accrual': {
+      id: '/api/public/cron/leave-accrual'
+      path: '/api/public/cron/leave-accrual'
+      fullPath: '/api/public/cron/leave-accrual'
+      preLoaderRoute: typeof ApiPublicCronLeaveAccrualRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/leave-rollover': {
       id: '/api/public/cron/leave-rollover'
       path: '/api/public/cron/leave-rollover'
@@ -618,6 +639,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   SetPasswordRoute: SetPasswordRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
+  ApiPublicCronLeaveAccrualRoute: ApiPublicCronLeaveAccrualRoute,
   ApiPublicCronLeaveRolloverRoute: ApiPublicCronLeaveRolloverRoute,
   ApiPublicCronWorkSessionsRoute: ApiPublicCronWorkSessionsRoute,
 }

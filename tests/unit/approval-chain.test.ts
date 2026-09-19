@@ -29,9 +29,10 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
   ]);
   assert.equal(invalidLast.ok, false);
 
-  // Chain ending in team_lead is valid
-  const validTl = validateChain([{ stage_order: 1, approver_role: "team_lead", timeout_days: 2 }]);
-  assert.equal(validTl.ok, true);
+  // Chain ending in team_lead is invalid (must resolve to manager or hr_admin)
+  const invalidTl = validateChain([{ stage_order: 1, approver_role: "team_lead", timeout_days: 2 }]);
+  assert.equal(invalidTl.ok, false);
+  assert.match(invalidTl.message!, /cannot end in a team lead stage/i);
 
   // Chain ending in manager is valid
   const validMgr = validateChain([
@@ -114,11 +115,11 @@ test("Approval: resolveVisibleStatus correctly marks applied vs approved across 
   // 1. Pending request with no events is 'applied'
   assert.equal(resolveVisibleStatus("pending", []), "applied");
 
-  // 2. Pending request approved by team_lead -> turns 'approved' (team_lead is a finalizing role)
+  // 2. Pending request approved by team_lead -> remains 'applied' (team_lead is not a finalizing role)
   const tlApproved = resolveVisibleStatus("pending", [
     { action: "approved", actor_role: "team_lead" },
   ]);
-  assert.equal(tlApproved, "approved");
+  assert.equal(tlApproved, "applied");
 
   // 3. Pending request approved by manager -> turns 'approved'
   const mgrApproved = resolveVisibleStatus("pending", [

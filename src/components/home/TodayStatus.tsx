@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Edit2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -15,10 +16,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { supabase } from "@/integrations/supabase/client";
 import { categoryOf, contrastText } from "@/lib/attendance";
+import { overrideAttendanceEntry } from "@/lib/approvals.functions";
 import { codesQuery, dayEntriesQuery, employeesQuery, meQuery, teamsQuery } from "@/lib/data";
-import { isoDate } from "@/lib/month";
+import { getTodayInIst } from "@/lib/timezone";
 
 const LEAVE_CATEGORIES = new Set(["casual_leave", "comp_leave", "other"]);
 
@@ -32,7 +33,8 @@ export function TodayStatus({
   title?: string;
 }) {
   const queryClient = useQueryClient();
-  const today = isoDate(new Date());
+  const today = getTodayInIst();
+  const overrideAttendance = useServerFn(overrideAttendanceEntry);
   const { data: me } = useQuery(meQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: entries = [] } = useQuery(dayEntriesQuery(today));
@@ -72,18 +74,13 @@ export function TodayStatus({
   const recordAttendance = useMutation({
     mutationFn: async () => {
       if (!targetEmployee || !selectedCodeId) return;
-      const { error } = await supabase.from("attendance_entries").upsert(
-        {
-          employee_id: targetEmployee.id,
+      await overrideAttendance({
+        data: {
+          employeeId: targetEmployee.id,
           date: today,
-          code_id: selectedCodeId,
-          note: `Marked by ${me?.employee?.name ?? "manager"}`,
-          approval_state: "approved",
-          leave_request_id: null,
+          codeId: selectedCodeId,
         },
-        { onConflict: "employee_id,date" },
-      );
-      if (error) throw error;
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });

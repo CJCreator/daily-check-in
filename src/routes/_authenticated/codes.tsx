@@ -130,12 +130,20 @@ function CodesPage() {
             .single();
 
           if (!chainErr && newChain) {
-            await supabase.from("approval_chain_stages").insert({
-              chain_id: newChain.id,
-              stage_order: 1,
-              approver_role: "team_lead",
-              timeout_days: 2,
-            });
+            await supabase.from("approval_chain_stages").insert([
+              {
+                chain_id: newChain.id,
+                stage_order: 1,
+                approver_role: "team_lead",
+                timeout_days: 2,
+              },
+              {
+                chain_id: newChain.id,
+                stage_order: 2,
+                approver_role: "manager",
+                timeout_days: null,
+              },
+            ]);
           }
         }
       }

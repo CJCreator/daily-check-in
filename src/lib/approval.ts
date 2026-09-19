@@ -42,7 +42,7 @@ export type LeaveRequest = {
 };
 
 /** Only these roles can finalize an approval so the entry turns "approved". */
-export const FINALIZING_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
+export const FINALIZING_ROLES: Role[] = ["manager", "hr_admin"];
 
 export function isFinalizingRole(role: Role | null | undefined): boolean {
   return !!role && FINALIZING_ROLES.includes(role);
@@ -62,7 +62,7 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
     return {
       ok: false,
       message:
-        "The last stage must be a Team Lead, Manager or HR / Admin stage — nobody else can sign a request off.",
+        "The last stage must be a Manager or HR / Admin stage — a chain cannot end in a Team Lead stage.",
     };
   }
   if (
@@ -183,8 +183,20 @@ export function requestsAwaiting<T extends AwaitableRequest>(
     if (myEmployeeId && request.employee_id === myEmployeeId) continue;
     const chain = request.chain_id ? chainById.get(request.chain_id) : undefined;
     const stage = chain?.stages.find((s) => s.stage_order === request.current_stage);
-    if (!stage) continue;
     const isHr = roles.includes("hr_admin");
+    if (!stage) {
+      if (isHr) {
+        result.push({
+          request,
+          stage: {
+            stage_order: request.current_stage,
+            approver_role: "hr_admin",
+            timeout_days: null,
+          },
+        });
+      }
+      continue;
+    }
     if (!isHr && !roles.includes(stage.approver_role)) continue;
     result.push({ request, stage });
   }

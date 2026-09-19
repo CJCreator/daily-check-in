@@ -119,7 +119,10 @@ function ChainsPage() {
       chainId,
       stages: existing?.stages.length
         ? existing.stages.map((s) => ({ ...s }))
-        : [{ stage_order: 1, approver_role: "team_lead", timeout_days: null }],
+        : [
+            { stage_order: 1, approver_role: "team_lead", timeout_days: 2 },
+            { stage_order: 2, approver_role: "manager", timeout_days: null },
+          ],
     });
   }
 

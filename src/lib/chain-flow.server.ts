@@ -91,12 +91,49 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
 
   const { data: pending } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, chain_id, current_stage, stage_entered_at")
+    .select("id, employee_id, date, code_id, chain_id, current_stage, stage_entered_at")
     .eq("status", "pending");
 
   let advanced = 0;
   for (const request of pending ?? []) {
-    if (!request.chain_id) continue;
+    if (!request.chain_id) {
+      const { data: existingEvents } = await db
+        .from("leave_request_events")
+        .select("id")
+        .eq("request_id", request.id)
+        .eq("action", "escalated_to_admin")
+        .limit(1);
+
+      if (!existingEvents || existingEvents.length === 0) {
+        await db.from("leave_request_events").insert({
+          request_id: request.id,
+          stage_order: null,
+          action: "escalated_to_admin",
+          actor_role: "hr_admin",
+          comment: "Request has no approval route configured; escalated to HR / Admin for decision.",
+        });
+
+        const { data: hrAdmins } = await db
+          .from("user_roles")
+          .select("user_id")
+          .eq("role", "hr_admin");
+        const hrUserIds = (hrAdmins ?? []).map((r: any) => r.user_id as string).filter(Boolean);
+        if (hrUserIds.length > 0) {
+          await notify(
+            db,
+            hrUserIds.map((uid: string) => ({
+              userId: uid,
+              type: "approval_waiting",
+              entityType: "leave_request",
+              entityId: request.id as string,
+              message: `A leave request for ${request.date} has no approval chain assigned and was escalated to HR / Admin.`,
+            })),
+          );
+        }
+        advanced += 1;
+      }
+      continue;
+    }
     const stages = await loadStages(db, request.chain_id);
     let stage: ChainStage | undefined = stages.find((s) => s.stage_order === request.current_stage);
     let enteredAt = new Date(request.stage_entered_at).getTime();
@@ -149,7 +186,22 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
       await recordSkips(db, request.id, skipped);
 
       if (!next) {
+        const { data: finalRows } = await db
+          .from("leave_requests")
+          .update({ status: "approved" })
+          .eq("id", request.id)
+          .eq("status", "pending")
+          .eq("current_stage", current.stage_order)
+          .select("id");
+        if (!finalRows || finalRows.length === 0) {
+          stage = undefined;
+          break;
+        }
+
         await syncRequest(db, request.id, "approved");
+        const year = parseInt(request.date.slice(0, 4), 10);
+        const { recordLeaveConsumption } = await import("@/lib/leave-balance.server");
+        await recordLeaveConsumption(db, request.employee_id, year, 1, request.code_id);
         await notify(db, [
           {
             userId: ownerUserId,
@@ -165,10 +217,17 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
       }
 
       const now = new Date().toISOString();
-      await db
+      const { data: advRows } = await db
         .from("leave_requests")
         .update({ current_stage: next.stage_order, stage_entered_at: now })
-        .eq("id", request.id);
+        .eq("id", request.id)
+        .eq("status", "pending")
+        .eq("current_stage", current.stage_order)
+        .select("id");
+      if (!advRows || advRows.length === 0) {
+        stage = undefined;
+        break;
+      }
       await syncRequest(db, request.id, "pending");
       await notify(db, [
         {
