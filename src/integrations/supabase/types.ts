@@ -1226,7 +1226,6 @@ export type Database = {
       }
       payroll_runs: {
         Row: {
-          calculated_at: string | null
           created_at: string
           created_by: string | null
           finalized_at: string | null
@@ -1239,7 +1238,6 @@ export type Database = {
           team_id: string | null
         }
         Insert: {
-          calculated_at?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
@@ -1252,7 +1250,6 @@ export type Database = {
           team_id?: string | null
         }
         Update: {
-          calculated_at?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
