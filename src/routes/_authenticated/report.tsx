@@ -213,6 +213,7 @@ function ReportPage() {
   const { data: me } = useQuery(meQuery);
   const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
+  const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
 
   const { from, to } = useMemo(() => monthRange(month), [month]);
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
@@ -310,14 +311,19 @@ function ReportPage() {
     return map;
   }, [entries]);
 
-  const rows = useMemo(() => {
+  /** Employees matching the team + search filters, before month summaries are built. */
+  const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return employees
       .filter((e) => (team === "all" ? true : e.team_id === team))
       .filter((e) =>
         term ? e.name.toLowerCase().includes(term) || e.email.toLowerCase().includes(term) : true,
-      )
-      .map((employee) => {
+      );
+  }, [employees, team, search]);
+
+  const rows = useMemo(
+    () =>
+      filtered.map((employee) => {
         const byDate = grid.get(employee.id) ?? new Map<string, Cell>();
         // Only approved days count towards the totals.
         const shortCodes = days
@@ -326,8 +332,9 @@ function ReportPage() {
           .map((c) => codeById.get(c.codeId)?.short_code)
           .filter((c): c is string => !!c);
         return { employee, byDate, summary: summarize(shortCodes) };
-      });
-  }, [employees, team, search, grid, days, codeById]);
+      }),
+    [filtered, grid, days, codeById],
+  );
 
   const setCode = useMutation({
     mutationFn: async ({

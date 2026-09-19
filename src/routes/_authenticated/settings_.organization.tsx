@@ -927,8 +927,8 @@ function OrganizationSettingsPage() {
                             {rule.annual_quota !== null ? `${rule.annual_quota} days` : "Unlimited"}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.carry_forward_limit !== null
-                              ? `${rule.carry_forward_limit} days`
+                            {rule.max_carry_forward !== null
+                              ? `${rule.max_carry_forward} days`
                               : "0 days"}
                           </td>
                           <td className="px-3 py-2 text-right">

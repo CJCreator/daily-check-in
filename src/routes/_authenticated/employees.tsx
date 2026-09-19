@@ -25,13 +25,13 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
   employeesQuery,
-  isHrAdmin,
-  managerLinksQuery,
+  managedTeamsQuery,
   meQuery,
   rolesQuery,
   teamsQuery,
   type Employee,
 } from "@/lib/data";
+import { canManageTeam } from "@/lib/nav";
 import { formatMoney } from "@/lib/payroll";
 import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
 import {
@@ -80,7 +80,7 @@ type Draft = {
   monthly_tds: string;
 };
 
-const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
+const ASSIGNEE_ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
 function EmployeesPage() {
   const queryClient = useQueryClient();
@@ -106,6 +106,9 @@ function EmployeesPage() {
   const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(null);
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
+  const myRoles = useMemo(() => me?.roles ?? [], [me?.roles]);
+  const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
+  const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
   const loadSalaries = useServerFn(listBaseSalaries);
   const saveSalaryFn = useServerFn(setBaseSalary);
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
@@ -158,8 +161,19 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
+  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+
+  /**
+   * Teams this viewer may assign someone to. A Manager may only move people between the
+   * teams they manage, because the database's `WITH CHECK (can_manage_team(team_id))`
+   * would reject any other target — so the option list is narrowed up front instead of
+   * letting the write fail.
+   */
+  const assignableTeams = useMemo(
+    () => (isHr ? teams : teams.filter((t) => managedTeamIds.has(t.id))),
+    [isHr, teams, managedTeamIds],
+  );
 
   const rolesByUser = useMemo(() => {
     const map = new Map<string, Role[]>();
@@ -168,6 +182,27 @@ function EmployeesPage() {
     }
     return map;
   }, [roleRows]);
+
+  /** Only employees with a base salary recorded — the rest show as "missing salary". */
+  const salaryByEmployee = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [employeeId, amount] of Object.entries(salaries)) {
+      if (amount !== null && amount !== undefined) map.set(employeeId, amount);
+    }
+    return map;
+  }, [salaries]);
+
+  /** Employee id → their reporting manager's name, for the "Reports to" column. */
+  const managerByEmployee = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const employee of employees) {
+      const managerName = employee.reporting_manager_id
+        ? nameById.get(employee.reporting_manager_id)
+        : undefined;
+      map.set(employee.id, managerName ?? "—");
+    }
+    return map;
+  }, [employees, nameById]);
 
   const saveEmployee = useMutation({
     mutationFn: async (d: Draft) => {
@@ -252,6 +287,22 @@ function EmployeesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       toast.success("Team lead updated");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const assignTeam = useMutation({
+    mutationFn: async ({ employeeId, teamId }: { employeeId: string; teamId: string | null }) => {
+      const { error } = await supabase
+        .from("employees")
+        .update({ team_id: teamId })
+        .eq("id", employeeId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      toast.success("Team updated");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -351,6 +402,11 @@ function EmployeesPage() {
             ) : (
               employees.map((employee) => {
                 const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
+                const canAssignTeam = canManageTeam({
+                  roles: myRoles,
+                  teamId: employee.team_id,
+                  managedTeamIds,
+                });
                 return (
                   <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
                     <td className="px-3 py-2">
@@ -370,7 +426,7 @@ function EmployeesPage() {
                     <td className="px-3 py-2 font-medium">
                       <button
                         type="button"
-                        onClick={() => setSelectedEmployeeId(employee.id)}
+                        onClick={() => setViewingEmployeeId(employee.id)}
                         className="text-left hover:underline hover:text-primary transition-colors cursor-pointer"
                         title="View employee profile"
                       >
@@ -382,24 +438,34 @@ function EmployeesPage() {
                       {employee.employee_code ?? "—"}
                     </td>
                     <td className="px-3 py-2">
-                      <select
-                        aria-label={`Team for ${employee.name}`}
-                        value={employee.team_id ?? ""}
-                        onChange={(e) =>
-                          assignTeam.mutate({
-                            employeeId: employee.id,
-                            teamId: e.target.value || null,
-                          })
-                        }
-                        className="h-8 rounded-md border bg-background px-2 text-xs"
-                      >
-                        <option value="">No team</option>
-                        {teams.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                      {canAssignTeam ? (
+                        <select
+                          aria-label={`Team for ${employee.name}`}
+                          value={employee.team_id ?? ""}
+                          onChange={(e) =>
+                            assignTeam.mutate({
+                              employeeId: employee.id,
+                              teamId: e.target.value || null,
+                            })
+                          }
+                          className="h-8 rounded-md border bg-background px-2 text-xs"
+                        >
+                          {/* Clearing a team is HR-only: can_manage_team(NULL) is false for managers. */}
+                          {isHr && <option value="">No team</option>}
+                          {assignableTeams.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          title="Only HR or a manager of this employee's team can reassign them"
+                        >
+                          {employee.team_id ? (teamById.get(employee.team_id) ?? "—") : "No team"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       {isHr ? (
@@ -410,7 +476,7 @@ function EmployeesPage() {
                             value={roles[0] ?? "employee"}
                             onChange={(e) =>
                               setRole.mutate({
-                                employeeId: employee.id,
+                                employee,
                                 role: e.target.value as Role,
                               })
                             }
@@ -435,7 +501,7 @@ function EmployeesPage() {
                       )}
                     </td>
                     <td className="px-3 py-2 text-xs">
-                      {managerByEmployee.get(employee.id)?.manager_name ?? "—"}
+                      {managerByEmployee.get(employee.id) ?? "—"}
                     </td>
                     <td className="px-3 py-2">
                       <StatusChip

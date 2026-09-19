@@ -207,6 +207,34 @@ export function canEditReport(roles: Role[]): boolean {
   return roles.includes("team_lead") || roles.includes("manager") || roles.includes("hr_admin");
 }
 
+/**
+ * Mirrors the `can_manage_team` database policy that guards every `employees.team_id`
+ * write (`drizzle/migrations/0007_scoped_admin_policies.sql`): HR Admins manage every
+ * team, and a Manager manages the teams linked to them in `manager_teams`. Team Leads
+ * and employees manage none.
+ *
+ * Deliberately keyed on `manager_teams` membership rather than on the `manager` role,
+ * because that is what the policy does — a role gate here would lock out a legitimate
+ * write. Note also the target-team asymmetry: a Manager needs this true for both the
+ * employee's current team (the UPDATE `USING` clause, via `can_manage_employee`) and the
+ * team being assigned (the `WITH CHECK` clause). `teamId: null` models clearing the
+ * field, which only an HR Admin may do.
+ */
+export function canManageTeam({
+  roles,
+  teamId,
+  managedTeamIds,
+}: {
+  roles: Role[];
+  teamId: string | null;
+  managedTeamIds?: string[] | Set<string>;
+}): boolean {
+  if (roles.includes("hr_admin")) return true;
+  if (!teamId || !managedTeamIds) return false;
+  const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+  return set.has(teamId);
+}
+
 /** Determine whether an authenticated caller can edit attendance cells for a specific employee. */
 export function canEditEmployeeAttendance({
   roles,

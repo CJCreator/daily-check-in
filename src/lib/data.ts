@@ -163,7 +163,7 @@ export const rolesQuery = queryOptions({
   },
 });
 
-export function monthEntriesQuery(month: string, employeeId?: string) {
+export function monthEntriesQuery(month: string, employeeId?: string | null) {
   const { from, to } = monthRange(month);
   return queryOptions({
     queryKey: ["entries", month, employeeId ?? "all"],
@@ -288,7 +288,7 @@ function mapRequests(rows: any[]): RequestWithEvents[] {
 const REQUEST_SELECT =
   "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
 
-export function myRequestsQuery(employeeId?: string) {
+export function myRequestsQuery(employeeId?: string | null) {
   return queryOptions({
     queryKey: ["requests", "mine", employeeId ?? "none"],
     queryFn: async (): Promise<RequestWithEvents[]> => {
