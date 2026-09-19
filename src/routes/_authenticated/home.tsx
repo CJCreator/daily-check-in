@@ -102,9 +102,9 @@ function HomePage() {
           <div className={cn("space-y-4", showPersonal && "mt-8 pt-6 border-t border-border")}>
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-foreground">
+                <h2 className="text-sm font-bold text-foreground">
                   Manager &amp; Approver Operations
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Pending actions and team attendance status for your role ({TITLE[kind]}).
                 </p>

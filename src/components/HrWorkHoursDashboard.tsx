@@ -564,6 +564,8 @@ export function HrWorkHoursDashboard() {
           <div className="relative min-w-[220px] flex-1">
             <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
             <Input
+              type="search"
+              aria-label="Search employees by name, employee code, or email"
               placeholder="Search by name, employee code, or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

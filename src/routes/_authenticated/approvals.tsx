@@ -449,7 +449,22 @@ function ApprovalsPage() {
           return (
             <div
               key={request.id}
-              className={`rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 ${
+              {...(bulkMode
+                ? {
+                    role: "button" as const,
+                    tabIndex: 0,
+                    "aria-pressed": isChecked,
+                    "aria-label": `Select request for ${nameById.get(request.employee_id) ?? "employee"} on ${request.date}`,
+                    onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleSelect(request.id);
+                      }
+                    },
+                  }
+                : {})}
+              className={`rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
                 bulkMode && isChecked ? "border-primary/40 bg-primary/5" : "border-border bg-card"
               }`}
               onClick={(e) => {
