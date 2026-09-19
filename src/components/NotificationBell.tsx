@@ -60,7 +60,7 @@ export function NotificationBell() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="relative rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="relative h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       >
         <Bell className="size-4" />
         {unread.length > 0 && (
@@ -90,7 +90,7 @@ export function NotificationBell() {
                 type="button"
                 disabled={unread.length === 0 || markRead.isPending}
                 onClick={() => markRead.mutate(unread.map((n) => n.id))}
-                className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
+                className="min-h-[44px] px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Mark all read
               </button>

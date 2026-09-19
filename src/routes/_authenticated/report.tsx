@@ -148,6 +148,7 @@ const ReportCell = memo(function ReportCell({
           !code && future && "bg-muted/30",
           bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
           isSelected && "outline outline-2 -outline-offset-2 outline-primary",
+          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:z-20",
         )}
       >
         {manual && (
@@ -653,7 +654,7 @@ function ReportPage() {
               aria-label="Previous month"
               variant="outline"
               size="icon"
-              className="size-8"
+              className="size-11 min-h-[44px] min-w-[44px]"
               onClick={() => setMonth(shiftMonth(month, -1))}
             >
               <ChevronLeft className="size-4" />
@@ -663,7 +664,7 @@ function ReportPage() {
               aria-label="Next month"
               variant="outline"
               size="icon"
-              className="size-8"
+              className="size-11 min-h-[44px] min-w-[44px]"
               onClick={() => setMonth(shiftMonth(month, 1))}
             >
               <ChevronRight className="size-4" />

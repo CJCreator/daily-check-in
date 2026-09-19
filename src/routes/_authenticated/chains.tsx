@@ -235,7 +235,7 @@ function ChainsPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="ml-1"
+                                className="ml-1 size-11 min-h-[44px] min-w-[44px]"
                                 aria-label="Remove team route"
                                 onClick={() => remove.mutate(chain.id)}
                               >
@@ -301,7 +301,7 @@ function ChainsPage() {
                   <Button
                     variant="outline"
                     size="icon"
-                    className="mb-0.5"
+                    className="mb-0.5 size-11 min-h-[44px] min-w-[44px]"
                     aria-label="Remove stage"
                     onClick={() =>
                       setDraft({ ...draft, stages: draft.stages.filter((_, idx) => idx !== i) })

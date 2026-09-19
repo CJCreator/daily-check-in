@@ -36,7 +36,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="sm"
-      className="h-8 w-8 px-0 text-muted-foreground hover:text-foreground"
+      className="h-11 w-11 min-h-[44px] min-w-[44px] px-0 text-muted-foreground hover:text-foreground flex items-center justify-center"
       onClick={cycleTheme}
       title={`Theme: ${theme} (Click to change)`}
       aria-label="Toggle color theme"

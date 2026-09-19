@@ -120,12 +120,18 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background text-foreground antialiased">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2.5 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
               aria-label="Toggle navigation menu"
             >
               {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
@@ -201,7 +207,7 @@ export function AppShell({
               onClick={signOut}
               aria-label="Sign out"
               title="Sign out"
-              className="rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <LogOut className="size-4" />
             </button>
@@ -255,7 +261,11 @@ export function AppShell({
         )}
       </header>
 
-      <main className={cn("mx-auto px-4 py-6", wide ? "max-w-[1600px]" : "max-w-3xl")}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={cn("mx-auto px-4 py-6 outline-none", wide ? "max-w-[1600px]" : "max-w-3xl")}
+      >
         {(title || actions) && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             {title && (
