@@ -495,8 +495,6 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const { error } = await db.from("payslips").insert(rows as any);
     if (error) throw new Error(error.message);
 
-    const now = new Date().toISOString();
-    await db.from("payroll_runs").update({ calculated_at: now }).eq("id", run.id);
 
     return { ok: true as const, count: rows.length };
   });
