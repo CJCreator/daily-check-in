@@ -52,23 +52,38 @@ export function NotificationBell() {
   return (
     <div className="relative">
       <button
+        ref={triggerRef}
         type="button"
-        aria-label="Notifications"
+        aria-label={
+          unread.length > 0 ? `Notifications, ${unread.length} unread` : "Notifications"
+        }
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="relative rounded-md border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       >
         <Bell className="size-4" />
         {unread.length > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-foreground px-1 text-[10px] font-semibold leading-4 text-background">
+          <span
+            aria-hidden="true"
+            className="absolute -right-1 -top-1 min-w-4 rounded-full bg-foreground px-1 text-[10px] font-semibold leading-4 text-background"
+          >
             {unread.length > 9 ? "9+" : unread.length}
           </span>
         )}
       </button>
+      <span aria-live="polite" className="sr-only">
+        {unread.length > 0 ? `${unread.length} unread notifications` : ""}
+      </span>
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-80 rounded-md border bg-card shadow-sm">
+          <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div
+            role="dialog"
+            aria-label="Notifications"
+            className="absolute right-0 z-50 mt-2 w-80 rounded-md border bg-card shadow-sm"
+          >
             <div className="flex items-center justify-between border-b px-3 py-2">
               <span className="text-sm font-medium">Notifications</span>
               <button
