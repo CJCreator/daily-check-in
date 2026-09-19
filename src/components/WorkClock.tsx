@@ -41,11 +41,12 @@ export function WorkClock() {
   const openBreak = breaks.find((b) => !b.ended_at) ?? null;
 
   // Keep the running timer fresh while checked in or on a break.
+  const hasActiveSession = Boolean(session?.check_in_at && !session?.check_out_at);
   useEffect(() => {
-    if (!session || session.check_out_at) return;
+    if (!hasActiveSession) return;
     const id = setInterval(() => setTick((n) => n + 1), 30_000);
     return () => clearInterval(id);
-  }, [session?.id, session?.check_out_at]);
+  }, [hasActiveSession]);
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["work-sessions"] });

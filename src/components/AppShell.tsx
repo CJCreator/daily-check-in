@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
@@ -89,6 +90,9 @@ export function AppShell({
     navigate({ to: "/auth", replace: true });
   }
 
+  const signOutRef = useRef(signOut);
+  signOutRef.current = signOut;
+
   useEffect(() => {
     if (!timeoutMs) return;
 
@@ -104,7 +108,7 @@ export function AppShell({
         clearInterval(checkInterval);
         const minutes = Math.round(timeoutMs / 60000);
         toast.error(`Session timed out after ${minutes} minutes of inactivity.`);
-        signOut();
+        signOutRef.current();
       }
     }, 15000);
 
@@ -267,7 +271,14 @@ export function AppShell({
             {actions}
           </div>
         )}
-        {children}
+        <ErrorBoundary
+          boundaryName="AppShellContentBoundary"
+          onReset={() => {
+            queryClient.invalidateQueries();
+          }}
+        >
+          {children}
+        </ErrorBoundary>
       </main>
 
       <EmployeeProfileDialog
