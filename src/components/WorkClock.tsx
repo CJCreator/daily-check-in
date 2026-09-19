@@ -17,9 +17,9 @@ import {
   istClock,
   shiftSettingsQuery,
   shortTime,
+  myWorkSessionQuery,
   totalBreakMinutes,
   workBreaksQuery,
-  workSessionsQuery,
   type BreakKind,
 } from "@/lib/worktime";
 
@@ -29,12 +29,11 @@ export function WorkClock() {
   const today = getTodayInIst();
   const { data: me } = useQuery(meQuery);
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
-  const { data: sessions = [] } = useQuery(workSessionsQuery(today));
   const [, setTick] = useState(0);
 
   const employee = me?.employee ?? null;
   const employeeId = employee?.id ?? null;
-  const session = sessions.find((s) => s.employee_id === employeeId) ?? null;
+  const { data: session = null } = useQuery(myWorkSessionQuery(today, employeeId));
   const shift = effectiveShift(employee, settings);
   const isAlumni = employee?.offboarding_status === "settled_and_archived";
 

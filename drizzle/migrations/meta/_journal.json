@@ -218,6 +218,13 @@
       "when": 1789711300000,
       "tag": "0030_block_post_exit_attendance_and_narrow_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1789711400000,
+      "tag": "0031_attendance_code_usage_index",
+      "breakpoints": true
     }
   ]
 }

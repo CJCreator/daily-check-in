@@ -52,7 +52,7 @@ import {
   shortTime,
   totalBreakMinutes,
   workBreaksQuery,
-  workSessionsQuery,
+  myWorkSessionQuery,
   type BreakKind,
 } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
@@ -82,11 +82,10 @@ export function CockpitHome() {
     enabled: !!employeeId,
   });
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
-  const { data: sessions = [] } = useQuery(workSessionsQuery(today));
+  const { data: session = null } = useQuery(myWorkSessionQuery(today, employeeId));
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
 
   const myTodayEntry = todayEntries.find((e) => e.employee_id === employeeId);
-  const session = sessions.find((s) => s.employee_id === employeeId) ?? null;
   const { data: breaks = [] } = useQuery(workBreaksQuery(today, session ? [session.id] : []));
   const openBreak = breaks.find((b) => !b.ended_at) ?? null;
 

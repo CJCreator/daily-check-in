@@ -1,8 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
-import { supabase } from "@/integrations/supabase/client";
+import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { canReachPath } from "@/lib/nav";
-import type { Role } from "@/lib/roles";
 
 // Note on ssr: false:
 // Supabase auth sessions in this app are stored client-side in localStorage (and brokered
@@ -15,21 +14,17 @@ import type { Role } from "@/lib/roles";
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   pendingComponent: AuthenticatedPendingSkeleton,
-  beforeLoad: async ({ location }) => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw redirect({ to: "/auth" });
+  // beforeLoad runs on every navigation, so the auth + role bundle is resolved
+  // through the router's QueryClient (`ensureQueryData`) rather than raw Supabase
+  // calls. Without this, each click re-issued auth.getUser() + user_roles +
+  // employees + the skip-level count — four network round trips before the
+  // destination screen could render.
+  beforeLoad: async ({ location, context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me) throw redirect({ to: "/auth" });
 
-    // Fetch user roles and employee info to validate route reachability
-    const [{ data: roleRows }, { data: employee }] = await Promise.all([
-      supabase.from("user_roles").select("role").eq("user_id", data.user.id),
-      supabase
-        .from("employees")
-        .select("id, offboarding_status")
-        .eq("user_id", data.user.id)
-        .maybeSingle(),
-    ]);
-
-    const roles = (roleRows?.map((r: { role: Role }) => r.role) ?? ["employee"]) as Role[];
+    const roles = me.roles;
+    const employee = me.employee;
     const isSettledAlumni = employee?.offboarding_status === "settled_and_archived";
 
     // Alumni may only access three pages — enforce before role-based guard.
@@ -44,20 +39,15 @@ export const Route = createFileRoute("/_authenticated")({
     }
 
     // Check if user is a skip-level manager for anyone (which unblocks /approvals)
-    let skipLevelOverride = false;
-    if (employee?.id) {
-      const { count } = await supabase
-        .from("employees")
-        .select("id", { count: "exact", head: true })
-        .eq("skip_level_manager_id", employee.id);
-      skipLevelOverride = (count ?? 0) > 0;
-    }
+    const skipLevelOverride = await context.queryClient.ensureQueryData(
+      isSkipLevelOverriderQuery(employee?.id),
+    );
 
     if (!canReachPath(roles, location.pathname, { skipLevelOverride })) {
       throw redirect({ to: "/home" });
     }
 
-    return { user: data.user, roles, isSettledAlumni };
+    return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
   },
   component: () => <Outlet />,
 });

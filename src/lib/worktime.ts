@@ -149,6 +149,30 @@ export const shiftSettingsQuery = queryOptions({
   },
 });
 
+/**
+ * One employee's own session on a day. Preferred over `workSessionsQuery` for
+ * screens that only need the viewer's shift (AppShell badge, home cockpit,
+ * work clock): the day-wide query returns every session the viewer can see,
+ * which for managers and HR is the whole roster.
+ */
+export function myWorkSessionQuery(date: string, employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["work-sessions", "employee", employeeId ?? "none", date],
+    enabled: !!employeeId,
+    queryFn: async (): Promise<WorkSession | null> => {
+      if (!employeeId) return null;
+      const { data, error } = await supabase
+        .from("work_sessions")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .eq("date", date)
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as unknown as WorkSession | null;
+    },
+  });
+}
+
 /** Every work session on one day the viewer is allowed to see. */
 export function workSessionsQuery(date: string) {
   return queryOptions({

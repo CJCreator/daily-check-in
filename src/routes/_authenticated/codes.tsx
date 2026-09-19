@@ -77,7 +77,7 @@ function CodesPage() {
   const { data: me } = useQuery(meQuery);
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const { data: codes = [] } = useQuery(codesQuery);
-  const { data: usage = {} } = useQuery(codeUsageQuery);
+  const { data: usage = {} } = useQuery(codeUsageQuery(codes.map((c) => c.id)));
   const [draft, setDraft] = useState<Draft | null>(null);
 
   const refresh = () => {

@@ -214,18 +214,34 @@ export function managedTeamsQuery(employeeId?: string | null) {
   });
 }
 
-export const codeUsageQuery = queryOptions({
-  queryKey: ["code-usage"],
-  queryFn: async (): Promise<Record<string, number>> => {
-    const { data, error } = await supabase.from("attendance_entries").select("code_id");
-    if (error) throw error;
-    const counts: Record<string, number> = {};
-    for (const row of (data ?? []) as { code_id: string }[]) {
-      counts[row.code_id] = (counts[row.code_id] ?? 0) + 1;
-    }
-    return counts;
-  },
-});
+/**
+ * Entry count per attendance code, for the codes admin screen.
+ *
+ * Counted with one `head` request per code (count-only, no rows on the wire).
+ * The previous implementation downloaded every attendance entry ever recorded
+ * just to tally them client-side, so its cost grew with the whole history of
+ * the table rather than with the number of codes.
+ */
+export function codeUsageQuery(codeIds: string[]) {
+  const sortedIds = [...codeIds].sort();
+  return queryOptions({
+    queryKey: ["code-usage", sortedIds.join(",")] as const,
+    enabled: sortedIds.length > 0,
+    queryFn: async (): Promise<Record<string, number>> => {
+      const rows = await Promise.all(
+        sortedIds.map(async (id) => {
+          const { count, error } = await supabase
+            .from("attendance_entries")
+            .select("id", { count: "exact", head: true })
+            .eq("code_id", id);
+          if (error) throw error;
+          return [id, count ?? 0] as const;
+        }),
+      );
+      return Object.fromEntries(rows);
+    },
+  });
+}
 
 /* ----------------------------------------------------- approval workflow */
 

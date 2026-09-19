@@ -232,7 +232,11 @@ function ReportPage() {
   const days = useMemo(() => daysInMonth(month), [month]);
 
   /**
-   * Fast O(1) set of employeeId|date keys locked by finalized/published payroll runs
+   * Set of employeeId|date keys locked by finalized/published payroll runs.
+   *
+   * `payslipKeys` is grouped by run once (instead of scanning the whole key set
+   * with `startsWith` for every day x run combination), so the work scales with
+   * the number of locked payslip days rather than days x runs x payslips.
    */
   const lockedDatesSet = useMemo(() => {
     const set = new Set<string>();
@@ -243,19 +247,25 @@ function ReportPage() {
         r.period_end >= from,
     );
     if (locked.length === 0 || !payslipKeys || payslipKeys.length === 0) return set;
-    const keys = new Set<string>(payslipKeys);
+
+    const employeesByRun = new Map<string, string[]>();
+    for (const key of payslipKeys) {
+      const separator = key.indexOf(":");
+      if (separator === -1) continue;
+      const runId = key.slice(0, separator);
+      const employeeId = key.slice(separator + 1);
+      const existing = employeesByRun.get(runId);
+      if (existing) existing.push(employeeId);
+      else employeesByRun.set(runId, [employeeId]);
+    }
 
     for (const d of days) {
       const dateStr = isoDate(d);
       for (const r of locked) {
-        if (dateStr >= r.period_start && dateStr <= r.period_end) {
-          for (const key of keys) {
-            if (key.startsWith(`${r.id}:`)) {
-              const empId = key.slice(r.id.length + 1);
-              set.add(`${empId}|${dateStr}`);
-            }
-          }
-        }
+        if (dateStr < r.period_start || dateStr > r.period_end) continue;
+        const employeeIds = employeesByRun.get(r.id);
+        if (!employeeIds) continue;
+        for (const employeeId of employeeIds) set.add(`${employeeId}|${dateStr}`);
       }
     }
     return set;

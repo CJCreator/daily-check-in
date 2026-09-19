@@ -18,7 +18,7 @@ import { isSkipLevelOverriderQuery, meQuery, ROLE_LABEL } from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
 import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/security";
 import { getTodayInIst } from "@/lib/timezone";
-import { workSessionsQuery } from "@/lib/worktime";
+import { myWorkSessionQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 
@@ -72,8 +72,7 @@ export function AppShell({
       ? MANAGER_IDLE_TIMEOUT_MS
       : null;
   const today = getTodayInIst();
-  const { data: sessions = [] } = useQuery(workSessionsQuery(today));
-  const mySession = sessions.find((s) => s.employee_id === me?.employee?.id);
+  const { data: mySession = null } = useQuery(myWorkSessionQuery(today, me?.employee?.id));
   const isClockedIn = Boolean(mySession?.check_in_at && !mySession?.check_out_at);
 
   const lastActivityRef = useRef(Date.now());

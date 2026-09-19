@@ -18,6 +18,11 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    // Route components are code-split, so a click would otherwise wait for the
+    // destination chunk to download. "intent" warms the chunk on hover/focus
+    // (after a 50ms delay) while `_authenticated`'s beforeLoad resolves from the
+    // QueryClient cache, so navigation paints immediately.
+    defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
 
