@@ -747,6 +747,33 @@ export async function finalizeAndSettleFnfCore(
     );
   }
 
+  // Block a double payment of the exit month: a draft payroll run for that month that already
+  // holds this person's payslip would pay the month again if the settlement also pays it.
+  if (Number(settlement.prorated_salary_amount) > 0) {
+    const { data: draftRuns } = await db
+      .from("payroll_runs")
+      .select("id")
+      .lte("period_start", settlement.last_working_day)
+      .gte("period_end", settlement.last_working_day)
+      .eq("status", "draft");
+    if (draftRuns && draftRuns.length > 0) {
+      const { data: draftSlip } = await db
+        .from("payslips")
+        .select("id")
+        .eq("employee_id", settlement.employee_id)
+        .in(
+          "payroll_run_id",
+          draftRuns.map((r: any) => r.id),
+        )
+        .limit(1);
+      if (draftSlip && draftSlip.length > 0) {
+        throw new Error(
+          "Cannot finalize settlement: this employee's exit month is still in a draft payroll run and this settlement also pays that month. Finalize that payroll run first and re-draft the settlement, or remove the employee from the run.",
+        );
+      }
+    }
+  }
+
   const settledAt = new Date().toISOString();
 
   // 1. Lock settlement

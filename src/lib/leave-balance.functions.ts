@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+import { fields, parseInput } from "@/lib/validation";
 
 async function assertHrAdmin(supabase: any, userId: string) {
   const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId);
@@ -13,15 +15,14 @@ async function assertHrAdmin(supabase: any, userId: string) {
 export const updateLeaveBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { id: string; carriedForwardDays: number; accruedDays: number; usedDays: number }) => {
-      if (!input?.id) throw new Error("Missing leave balance ID.");
-      return {
-        id: String(input.id),
-        carriedForwardDays: Math.max(0, Number(input.carriedForwardDays ?? 0)),
-        accruedDays: Math.max(0, Number(input.accruedDays ?? 0)),
-        usedDays: Math.max(0, Number(input.usedDays ?? 0)),
-      };
-    },
+    parseInput(
+      z.object({
+        id: fields.id("Leave balance ID"),
+        carriedForwardDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
+        accruedDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
+        usedDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
+      }),
+    ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;

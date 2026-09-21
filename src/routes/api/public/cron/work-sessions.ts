@@ -30,13 +30,14 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
           }
         }
 
+        const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
           const { sweepWorkSessions } = await import("@/lib/worktime.server");
           const summary = await sweepWorkSessions(supabaseAdmin);
           const completedAt = new Date().toISOString();
 
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "work_sessions",
             status: "success",
             items_processed:
@@ -48,7 +49,7 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
           return Response.json({ ok: true, ...summary, startedAt, completedAt });
         } catch (err: any) {
           const errorMsg = String(err?.message ?? err);
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "work_sessions",
             status: "failure",
             error_message: errorMsg,

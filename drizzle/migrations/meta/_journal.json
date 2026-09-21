@@ -225,6 +225,20 @@
       "when": 1789711400000,
       "tag": "0031_attendance_code_usage_index",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1789711500000,
+      "tag": "0032_payroll_run_freshness",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1789711600000,
+      "tag": "0033_scope_team_and_tax_id_reads",
+      "breakpoints": true
     }
   ]
 }

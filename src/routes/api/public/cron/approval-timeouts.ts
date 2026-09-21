@@ -31,13 +31,14 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           }
         }
 
+        const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
           const { sweepApprovalTimeouts } = await import("@/lib/chain-flow.server");
           const advanced = await sweepApprovalTimeouts(supabaseAdmin);
           const finishedAt = new Date().toISOString();
 
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "approval_timeouts",
             status: "success",
             items_processed: advanced,
@@ -55,7 +56,7 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
         } catch (err: any) {
           const finishedAt = new Date().toISOString();
           const errorMsg = String(err?.message ?? err);
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "approval_timeouts",
             status: "failure",
             error_message: errorMsg,

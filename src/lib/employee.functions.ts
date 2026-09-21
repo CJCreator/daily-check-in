@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -138,12 +140,16 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
 export const setEmployeeRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { userId: string; role: Role }) => {
-    const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
-    if (!input?.userId) throw new Error("User ID is required.");
-    if (!ROLES.includes(input.role)) throw new Error("Invalid role.");
-    return { userId: String(input.userId), role: input.role };
-  })
+  .validator(
+    parseInput(
+      z.object({
+        userId: fields.id("User ID"),
+        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
+          errorMap: () => ({ message: "Invalid role." }),
+        }),
+      }),
+    ),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
     await assertHrAdmin(supabase, callerId);
@@ -193,13 +199,9 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
 
 export const offboardEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { employeeId: string; exitDate: string }) => {
-    if (!input?.employeeId) throw new Error("Employee ID required.");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.exitDate ?? ""))) {
-      throw new Error("Valid exit date required (YYYY-MM-DD).");
-    }
-    return { employeeId: String(input.employeeId), exitDate: input.exitDate };
-  })
+  .validator(
+    parseInput(z.object({ employeeId: fields.id("Employee ID"), exitDate: fields.isoDate("Exit date") })),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
     await assertHrAdmin(supabase, callerId);
@@ -338,13 +340,14 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
 
 export const resendInvitation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { employeeId: string; redirectTo?: string }) => {
-    if (!input?.employeeId) throw new Error("Employee ID is required.");
-    return {
-      employeeId: String(input.employeeId),
-      redirectTo: input.redirectTo ? String(input.redirectTo) : undefined,
-    };
-  })
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        redirectTo: z.string().optional().transform((v) => (v ? v : undefined)),
+      }),
+    ),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const db = await admin();

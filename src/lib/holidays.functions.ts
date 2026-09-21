@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getCurrentYearInIst } from "@/lib/timezone";
+import { z } from "zod";
+import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -40,7 +42,10 @@ export type CompanyHoliday = {
 export const listCompanyHolidays = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { year?: number }) => {
-    return { year: input?.year ?? getCurrentYearInIst() };
+    const { year } = parseInput(z.object({ year: z.number().int().min(1970).max(2200).optional() }))(
+      input ?? {},
+    );
+    return { year: year ?? getCurrentYearInIst() };
   })
   .handler(async ({ data }) => {
     const db = await admin();
@@ -84,19 +89,14 @@ export async function assertHolidayNotInLockedPayroll(db: AdminClient, date: str
 export const saveCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { id?: string; holiday_date: string; name: string; is_optional?: boolean }) => {
-      const name = String(input?.name ?? "").trim();
-      if (!name) throw new Error("Holiday name is required.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.holiday_date ?? ""))) {
-        throw new Error("Valid holiday date required (YYYY-MM-DD).");
-      }
-      return {
-        id: input.id ? String(input.id) : undefined,
-        holiday_date: input.holiday_date,
-        name,
-        is_optional: Boolean(input.is_optional),
-      };
-    },
+    parseInput(
+      z.object({
+        id: z.string().min(1).optional(),
+        holiday_date: fields.isoDate("Holiday date"),
+        name: fields.requiredText("Holiday name"),
+        is_optional: z.coerce.boolean().optional().default(false),
+      }),
+    ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -138,10 +138,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
 
 export const deleteCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { id: string }) => {
-    if (!input?.id) throw new Error("Holiday ID is required.");
-    return { id: String(input.id) };
-  })
+  .validator(parseInput(z.object({ id: fields.id("Holiday ID") })))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await assertHrAdmin(supabase, userId);
@@ -166,26 +163,21 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
 export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { holidays: Array<{ holiday_date: string; name: string; is_optional?: boolean }> }) => {
-      if (!Array.isArray(input?.holidays) || input.holidays.length === 0) {
-        throw new Error("No holidays provided for import.");
-      }
-      const validated = input.holidays.map((h, idx) => {
-        const name = String(h.name ?? "").trim();
-        const date = String(h.holiday_date ?? "").trim();
-        if (!name) throw new Error(`Row ${idx + 1}: Name is required.`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-          throw new Error(`Row ${idx + 1}: Invalid date "${date}". Expected YYYY-MM-DD.`);
-        }
-        return {
-          holiday_date: date,
-          name,
-          is_optional: Boolean(h.is_optional),
-          year: Number(date.slice(0, 4)),
-        };
-      });
-      return { holidays: validated };
-    },
+    parseInput(
+      z.object({
+        holidays: z
+          .array(
+            z.object({
+              holiday_date: fields.isoDate("Holiday date"),
+              name: fields.requiredText("Name"),
+              is_optional: z.coerce.boolean().optional().default(false),
+            }),
+            { required_error: "No holidays provided for import." },
+          )
+          .min(1, "No holidays provided for import.")
+          .transform((rows) => rows.map((h) => ({ ...h, year: Number(h.holiday_date.slice(0, 4)) }))),
+      }),
+    ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -213,10 +205,7 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
 
 export const claimOptionalHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { holidayId: string }) => {
-    if (!input?.holidayId) throw new Error("Holiday ID is required.");
-    return { holidayId: String(input.holidayId) };
-  })
+  .validator(parseInput(z.object({ holidayId: fields.id("Holiday ID") })))
   .handler(async ({ data, context }) => {
     const db = await admin();
     const { data: holiday } = await db

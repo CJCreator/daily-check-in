@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -111,10 +113,7 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
 
 export const deleteLeaveRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { id: string }) => {
-    if (!input?.id) throw new Error("Leave rule ID required.");
-    return { id: String(input.id) };
-  })
+  .validator(parseInput(z.object({ id: fields.id("Leave rule ID") })))
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();

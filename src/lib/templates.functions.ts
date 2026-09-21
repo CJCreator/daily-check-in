@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
 type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -45,28 +47,18 @@ export const listNotificationTemplates = createServerFn({ method: "GET" })
 export const saveNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: {
-      id?: string;
-      title: string;
-      template_type?: "welcome" | "announcement";
-      subject: string;
-      body: string;
-    }) => {
-      const title = String(input?.title ?? "").trim();
-      const subject = String(input?.subject ?? "").trim();
-      const body = String(input?.body ?? "").trim();
-      if (!title) throw new Error("Template title is required.");
-      if (!subject) throw new Error("Subject is required.");
-      if (!body) throw new Error("Body content is required.");
-      return {
-        id: input.id ? String(input.id) : undefined,
-        title,
-        template_type:
-          input.template_type === "welcome" ? ("welcome" as const) : ("announcement" as const),
-        subject,
-        body,
-      };
-    },
+    parseInput(
+      z.object({
+        id: z.string().min(1).optional(),
+        title: fields.requiredText("Template title"),
+        template_type: z.enum(["welcome", "announcement"]).optional(),
+        subject: fields.requiredText("Subject"),
+        body: fields.requiredText("Body content"),
+      }).transform((v) => ({
+        ...v,
+        template_type: v.template_type === "welcome" ? ("welcome" as const) : ("announcement" as const),
+      })),
+    ),
   )
   .handler(async ({ data, context }) => {
     await requireHr(context);
@@ -90,10 +82,7 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
 
 export const deleteNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { id: string }) => {
-    if (!input?.id) throw new Error("Template ID is required.");
-    return { id: String(input.id) };
-  })
+  .validator(parseInput(z.object({ id: fields.id("Template ID") })))
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();

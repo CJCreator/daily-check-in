@@ -34,6 +34,7 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
           }
         }
 
+        const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
           const { accrueMonthlyLeaveBalances } = await import("@/lib/leave-balance.server");
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
           const result = await accrueMonthlyLeaveBalances(supabaseAdmin, currentYear);
           const completedAt = new Date().toISOString();
 
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "leave_accrual",
             status: "success",
             items_processed: result.processed,
@@ -67,7 +68,7 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
           const completedAt = new Date().toISOString();
           const errorMsg = String(err?.message ?? err);
 
-          await supabaseAdmin.from("cron_job_runs").insert({
+          await recordCronRun(supabaseAdmin, {
             job_name: "leave_accrual",
             status: "failure",
             error_message: errorMsg,
