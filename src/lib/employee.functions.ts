@@ -214,6 +214,127 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * D6/F93: a person may hold several roles at once (`CONTEXT.md`'s
+ * highest-rank-wins navigation, plus the persona switcher). `setEmployeeRole`
+ * above replaces the whole role set with exactly one — it can't be used to
+ * build a checkbox-style "Manager + Team Lead" assignment control, and
+ * `setTeamLead` already grants `team_lead` additively rather than through
+ * it. These two give the People screen a proper multi-role add/remove path.
+ */
+/**
+ * D6: the two guardrails a role removal must pass, factored out as pure
+ * logic so they're unit-testable without a database. `activeHrAdminCount`
+ * is only meaningful (and only needs to be fetched by the caller) when
+ * `role === "hr_admin"`.
+ */
+export function assertRoleRemovable(
+  currentRoles: Role[],
+  role: Role,
+  activeHrAdminCount: number,
+): void {
+  if (!currentRoles.includes(role)) return; // idempotent — caller no-ops
+  if (currentRoles.length <= 1) {
+    throw new Error(
+      "Cannot remove this person's only role. Assign another role first.",
+    );
+  }
+  if (role === "hr_admin" && activeHrAdminCount <= 1) {
+    throw new Error(
+      "Cannot remove the last active HR Admin. At least one active HR Admin is required to manage the organization.",
+    );
+  }
+}
+
+export const addEmployeeRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        userId: fields.id("User ID"),
+        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
+          errorMap: () => ({ message: "Invalid role." }),
+        }),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId: callerId } = context;
+    await assertHrAdmin(supabase, callerId);
+    const db = await admin();
+
+    const { data: existing } = await db
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", data.userId)
+      .eq("role", data.role)
+      .maybeSingle();
+    if (existing) return { ok: true as const }; // idempotent — already held
+
+    const { error } = await db
+      .from("user_roles")
+      .insert({ user_id: data.userId, role: data.role });
+    if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: callerId,
+      action: "add_employee_role",
+      entityType: "user_roles",
+      entityId: data.userId,
+      metadata: { targetUserId: data.userId, role: data.role },
+    });
+
+    return { ok: true as const };
+  });
+
+export const removeEmployeeRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        userId: fields.id("User ID"),
+        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
+          errorMap: () => ({ message: "Invalid role." }),
+        }),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId: callerId } = context;
+    await assertHrAdmin(supabase, callerId);
+    const db = await admin();
+
+    const { data: currentRoles } = await db
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", data.userId);
+    const roles = ((currentRoles ?? []) as { role: Role }[]).map((r) => r.role);
+    if (!roles.includes(data.role)) return { ok: true as const }; // idempotent
+
+    const activeHrCount =
+      data.role === "hr_admin" ? await countActiveHrAdmins(db) : Infinity;
+    assertRoleRemovable(roles, data.role, activeHrCount);
+
+    const { error } = await db
+      .from("user_roles")
+      .delete()
+      .eq("user_id", data.userId)
+      .eq("role", data.role);
+    if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: callerId,
+      action: "remove_employee_role",
+      entityType: "user_roles",
+      entityId: data.userId,
+      metadata: { targetUserId: data.userId, role: data.role },
+    });
+
+    return { ok: true as const };
+  });
+
 /* ----------------------------------------------------- team lead / team assignment */
 
 /**

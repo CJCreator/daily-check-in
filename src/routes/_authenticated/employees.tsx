@@ -36,7 +36,8 @@ import { formatMoney } from "@/lib/payroll";
 import { listBaseSalaries, setBaseSalary } from "@/lib/payroll.functions";
 import {
   saveEmployee as saveEmployeeFn,
-  setEmployeeRole as setEmployeeRoleFn,
+  addEmployeeRole as addEmployeeRoleFn,
+  removeEmployeeRole as removeEmployeeRoleFn,
   offboardEmployee as offboardEmployeeFn,
   setTeamLead as setTeamLeadFn,
   assignTeam as assignTeamFn,
@@ -121,7 +122,8 @@ function EmployeesPage() {
   const loadSalaries = useServerFn(listBaseSalaries);
   const saveSalaryFn = useServerFn(setBaseSalary);
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
-  const setEmployeeRoleServer = useServerFn(setEmployeeRoleFn);
+  const addEmployeeRoleServer = useServerFn(addEmployeeRoleFn);
+  const removeEmployeeRoleServer = useServerFn(removeEmployeeRoleFn);
   const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
   const setTeamLeadServer = useServerFn(setTeamLeadFn);
   const assignTeamServer = useServerFn(assignTeamFn);
@@ -261,21 +263,27 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const setRole = useMutation({
+  // D6: checkbox-style multi-role assignment — checking a role adds it
+  // (additively, alongside any roles already held) and unchecking removes
+  // it, instead of the old single-select that replaced the whole role set.
+  const toggleRole = useMutation({
     mutationFn: async ({
       employee,
       role,
+      checked,
     }: {
       employee: Employee;
       role: Role;
+      checked: boolean;
     }) => {
       if (!employee.user_id)
         throw new Error(
           "This person hasn't signed in yet, so no role can be set.",
         );
-      return setEmployeeRoleServer({
-        data: { userId: employee.user_id, role },
-      });
+      const data = { userId: employee.user_id, role };
+      return checked
+        ? addEmployeeRoleServer({ data })
+        : removeEmployeeRoleServer({ data });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
@@ -535,29 +543,50 @@ function EmployeesPage() {
                     <td className="px-3 py-2">
                       {isHr ? (
                         <div className="flex flex-col gap-1">
-                          <select
-                            aria-label={`Role for ${employee.name}`}
-                            disabled={isSoleActiveAdmin(employee.id)}
-                            value={roles[0] ?? "employee"}
-                            onChange={(e) =>
-                              setRole.mutate({
-                                employee,
-                                role: e.target.value as Role,
-                              })
-                            }
-                            className="h-8 rounded-md border bg-background px-2 text-xs"
-                          >
-                            {ASSIGNEE_ROLES.map((r) => (
-                              <option key={r} value={r}>
-                                {ROLE_LABEL[r]}
-                              </option>
-                            ))}
-                          </select>
-                          {isSoleActiveAdmin(employee.id) && (
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                              Sole HR Admin — cannot demote
-                            </span>
-                          )}
+                          {/* D6: checkbox-style multi-role assignment — a
+                              person may hold several roles at once. */}
+                          <div className="flex flex-col gap-0.5">
+                            {ASSIGNEE_ROLES.map((r) => {
+                              const checked = roles.includes(r);
+                              const lastRole = checked && roles.length === 1;
+                              const soleAdmin =
+                                r === "hr_admin" &&
+                                checked &&
+                                isSoleActiveAdmin(employee.id);
+                              const disabled =
+                                toggleRole.isPending ||
+                                !employee.user_id ||
+                                (checked && (lastRole || soleAdmin));
+                              return (
+                                <label
+                                  key={r}
+                                  className="flex items-center gap-1.5 text-xs"
+                                  title={
+                                    soleAdmin
+                                      ? "Sole HR Admin — assign another HR Admin first"
+                                      : lastRole
+                                        ? "This person's only role — assign another first"
+                                        : undefined
+                                  }
+                                >
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`${ROLE_LABEL[r]} for ${employee.name}`}
+                                    checked={checked}
+                                    disabled={disabled}
+                                    onChange={(e) =>
+                                      toggleRole.mutate({
+                                        employee,
+                                        role: r,
+                                        checked: e.target.checked,
+                                      })
+                                    }
+                                  />
+                                  {ROLE_LABEL[r]}
+                                </label>
+                              );
+                            })}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">
