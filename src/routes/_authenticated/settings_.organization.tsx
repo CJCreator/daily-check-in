@@ -699,6 +699,38 @@ function OrganizationSettingsPage() {
                     }
                   />
                 </div>
+
+                <div className="flex items-center justify-between rounded-md border p-3">
+                  <div>
+                    <Label
+                      htmlFor="optional-holiday-quota"
+                      className="text-sm font-normal"
+                    >
+                      Optional Holiday Quota (per year)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      How many optional holidays an employee may claim per year.
+                      Claims still go through the normal approval chain.
+                    </p>
+                  </div>
+                  <Input
+                    id="optional-holiday-quota"
+                    type="number"
+                    min={0}
+                    step={1}
+                    className="w-20"
+                    value={profileDraft.optional_holiday_quota}
+                    onChange={(e) =>
+                      setProfileDraft({
+                        ...profileDraft,
+                        optional_holiday_quota: Math.max(
+                          0,
+                          Math.round(Number(e.target.value) || 0),
+                        ),
+                      })
+                    }
+                  />
+                </div>
               </div>
             </div>
 

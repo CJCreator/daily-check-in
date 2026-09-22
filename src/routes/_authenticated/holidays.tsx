@@ -340,7 +340,10 @@ function HolidaysPage() {
         <div className="text-xs font-medium px-2.5 py-1 rounded bg-muted/60 whitespace-nowrap">
           Optional Holiday Quota:{" "}
           <span className="text-foreground font-semibold">
-            {claimsData?.remainingQuota ?? 2} / 2 remaining
+            {claimsData?.remainingQuota ?? 0} /{" "}
+            {(claimsData?.remainingQuota ?? 0) +
+              (claimsData?.claimedDates.length ?? 0)}{" "}
+            remaining
           </span>
         </div>
       </div>
@@ -437,8 +440,8 @@ function HolidaysPage() {
                               onClick={() => claimMutation.mutate(holiday.id)}
                               title={
                                 (claimsData?.remainingQuota ?? 0) <= 0
-                                  ? "Annual quota of 2 optional holidays reached"
-                                  : "Claim this optional holiday"
+                                  ? "Annual quota of optional holidays reached"
+                                  : "Claim this optional holiday (subject to approval)"
                               }
                             >
                               Claim

@@ -412,6 +412,10 @@ export type Database = {
           id: number;
           legal_name: string;
           logo_url: string | null;
+          // F40 (decision D5, migration 0041): configurable optional-holiday
+          // claim quota (default 2/year), read by any signed-in user via
+          // getOptionalHolidayQuota, written by HR via saveCompanyProfile.
+          optional_holiday_quota: number;
           other_deductions_label: string;
           pan: string | null;
           payslip_disclaimer: string | null;
@@ -435,6 +439,7 @@ export type Database = {
           id?: number;
           legal_name?: string;
           logo_url?: string | null;
+          optional_holiday_quota?: number;
           other_deductions_label?: string;
           pan?: string | null;
           payslip_disclaimer?: string | null;
@@ -458,6 +463,7 @@ export type Database = {
           id?: number;
           legal_name?: string;
           logo_url?: string | null;
+          optional_holiday_quota?: number;
           other_deductions_label?: string;
           pan?: string | null;
           payslip_disclaimer?: string | null;

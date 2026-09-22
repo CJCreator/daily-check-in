@@ -1,0 +1,164 @@
+import { describe, it, expect, beforeEach } from "bun:test";
+import { InMemoryTestDatabase } from "../fixtures/test-db";
+import { seedDatabase, TEST_IDS } from "../fixtures/seed";
+import {
+  claimOptionalHolidayCore,
+  getMyOptionalHolidayClaimsCore,
+} from "@/lib/holidays.functions";
+
+// F40 (decision D5): "Optional holidays: approval and quota? Approval
+// through the normal chain; quota is configurable in Leave Rules, default
+// 2 per year; only real claims count toward it."
+
+const OPT_HOLIDAY_ID = "hol-opt-test";
+const OPT_HOLIDAY_DATE = "2026-10-20";
+
+describe("F40: optional holiday claims go through approval and a configurable quota", () => {
+  let db: InMemoryTestDatabase;
+  let client: any;
+  const context = {
+    supabase: null as any,
+    userId: TEST_IDS.users.employee,
+  };
+
+  beforeEach(async () => {
+    db = new InMemoryTestDatabase();
+    await seedDatabase(db);
+    client = db.createClient();
+    context.supabase = client;
+
+    db.tables.company_holidays = [
+      ...db.tables.company_holidays,
+      {
+        id: OPT_HOLIDAY_ID,
+        name: "Floating Festival",
+        date: OPT_HOLIDAY_DATE,
+        is_optional: true,
+        year: 2026,
+      },
+    ];
+    // CL (TEST_IDS.codes.requiresApproval) is the only requires_approval
+    // code in the seed, so it becomes the claim target once PH (which the
+    // seed marks requires_approval: false) is excluded — exercising the
+    // "always through the approval chain, never auto-approved" fix.
+  });
+
+  it("routes the claim through the normal approval chain instead of auto-approving", async () => {
+    const res = await claimOptionalHolidayCore({
+      holidayId: OPT_HOLIDAY_ID,
+      context,
+    });
+    expect(res.ok).toBe(true);
+    expect((res as any).requestId).toBeTruthy();
+
+    const request = db.tables.leave_requests.find(
+      (r: any) => r.id === (res as any).requestId,
+    );
+    expect(request).toBeTruthy();
+    expect(request.status).toBe("pending"); // never auto-approved
+    expect(request.note).toMatch(/^Optional Holiday:/);
+  });
+
+  it("refuses a second claim on the same date", async () => {
+    await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+
+    await expect(
+      claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context }),
+    ).rejects.toThrow(/already claimed/i);
+  });
+
+  it("enforces the configured quota (default 2) and stops after it's reached", async () => {
+    const extraHolidays = ["2026-11-03", "2026-12-08"].map((date, i) => ({
+      id: `hol-extra-${i}`,
+      name: `Extra Optional ${i}`,
+      date,
+      is_optional: true,
+      year: 2026,
+    }));
+    db.tables.company_holidays = [
+      ...db.tables.company_holidays,
+      ...extraHolidays,
+    ];
+
+    await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+    await claimOptionalHolidayCore({ holidayId: "hol-extra-0", context });
+
+    // Third claim (default quota is 2) must be refused.
+    await expect(
+      claimOptionalHolidayCore({ holidayId: "hol-extra-1", context }),
+    ).rejects.toThrow(/quota/i);
+  });
+
+  it("respects a quota configured higher than the default 2", async () => {
+    db.tables.company_profile = [
+      { id: 1, legal_name: "Test Co", optional_holiday_quota: 3 },
+    ];
+    const extraHolidays = ["2026-11-03", "2026-12-08"].map((date, i) => ({
+      id: `hol-extra-${i}`,
+      name: `Extra Optional ${i}`,
+      date,
+      is_optional: true,
+      year: 2026,
+    }));
+    db.tables.company_holidays = [
+      ...db.tables.company_holidays,
+      ...extraHolidays,
+    ];
+
+    await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+    await claimOptionalHolidayCore({ holidayId: "hol-extra-0", context });
+    // A third claim now succeeds because the configured quota is 3.
+    const third = await claimOptionalHolidayCore({
+      holidayId: "hol-extra-1",
+      context,
+    });
+    expect(third.ok).toBe(true);
+  });
+
+  it("does not count a plain attendance mark toward the quota — only real claims", async () => {
+    // Mark plain Present on the optional-holiday date directly (not via a
+    // claim) — the old implementation's quota counted any attendance_entries
+    // row on an optional-holiday date, even a plain "P".
+    db.tables.attendance_entries.push({
+      id: "att-plain-present",
+      employee_id: TEST_IDS.employees.employee,
+      date: OPT_HOLIDAY_DATE,
+      code_id: TEST_IDS.codes.noApproval,
+      approval_state: "approved",
+    });
+
+    const claims = await getMyOptionalHolidayClaimsCore({
+      year: 2026,
+      context,
+    });
+    expect(claims.claimedDates).toEqual([]);
+    expect(claims.remainingQuota).toBe(2);
+  });
+
+  it("refuses a past-dated claim once a payslip already covers that period", async () => {
+    // Real "today" in this test run is 2026-09-22 or later; pick a holiday
+    // date safely in the past (May 2026) so the past-dated branch fires.
+    const pastHolidayId = "hol-opt-past";
+    db.tables.company_holidays = [
+      ...db.tables.company_holidays,
+      {
+        id: pastHolidayId,
+        name: "Past Optional Holiday",
+        date: "2026-05-15",
+        is_optional: true,
+        year: 2026,
+      },
+    ];
+    db.tables.payslips.push({
+      id: "slip-may-2026",
+      employee_id: TEST_IDS.employees.employee,
+      period_start: "2026-05-01",
+      period_end: "2026-05-31",
+      status: "approved",
+    });
+
+    await expect(
+      claimOptionalHolidayCore({ holidayId: pastHolidayId, context }),
+    ).rejects.toThrow(/payslip has already been generated/i);
+  });
+});

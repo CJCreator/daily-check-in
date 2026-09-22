@@ -44,6 +44,8 @@ export type CompanyProfile = {
   show_late_arrivals: boolean;
   show_comp_off: boolean;
   display_aliases: Record<string, string>;
+  // F40 (decision D5): configurable optional-holiday claim quota, default 2.
+  optional_holiday_quota: number;
   updated_at: string;
 };
 
@@ -86,6 +88,7 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
         show_late_arrivals: true,
         show_comp_off: true,
         display_aliases: {},
+        optional_holiday_quota: 2,
         updated_at: new Date().toISOString(),
       } as CompanyProfile;
     }
@@ -132,6 +135,11 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
       show_late_arrivals: input.show_late_arrivals !== false,
       show_comp_off: input.show_comp_off !== false,
       display_aliases: input.display_aliases ?? {},
+      optional_holiday_quota:
+        input.optional_holiday_quota !== undefined &&
+        input.optional_holiday_quota !== null
+          ? Math.max(0, Math.round(Number(input.optional_holiday_quota)))
+          : 2,
     };
   })
   .handler(async ({ data, context }) => {

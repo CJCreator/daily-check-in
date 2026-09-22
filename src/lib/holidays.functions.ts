@@ -9,9 +9,24 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-async function admin(): Promise<AdminClient> {
-  const mod = await import("@/integrations/supabase/client.server");
-  return mod.supabaseAdmin;
+// F40: accepts an optional fallback client (the in-memory test database's
+// client, in unit tests) so claimOptionalHolidayCore/getMyOptionalHolidayClaimsCore
+// are directly unit-testable without real Supabase env vars, mirroring the
+// same pattern approvals.functions.ts's own admin() helper already uses.
+async function admin(fallback?: any): Promise<AdminClient> {
+  if (
+    !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+    !process.env["SUPABASE_URL"]
+  ) {
+    if (fallback) return fallback;
+  }
+  try {
+    const mod = await import("@/integrations/supabase/client.server");
+    return mod.supabaseAdmin;
+  } catch (err) {
+    if (fallback) return fallback;
+    throw err;
+  }
 }
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -226,137 +241,195 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------ claim optional holiday */
 
+// F40 (decision D5): a claim's note is prefixed this way so quota counting
+// and "already claimed" checks can find *claims*, not just any attendance
+// on an optional-holiday date (the old quota counted a plain "P" too).
+const OPTIONAL_HOLIDAY_CLAIM_PREFIX = "Optional Holiday:";
+
+async function resolveOptionalHolidayQuota(db: AdminClient): Promise<number> {
+  const { data } = await db
+    .from("company_profile")
+    .select("optional_holiday_quota")
+    .eq("id", 1)
+    .maybeSingle();
+  return data?.optional_holiday_quota != null
+    ? Number(data.optional_holiday_quota)
+    : 2;
+}
+
+/** Any signed-in user may read the configured quota (Settings/company_profile
+ * itself is HR-only per F3, so this exposes just the one number). */
+export const getOptionalHolidayQuota = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const db = await admin();
+    return { quota: await resolveOptionalHolidayQuota(db) };
+  });
+
+/**
+ * F40: plain exported core so unit tests can call it directly
+ * (createServerFn instances require the TanStack Start server runtime's
+ * AsyncLocalStorage context and cannot be invoked directly outside a
+ * request, unlike this).
+ */
+export async function claimOptionalHolidayCore({
+  holidayId,
+  context,
+}: {
+  holidayId: string;
+  context: { supabase: any; userId: string };
+}) {
+  const db = await admin(context.supabase);
+  const { data: holiday } = await db
+    .from("company_holidays")
+    .select("*")
+    .eq("id", holidayId)
+    .maybeSingle();
+
+  if (!holiday) throw new Error("Holiday not found.");
+  if (!holiday.is_optional) {
+    throw new Error(
+      "This holiday is mandatory and cannot be claimed as an optional holiday.",
+    );
+  }
+
+  const { data: employee } = await db
+    .from("employees")
+    .select("*")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+
+  if (!employee) throw new Error("Employee record not found.");
+
+  await assertHolidayNotInLockedPayroll(db, holiday.date);
+
+  // F40: refuse a past-dated claim outside the current open payroll
+  // period (decision D8's rule, reused: only a period with no payslip
+  // yet can still take a past-dated claim) — otherwise an employee could
+  // convert an already-settled Loss-of-Pay day into a paid one.
+  const { getTodayInIst } = await import("@/lib/timezone");
+  if (holiday.date < getTodayInIst()) {
+    const { data: coveredPayslips } = await db
+      .from("payslips")
+      .select("id")
+      .eq("employee_id", employee.id)
+      .lte("period_start", holiday.date)
+      .gte("period_end", holiday.date)
+      .limit(1);
+    if (coveredPayslips && coveredPayslips.length > 0) {
+      throw new Error(
+        `Cannot claim ${holiday.date}: a payslip has already been generated for this period.`,
+      );
+    }
+  }
+
+  // F40: quota counts only real claims (leave_requests carrying this
+  // function's own marker), not any attendance mark on an
+  // optional-holiday date — the old quota counted a plain "P" too.
+  const quota = await resolveOptionalHolidayQuota(db);
+  const { data: yearRequests } = await db
+    .from("leave_requests")
+    .select("id, date, status, note")
+    .eq("employee_id", employee.id)
+    .gte("date", `${holiday.year}-01-01`)
+    .lte("date", `${holiday.year}-12-31`);
+  const claims = (yearRequests ?? []).filter(
+    (r: any) =>
+      typeof r.note === "string" &&
+      r.note.startsWith(OPTIONAL_HOLIDAY_CLAIM_PREFIX) &&
+      r.status !== "rejected" &&
+      r.status !== "withdrawn",
+  );
+
+  if (claims.some((r: any) => r.date === holiday.date)) {
+    throw new Error("You have already claimed this optional holiday.");
+  }
+  if (claims.length >= quota) {
+    throw new Error(
+      `Annual quota of ${quota} optional holiday(s) reached for ${holiday.year}.`,
+    );
+  }
+
+  // F40: the destination code must require approval — an optional
+  // holiday claim always goes through the normal approval chain
+  // (decision D5), never auto-approved regardless of which code is
+  // picked. HR configures approval-required codes on the Codes screen;
+  // PH is preferred if it has been configured to require approval,
+  // otherwise CL, otherwise any other approval-required code.
+  const { data: codes } = await db
+    .from("attendance_codes")
+    .select("*")
+    .eq("archived", false)
+    .eq("requires_approval", true);
+  const code =
+    (codes ?? []).find((c: any) => c.short_code === "PH") ??
+    (codes ?? []).find((c: any) => c.short_code === "CL") ??
+    codes?.[0];
+  if (!code) {
+    throw new Error(
+      "No approval-required attendance code is configured for optional holiday claims. Ask HR to mark one (e.g. Paid Holiday) as requiring approval on the Codes screen.",
+    );
+  }
+
+  const { submitLeaveRequestRangeCore } =
+    await import("@/lib/approvals.functions");
+  const res = await submitLeaveRequestRangeCore({
+    startDate: holiday.date,
+    endDate: holiday.date,
+    codeId: code.id,
+    note: `${OPTIONAL_HOLIDAY_CLAIM_PREFIX} ${holiday.name}`,
+    context,
+  });
+  return { ok: true as const, requestId: res.requestIds[0] };
+}
+
 export const claimOptionalHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(parseInput(z.object({ holidayId: fields.id("Holiday ID") })))
-  .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: holiday } = await db
-      .from("company_holidays")
-      .select("*")
-      .eq("id", data.holidayId)
-      .maybeSingle();
+  .handler(async ({ data, context }) =>
+    claimOptionalHolidayCore({ holidayId: data.holidayId, context }),
+  );
 
-    if (!holiday) throw new Error("Holiday not found.");
-    if (!holiday.is_optional) {
-      throw new Error(
-        "This holiday is mandatory and cannot be claimed as an optional holiday.",
-      );
-    }
+export async function getMyOptionalHolidayClaimsCore({
+  year,
+  context,
+}: {
+  year: number;
+  context: { supabase?: any; userId: string };
+}) {
+  const db = await admin(context.supabase);
+  const quota = await resolveOptionalHolidayQuota(db);
+  const { data: emp } = await db
+    .from("employees")
+    .select("id")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  if (!emp) return { claimedDates: [] as string[], remainingQuota: quota };
 
-    const { data: employee } = await db
-      .from("employees")
-      .select("*")
-      .eq("user_id", context.userId)
-      .maybeSingle();
+  const { data: yearRequests } = await db
+    .from("leave_requests")
+    .select("date, status, note")
+    .eq("employee_id", emp.id)
+    .gte("date", `${year}-01-01`)
+    .lte("date", `${year}-12-31`);
 
-    if (!employee) throw new Error("Employee record not found.");
-
-    await assertHolidayNotInLockedPayroll(db, holiday.date);
-
-    // Check optional holiday quota for the year (default 2)
-    const { data: optHolidays } = await db
-      .from("company_holidays")
-      .select("date")
-      .eq("year", holiday.year)
-      .eq("is_optional", true);
-
-    const optDates = (optHolidays ?? []).map((h) => h.date as string);
-
-    const { data: existingEntries } = await db
-      .from("attendance_entries")
-      .select("date, approval_state")
-      .eq("employee_id", employee.id)
-      .in("date", optDates);
-
-    const alreadyClaimedThis = (existingEntries ?? []).some(
-      (e) => e.date === holiday.date && e.approval_state !== "rejected",
-    );
-    if (alreadyClaimedThis) {
-      throw new Error("You have already claimed this optional holiday.");
-    }
-
-    const activeClaims = (existingEntries ?? []).filter(
-      (e) => e.approval_state !== "rejected",
-    );
-    if (activeClaims.length >= 2) {
-      throw new Error(
-        `Annual quota of 2 optional holidays reached for ${holiday.year}.`,
-      );
-    }
-
-    // Determine attendance code (PH preferred, or CL, or first code)
-    const { data: codes } = await db
-      .from("attendance_codes")
-      .select("*")
-      .eq("archived", false);
-    const code =
-      (codes ?? []).find((c: any) => c.short_code === "PH") ??
-      (codes ?? []).find((c: any) => c.short_code === "CL") ??
-      codes?.[0];
-    if (!code) throw new Error("No attendance code available.");
-
-    if (code.requires_approval) {
-      const { submitLeaveRequestRangeCore } =
-        await import("@/lib/approvals.functions");
-      const res = await submitLeaveRequestRangeCore({
-        startDate: holiday.date,
-        endDate: holiday.date,
-        codeId: code.id,
-        note: `Optional Holiday: ${holiday.name}`,
-        context,
-      });
-      return { ok: true as const, requestId: res.requestIds[0] };
-    } else {
-      const { error: attErr } = await db.from("attendance_entries").upsert(
-        {
-          employee_id: employee.id,
-          date: holiday.date,
-          code_id: code.id,
-          note: `Optional Holiday: ${holiday.name}`,
-          approval_state: "approved",
-        },
-        { onConflict: "employee_id,date" },
-      );
-      if (attErr) throw new Error(attErr.message);
-      return { ok: true as const };
-    }
-  });
+  const active = (yearRequests ?? []).filter(
+    (r: any) =>
+      typeof r.note === "string" &&
+      r.note.startsWith(OPTIONAL_HOLIDAY_CLAIM_PREFIX) &&
+      r.status !== "rejected" &&
+      r.status !== "withdrawn",
+  );
+  const claimedDates = active.map((r: any) => r.date as string);
+  const remainingQuota = Math.max(0, quota - claimedDates.length);
+  return { claimedDates, remainingQuota };
+}
 
 export const getMyOptionalHolidayClaims = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { year?: number }) => {
     return { year: input?.year ?? getCurrentYearInIst() };
   })
-  .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: emp } = await db
-      .from("employees")
-      .select("id")
-      .eq("user_id", context.userId)
-      .maybeSingle();
-    if (!emp) return { claimedDates: [] as string[], remainingQuota: 2 };
-
-    const { data: optHolidays } = await db
-      .from("company_holidays")
-      .select("date")
-      .eq("year", data.year)
-      .eq("is_optional", true);
-
-    const optDates = (optHolidays ?? []).map((h) => h.date as string);
-    if (optDates.length === 0)
-      return { claimedDates: [] as string[], remainingQuota: 2 };
-
-    const { data: entries } = await db
-      .from("attendance_entries")
-      .select("date, approval_state")
-      .eq("employee_id", emp.id)
-      .in("date", optDates);
-
-    const active = (entries ?? []).filter(
-      (e) => e.approval_state !== "rejected",
-    );
-    const claimedDates = active.map((e) => e.date as string);
-    const remainingQuota = Math.max(0, 2 - claimedDates.length);
-    return { claimedDates, remainingQuota };
-  });
+  .handler(async ({ data, context }) =>
+    getMyOptionalHolidayClaimsCore({ year: data.year, context }),
+  );
