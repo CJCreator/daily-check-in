@@ -1,0 +1,256 @@
+/**
+ * F41: server-side writes for `salary_rules`. Previously the Salary Rules
+ * screen wrote directly from the browser (`supabase.from("salary_rules")
+ * .update/.insert/.delete`), validated only four fields client-side, and
+ * "Add team override" copied every org value into the new team row —
+ * contradicting Sparse Rule Inheritance (a team row should start with
+ * nulls everywhere so it inherits the org default until HR explicitly
+ * overrides a field).
+ */
+import { createServerFn } from "@tanstack/react-start";
+
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Role } from "@/lib/roles";
+import type { WeekOffPattern } from "@/lib/payroll";
+
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
+async function admin(): Promise<AdminClient> {
+  const mod = await import("@/integrations/supabase/client.server");
+  return mod.supabaseAdmin;
+}
+
+async function requireHr(context: any) {
+  const { supabase, userId } = context;
+  const { data: roleRows, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can manage salary rules.");
+}
+
+const WEEK_OFF_PATTERNS: WeekOffPattern[] = [
+  "five_day",
+  "six_day",
+  "alternate_saturday",
+  "custom",
+];
+
+/**
+ * F41: the single validation path every write (org save, team save, add
+ * override) must go through. Every numeric field is range-checked
+ * server-side, not just the four the browser previously checked.
+ */
+export type SalaryRuleWritePayload = {
+  standard_days_per_period?: number | null;
+  cl_monthly_allowance?: number | null;
+  late_arrivals_per_lop?: number | null;
+  basic_percentage?: number | null;
+  pt_amount?: number | null;
+  pt_threshold_gross?: number | null;
+  max_cl_carry_forward?: number | null;
+  pf_rate_percentage?: number | null;
+  pf_wage_ceiling?: number | null;
+  esi_rate_percentage?: number | null;
+  esi_wage_ceiling?: number | null;
+  week_off_pattern?: string | null;
+  custom_week_off_days?: number[] | null;
+};
+
+export function validateSalaryRulePayload(
+  payload: SalaryRuleWritePayload,
+): void {
+  const {
+    standard_days_per_period: days,
+    cl_monthly_allowance: cl,
+    late_arrivals_per_lop: la,
+    basic_percentage: basic,
+    pt_amount: pt,
+    pt_threshold_gross: ptThreshold,
+    max_cl_carry_forward: carry,
+    pf_rate_percentage: pfRate,
+    pf_wage_ceiling: pfCeiling,
+    esi_rate_percentage: esiRate,
+    esi_wage_ceiling: esiCeiling,
+    week_off_pattern: pattern,
+    custom_week_off_days: customDays,
+  } = payload;
+
+  if (days !== undefined && days !== null) {
+    if (!(days >= 1 && days <= 31))
+      throw new Error("Standard days per period must be between 1 and 31.");
+  }
+  if (cl !== undefined && cl !== null) {
+    if (!(cl >= 0))
+      throw new Error("Casual leave allowance can't be negative.");
+  }
+  if (la !== undefined && la !== null) {
+    if (!(la >= 1))
+      throw new Error("Late arrivals per LOP day must be at least 1.");
+  }
+  if (basic !== undefined && basic !== null) {
+    if (!(basic >= 0 && basic <= 100))
+      throw new Error("Basic wage percentage must be between 0% and 100%.");
+  }
+  if (pt !== undefined && pt !== null) {
+    if (!(pt >= 0)) throw new Error("Professional tax can't be negative.");
+  }
+  if (ptThreshold !== undefined && ptThreshold !== null) {
+    if (!(ptThreshold >= 0))
+      throw new Error("PT gross threshold can't be negative.");
+  }
+  if (carry !== undefined && carry !== null) {
+    if (!(carry >= 0))
+      throw new Error("Max carry-forward days can't be negative.");
+  }
+  if (pfRate !== undefined && pfRate !== null) {
+    if (!(pfRate >= 0 && pfRate <= 100))
+      throw new Error("PF rate must be between 0% and 100%.");
+  }
+  if (pfCeiling !== undefined && pfCeiling !== null) {
+    if (!(pfCeiling >= 0))
+      throw new Error("PF wage ceiling can't be negative.");
+  }
+  if (esiRate !== undefined && esiRate !== null) {
+    if (!(esiRate >= 0 && esiRate <= 100))
+      throw new Error("ESI rate must be between 0% and 100%.");
+  }
+  if (esiCeiling !== undefined && esiCeiling !== null) {
+    if (!(esiCeiling >= 0))
+      throw new Error("ESI gross threshold can't be negative.");
+  }
+  if (pattern !== undefined && pattern !== null) {
+    if (!(WEEK_OFF_PATTERNS as string[]).includes(pattern))
+      throw new Error("Unrecognized week-off pattern.");
+  }
+  // D12: a Custom pattern needs at least one chosen weekday; the values
+  // must be valid weekday indices (0 = Sunday .. 6 = Saturday).
+  if (pattern === "custom") {
+    if (!Array.isArray(customDays) || customDays.length === 0)
+      throw new Error("Pick at least one weekday for a custom week-off.");
+    if (customDays.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
+      throw new Error("Custom week-off days must be valid weekdays.");
+  } else if (customDays !== undefined && customDays !== null) {
+    if (customDays.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
+      throw new Error("Custom week-off days must be valid weekdays.");
+  }
+}
+
+const STATUTORY_FIELDS = [
+  "pf_rate_percentage",
+  "pf_wage_ceiling",
+  "esi_rate_percentage",
+  "esi_wage_ceiling",
+] as const;
+
+/** F41: HR-only, validated save for the org default rule or a team override. */
+export const saveSalaryRule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { ruleId: string; payload: SalaryRuleWritePayload }) => {
+    if (!input?.ruleId) throw new Error("Missing salary rule.");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: existing, error: loadError } = await db
+      .from("salary_rules")
+      .select("id, team_id")
+      .eq("id", data.ruleId)
+      .maybeSingle();
+    if (loadError) throw new Error(loadError.message);
+    if (!existing) throw new Error("Salary rule not found.");
+
+    const isTeamRow = existing.team_id !== null;
+
+    const payload: SalaryRuleWritePayload = { ...data.payload };
+    // Statutory rates are org-wide only — never write them from a team row,
+    // even if a caller (a stale UI, a scripted request) sends them.
+    if (isTeamRow) {
+      for (const field of STATUTORY_FIELDS) delete payload[field];
+    }
+
+    validateSalaryRulePayload(payload);
+
+    const { error } = await db
+      .from("salary_rules")
+      .update(payload)
+      .eq("id", data.ruleId);
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+/**
+ * F41: create a team override with only the team id set — every other
+ * column stays NULL, so the team inherits the org default until HR
+ * explicitly overrides a field (Sparse Rule Inheritance). The previous
+ * browser-side `addOverride` copied every org value in, silently pinning
+ * the team to a point-in-time snapshot that a later org-wide change would
+ * no longer affect.
+ */
+export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { teamId: string }) => {
+    if (!input?.teamId) throw new Error("Pick a team.");
+    return { teamId: String(input.teamId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: team } = await db
+      .from("teams")
+      .select("id")
+      .eq("id", data.teamId)
+      .maybeSingle();
+    if (!team) throw new Error("Team not found.");
+
+    const { data: existingRule } = await db
+      .from("salary_rules")
+      .select("id")
+      .eq("team_id", data.teamId)
+      .maybeSingle();
+    if (existingRule)
+      throw new Error("This team already has a salary rule override.");
+
+    const { error } = await db
+      .from("salary_rules")
+      .insert({ team_id: data.teamId });
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+export const removeTeamSalaryRuleOverride = createServerFn({
+  method: "POST",
+})
+  .middleware([requireSupabaseAuth])
+  .validator((input: { ruleId: string }) => {
+    if (!input?.ruleId) throw new Error("Missing override.");
+    return { ruleId: String(input.ruleId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: rule } = await db
+      .from("salary_rules")
+      .select("id, team_id")
+      .eq("id", data.ruleId)
+      .maybeSingle();
+    if (!rule) throw new Error("Override not found.");
+    if (rule.team_id === null)
+      throw new Error("The organisation default rule cannot be removed.");
+
+    const { error } = await db
+      .from("salary_rules")
+      .delete()
+      .eq("id", data.ruleId);
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });

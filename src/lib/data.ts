@@ -382,6 +382,15 @@ export function isHrAdmin(roles: Role[]) {
   return roles.includes("hr_admin");
 }
 
+// F41: keep NULL columns as `null` (Sparse Rule Inheritance) instead of
+// coercing with `Number(null) === 0`, which would otherwise pin an unset
+// team field to zero and defeat `toParams`'s `??` fallback to the org
+// default. Also surface pf/esi/week-off fields, which this query silently
+// dropped before — the UI's RuleFields component reads them but they were
+// always falling back to DEFAULT_RULE regardless of what was saved.
+const num = (v: unknown): number | null =>
+  v === null || v === undefined ? null : Number(v);
+
 export const salaryRulesQuery = queryOptions({
   queryKey: ["salary-rules"],
   queryFn: async (): Promise<SalaryRule[]> => {
@@ -390,13 +399,21 @@ export const salaryRulesQuery = queryOptions({
     return ((data ?? []) as any[]).map((r) => ({
       id: r.id as string,
       team_id: (r.team_id as string | null) ?? null,
-      standard_days_per_period: Number(r.standard_days_per_period),
-      cl_monthly_allowance: Number(r.cl_monthly_allowance),
-      late_arrivals_per_lop: Number(r.late_arrivals_per_lop),
-      basic_percentage: Number(r.basic_percentage ?? 50),
-      pt_amount: Number(r.pt_amount ?? 200),
-      pt_threshold_gross: Number(r.pt_threshold_gross ?? 15000),
-      max_cl_carry_forward: Number(r.max_cl_carry_forward ?? 3),
+      standard_days_per_period: num(r.standard_days_per_period),
+      cl_monthly_allowance: num(r.cl_monthly_allowance),
+      late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+      basic_percentage: num(r.basic_percentage),
+      pt_amount: num(r.pt_amount),
+      pt_threshold_gross: num(r.pt_threshold_gross),
+      max_cl_carry_forward: num(r.max_cl_carry_forward),
+      pf_rate_percentage: num(r.pf_rate_percentage),
+      pf_wage_ceiling: num(r.pf_wage_ceiling),
+      esi_rate_percentage: num(r.esi_rate_percentage),
+      esi_wage_ceiling: num(r.esi_wage_ceiling),
+      week_off_pattern: (r.week_off_pattern as string | null) ?? null,
+      custom_week_off_days: Array.isArray(r.custom_week_off_days)
+        ? r.custom_week_off_days.map((d: unknown) => Number(d))
+        : null,
     }));
   },
 });

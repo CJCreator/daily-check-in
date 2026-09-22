@@ -2,9 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useServerFn } from "@tanstack/react-start";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -14,7 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
 import { isHrAdmin, meQuery, salaryRulesQuery, teamsQuery } from "@/lib/data";
 import {
   DEFAULT_RULE,
@@ -23,6 +24,21 @@ import {
   type SalaryRule,
   type WeekOffPattern,
 } from "@/lib/payroll";
+import {
+  addTeamSalaryRuleOverride,
+  removeTeamSalaryRuleOverride,
+  saveSalaryRule,
+} from "@/lib/salary-rules.functions";
+
+const WEEKDAY_LABELS = [
+  { value: 0, label: "Sun" },
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
+];
 
 export const Route = createFileRoute("/_authenticated/salary-rules")({
   head: () => ({
@@ -188,9 +204,43 @@ function RuleFields({
               <SelectItem value="alternate_saturday">
                 Alternate Saturdays (2nd & 4th Sat + all Sundays)
               </SelectItem>
+              <SelectItem value="custom">Custom</SelectItem>
             </SelectContent>
           </Select>
         </div>
+
+        {value.week_off_pattern === "custom" && (
+          <div className="space-y-1.5 sm:col-span-3">
+            {/* D12: custom week-off days are configurable in the UI and
+                persisted to custom_week_off_days. */}
+            <Label>Custom Week-Off Days</Label>
+            <div className="flex flex-wrap gap-3">
+              {WEEKDAY_LABELS.map((day) => {
+                const checked = (value.custom_week_off_days ?? []).includes(
+                  day.value,
+                );
+                return (
+                  <label
+                    key={day.value}
+                    className="flex items-center gap-1.5 text-sm"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(next) => {
+                        const current = value.custom_week_off_days ?? [];
+                        const nextDays = next
+                          ? [...current, day.value].sort()
+                          : current.filter((d) => d !== day.value);
+                        onChange({ ...value, custom_week_off_days: nextDays });
+                      }}
+                    />
+                    {day.label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {isOrg && (
@@ -282,6 +332,17 @@ function SalaryRulesPage() {
   const [drafts, setDrafts] = useState<Record<string, RuleParams>>({});
   const [newTeamId, setNewTeamId] = useState("");
 
+  // F41: every write now goes through HR-checked, range-validated server
+  // functions (src/lib/salary-rules.functions.ts) instead of the browser
+  // writing salary_rules directly.
+  const saveSalaryRuleServer = useServerFn(saveSalaryRule);
+  const addTeamSalaryRuleOverrideServer = useServerFn(
+    addTeamSalaryRuleOverride,
+  );
+  const removeTeamSalaryRuleOverrideServer = useServerFn(
+    removeTeamSalaryRuleOverride,
+  );
+
   const isHr = isHrAdmin(me?.roles ?? []);
   const orgRule = rules.find((r) => r.team_id === null);
   const teamRules = rules.filter((r) => r.team_id !== null);
@@ -301,15 +362,6 @@ function SalaryRulesPage() {
       rule: SalaryRule;
       value: RuleParams;
     }) => {
-      if (value.standard_days_per_period <= 0)
-        throw new Error("Standard days must be greater than zero.");
-      if (value.cl_monthly_allowance < 0)
-        throw new Error("Casual leave allowance can't be negative.");
-      if (value.late_arrivals_per_lop < 1)
-        throw new Error("Late arrivals per LOP day must be at least 1.");
-      if (value.basic_percentage <= 0 || value.basic_percentage > 100)
-        throw new Error("Basic wage percentage must be between 1% and 100%.");
-
       const payload = {
         standard_days_per_period: value.standard_days_per_period,
         cl_monthly_allowance: value.cl_monthly_allowance,
@@ -319,6 +371,10 @@ function SalaryRulesPage() {
         pt_threshold_gross: value.pt_threshold_gross,
         max_cl_carry_forward: value.max_cl_carry_forward,
         week_off_pattern: value.week_off_pattern,
+        custom_week_off_days:
+          value.week_off_pattern === "custom"
+            ? value.custom_week_off_days
+            : null,
         ...(rule.team_id === null
           ? {
               pf_rate_percentage: value.pf_rate_percentage,
@@ -328,12 +384,7 @@ function SalaryRulesPage() {
             }
           : {}),
       };
-
-      const { error } = await supabase
-        .from("salary_rules")
-        .update(payload)
-        .eq("id", rule.id);
-      if (error) throw error;
+      await saveSalaryRuleServer({ data: { ruleId: rule.id, payload } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
@@ -347,19 +398,10 @@ function SalaryRulesPage() {
   const addOverride = useMutation({
     mutationFn: async (teamId: string) => {
       if (!teamId) throw new Error("Pick a team.");
-      const base = resolvedOrgRule;
-      const { error } = await supabase.from("salary_rules").insert({
-        team_id: teamId,
-        standard_days_per_period: base.standard_days_per_period,
-        cl_monthly_allowance: base.cl_monthly_allowance,
-        late_arrivals_per_lop: base.late_arrivals_per_lop,
-        basic_percentage: base.basic_percentage,
-        pt_amount: base.pt_amount,
-        pt_threshold_gross: base.pt_threshold_gross,
-        max_cl_carry_forward: base.max_cl_carry_forward,
-        week_off_pattern: base.week_off_pattern,
-      });
-      if (error) throw error;
+      // F41: the new row starts with nulls everywhere (Sparse Rule
+      // Inheritance) — it is created server-side with only the team id,
+      // never copied from the org's current values.
+      await addTeamSalaryRuleOverrideServer({ data: { teamId } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
@@ -371,11 +413,7 @@ function SalaryRulesPage() {
 
   const removeOverride = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("salary_rules")
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
+      await removeTeamSalaryRuleOverrideServer({ data: { ruleId: id } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
