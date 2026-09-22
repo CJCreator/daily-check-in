@@ -10,6 +10,12 @@ import {
 } from "@/lib/approval";
 import { isoDate } from "@/lib/month";
 import type { Role } from "@/lib/roles";
+import {
+  assertValidOverrideDate,
+  assertUsableOverrideCode,
+  assertEmployeeEditableOnDate,
+  assertNotSelfEditingPastDay,
+} from "@/lib/attendance-override-validation.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -1414,6 +1420,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       date: string;
       codeId: string | null;
       leaveRequestId?: string | null;
+      reason?: string | null;
     }) => {
       if (!input?.employeeId || !input?.date)
         throw new Error("Missing employee or date.");
@@ -1424,6 +1431,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         leaveRequestId: input.leaveRequestId
           ? String(input.leaveRequestId)
           : null,
+        reason: input.reason ? String(input.reason) : null,
       };
     },
   )
@@ -1442,13 +1450,42 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     const db = await admin();
     const { syncRequest } = await flow();
 
+    // F26/F45: shared date/code/employee-scope validation.
+    const { getTodayInIst: getTodayForOverride } =
+      await import("@/lib/timezone");
+    const overrideToday = getTodayForOverride();
+    assertValidOverrideDate(data.date, overrideToday);
+    assertNotSelfEditingPastDay(
+      employee.id,
+      data.employeeId,
+      data.date,
+      overrideToday,
+    );
+
+    const { data: targetEmpFull } = await db
+      .from("employees")
+      .select(
+        "id, team_id, skip_level_manager_id, join_date, exit_date, last_working_day, offboarding_status",
+      )
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (!targetEmpFull) throw new Error("Employee not found.");
+    assertEmployeeEditableOnDate(targetEmpFull, data.date);
+
+    let overrideCodeShort: string | null = null;
+    if (data.codeId !== null) {
+      const { data: overrideCode } = await db
+        .from("attendance_codes")
+        .select("id, short_code, archived")
+        .eq("id", data.codeId)
+        .maybeSingle();
+      assertUsableOverrideCode(overrideCode as any);
+      overrideCodeShort = overrideCode!.short_code;
+    }
+
     // Enforce role-based scoping boundaries for non-HR callers
     if (!roles.includes("hr_admin")) {
-      const { data: targetEmp } = await db
-        .from("employees")
-        .select("team_id, skip_level_manager_id")
-        .eq("id", data.employeeId)
-        .maybeSingle();
+      const targetEmp = targetEmpFull;
 
       let allowed = false;
       if (roles.includes("manager") && targetEmp?.team_id) {
@@ -1581,6 +1618,15 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       }
     }
 
+    // F96: capture the prior code (for the audit row) before writing.
+    const { data: priorEntry } = await db
+      .from("attendance_entries")
+      .select("code_id")
+      .eq("employee_id", data.employeeId)
+      .eq("date", data.date)
+      .maybeSingle();
+    const oldCodeId = (priorEntry as any)?.code_id ?? null;
+
     if (data.codeId === null) {
       const { error } = await db
         .from("attendance_entries")
@@ -1596,6 +1642,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
           code_id: data.codeId,
           approval_state: "approved",
           leave_request_id: null,
+          created_by: employee.id,
         },
         { onConflict: "employee_id,date" },
       );
@@ -1622,6 +1669,48 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
           newCode.id,
         );
       }
+    }
+
+    // F96: an approver's correction previously left no audit trail and no
+    // notice to the employee whose day was changed.
+    if (oldCodeId !== data.codeId) {
+      const { recordAuditLog } = await import("@/lib/security");
+      await recordAuditLog(db, {
+        actorUserId: userId,
+        action: "override_attendance_entry",
+        entityType: "attendance_entries",
+        entityId: `${data.employeeId}:${data.date}`,
+        metadata: {
+          employeeId: data.employeeId,
+          date: data.date,
+          oldCodeId,
+          newCodeId: data.codeId,
+          reason: data.reason,
+        },
+      });
+
+      const actorRoleLabel = roles.includes("hr_admin")
+        ? "HR / Admin"
+        : roles.includes("manager")
+          ? "your manager"
+          : "your team lead";
+      const { data: targetUser } = await db
+        .from("employees")
+        .select("user_id")
+        .eq("id", data.employeeId)
+        .maybeSingle();
+      const { notify } = await import("@/lib/notify.server");
+      await notify(db, [
+        {
+          userId: (targetUser as any)?.user_id ?? null,
+          type: "attendance_overridden",
+          entityType: "attendance_entries",
+          entityId: data.employeeId,
+          message: overrideCodeShort
+            ? `Your attendance for ${data.date} was updated to ${overrideCodeShort} by ${actorRoleLabel}.`
+            : `Your attendance for ${data.date} was cleared by ${actorRoleLabel}.`,
+        },
+      ]);
     }
 
     const { notifyRunsReady } = await import("@/lib/notify.server");
@@ -1676,20 +1765,68 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const db = await admin();
     const { syncRequest } = await flow();
 
+    // F26/F45: same date validation as the single-entry override, applied
+    // to every row in the batch, plus a self-edit-of-own-past-day block.
+    const { getTodayInIst: getTodayForBatchOverride } =
+      await import("@/lib/timezone");
+    const batchToday = getTodayForBatchOverride();
+    for (const entry of data.entries) {
+      assertValidOverrideDate(entry.date, batchToday);
+      assertNotSelfEditingPastDay(
+        employee.id,
+        entry.employeeId,
+        entry.date,
+        batchToday,
+      );
+    }
+
     const targetEmployeeIds = Array.from(
       new Set(data.entries.map((e) => e.employeeId)),
     );
 
+    // F45: fetch every target employee's join/exit/archived state — needed
+    // for both the scope check below and the editable-date check that
+    // applies to HR too (an admin-client write must not bypass what RLS
+    // migration 0030 would otherwise refuse).
+    const { data: targetEmpsFull } = await db
+      .from("employees")
+      .select(
+        "id, team_id, skip_level_manager_id, join_date, exit_date, last_working_day, offboarding_status",
+      )
+      .in("id", targetEmployeeIds);
+    const targetEmpFullMap = new Map<string, any>(
+      (targetEmpsFull ?? []).map((e: any) => [e.id, e]),
+    );
+    for (const entry of data.entries) {
+      const emp = targetEmpFullMap.get(entry.employeeId);
+      if (!emp) throw new Error("Employee not found.");
+      assertEmployeeEditableOnDate(emp, entry.date);
+    }
+
+    // F26: verify every code referenced exists and isn't archived.
+    const requestedCodeIds = Array.from(
+      new Set(
+        data.entries
+          .map((e) => e.codeId)
+          .filter((id): id is string => id !== null),
+      ),
+    );
+    if (requestedCodeIds.length > 0) {
+      const { data: requestedCodes } = await db
+        .from("attendance_codes")
+        .select("id, short_code, archived")
+        .in("id", requestedCodeIds);
+      const requestedCodeMap = new Map<string, any>(
+        (requestedCodes ?? []).map((c: any) => [c.id, c]),
+      );
+      for (const codeId of requestedCodeIds) {
+        assertUsableOverrideCode(requestedCodeMap.get(codeId));
+      }
+    }
+
     // Verify permissions for all target employees
     if (!roles.includes("hr_admin")) {
-      const { data: targetEmps } = await db
-        .from("employees")
-        .select("id, team_id, skip_level_manager_id")
-        .in("id", targetEmployeeIds);
-
-      const targetEmpMap = new Map<string, any>(
-        (targetEmps ?? []).map((e: any) => [e.id, e]),
-      );
+      const targetEmpMap = targetEmpFullMap;
 
       const [{ data: managerTeams }, { data: leadTeams }] = await Promise.all([
         roles.includes("manager")
@@ -1770,8 +1907,57 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       }
     }
 
+    // F45: resolve which entries supersede a leave request *server-side*
+    // instead of trusting the client to send leaveRequestId — the single-
+    // entry override already does this lookup; the batch path previously
+    // only superseded a request when the client happened to pass its id.
+    const entriesMissingLeaveId = data.entries.filter((e) => !e.leaveRequestId);
+    const resolvedLeaveIdByKey = new Map<string, string>();
+    if (entriesMissingLeaveId.length > 0) {
+      const missingEmpIds = Array.from(
+        new Set(entriesMissingLeaveId.map((e) => e.employeeId)),
+      );
+      const [{ data: existingEntries }, { data: activeReqs }] =
+        await Promise.all([
+          db
+            .from("attendance_entries")
+            .select("employee_id, date, leave_request_id")
+            .in("employee_id", missingEmpIds)
+            .gte("date", minDate)
+            .lte("date", maxDate),
+          db
+            .from("leave_requests")
+            .select("id, employee_id, date")
+            .in("employee_id", missingEmpIds)
+            .in("status", ["pending", "approved"])
+            .gte("date", minDate)
+            .lte("date", maxDate),
+        ]);
+      for (const row of (existingEntries ?? []) as any[]) {
+        if (row.leave_request_id) {
+          resolvedLeaveIdByKey.set(
+            `${row.employee_id}|${row.date}`,
+            row.leave_request_id,
+          );
+        }
+      }
+      for (const row of (activeReqs ?? []) as any[]) {
+        const key = `${row.employee_id}|${row.date}`;
+        if (!resolvedLeaveIdByKey.has(key)) {
+          resolvedLeaveIdByKey.set(key, row.id);
+        }
+      }
+    }
+    const resolvedEntries = data.entries.map((e) => ({
+      ...e,
+      leaveRequestId:
+        e.leaveRequestId ??
+        resolvedLeaveIdByKey.get(`${e.employeeId}|${e.date}`) ??
+        null,
+    }));
+
     // Process superseded leave requests in batch
-    const requestsToSupersede = data.entries.filter((e) => e.leaveRequestId);
+    const requestsToSupersede = resolvedEntries.filter((e) => e.leaveRequestId);
     if (requestsToSupersede.length > 0) {
       const supersededIds = requestsToSupersede.map((e) => e.leaveRequestId!);
       const { data: supersededReqs } = await db
@@ -1835,6 +2021,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         code_id: e.codeId!,
         approval_state: "approved",
         leave_request_id: null,
+        created_by: employee.id,
       }));
 
     const toDelete = data.entries.filter((e) => e.codeId === null);
@@ -1895,6 +2082,45 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         ),
       );
     }
+
+    // F96: one audit row per changed cell, and one notification per
+    // affected employee (not per cell — a bulk edit shouldn't spam them).
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "batch_override_attendance_entries",
+      entityType: "attendance_entries",
+      entityId: null,
+      metadata: {
+        count: data.entries.length,
+        employeeIds: targetEmployeeIds,
+        dates: Array.from(new Set(data.entries.map((e) => e.date))),
+      },
+    });
+
+    const actorRoleLabel = roles.includes("hr_admin")
+      ? "HR / Admin"
+      : roles.includes("manager")
+        ? "your manager"
+        : "your team lead";
+    const { data: targetUsers } = await db
+      .from("employees")
+      .select("id, user_id")
+      .in("id", targetEmployeeIds);
+    const userIdByEmp = new Map<string, string | null>(
+      (targetUsers ?? []).map((u: any) => [u.id, u.user_id]),
+    );
+    const { notify } = await import("@/lib/notify.server");
+    await notify(
+      db,
+      targetEmployeeIds.map((empId) => ({
+        userId: userIdByEmp.get(empId) ?? null,
+        type: "attendance_overridden",
+        entityType: "attendance_entries",
+        entityId: empId,
+        message: `Your attendance was updated by ${actorRoleLabel}.`,
+      })),
+    );
 
     // Trigger run notification for affected dates
     const { notifyRunsReady } = await import("@/lib/notify.server");

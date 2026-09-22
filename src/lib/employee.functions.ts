@@ -214,6 +214,207 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/* ----------------------------------------------------- team lead / team assignment */
+
+/**
+ * F93/F18 (decisions D4, D6): appointing a team's lead used to be a raw
+ * `teams.update({ lead_employee_id })` from the browser with no
+ * validation, audit row or notification — HR could name any employee
+ * (even one with role `employee`, or a member of a different team) as a
+ * lead, and RLS view/edit rights follow `teams.lead_employee_id` alone, so
+ * that person silently gained attendance-edit rights over the team.
+ */
+export const setTeamLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { teamId: string; employeeId: string | null }) => {
+    if (!input?.teamId) throw new Error("Missing team.");
+    return {
+      teamId: String(input.teamId),
+      employeeId: input.employeeId ? String(input.employeeId) : null,
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const { data: team } = await db
+      .from("teams")
+      .select("id, name, lead_employee_id")
+      .eq("id", data.teamId)
+      .maybeSingle();
+    if (!team) throw new Error("Team not found.");
+
+    if (data.employeeId === null) {
+      const { error } = await db
+        .from("teams")
+        .update({ lead_employee_id: null })
+        .eq("id", data.teamId);
+      if (error) throw new Error(error.message);
+
+      const { recordAuditLog } = await import("@/lib/security");
+      await recordAuditLog(db, {
+        actorUserId: userId,
+        action: "set_team_lead",
+        entityType: "teams",
+        entityId: data.teamId,
+        metadata: { teamId: data.teamId, employeeId: null },
+      });
+      return { ok: true as const };
+    }
+
+    const { data: candidate } = await db
+      .from("employees")
+      .select("id, user_id, name, team_id, active")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (!candidate) throw new Error("Employee not found.");
+    if (!candidate.active) {
+      throw new Error("Cannot appoint an inactive employee as team lead.");
+    }
+    // F93/D4: a Team Lead must be a member of the team they lead.
+    if (candidate.team_id !== data.teamId) {
+      throw new Error(
+        `${candidate.name} is not a member of ${team.name}. Add them to the team first.`,
+      );
+    }
+
+    // One team per lead: clear this person as lead of any other team.
+    const { data: otherLeadTeams } = await db
+      .from("teams")
+      .select("id")
+      .eq("lead_employee_id", data.employeeId)
+      .neq("id", data.teamId);
+    if (otherLeadTeams && otherLeadTeams.length > 0) {
+      await db
+        .from("teams")
+        .update({ lead_employee_id: null })
+        .in(
+          "id",
+          otherLeadTeams.map((t: any) => t.id),
+        );
+    }
+
+    const { error } = await db
+      .from("teams")
+      .update({ lead_employee_id: data.employeeId })
+      .eq("id", data.teamId);
+    if (error) throw new Error(error.message);
+
+    // Grant the team_lead role if they don't already hold it — additive
+    // (D6: a person may hold several roles), never removing an existing
+    // role the way the single-role setEmployeeRole path does. A pending
+    // employee with no user_id yet has no user_roles row to grant.
+    if (candidate.user_id) {
+      const { data: existingRoles } = await db
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", candidate.user_id);
+      const alreadyHasRole = ((existingRoles ?? []) as { role: Role }[]).some(
+        (r) => r.role === "team_lead",
+      );
+      if (!alreadyHasRole) {
+        await db
+          .from("user_roles")
+          .insert({ user_id: candidate.user_id, role: "team_lead" });
+      }
+    }
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "set_team_lead",
+      entityType: "teams",
+      entityId: data.teamId,
+      metadata: {
+        teamId: data.teamId,
+        employeeId: data.employeeId,
+        clearedFromTeams: (otherLeadTeams ?? []).map((t: any) => t.id),
+      },
+    });
+
+    if (candidate.user_id) {
+      const { notify } = await import("@/lib/notify.server");
+      await notify(db, [
+        {
+          userId: candidate.user_id,
+          type: "team_lead_appointed",
+          entityType: "teams",
+          entityId: data.teamId,
+          message: `You were appointed Team Lead of ${team.name}.`,
+        },
+      ]);
+    }
+
+    return { ok: true as const };
+  });
+
+/**
+ * F18 (decision D4): team assignment is HR/Admin only. The People screen's
+ * team dropdown used to write `employees.team_id` straight from the
+ * browser with no check at all.
+ */
+export const assignTeam = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeId: string; teamId: string | null }) => {
+    if (!input?.employeeId) throw new Error("Missing employee.");
+    return {
+      employeeId: String(input.employeeId),
+      teamId: input.teamId ? String(input.teamId) : null,
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const { data: employeeRow } = await db
+      .from("employees")
+      .select("id, team_id")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (!employeeRow) throw new Error("Employee not found.");
+
+    if (data.teamId) {
+      const { data: team } = await db
+        .from("teams")
+        .select("id")
+        .eq("id", data.teamId)
+        .maybeSingle();
+      if (!team) throw new Error("Team not found.");
+    }
+
+    const { error } = await db
+      .from("employees")
+      .update({ team_id: data.teamId })
+      .eq("id", data.employeeId);
+    if (error) throw new Error(error.message);
+
+    // If moved off a team they led, they can no longer lead it.
+    if (employeeRow.team_id && employeeRow.team_id !== data.teamId) {
+      await db
+        .from("teams")
+        .update({ lead_employee_id: null })
+        .eq("id", employeeRow.team_id)
+        .eq("lead_employee_id", data.employeeId);
+    }
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "assign_team",
+      entityType: "employee",
+      entityId: data.employeeId,
+      metadata: {
+        employeeId: data.employeeId,
+        fromTeamId: employeeRow.team_id,
+        toTeamId: data.teamId,
+      },
+    });
+
+    return { ok: true as const };
+  });
+
 /* --------------------------------------------------------- offboard employee */
 
 export const offboardEmployee = createServerFn({ method: "POST" })
@@ -448,4 +649,71 @@ export const resendInvitation = createServerFn({ method: "POST" })
     });
 
     return { ok: true as const };
+  });
+
+/* ---------------------------------------------------- send reset link (F27) */
+
+/**
+ * F27: resendInvitation refuses any employee whose status isn't "pending",
+ * so a locked-out *active* employee had no recovery path at all besides
+ * self-service (the new "Forgot password" flow on the sign-in page).
+ * Sending a recovery email is itself a public Supabase Auth call
+ * (resetPasswordForEmail) — this server function's job is only to check
+ * the caller is HR/the employee's manager and record an audit row; the
+ * actual email dispatch happens client-side right after this returns.
+ */
+export const logPasswordResetSent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ employeeId: fields.id("Employee ID") })))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const db = await admin();
+
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+    const isHr = roles.includes("hr_admin");
+    const isManager = roles.includes("manager");
+    if (!isHr && !isManager) {
+      throw new Error("Only HR Admins or Managers can send a reset link.");
+    }
+
+    const { data: emp } = await db
+      .from("employees")
+      .select("id, email, team_id, active")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (!emp) throw new Error("Employee not found.");
+    if (!emp.active) throw new Error("This employee is not active.");
+
+    if (isManager && !isHr) {
+      const { data: myEmp } = await db
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle();
+      const { data: mgrTeams } = await db
+        .from("manager_teams")
+        .select("team_id")
+        .eq("manager_employee_id", myEmp?.id ?? "");
+      const managedIds = (mgrTeams ?? []).map((t: any) => t.team_id);
+      if (!emp.team_id || !managedIds.includes(emp.team_id)) {
+        throw new Error(
+          "You can only send reset links for employees in teams you manage.",
+        );
+      }
+    }
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "send_password_reset_link",
+      entityType: "employee",
+      entityId: emp.id,
+      metadata: { email: emp.email },
+    });
+
+    return { ok: true as const, email: emp.email as string };
   });

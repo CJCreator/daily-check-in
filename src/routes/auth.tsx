@@ -34,7 +34,7 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,6 +45,30 @@ function AuthPage() {
   useEffect(() => {
     if (!signupOpen && mode === "signup") setMode("signin");
   }, [signupOpen, mode]);
+
+  // F27: there was no self-service recovery for a locked-out account —
+  // resetPasswordForEmail is a public Supabase Auth call (it never reveals
+  // whether the email exists, by design); redirectTo is the page's own
+  // origin, never client-editable input, so no sanitizeRedirectUrl-style
+  // validation is needed here.
+  async function onForgotPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/set-password`,
+      });
+      if (error) throw error;
+      toast.success(
+        "If that email has an account, a reset link is on its way.",
+      );
+      setMode("signin");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -102,56 +126,96 @@ function AuthPage() {
         <p className="mt-1.5 text-xs text-muted-foreground">
           {mode === "signin"
             ? "Sign in to record attendance or review payroll."
-            : "Set up the administrative owner account."}
+            : mode === "signup"
+              ? "Set up the administrative owner account."
+              : "Enter your email and we'll send a reset link."}
         </p>
 
-        <form onSubmit={onSubmit} className="mt-5 space-y-3">
-          {mode === "signup" && (
+        {mode === "forgot" ? (
+          <form onSubmit={onForgotPassword} className="mt-5 space-y-3">
             <div className="space-y-1.5">
-              <Label htmlFor="name">Full name</Label>
+              <Label htmlFor="forgot-email">Email</Label>
               <Input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={100}
+                id="forgot-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
               />
             </div>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              required
-              minLength={6}
-              autoComplete={
-                mode === "signin" ? "current-password" : "new-password"
-              }
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          <Button type="submit" className="w-full" disabled={busy}>
-            {busy
-              ? "Please wait…"
-              : mode === "signin"
-                ? "Sign in"
-                : "Create account"}
-          </Button>
-        </form>
+            <Button type="submit" className="w-full" disabled={busy}>
+              {busy ? "Please wait…" : "Send reset link"}
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={onSubmit} className="mt-5 space-y-3">
+            {mode === "signup" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="name">Full name</Label>
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {mode === "signin" && (
+                  <button
+                    type="button"
+                    onClick={() => setMode("forgot")}
+                    className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <Input
+                id="password"
+                type="password"
+                required
+                minLength={6}
+                autoComplete={
+                  mode === "signin" ? "current-password" : "new-password"
+                }
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={busy}>
+              {busy
+                ? "Please wait…"
+                : mode === "signin"
+                  ? "Sign in"
+                  : "Create account"}
+            </Button>
+          </form>
+        )}
 
-        {signupOpen ? (
+        {mode === "forgot" ? (
+          <button
+            type="button"
+            onClick={() => setMode("signin")}
+            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+          >
+            Back to sign in
+          </button>
+        ) : signupOpen ? (
           <button
             type="button"
             onClick={() => setMode(mode === "signin" ? "signup" : "signin")}

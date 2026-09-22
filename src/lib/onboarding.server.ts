@@ -87,6 +87,46 @@ export function assertAllowed(
 }
 
 /**
+ * F18 (decision D4): reporting chain and HR contact are HR/Admin-only
+ * fields. A manager onboarding into their own team may set themselves as
+ * the new hire's reporting manager; they must never be able to set an
+ * arbitrary skip-level manager or HR contact — onboardUser previously
+ * passed these straight through from client input for any caller.
+ */
+export function sanitizeChainForScope(
+  scope: OnboardScope,
+  input: {
+    reportingManagerId?: string | null;
+    skipLevelManagerId?: string | null;
+    hrContactId?: string | null;
+  },
+): {
+  reportingManagerId: string | null;
+  skipLevelManagerId: string | null;
+  hrContactId: string | null;
+} {
+  if (scope.isHr) {
+    return {
+      reportingManagerId: input.reportingManagerId ?? null,
+      skipLevelManagerId: input.skipLevelManagerId ?? null,
+      hrContactId: input.hrContactId ?? null,
+    };
+  }
+  // A manager may only name themselves as the reporting manager; skip-level
+  // manager and HR contact are never settable by a manager.
+  const requestedReportingManager = input.reportingManagerId ?? null;
+  return {
+    reportingManagerId:
+      requestedReportingManager &&
+      requestedReportingManager === scope.employeeId
+        ? requestedReportingManager
+        : (scope.employeeId ?? null),
+    skipLevelManagerId: null,
+    hrContactId: null,
+  };
+}
+
+/**
  * Creates the pending employee row, sends the first-login invitation and
  * assigns the role. Rolls the employee row back if the invite fails.
  */

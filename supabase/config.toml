@@ -1,1 +1,9 @@
 project_id = "hphsehdynimpbrsciekl"
+
+# F27: password complexity (src/lib/security.ts validatePasswordComplexity)
+# was enforced only in the browser — a direct call to auth.updateUser or
+# auth.signUp with a weak password bypassed it entirely. Mirror the same
+# policy at the Supabase Auth server so it can't be skipped client-side.
+[auth]
+minimum_password_length = 8
+password_requirements = "lower_upper_letters_digits_symbols"

@@ -2,7 +2,11 @@ import { useMemo } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { resendInvitation } from "@/lib/employee.functions";
+import {
+  resendInvitation,
+  logPasswordResetSent,
+} from "@/lib/employee.functions";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Building2,
   Calendar,
@@ -88,6 +92,26 @@ export function EmployeeProfileDialog({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // F27: an active (not just pending) employee locked out of their account
+  // previously had no recovery path besides asking someone to reset the
+  // password for them by hand.
+  const sendResetLog = useServerFn(logPasswordResetSent);
+  const sendResetMutation = useMutation({
+    mutationFn: async () => {
+      if (!employee) return;
+      const result = await sendResetLog({
+        data: { employeeId: employee.id },
+      });
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        result.email,
+        { redirectTo: `${window.location.origin}/set-password` },
+      );
+      if (error) throw error;
+    },
+    onSuccess: () => toast.success("Password reset link sent."),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   if (!employee) return null;
 
   const reportingManager = employee.reporting_manager_id
@@ -104,6 +128,7 @@ export function EmployeeProfileDialog({
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const isManager = me?.roles.includes("manager") ?? false;
   const canResend = (isHr || isManager) && employee.status === "pending";
+  const canSendReset = (isHr || isManager) && employee.active;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -132,6 +157,17 @@ export function EmployeeProfileDialog({
                   onClick={() => resendMutation.mutate()}
                 >
                   Resend Invite
+                </Button>
+              )}
+              {canSendReset && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-6 text-[11px] px-2"
+                  disabled={sendResetMutation.isPending}
+                  onClick={() => sendResetMutation.mutate()}
+                >
+                  Send Reset Link
                 </Button>
               )}
             </div>

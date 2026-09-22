@@ -38,6 +38,8 @@ import {
   saveEmployee as saveEmployeeFn,
   setEmployeeRole as setEmployeeRoleFn,
   offboardEmployee as offboardEmployeeFn,
+  setTeamLead as setTeamLeadFn,
+  assignTeam as assignTeamFn,
   listStatutoryDetails,
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
@@ -121,6 +123,8 @@ function EmployeesPage() {
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
   const setEmployeeRoleServer = useServerFn(setEmployeeRoleFn);
   const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
+  const setTeamLeadServer = useServerFn(setTeamLeadFn);
+  const assignTeamServer = useServerFn(assignTeamFn);
 
   const activeHrAdminEmployees = useMemo(() => {
     const hrUserIds = new Set(
@@ -309,6 +313,10 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // F93/F18: both go through HR-checked, audited server functions now —
+  // this used to be a raw `teams`/`employees` write straight from the
+  // browser with no validation at all (any employee could be named lead of
+  // any team; team reassignment had no server-side check).
   const setTeamLead = useMutation({
     mutationFn: async ({
       teamId,
@@ -317,11 +325,7 @@ function EmployeesPage() {
       teamId: string;
       employeeId: string | null;
     }) => {
-      const { error } = await supabase
-        .from("teams")
-        .update({ lead_employee_id: employeeId })
-        .eq("id", teamId);
-      if (error) throw error;
+      await setTeamLeadServer({ data: { teamId, employeeId } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
@@ -338,11 +342,7 @@ function EmployeesPage() {
       employeeId: string;
       teamId: string | null;
     }) => {
-      const { error } = await supabase
-        .from("employees")
-        .update({ team_id: teamId })
-        .eq("id", employeeId);
-      if (error) throw error;
+      await assignTeamServer({ data: { employeeId, teamId } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });

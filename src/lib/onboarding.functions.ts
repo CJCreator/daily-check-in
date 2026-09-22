@@ -54,15 +54,23 @@ export const onboardUser = createServerFn({ method: "POST" })
   .validator(validate)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { loadScope, assertAllowed, createPendingAccount } =
-      await import("@/lib/onboarding.server");
+    const {
+      loadScope,
+      assertAllowed,
+      sanitizeChainForScope,
+      createPendingAccount,
+    } = await import("@/lib/onboarding.server");
 
     const scope = await loadScope(supabase, userId);
     assertAllowed(scope, data.role, data.teamId);
+    const chain = sanitizeChainForScope(scope, data);
 
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
-    const employeeId = await createPendingAccount(supabaseAdmin, data);
+    const employeeId = await createPendingAccount(supabaseAdmin, {
+      ...data,
+      ...chain,
+    });
 
     return { ok: true as const, employeeId };
   });

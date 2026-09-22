@@ -63,7 +63,13 @@ function SetPasswordPage() {
 
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      await supabase.rpc("mark_first_login");
+      // F27: this result was previously ignored; a failed mark_first_login
+      // call vanished silently. It's non-fatal to the password change
+      // itself (which already succeeded), so surface it rather than block.
+      const { error: markError } = await supabase.rpc("mark_first_login");
+      if (markError) {
+        console.error("mark_first_login failed:", markError.message);
+      }
       toast.success("Password set. Welcome!");
       navigate({ to: "/mark", replace: true });
     } catch (err) {

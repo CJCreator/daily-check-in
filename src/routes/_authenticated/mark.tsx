@@ -156,10 +156,13 @@ function MarkPage() {
         );
       }
       const code = codeById.get(codeId);
-      const isApproverOrAdmin = roles.some(
-        (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
-      );
-      if (date < today && !isApproverOrAdmin) {
+      // F26: Mark is always self-service — the previous approver/admin
+      // bypass let a team lead, manager or HR unlock editing *their own*
+      // past attendance on this screen, sidestepping the second-approver
+      // rule the Report override endpoint enforces for self-edits. Past
+      // days here are locked for every role; correcting your own past day
+      // now always requires another approver or HR (via Report).
+      if (date < today) {
         throw new Error(
           "Past attendance is locked. Please contact your team lead or manager to update attendance for past days.",
         );
@@ -614,29 +617,25 @@ function MarkPage() {
               requiring approval are permitted.
             </div>
           )}
-          {selectedDay &&
-            selectedDay < today &&
-            !roles.some(
-              (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
-            ) && (
-              <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
-                <strong>Locked:</strong> Past attendance cannot be marked
-                directly. If you missed marking this day, please contact your
-                Team Lead or Reporting Manager to update it before payroll
-                generation. Unmarked days count as Loss of Pay.
-              </div>
-            )}
+          {/* F26: past attendance is locked for everyone marking their own
+              day here, including approvers — self-correction of a past day
+              goes through another approver via Report, not this screen. */}
+          {selectedDay && selectedDay < today && (
+            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+              <strong>Locked:</strong> Past attendance cannot be marked
+              directly. If you missed marking this day, please contact your Team
+              Lead or Reporting Manager to update it before payroll generation.
+              Unmarked days count as Loss of Pay.
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {activeCodes.map((c) => {
               const active = selectedEntry?.code_id === c.id;
-              const isApproverOrAdmin = roles.some(
-                (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
-              );
               const isDisallowedFuture = selectedDay
                 ? selectedDay > today && !c.requires_approval
                 : false;
               const isDisallowedPast = selectedDay
-                ? selectedDay < today && !isApproverOrAdmin
+                ? selectedDay < today
                 : false;
               const disabled =
                 save.isPending || isDisallowedFuture || isDisallowedPast;

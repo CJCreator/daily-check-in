@@ -319,8 +319,12 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { loadScope, assertAllowed, createPendingAccount } =
-      await import("@/lib/onboarding.server");
+    const {
+      loadScope,
+      assertAllowed,
+      sanitizeChainForScope,
+      createPendingAccount,
+    } = await import("@/lib/onboarding.server");
     const scope = await loadScope(supabase, userId);
 
     const { supabaseAdmin } =
@@ -367,8 +371,13 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       }
       try {
         assertAllowed(scope, resolved.role, resolved.teamId);
+        // F18 (D4): same reporting-chain restriction as the one-by-one form
+        // — a manager's bulk upload cannot set a skip-level manager or HR
+        // contact from spreadsheet data, only themselves as the manager.
+        const chain = sanitizeChainForScope(scope, resolved);
         const employeeId = await createPendingAccount(supabaseAdmin, {
           ...resolved,
+          ...chain,
           redirectTo: data.redirectTo,
         });
         await supabaseAdmin
