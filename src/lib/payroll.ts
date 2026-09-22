@@ -80,9 +80,56 @@ export const DEFAULT_RULE: RuleParams = {
   custom_week_off_days: [0, 6],
 };
 
+/** F23: attendance-code Payroll Treatment, snapshotted at run creation. */
+export type SnapshotCodeTreatment = {
+  codeId: string;
+  shortCode: string;
+  treatment: string;
+  weight: number | null;
+};
+
+/** F23: the `leave_rules` row shape needed to reproduce a run's leave math. */
+export type SnapshotLeaveRule = {
+  codeId: string;
+  teamId: string | null;
+  monthlyAllowance: number;
+  annualQuota: number | null;
+  maxCarryForward: number;
+};
+
+/**
+ * F23: company profile fields the payslip PDF renders, snapshotted at run
+ * creation so a later Settings edit (e.g. a relabeled deduction) never
+ * changes an already-created run's payslips.
+ */
+export type SnapshotCompanyProfile = {
+  legal_name: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  cin: string | null;
+  gstin: string | null;
+  pan: string | null;
+  payslip_title: string | null;
+  show_late_arrivals: boolean | null;
+  show_comp_off: boolean | null;
+  other_deductions_label: string | null;
+  signatory_name: string | null;
+  signatory_designation: string | null;
+  payslip_disclaimer: string | null;
+};
+
 export type RuleSnapshot = {
   org: RuleParams;
   teams: Record<string, RuleParams>;
+  /** F23: attendance-code treatments as configured when the run was created. */
+  codeTreatments?: SnapshotCodeTreatment[];
+  /** F23: leave rules (per code/team) as configured when the run was created. */
+  leaveRules?: SnapshotLeaveRule[];
+  /** F23: company profile fields the payslip PDF uses, as of run creation. */
+  companyProfile?: SnapshotCompanyProfile | null;
 };
 
 /**
@@ -174,6 +221,74 @@ export function buildSnapshot(rules: SalaryRule[]): RuleSnapshot {
     }
   }
   return { org, teams };
+}
+
+/** F23: build the code-treatments slice of `rule_snapshot` from `attendance_codes` rows. */
+export function buildCodeTreatmentsSnapshot(
+  rows: {
+    id: string;
+    short_code: string;
+    payroll_treatment: string | null;
+    day_weight: number | string | null;
+  }[],
+): SnapshotCodeTreatment[] {
+  return rows.map((c) => ({
+    codeId: c.id,
+    shortCode: c.short_code,
+    treatment: c.payroll_treatment ?? "unpaid_loss_of_pay",
+    weight:
+      c.day_weight !== null && c.day_weight !== undefined
+        ? Number(c.day_weight)
+        : null,
+  }));
+}
+
+/** F23: build the leave-rules slice of `rule_snapshot` from `leave_rules` rows. */
+export function buildLeaveRulesSnapshot(
+  rows: {
+    code_id: string;
+    team_id: string | null;
+    monthly_allowance: number | string | null;
+    annual_quota: number | string | null;
+    max_carry_forward: number | string | null;
+  }[],
+): SnapshotLeaveRule[] {
+  return rows.map((r) => ({
+    codeId: r.code_id,
+    teamId: r.team_id ?? null,
+    monthlyAllowance: Number(r.monthly_allowance ?? 0),
+    annualQuota:
+      r.annual_quota !== null && r.annual_quota !== undefined
+        ? Number(r.annual_quota)
+        : null,
+    maxCarryForward: Number(r.max_carry_forward ?? 0),
+  }));
+}
+
+/** F23: build the company-profile slice of `rule_snapshot` from a `company_profile` row. */
+export function buildCompanyProfileSnapshot(
+  row: Record<string, unknown> | null | undefined,
+): SnapshotCompanyProfile | null {
+  if (!row) return null;
+  const cp = row as any;
+  return {
+    legal_name: cp.legal_name ?? null,
+    address_line1: cp.address_line1 ?? null,
+    address_line2: cp.address_line2 ?? null,
+    city: cp.city ?? null,
+    state: cp.state ?? null,
+    pincode: cp.pincode ?? null,
+    cin: cp.cin ?? null,
+    gstin: cp.gstin ?? null,
+    pan: cp.pan ?? null,
+    payslip_title: cp.payslip_title ?? null,
+    show_late_arrivals: cp.show_late_arrivals ?? null,
+    show_comp_off: cp.show_comp_off ?? null,
+    other_deductions_label: cp.other_deductions_label ?? null,
+    signatory_name: cp.signatory_name ?? null,
+    signatory_designation: cp.signatory_designation ?? null,
+    payslip_disclaimer: cp.payslip_disclaimer ?? null,
+  };
 }
 
 /** The rule that applies to one employee: their team's override, else the org default. */

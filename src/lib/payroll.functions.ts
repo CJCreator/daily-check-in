@@ -3,6 +3,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { monthRange, monthLabel } from "@/lib/month";
 import {
+  buildCodeTreatmentsSnapshot,
+  buildCompanyProfileSnapshot,
+  buildLeaveRulesSnapshot,
   buildSnapshot,
   computeAvailableLeaveBalance,
   computePayslip,
@@ -294,6 +297,36 @@ export const createPayrollRun = createServerFn({ method: "POST" })
           : null,
       })) as SalaryRule[],
     );
+
+    // F23: `rule_snapshot` previously held only `salary_rules` (org/team pay
+    // params and week-off patterns via buildSnapshot above). CONTEXT.md
+    // says it also freezes attendance-code treatments (F1), leave rules
+    // and the company-profile fields the payslip PDF renders, so a later
+    // edit in Settings/Codes/Leave Rules never changes an already-created
+    // run's numbers or paperwork. Capture all three at creation time.
+    const [
+      { data: codeRows },
+      { data: leaveRuleRows },
+      { data: companyProfileRow },
+    ] = await Promise.all([
+      db
+        .from("attendance_codes")
+        .select("id, short_code, payroll_treatment, day_weight"),
+      db
+        .from("leave_rules")
+        .select(
+          "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+        ),
+      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+    ]);
+
+    snapshot.codeTreatments = buildCodeTreatmentsSnapshot(
+      (codeRows ?? []) as any[],
+    );
+    snapshot.leaveRules = buildLeaveRulesSnapshot(
+      (leaveRuleRows ?? []) as any[],
+    );
+    snapshot.companyProfile = buildCompanyProfileSnapshot(companyProfileRow);
 
     const { data: run, error } = await db
       .from("payroll_runs")
@@ -1271,12 +1304,19 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     if (!payslips || payslips.length === 0)
       throw new Error("This run has no payslips.");
 
-    const [{ data: teams }, { data: employees }, { data: profile }] =
+    const [{ data: teams }, { data: employees }, { data: liveProfile }] =
       await Promise.all([
         db.from("teams").select("id, name"),
         db.from("employees").select("id, team_id"),
         db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
       ]);
+    // F23: render from the run's own snapshot, taken at creation time, so a
+    // Settings edit after the run was created (e.g. a relabeled deduction)
+    // never changes an already-created run's payslip PDFs. Runs created
+    // before this snapshot field existed fall back to the live profile.
+    const snapshotProfile = (run.rule_snapshot as any)?.companyProfile;
+    const profile =
+      snapshotProfile !== undefined ? snapshotProfile : liveProfile;
     const teamById = new Map(
       ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
     );

@@ -12,6 +12,9 @@ import {
   isWeekOff,
   formatMoney,
   buildSnapshot,
+  buildCodeTreatmentsSnapshot,
+  buildLeaveRulesSnapshot,
+  buildCompanyProfileSnapshot,
   type RuleParams,
 } from "../../src/lib/payroll";
 
@@ -697,4 +700,105 @@ test("F50: computeAvailableLeaveBalance never goes negative and clamps prior usa
     5,
     "no consumption at all leaves the full earned balance available",
   );
+});
+
+// F23: rule_snapshot previously held only salary_rules (org/team pay params
+// and week-off patterns). It must also freeze attendance-code treatments,
+// leave rules and the company-profile fields the payslip PDF renders, at
+// run creation time, so a later Settings/Codes/Leave-Rules edit never
+// changes an already-created run.
+test("F23: buildCodeTreatmentsSnapshot captures treatment and weight per code", () => {
+  const snapshot = buildCodeTreatmentsSnapshot([
+    {
+      id: "c1",
+      short_code: "P",
+      payroll_treatment: "paid_working",
+      day_weight: 1,
+    },
+    { id: "c2", short_code: "XX", payroll_treatment: null, day_weight: null },
+  ]);
+  assert.deepEqual(snapshot, [
+    { codeId: "c1", shortCode: "P", treatment: "paid_working", weight: 1 },
+    // D2: an unclassified code backfills to unpaid_loss_of_pay in the snapshot too.
+    {
+      codeId: "c2",
+      shortCode: "XX",
+      treatment: "unpaid_loss_of_pay",
+      weight: null,
+    },
+  ]);
+});
+
+test("F23: buildLeaveRulesSnapshot captures per-code/team leave rules", () => {
+  const snapshot = buildLeaveRulesSnapshot([
+    {
+      code_id: "cl",
+      team_id: null,
+      monthly_allowance: "1.5",
+      annual_quota: "18",
+      max_carry_forward: "3",
+    },
+  ]);
+  assert.deepEqual(snapshot, [
+    {
+      codeId: "cl",
+      teamId: null,
+      monthlyAllowance: 1.5,
+      annualQuota: 18,
+      maxCarryForward: 3,
+    },
+  ]);
+});
+
+test("F23: buildCompanyProfileSnapshot captures the fields the payslip PDF reads, and null stays null", () => {
+  assert.equal(buildCompanyProfileSnapshot(null), null);
+  assert.equal(buildCompanyProfileSnapshot(undefined), null);
+
+  const snapshot = buildCompanyProfileSnapshot({
+    legal_name: "Kiro Technologies Pvt Ltd",
+    other_deductions_label: "Other Deductions",
+    payslip_disclaimer: "Computer generated payslip.",
+  });
+  assert.equal(snapshot?.legal_name, "Kiro Technologies Pvt Ltd");
+  assert.equal(snapshot?.other_deductions_label, "Other Deductions");
+  // Every documented key must be present (even if null) so a run created
+  // today can be told apart from one created before this snapshot field
+  // existed (undefined vs. an object with null fields).
+  const expectedKeys = [
+    "legal_name",
+    "address_line1",
+    "address_line2",
+    "city",
+    "state",
+    "pincode",
+    "cin",
+    "gstin",
+    "pan",
+    "payslip_title",
+    "show_late_arrivals",
+    "show_comp_off",
+    "other_deductions_label",
+    "signatory_name",
+    "signatory_designation",
+    "payslip_disclaimer",
+  ];
+  for (const key of expectedKeys) {
+    assert.ok(
+      snapshot && Object.prototype.hasOwnProperty.call(snapshot, key),
+      `snapshot is missing key "${key}"`,
+    );
+  }
+});
+
+test("F23: a Settings edit after snapshot capture does not retroactively change it (frozen at creation)", () => {
+  const liveProfileAtCreation = {
+    other_deductions_label: "Other Deductions",
+  };
+  const snapshotAtCreation = buildCompanyProfileSnapshot(liveProfileAtCreation);
+
+  // HR later relabels the deduction in Settings — the *live* row changes...
+  liveProfileAtCreation.other_deductions_label = "Miscellaneous";
+
+  // ...but the run's own snapshot, captured before the edit, is unaffected.
+  assert.equal(snapshotAtCreation?.other_deductions_label, "Other Deductions");
 });
