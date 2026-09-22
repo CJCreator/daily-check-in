@@ -445,3 +445,28 @@ export function formatMoney(value: number): string {
     maximumFractionDigits: 2,
   }).format(Number(value ?? 0));
 }
+
+/**
+ * F50: the Casual Leave balance a run should charge excess against is the
+ * balance "as of the run's period end" — opening + accrual, minus
+ * consumption dated on or before `period_end` — never the employee's
+ * whole-year `used_days` total, which also includes leave approved for a
+ * *later* month and would wrongly shrink this month's balance.
+ *
+ * The caller is responsible for computing `usedAsOfPeriodEnd` from actual
+ * approved-request dates (<= period_end only); this function just derives
+ * the balance available going into the current period from that figure and
+ * the current period's own CL usage (already included in
+ * `usedAsOfPeriodEnd` since its dates fall within the period).
+ */
+export function computeAvailableLeaveBalance(params: {
+  totalEarned: number;
+  usedAsOfPeriodEnd: number;
+  currentPeriodUsed: number;
+}): number {
+  const priorUsed = Math.max(
+    0,
+    params.usedAsOfPeriodEnd - params.currentPeriodUsed,
+  );
+  return Math.max(0, params.totalEarned - priorUsed);
+}

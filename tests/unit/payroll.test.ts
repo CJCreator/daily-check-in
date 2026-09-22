@@ -4,6 +4,7 @@ import fc from "fast-check";
 
 import {
   computePayslip,
+  computeAvailableLeaveBalance,
   round2,
   DEFAULT_RULE,
   toParams,
@@ -627,5 +628,73 @@ test("Payroll: 31-day month full attendance clamps to base salary without inflat
     resAbsent1.gross_pay,
     29000,
     "1 day LOP in 31-day month must dock exactly 1 day",
+  );
+});
+
+// F50: leave balance in payroll must be "balance as of the run's period
+// end", not "whole-year balance minus year-to-date used" — leave approved
+// for a later month must not lower this month's balance, and the caller
+// (calculatePayrollRun) is responsible for scoping `usedAsOfPeriodEnd` to
+// approved requests dated <= period_end (a [live]-only DB behaviour this
+// unit test cannot exercise directly).
+test("F50: computeAvailableLeaveBalance ignores leave used after the period end", () => {
+  // Employee has 12 days earned. Of those, 1 was used inside *this* run's
+  // period (September) and 2 more were approved in advance for December —
+  // outside this run's period.
+  const totalEarned = 12;
+  const usedInSeptemberOnly = 1; // correctly date-scoped (<= period_end)
+  const usedWholeYearIncludingDecember = 3; // the old, buggy aggregate
+
+  const correct = computeAvailableLeaveBalance({
+    totalEarned,
+    usedAsOfPeriodEnd: usedInSeptemberOnly,
+    currentPeriodUsed: usedInSeptemberOnly,
+  });
+  // Balance available going into September must be the full 12 — the
+  // December leave hasn't happened "as of" September's period end.
+  assert.equal(
+    correct,
+    12,
+    "leave approved for a later month must not reduce this month's balance",
+  );
+
+  const buggy = computeAvailableLeaveBalance({
+    totalEarned,
+    usedAsOfPeriodEnd: usedWholeYearIncludingDecember,
+    currentPeriodUsed: usedInSeptemberOnly,
+  });
+  // Demonstrate the bug this finding fixes: feeding the function the old
+  // whole-year aggregate (as the pre-fix code did) wrongly shrinks the
+  // available balance by leave dated after the period.
+  assert.equal(
+    buggy,
+    10,
+    "sanity check: the old whole-year aggregate produces the wrong (lower) balance",
+  );
+  assert.notEqual(
+    correct,
+    buggy,
+    "date-scoped consumption must differ from the whole-year aggregate when future leave exists",
+  );
+});
+
+test("F50: computeAvailableLeaveBalance never goes negative and clamps prior usage", () => {
+  assert.equal(
+    computeAvailableLeaveBalance({
+      totalEarned: 2,
+      usedAsOfPeriodEnd: 5,
+      currentPeriodUsed: 1,
+    }),
+    0,
+    "prior overuse must clamp available balance to zero, not go negative",
+  );
+  assert.equal(
+    computeAvailableLeaveBalance({
+      totalEarned: 5,
+      usedAsOfPeriodEnd: 0,
+      currentPeriodUsed: 0,
+    }),
+    5,
+    "no consumption at all leaves the full earned balance available",
   );
 });

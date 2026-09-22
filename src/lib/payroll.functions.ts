@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { monthRange, monthLabel } from "@/lib/month";
 import {
   buildSnapshot,
+  computeAvailableLeaveBalance,
   computePayslip,
   isWeekOff,
   round2,
@@ -602,8 +603,36 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       if (existing && !b.code_id) continue;
       const totalEarned =
         Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
-      const used = Number(b.used_days ?? 0);
-      balanceByEmployee.set(b.employee_id, { totalEarned, used });
+      balanceByEmployee.set(b.employee_id, { totalEarned, used: 0 });
+    }
+
+    // F50: `leave_balances.used_days` is a whole-year running total that
+    // includes leave approved for months *after* this run's period (e.g. a
+    // December CL request approved in September), so subtracting it from
+    // the yearly total wrongly lowers this month's available balance and
+    // later accruals inflate it. Compute consumption "as of the run's
+    // period end" directly from approved requests dated on or before
+    // `period_end`, instead of the aggregate column.
+    if (clCodeId) {
+      const yearStart = `${runYear}-01-01`;
+      const approvedClRows = await fetchAll<{
+        employee_id: string;
+        date: string;
+      }>((rangeFrom, rangeTo) =>
+        db
+          .from("leave_requests")
+          .select("employee_id, date")
+          .eq("code_id", clCodeId)
+          .eq("status", "approved")
+          .gte("date", yearStart)
+          .lte("date", run.period_end)
+          .range(rangeFrom, rangeTo),
+      );
+      for (const row of approvedClRows) {
+        const bal = balanceByEmployee.get(row.employee_id);
+        if (!bal) continue;
+        bal.used += 1;
+      }
     }
 
     // Precompute all ISO date strings in this period once
@@ -668,8 +697,11 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       let availableLeaveBalance: number | undefined = undefined;
       if (empBalance !== undefined) {
         const currentRunCL = codes.filter((c) => c === "CL").length;
-        const priorUsed = Math.max(0, empBalance.used - currentRunCL);
-        availableLeaveBalance = Math.max(0, empBalance.totalEarned - priorUsed);
+        availableLeaveBalance = computeAvailableLeaveBalance({
+          totalEarned: empBalance.totalEarned,
+          usedAsOfPeriodEnd: empBalance.used,
+          currentPeriodUsed: currentRunCL,
+        });
       }
 
       const breakdown = computePayslip({
