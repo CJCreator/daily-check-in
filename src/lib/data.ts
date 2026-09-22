@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { AttendanceCode, AttendanceEntry } from "@/lib/attendance";
+import { fetchAll } from "@/lib/fetch-all";
 import { monthRange } from "@/lib/month";
 
 import type { Role } from "@/lib/roles";
@@ -201,17 +202,25 @@ export function monthEntriesQuery(month: string, employeeId?: string | null) {
   return queryOptions({
     queryKey: ["entries", month, employeeId ?? "all"],
     queryFn: async (): Promise<AttendanceEntry[]> => {
-      let q = supabase
-        .from("attendance_entries")
-        .select(
-          "id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by",
-        )
-        .gte("date", from)
-        .lte("date", to);
-      if (employeeId) q = q.eq("employee_id", employeeId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return (data ?? []) as AttendanceEntry[];
+      // F35: a month of entries across every employee can exceed
+      // PostgREST's 1,000-row default cap; page through with fetchAll so
+      // the Report/Mark grids never silently truncate.
+      return fetchAll<AttendanceEntry>((rangeFrom, rangeTo) => {
+        let q = supabase
+          .from("attendance_entries")
+          .select(
+            "id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by",
+          )
+          .gte("date", from)
+          .lte("date", to)
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        if (employeeId) q = q.eq("employee_id", employeeId);
+        return q as unknown as PromiseLike<{
+          data: AttendanceEntry[] | null;
+          error: { message: string } | null;
+        }>;
+      });
     },
   });
 }
@@ -221,14 +230,22 @@ export function dayEntriesQuery(date: string) {
   return queryOptions({
     queryKey: ["entries", "day", date],
     queryFn: async (): Promise<AttendanceEntry[]> => {
-      const { data, error } = await supabase
-        .from("attendance_entries")
-        .select(
-          "id, employee_id, date, code_id, note, approval_state, leave_request_id",
-        )
-        .eq("date", date);
-      if (error) throw error;
-      return (data ?? []) as AttendanceEntry[];
+      // F35: paginate — a large org's single-day entries can also exceed
+      // the 1,000-row cap.
+      return fetchAll<AttendanceEntry>((rangeFrom, rangeTo) => {
+        const q = supabase
+          .from("attendance_entries")
+          .select(
+            "id, employee_id, date, code_id, note, approval_state, leave_request_id",
+          )
+          .eq("date", date)
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        return q as unknown as PromiseLike<{
+          data: AttendanceEntry[] | null;
+          error: { message: string } | null;
+        }>;
+      });
     },
   });
 }
@@ -342,11 +359,20 @@ export function myRequestsQuery(employeeId?: string | null) {
 export const scopedRequestsQuery = queryOptions({
   queryKey: ["requests", "scope"],
   queryFn: async (): Promise<RequestWithEvents[]> => {
-    const { data, error } = await supabase
-      .from("leave_requests")
-      .select(REQUEST_SELECT);
-    if (error) throw error;
-    return mapRequests((data ?? []) as any[]);
+    // F35: page — the number of requests visible to a manager/HR viewer
+    // can exceed the 1,000-row cap.
+    const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+      const q = supabase
+        .from("leave_requests")
+        .select(REQUEST_SELECT)
+        .order("id", { ascending: true })
+        .range(rangeFrom, rangeTo);
+      return q as unknown as PromiseLike<{
+        data: any[] | null;
+        error: { message: string } | null;
+      }>;
+    });
+    return mapRequests(rows);
   },
 });
 
@@ -397,15 +423,29 @@ export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
     ] as const,
     queryFn: async (): Promise<string[]> => {
       if (runIds !== undefined && runIds.length === 0) return [];
-      let q = supabase.from("payslips").select("payroll_run_id,employee_id");
-      if (runIds && runIds.length > 0) {
-        q = q.in("payroll_run_id", runIds);
+      // F35: page — payslips across every run can exceed the 1,000-row cap.
+      try {
+        const rows = await fetchAll<{
+          payroll_run_id: string;
+          employee_id: string;
+        }>((rangeFrom, rangeTo) => {
+          let q = supabase
+            .from("payslips")
+            .select("payroll_run_id,employee_id")
+            .order("payroll_run_id", { ascending: true })
+            .range(rangeFrom, rangeTo);
+          if (runIds && runIds.length > 0) {
+            q = q.in("payroll_run_id", runIds);
+          }
+          return q as unknown as PromiseLike<{
+            data: { payroll_run_id: string; employee_id: string }[] | null;
+            error: { message: string } | null;
+          }>;
+        });
+        return rows.map((r) => `${r.payroll_run_id}:${r.employee_id}`);
+      } catch {
+        return [];
       }
-      const { data, error } = await q;
-      if (error) return [];
-      return (data ?? []).map(
-        (r: any) => `${r.payroll_run_id}:${r.employee_id}`,
-      );
     },
   });
 }

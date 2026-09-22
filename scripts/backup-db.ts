@@ -8,6 +8,8 @@ import { createClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { fetchAll } from "../src/lib/fetch-all";
+
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -58,12 +60,13 @@ async function main() {
   for (const table of TABLES) {
     process.stdout.write(`Exporting ${table}... `);
     try {
-      const { data, error } = await supabase.from(table).select("*");
-      if (error) {
-        console.log(`FAILED (${error.message})`);
-        continue;
-      }
-      const count = data?.length ?? 0;
+      // F35/F19: page — any table can exceed PostgREST's 1,000-row default
+      // cap, and a truncated backup is worse than a slow one.
+      const data = await fetchAll<Record<string, unknown>>(
+        (rangeFrom, rangeTo) =>
+          supabase.from(table).select("*").range(rangeFrom, rangeTo),
+      );
+      const count = data.length;
       summary[table] = count;
       fs.writeFileSync(
         path.join(backupDir, `${table}.json`),
@@ -72,7 +75,7 @@ async function main() {
       );
       console.log(`OK (${count} rows)`);
     } catch (err: any) {
-      console.log(`ERROR: ${err.message}`);
+      console.log(`FAILED (${err.message})`);
     }
   }
 
