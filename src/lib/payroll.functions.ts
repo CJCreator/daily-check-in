@@ -151,13 +151,16 @@ async function blockersFor(
 /**
  * F22: a fingerprint of everything a payslip's numbers are derived from
  * (approved attendance, the statutory/salary fields on each scoped
- * employee, and the mandatory-holiday calendar for the period). Computed at
- * calculate time and stored on `payroll_runs.input_hash`; finalize
- * recomputes it fresh and refuses to proceed if it no longer matches —
- * catching deletions (which `updated_at` misses entirely) as well as
- * salary/join/exit/holiday changes, not just attendance edits.
+ * employee, the mandatory-holiday calendar for the period, the configured
+ * Payroll Treatment/day-weight of every attendance code, and the
+ * `leave_rules` table). Computed at calculate time and stored on
+ * `payroll_runs.input_hash`; finalize recomputes it fresh and refuses to
+ * proceed if it no longer matches — catching deletions (which `updated_at`
+ * misses entirely) as well as salary/join/exit/holiday changes, and now
+ * also a code-treatment edit (Codes screen) or a leave-rule edit (Leave
+ * Rules screen) made after calculation but before finalize.
  */
-async function computeInputFingerprint(
+export async function computeInputFingerprint(
   entries: {
     employee_id: string;
     date: string;
@@ -167,6 +170,19 @@ async function computeInputFingerprint(
   }[],
   employees: any[],
   holidayDates: string[],
+  codeTreatments: {
+    id: string;
+    short_code?: string | null;
+    payroll_treatment: string | null;
+    day_weight: number | string | null;
+  }[] = [],
+  leaveRules: {
+    code_id: string;
+    team_id: string | null;
+    monthly_allowance?: number | string | null;
+    annual_quota?: number | string | null;
+    max_carry_forward?: number | string | null;
+  }[] = [],
 ): Promise<string> {
   const { createHash } = await import("node:crypto");
   const entryFingerprint = entries
@@ -193,6 +209,25 @@ async function computeInputFingerprint(
     .sort()
     .join("\n");
   const holidayFingerprint = [...holidayDates].sort().join(",");
+  // F22: HR can change a code's Payroll Treatment (Codes screen) between
+  // calculate and finalize, which changes the payslip numbers on the next
+  // recalculation without touching a single attendance_entries row —
+  // undetectable by the entry/employee/holiday fingerprints alone.
+  const codeTreatmentFingerprint = codeTreatments
+    .map((c) => `${c.id}|${c.payroll_treatment ?? ""}|${c.day_weight ?? ""}`)
+    .sort()
+    .join("\n");
+  // F22: `leave_rules` (per-code/team monthly allowance, annual quota,
+  // carry-forward cap) is snapshotted into rule_snapshot at run *creation*
+  // but can still be edited afterwards on the Leave Rules screen; treat any
+  // such edit the same as a salary-rule edit — stale until recalculated.
+  const leaveRuleFingerprint = leaveRules
+    .map(
+      (r) =>
+        `${r.code_id}|${r.team_id ?? ""}|${r.monthly_allowance ?? ""}|${r.annual_quota ?? ""}|${r.max_carry_forward ?? ""}`,
+    )
+    .sort()
+    .join("\n");
 
   const hash = createHash("sha256");
   hash.update(entryFingerprint);
@@ -200,6 +235,10 @@ async function computeInputFingerprint(
   hash.update(employeeFingerprint);
   hash.update("\u0000");
   hash.update(holidayFingerprint);
+  hash.update("\u0000");
+  hash.update(codeTreatmentFingerprint);
+  hash.update("\u0000");
+  hash.update(leaveRuleFingerprint);
   return hash.digest("hex");
 }
 
@@ -486,6 +525,14 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const { data: codes } = await db
       .from("attendance_codes")
       .select("id, short_code, payroll_treatment, day_weight");
+    // F22: fetched here (calculate time) so its state can be baked into
+    // `input_hash` below — a later edit on the Leave Rules screen must be
+    // caught the same way a salary-rule or attendance edit is.
+    const { data: leaveRuleRowsForFingerprint } = await db
+      .from("leave_rules")
+      .select(
+        "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+      );
     const shortById = new Map(
       ((codes ?? []) as any[]).map((c) => [
         c.id as string,
@@ -794,9 +841,13 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       };
     });
 
-    const inputHash = await computeInputFingerprint(entries, employees, [
-      ...holidayDates,
-    ]);
+    const inputHash = await computeInputFingerprint(
+      entries,
+      employees,
+      [...holidayDates],
+      (codes ?? []) as any[],
+      (leaveRuleRowsForFingerprint ?? []) as any[],
+    );
 
     // F50: replace the previous run's payslips with this one's in a single
     // upsert keyed on (payroll_run_id, employee_id) rather than delete-then
@@ -1056,14 +1107,31 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
         .eq("is_optional", false)
         .gte("date", run.period_start)
         .lte("date", run.period_end);
+      // F22: re-read the same two tables the calculate-time fingerprint
+      // hashed — a Codes-screen treatment edit or a Leave-Rules edit made
+      // after calculation must block finalize exactly like a deleted
+      // attendance row or a salary change does.
+      const [{ data: currentCodes }, { data: currentLeaveRules }] =
+        await Promise.all([
+          db
+            .from("attendance_codes")
+            .select("id, short_code, payroll_treatment, day_weight"),
+          db
+            .from("leave_rules")
+            .select(
+              "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+            ),
+        ]);
       const currentHash = await computeInputFingerprint(
         currentEntries,
         employees,
         ((currentHolidays ?? []) as any[]).map((h) => h.date as string),
+        (currentCodes ?? []) as any[],
+        (currentLeaveRules ?? []) as any[],
       );
       if (run.input_hash && currentHash !== run.input_hash) {
         throw new Error(
-          "Attendance, salary or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
+          "Attendance, salary, code treatment, leave rules or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
         );
       }
     }
