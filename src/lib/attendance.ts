@@ -18,6 +18,8 @@ export type AttendanceCode = {
   archived: boolean;
   sort_order: number;
   payroll_treatment?: PayrollTreatment;
+  /** F17: whether an employee may 1-tap/brush this code onto their own day. */
+  self_punchable?: boolean;
 };
 
 export type AttendanceEntry = {

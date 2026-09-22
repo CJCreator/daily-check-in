@@ -64,6 +64,17 @@ export const listBaseSalaries = createServerFn({ method: "POST" })
     }[]) {
       map[row.id] = row.base_salary === null ? null : Number(row.base_salary);
     }
+
+    // F5: base_salary is statutory-adjacent PII; every bulk read is logged.
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: context.userId,
+      action: "read_base_salaries",
+      entityType: "employee",
+      entityId: null,
+      metadata: { count: Object.keys(map).length },
+    });
+
     return map;
   });
 

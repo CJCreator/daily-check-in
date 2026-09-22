@@ -55,18 +55,75 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// F7: this app handles payroll and PII with no CSP, frame-ancestors, HSTS,
+// Referrer-Policy or X-Content-Type-Options at all. Added here (every
+// response passes through this fetch handler) rather than per-route so
+// nothing can forget it. CSP starts in report-only mode — the inline theme
+// script (__root.tsx) still needs 'unsafe-inline' or a nonce plumbed
+// through SSR before it can be enforced; the other headers carry no such
+// risk and are enforced immediately.
+function securityHeaders(): Headers {
+  const headers = new Headers();
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set(
+    "Strict-Transport-Security",
+    "max-age=31536000; includeSubDomains",
+  );
+
+  const supabaseUrl = process.env["SUPABASE_URL"] ?? "";
+  let supabaseOrigin = "";
+  let supabaseWsOrigin = "";
+  try {
+    if (supabaseUrl) {
+      const u = new URL(supabaseUrl);
+      supabaseOrigin = u.origin;
+      supabaseWsOrigin = `wss://${u.host}`;
+    }
+  } catch {
+    // Ignore an invalid SUPABASE_URL; the CSP just omits it.
+  }
+
+  const csp = [
+    "default-src 'self'",
+    // TODO(F52/F7-enforce): drop 'unsafe-inline' once the inline theme
+    // script and Google Fonts are removed/nonced.
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    `img-src 'self' data: ${supabaseOrigin}`.trim(),
+    `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin}`.trim(),
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+  headers.set("Content-Security-Policy-Report-Only", csp);
+
+  return headers;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(response);
+      const withSecurityHeaders = new Response(normalized.body, normalized);
+      securityHeaders().forEach((value, key) => {
+        withSecurityHeaders.headers.set(key, value);
+      });
+      return withSecurityHeaders;
     } catch (error) {
       console.error(error);
-      return new Response(renderErrorPage(), {
+      const errorResponse = new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+      securityHeaders().forEach((value, key) => {
+        errorResponse.headers.set(key, value);
+      });
+      return errorResponse;
     }
   },
 };

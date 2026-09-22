@@ -1935,6 +1935,23 @@ export const punchAttendance = createServerFn({ method: "POST" })
     const db = await admin();
     const { syncRequest } = await flow();
 
+    // F17: `mode` was validated but never actually used to restrict which
+    // code a 1-tap punch may write — an employee could punch any code
+    // (including approval-required leave codes) straight to "approved".
+    // Only a code explicitly marked self-punchable (Present/WFH/OD-style
+    // codes) may be written here; a database trigger (migration 0036)
+    // enforces the same rule for any direct client write.
+    const { data: punchTarget } = await db
+      .from("attendance_codes")
+      .select("id, requires_approval, self_punchable, archived")
+      .eq("id", data.codeId)
+      .maybeSingle();
+    if (!punchTarget) throw new Error("Unknown attendance code.");
+    if (punchTarget.archived) throw new Error("This code is archived.");
+    if (punchTarget.requires_approval || !punchTarget.self_punchable) {
+      throw new Error("This attendance code cannot be self-marked.");
+    }
+
     // Finalized/published payroll check
     const { data: lockedRuns } = await db
       .from("payroll_runs")

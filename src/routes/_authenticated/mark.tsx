@@ -107,6 +107,13 @@ function MarkPage() {
     [entries],
   );
   const activeCodes = codes.filter((c) => !c.archived);
+  // F17: the fast-mark brush must only offer codes that either go through
+  // the approval chain (requires_approval) or are explicitly self-markable
+  // — never a code like Week Off/Paid Holiday/Late Arrival that an employee
+  // could otherwise paint straight to "approved" on their own day.
+  const brushCodes = activeCodes.filter(
+    (c) => c.requires_approval || c.self_punchable,
+  );
   const officeCode = useMemo(
     () => codes.find((c) => c.short_code === "P" && !c.requires_approval),
     [codes],
@@ -176,6 +183,17 @@ function MarkPage() {
       if (code?.requires_approval) {
         await apply({ data: { date, codeId, note: note.trim() || null } });
         return "applied" as const;
+      }
+      // F17: a non-approval code may only be self-marked straight to
+      // "approved" if it's flagged self-punchable — otherwise it's a
+      // system/manager-assigned code (Week Off, Paid Holiday, Late
+      // Arrival) that an employee must not be able to set on themselves.
+      // A database trigger (migration 0036) enforces this even if this
+      // client-side check is bypassed.
+      if (!code?.self_punchable) {
+        throw new Error(
+          "This attendance code can only be set by your manager or HR.",
+        );
       }
       const { error } = await supabase.from("attendance_entries").upsert(
         {
@@ -441,7 +459,7 @@ function MarkPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {activeCodes.map((c) => {
+          {brushCodes.map((c) => {
             const isSelected = brushMode === c.id;
             return (
               <button

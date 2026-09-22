@@ -57,36 +57,13 @@ export function validatePasswordComplexity(password: string): {
 
 export type PiiField = "pan" | "uan" | "esi_number" | "base_salary";
 
-export type PiiAccessLogEntry = {
-  actorUserId: string;
-  targetEmployeeId: string;
-  fieldsAccessed: PiiField[];
-  accessReason: string;
-  timestamp: string;
-};
-
-/**
- * In-memory / audit buffer for sensitive statutory PII access logging (NFR-4.1).
- * Logs actor, target employee, timestamp, and accessed PII fields.
- */
-const accessLogBuffer: PiiAccessLogEntry[] = [];
-
-export function logPiiAccess(
-  entry: Omit<PiiAccessLogEntry, "timestamp">,
-): PiiAccessLogEntry {
-  const record: PiiAccessLogEntry = {
-    ...entry,
-    timestamp: new Date().toISOString(),
-  };
-  accessLogBuffer.push(record);
-  return record;
-}
-
-export function getRecentPiiAccessLogs(
-  limit: number = 50,
-): PiiAccessLogEntry[] {
-  return accessLogBuffer.slice(-limit);
-}
+// F5: logPiiAccess/getRecentPiiAccessLogs used to buffer PII-access records
+// in a plain in-memory array. On a serverless/edge runtime that array is
+// discarded between invocations (or never shared across instances), and
+// nothing in the codebase actually called either function — PII access was
+// effectively never logged. PII access is now recorded through
+// recordAuditLog directly (see listStatutoryDetails, listBaseSalaries),
+// which durably writes to public.audit_logs.
 
 export type AuditLogInput = {
   actorUserId: string;
@@ -100,25 +77,39 @@ export type AuditLogInput = {
 
 /**
  * Persists an audit log entry to public.audit_logs for statutory compliance and forensic tracking.
+ *
+ * F5: the Supabase client resolves a failed insert as `{ error }` — it does
+ * not throw. The previous version only wrapped the call in try/catch and
+ * never looked at `error`, so a failed audit write (e.g. refused by RLS)
+ * vanished silently instead of surfacing anywhere. Pass `critical: true`
+ * for a write whose own audit trail must exist (statutory PII reads,
+ * privileged writes) to make a failed log write fail the request itself.
  */
 export async function recordAuditLog(
   db: any,
   entry: AuditLogInput,
+  options?: { critical?: boolean },
 ): Promise<void> {
+  if (!db?.from) return;
   try {
-    if (db?.from) {
-      await db.from("audit_logs").insert({
-        actor_user_id: entry.actorUserId,
-        action: entry.action,
-        entity_type: entry.entityType,
-        entity_id: entry.entityId ?? null,
-        metadata: entry.metadata ?? {},
-        ip_address: entry.ipAddress ?? null,
-        user_agent: entry.userAgent ?? null,
-      });
+    const { error } = await db.from("audit_logs").insert({
+      actor_user_id: entry.actorUserId,
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId ?? null,
+      metadata: entry.metadata ?? {},
+      ip_address: entry.ipAddress ?? null,
+      user_agent: entry.userAgent ?? null,
+    });
+    if (error) {
+      console.error("Failed to persist audit log:", error.message);
+      if (options?.critical) {
+        throw new Error(`Could not record audit log: ${error.message}`);
+      }
     }
   } catch (err) {
     console.error("Failed to persist audit log:", err);
+    if (options?.critical) throw err;
   }
 }
 
@@ -179,27 +170,46 @@ export function sanitizeRedirectUrl(
     );
   }
 
+  // F4: this throw used to live *inside* the try/catch below, so its own
+  // catch {} swallowed it — an evil origin with APP_URL correctly set
+  // still passed sanitization. Parsing APP_URL stays wrapped (it's
+  // attacker-independent env input); the actual security decision never is.
   const appUrl = process.env["APP_URL"];
+  const isProduction = process.env["NODE_ENV"] === "production";
+  let allowedOrigin: string | null = null;
   if (appUrl) {
     try {
-      const allowedOrigin = new URL(appUrl).origin;
-      if (parsed.origin !== allowedOrigin) {
-        throw new Error(
-          "Redirect URL domain does not match configured application domain.",
-        );
-      }
+      allowedOrigin = new URL(appUrl).origin;
     } catch {
-      // Ignore invalid APP_URL in env
+      allowedOrigin = null;
     }
-  } else if (hostHeader) {
-    const hostWithoutPort = hostHeader.split(":")[0];
-    const parsedHostWithoutPort = parsed.hostname;
-    if (
-      parsedHostWithoutPort !== hostWithoutPort &&
-      hostWithoutPort !== "localhost"
-    ) {
-      throw new Error("Redirect URL host does not match application host.");
+  }
+
+  if (allowedOrigin) {
+    if (parsed.origin !== allowedOrigin) {
+      throw new Error(
+        "Redirect URL domain does not match configured application domain.",
+      );
     }
+    return parsed.toString();
+  }
+
+  // F4: in production, APP_URL must be configured — failing open onto
+  // whatever Host header (or no header at all) the caller supplied let any
+  // origin through (and a literal "Host: localhost" header bypassed the
+  // check entirely, trivial for an attacker to send).
+  if (isProduction) {
+    throw new Error(
+      "APP_URL must be configured to validate redirect destinations.",
+    );
+  }
+
+  if (!hostHeader) {
+    throw new Error("Cannot validate redirect URL without APP_URL or host.");
+  }
+  const hostWithoutPort = hostHeader.split(":")[0];
+  if (parsed.hostname !== hostWithoutPort) {
+    throw new Error("Redirect URL host does not match application host.");
   }
 
   return parsed.toString();

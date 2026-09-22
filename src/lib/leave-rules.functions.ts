@@ -40,7 +40,10 @@ export type LeaveRule = {
 
 export const listLeaveRules = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    // F66: only Settings (HR-only) reads this today; require the same HR
+    // check as the neighbouring writes rather than any signed-in user.
+    await requireHr(context);
     const db = await admin();
     const { data, error } = await db.from("leave_rules").select("*");
     if (error) throw new Error(error.message);

@@ -253,6 +253,13 @@
       "when": 1789711800000,
       "tag": "0035_payroll_lifecycle_and_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1789711900000,
+      "tag": "0036_wp3_access_control",
+      "breakpoints": true
     }
   ]
 }

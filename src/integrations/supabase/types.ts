@@ -98,6 +98,7 @@ export type Database = {
           label: string;
           payroll_treatment: string;
           requires_approval: boolean;
+          self_punchable: boolean;
           short_code: string;
           sort_order: number;
         };
@@ -110,6 +111,7 @@ export type Database = {
           label: string;
           payroll_treatment?: string;
           requires_approval?: boolean;
+          self_punchable?: boolean;
           short_code: string;
           sort_order?: number;
         };
@@ -122,6 +124,7 @@ export type Database = {
           label?: string;
           payroll_treatment?: string;
           requires_approval?: boolean;
+          self_punchable?: boolean;
           short_code?: string;
           sort_order?: number;
         };

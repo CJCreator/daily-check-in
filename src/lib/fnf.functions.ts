@@ -127,7 +127,10 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
 
 export const getFnfSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    // F66: settings reads should require the same HR check as the
+    // neighbouring writes — a plain login was enough before this.
+    await requireHr(context);
     const db = await admin();
     const { data, error } = await db
       .from("fnf_settings")
@@ -186,7 +189,8 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
 
 export const listClearanceCatalog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    await requireHr(context);
     const db = await admin();
     const { data, error } = await db
       .from("clearance_checkpoints_catalog")

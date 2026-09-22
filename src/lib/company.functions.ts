@@ -49,7 +49,12 @@ export type CompanyProfile = {
 
 export const getCompanyProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    // F3: this returns CIN/GSTIN/PAN and the full legal profile — HR-only.
+    // (Previously any signed-in employee could read the company's tax IDs
+    // through this endpoint; migration 0033's column revoke only protected
+    // direct table reads, not this service-role-backed server function.)
+    await requireHr(context);
     const db = await admin();
     const { data, error } = await db
       .from("company_profile")
