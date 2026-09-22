@@ -9,6 +9,11 @@ export function currentMonthKey(): string {
   return monthKey(new Date());
 }
 
+/** F65: the last *completed* month — the sensible default for a payroll run picker. */
+export function previousMonthKey(): string {
+  return shiftMonth(currentMonthKey(), -1);
+}
+
 export function monthStart(key: string): Date {
   return startOfMonth(parse(key, "yyyy-MM", new Date()));
 }

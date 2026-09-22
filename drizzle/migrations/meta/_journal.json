@@ -239,6 +239,20 @@
       "when": 1789711600000,
       "tag": "0033_scope_team_and_tax_id_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1789711700000,
+      "tag": "0034_terminating_approval_stages",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1789711800000,
+      "tag": "0035_payroll_lifecycle_and_constraints",
+      "breakpoints": true
     }
   ]
 }

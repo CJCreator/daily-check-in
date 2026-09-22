@@ -11,7 +11,15 @@ import {
   type RuleSnapshot,
   type SalaryRule,
 } from "@/lib/payroll";
+import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
 import type { Role } from "@/lib/roles";
+
+const VALID_TREATMENTS: PayrollTreatment[] = [
+  "paid_working",
+  "paid_non_working",
+  "unpaid_loss_of_pay",
+  "leave_deduction",
+];
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -125,6 +133,61 @@ async function blockersFor(
   return mod.runBlockers(db, run, preloadedEmployees);
 }
 
+/**
+ * F22: a fingerprint of everything a payslip's numbers are derived from
+ * (approved attendance, the statutory/salary fields on each scoped
+ * employee, and the mandatory-holiday calendar for the period). Computed at
+ * calculate time and stored on `payroll_runs.input_hash`; finalize
+ * recomputes it fresh and refuses to proceed if it no longer matches —
+ * catching deletions (which `updated_at` misses entirely) as well as
+ * salary/join/exit/holiday changes, not just attendance edits.
+ */
+async function computeInputFingerprint(
+  entries: {
+    employee_id: string;
+    date: string;
+    code_id: string;
+    approval_state: string;
+    updated_at: string;
+  }[],
+  employees: any[],
+  holidayDates: string[],
+): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  const entryFingerprint = entries
+    .map(
+      (e) =>
+        `${e.employee_id}|${e.date}|${e.code_id}|${e.approval_state}|${e.updated_at}`,
+    )
+    .sort()
+    .join("\n");
+  const employeeFingerprint = employees
+    .map((e) =>
+      [
+        e.id,
+        e.base_salary,
+        e.is_pf_eligible,
+        e.pf_capped,
+        e.is_esi_eligible,
+        e.monthly_tds,
+        e.join_date,
+        e.exit_date,
+        e.team_id,
+      ].join("|"),
+    )
+    .sort()
+    .join("\n");
+  const holidayFingerprint = [...holidayDates].sort().join(",");
+
+  const hash = createHash("sha256");
+  hash.update(entryFingerprint);
+  hash.update("\u0000");
+  hash.update(employeeFingerprint);
+  hash.update("\u0000");
+  hash.update(holidayFingerprint);
+  return hash.digest("hex");
+}
+
 /* -------------------------------------------------------- payroll runs */
 
 export const createPayrollRun = createServerFn({ method: "POST" })
@@ -141,6 +204,17 @@ export const createPayrollRun = createServerFn({ method: "POST" })
     const { employeeId } = await requireHr(context);
     const db = await admin();
     const { from, to } = monthRange(data.month);
+
+    // F36: a run may not be created for a period that has not ended yet —
+    // publishing the running month permanently underpays, and a future
+    // month produces all-zero payslips.
+    const { getTodayInIst } = await import("@/lib/timezone");
+    const today = getTodayInIst();
+    if (to >= today) {
+      throw new Error(
+        "You can only create a payroll run for a month that has already ended.",
+      );
+    }
 
     let existingQuery = db
       .from("payroll_runs")
@@ -221,7 +295,18 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       })
       .select("id")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) {
+      // F24: the exclusion/unique constraints in migration 0035 are the
+      // real guard against a duplicate/overlapping run racing this
+      // application-level check; translate their violation into the same
+      // friendly message instead of leaking a Postgres error code.
+      if (error.code === "23P01" || error.code === "23505") {
+        throw new Error(
+          "An overlapping payroll run already exists for this scope.",
+        );
+      }
+      throw new Error(error.message);
+    }
     return {
       ok: true as const,
       runId: run.id as string,
@@ -273,13 +358,20 @@ export const overrideBlocker = createServerFn({ method: "POST" })
       throw new Error("Only a draft run can be changed.");
 
     if (data.kind === "missing_salary" && data.employeeId) {
-      const { error } = await db.from("payroll_run_overrides").insert({
-        payroll_run_id: data.runId,
-        employee_id: data.employeeId,
-        kind: "missing_salary",
-        overridden_by: employeeId,
-        note: data.note ?? "Zero/unpaid salary authorized by HR",
-      });
+      // F50: upsert on the run+employee unique index (migration 0015)
+      // instead of a bare insert, so clicking "override" twice for the same
+      // employee updates the one row instead of racing the constraint into
+      // a raw error or (pre-0015) creating a duplicate.
+      const { error } = await db.from("payroll_run_overrides").upsert(
+        {
+          payroll_run_id: data.runId,
+          employee_id: data.employeeId,
+          kind: "missing_salary",
+          overridden_by: employeeId,
+          note: data.note ?? "Zero/unpaid salary authorized by HR",
+        },
+        { onConflict: "payroll_run_id,employee_id" },
+      );
       if (error) throw new Error(error.message);
     } else if (data.leaveRequestId) {
       const { error } = await db.from("payroll_run_overrides").upsert(
@@ -348,7 +440,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
     const { data: codes } = await db
       .from("attendance_codes")
-      .select("id, short_code");
+      .select("id, short_code, payroll_treatment, day_weight");
     const shortById = new Map(
       ((codes ?? []) as any[]).map((c) => [
         c.id as string,
@@ -356,19 +448,65 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       ]),
     );
 
-    const { data: entries } = await db
-      .from("attendance_entries")
-      .select("employee_id, date, code_id, approval_state")
-      .in(
-        "employee_id",
-        employees.map((e) => e.id),
-      )
-      .gte("date", run.period_start)
-      .lte("date", run.period_end);
+    // F1: derive category/weight from the configured Payroll Treatment
+    // instead of hard-coding by short code. Decision D2: a code with no
+    // recognized treatment is backfilled to unpaid_loss_of_pay and surfaced
+    // to HR under "items requiring attention" rather than silently paid.
+    const codeTreatmentMap: CodeTreatmentMap = {};
+    const itemsRequiringAttention: {
+      kind: "unclassified_code";
+      codeId: string;
+      shortCode: string;
+    }[] = [];
+    for (const c of (codes ?? []) as any[]) {
+      const shortCode = c.short_code as string;
+      const treatment = c.payroll_treatment as string | null;
+      const weight =
+        c.day_weight !== null && c.day_weight !== undefined
+          ? Number(c.day_weight)
+          : undefined;
+      if (treatment && (VALID_TREATMENTS as string[]).includes(treatment)) {
+        codeTreatmentMap[shortCode] = {
+          treatment: treatment as PayrollTreatment,
+          ...(weight !== undefined ? { weight } : {}),
+        };
+      } else {
+        codeTreatmentMap[shortCode] = {
+          treatment: "unpaid_loss_of_pay",
+          ...(weight !== undefined ? { weight } : {}),
+        };
+        itemsRequiringAttention.push({
+          kind: "unclassified_code",
+          codeId: c.id as string,
+          shortCode,
+        });
+      }
+    }
+
+    const { fetchAll } = await import("@/lib/fetch-all.server");
+    const empIds = employees.map((e) => e.id);
+    const entries =
+      empIds.length === 0
+        ? []
+        : await fetchAll<{
+            employee_id: string;
+            date: string;
+            code_id: string;
+            approval_state: string;
+            updated_at: string;
+          }>((from, to) =>
+            db
+              .from("attendance_entries")
+              .select("employee_id, date, code_id, approval_state, updated_at")
+              .in("employee_id", empIds)
+              .gte("date", run.period_start)
+              .lte("date", run.period_end)
+              .range(from, to),
+          );
 
     const byEmployee = new Map<string, string[]>();
     const datesMarkedByEmployee = new Map<string, Set<string>>();
-    for (const entry of (entries ?? []) as any[]) {
+    for (const entry of entries) {
       if (entry.approval_state !== "approved") continue;
       const code = shortById.get(entry.code_id);
       if (!code) continue;
@@ -395,44 +533,40 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       ((holidays ?? []) as any[]).map((h) => h.date as string),
     );
 
-    // keep any manual deductions already entered on a draft payslip
+    // F34: recalculation must keep only the deductions HR explicitly
+    // overrode (setPayslipDeduction marks them in `manual_deductions`);
+    // everything else must be recomputed fresh so it tracks the new
+    // attendance, not frozen at whatever the first calculation produced.
     const { data: previous } = await db
       .from("payslips")
       .select(
-        "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, deductions",
+        "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
       )
       .eq("payroll_run_id", run.id);
-    const manualDeductionsByEmployee = new Map<string, any>(
-      ((previous ?? []) as any[]).map((p) => [
-        p.employee_id as string,
-        {
-          pf:
-            p.deduction_pf !== null && p.deduction_pf !== undefined
-              ? Number(p.deduction_pf)
-              : undefined,
-          esi:
-            p.deduction_esi !== null && p.deduction_esi !== undefined
-              ? Number(p.deduction_esi)
-              : undefined,
-          pt:
-            p.deduction_pt !== null && p.deduction_pt !== undefined
-              ? Number(p.deduction_pt)
-              : undefined,
-          tds:
-            p.deduction_tds !== null && p.deduction_tds !== undefined
-              ? Number(p.deduction_tds)
-              : undefined,
-          other:
-            p.deduction_other !== null && p.deduction_other !== undefined
-              ? Number(p.deduction_other)
-              : undefined,
-          deductions:
-            p.deductions !== null && p.deductions !== undefined
-              ? Number(p.deductions)
-              : undefined,
-        },
-      ]),
-    );
+    const manualDeductionsByEmployee = new Map<string, any>();
+    for (const p of (previous ?? []) as any[]) {
+      const marker = (p.manual_deductions ?? null) as Record<
+        string,
+        boolean
+      > | null;
+      if (!marker) continue; // nothing was explicitly overridden — recompute everything
+      const override: Record<string, number> = {};
+      const fields: Record<string, string> = {
+        pf: "deduction_pf",
+        esi: "deduction_esi",
+        pt: "deduction_pt",
+        tds: "deduction_tds",
+        other: "deduction_other",
+      };
+      for (const [key, column] of Object.entries(fields)) {
+        if (marker[key] && p[column] !== null && p[column] !== undefined) {
+          override[key] = Number(p[column]);
+        }
+      }
+      if (Object.keys(override).length > 0) {
+        manualDeductionsByEmployee.set(p.employee_id as string, override);
+      }
+    }
 
     const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
 
@@ -482,6 +616,11 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
           : run.period_end;
       const countUntil = effectiveEnd < today ? effectiveEnd : today;
       const scopedDays = start > countUntil ? 0 : dayCount(start, countUntil);
+      // D1: proration only applies to an employee whose scope within the
+      // period is shorter than the period itself (a joiner/leaver) — never
+      // to a full month just because it happens to be 28 or 29 days long.
+      const fullPeriod =
+        start === run.period_start && effectiveEnd === run.period_end;
 
       const employeeRule = ruleFor(snapshot, employee.team_id);
 
@@ -535,7 +674,8 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         isEsiEligible: employee.is_esi_eligible,
         monthlyTds: Number(employee.monthly_tds ?? 0),
         manualDeductions: prevDeductions,
-        deductions: prevDeductions?.deductions,
+        codeTreatmentMap,
+        fullPeriod,
       });
 
       return {
@@ -567,14 +707,56 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         deductions: breakdown.total_deductions,
         net_pay: breakdown.net_pay,
         pdf_url: null,
+        // F34: carry the override marker forward so the *next*
+        // recalculation still knows which fields are HR-owned vs. derived.
+        manual_deductions:
+          prevDeductions && Object.keys(prevDeductions).length > 0
+            ? Object.fromEntries(
+                Object.keys(prevDeductions).map((k) => [k, true]),
+              )
+            : null,
       };
     });
 
-    await db.from("payslips").delete().eq("payroll_run_id", run.id);
-    const { error } = await db.from("payslips").insert(rows as any);
+    const inputHash = await computeInputFingerprint(entries, employees, [
+      ...holidayDates,
+    ]);
+
+    // F50: replace the previous run's payslips with this one's in a single
+    // upsert keyed on (payroll_run_id, employee_id) rather than delete-then
+    // insert, so a failed write can't wipe a run that already had payslips
+    // (and any employee dropped from scope since the last calculation is
+    // explicitly removed rather than left stale).
+    const { error: deleteStaleError } = await db
+      .from("payslips")
+      .delete()
+      .eq("payroll_run_id", run.id)
+      .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
+    if (deleteStaleError) throw new Error(deleteStaleError.message);
+
+    const { error } = await db
+      .from("payslips")
+      .upsert(rows as any, { onConflict: "payroll_run_id,employee_id" });
     if (error) throw new Error(error.message);
 
-    return { ok: true as const, count: rows.length };
+    // F33: only now — after the payslips are durably written — mark the run
+    // as calculated. Nothing previously set this column, so finalize was
+    // permanently blocked with "Calculate the run before finalizing it."
+    const { error: markError } = await db
+      .from("payroll_runs")
+      .update({
+        calculated_at: new Date().toISOString(),
+        input_hash: inputHash,
+        items_requiring_attention: itemsRequiringAttention as any,
+      })
+      .eq("id", run.id);
+    if (markError) throw new Error(markError.message);
+
+    return {
+      ok: true as const,
+      count: rows.length,
+      itemsRequiringAttention,
+    };
   });
 
 export const setPayslipDeduction = createServerFn({ method: "POST" })
@@ -590,6 +772,19 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       other?: number;
     }) => {
       if (!input?.payslipId) throw new Error("Missing payslip.");
+      // F6: a deduction may never be negative.
+      for (const [label, value] of Object.entries({
+        deductions: input.deductions,
+        pf: input.pf,
+        esi: input.esi,
+        pt: input.pt,
+        tds: input.tds,
+        other: input.other,
+      })) {
+        if (value !== undefined && Number(value) < 0) {
+          throw new Error(`${label} cannot be negative.`);
+        }
+      }
       return {
         payslipId: String(input.payslipId),
         deductions:
@@ -652,7 +847,38 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
 
     const total = round2(pf + esi + pt + tds + other);
     const gross = Number((payslip as any).gross_pay ?? 0);
+    // F6: total deductions may not exceed gross — net pay must never go
+    // negative. (A recovery amount owed beyond gross belongs on an F&F
+    // Recovery Demand Notice, not a running payslip.)
+    if (total > gross) {
+      throw new Error(
+        `Total deductions (${total}) cannot exceed gross pay (${gross}).`,
+      );
+    }
     const net = round2(gross - total);
+
+    // F34: remember which fields HR explicitly set so the next
+    // recalculation keeps only those, not every deduction verbatim.
+    const marker: Record<string, boolean> = {
+      ...(((payslip as any).manual_deductions as Record<
+        string,
+        boolean
+      > | null) ?? {}),
+    };
+    if (data.pf !== undefined) marker["pf"] = true;
+    if (data.esi !== undefined) marker["esi"] = true;
+    if (data.pt !== undefined) marker["pt"] = true;
+    if (data.tds !== undefined) marker["tds"] = true;
+    if (
+      data.other !== undefined ||
+      (data.deductions !== undefined &&
+        data.pf === undefined &&
+        data.esi === undefined &&
+        data.pt === undefined &&
+        data.tds === undefined)
+    ) {
+      marker["other"] = true;
+    }
 
     const { error } = await db
       .from("payslips")
@@ -665,6 +891,7 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
         total_deductions: total,
         deductions: total,
         net_pay: net,
+        manual_deductions: Object.keys(marker).length > 0 ? marker : null,
       })
       .eq("id", data.payslipId);
     if (error) throw new Error(error.message);
@@ -685,6 +912,16 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       throw new Error("Only a draft run can be finalized.");
     if (!run.calculated_at)
       throw new Error("Calculate the run before finalizing it.");
+
+    // F36: the running month may never be finalized/published — it
+    // permanently underpays once the month is still in progress.
+    const { getTodayInIst } = await import("@/lib/timezone");
+    const today = getTodayInIst();
+    if (run.period_end >= today) {
+      throw new Error(
+        "This period hasn't ended yet. You can finalize it once the month is over.",
+      );
+    }
 
     const { count } = await db
       .from("payslips")
@@ -714,6 +951,43 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       if (modifiedAttendance && modifiedAttendance.length > 0) {
         throw new Error(
           "Attendance was modified after payroll was calculated. Please recalculate before finalizing.",
+        );
+      }
+
+      // F22: catches what the updated_at check above cannot — a deleted
+      // attendance row, a changed salary/statutory flag, a join/exit-date
+      // edit, or a holiday-calendar change since calculation.
+      const { fetchAll } = await import("@/lib/fetch-all.server");
+      const empIds = employees.map((e) => e.id);
+      const currentEntries = await fetchAll<{
+        employee_id: string;
+        date: string;
+        code_id: string;
+        approval_state: string;
+        updated_at: string;
+      }>((from, to) =>
+        db
+          .from("attendance_entries")
+          .select("employee_id, date, code_id, approval_state, updated_at")
+          .in("employee_id", empIds)
+          .gte("date", run.period_start)
+          .lte("date", run.period_end)
+          .range(from, to),
+      );
+      const { data: currentHolidays } = await db
+        .from("company_holidays")
+        .select("date")
+        .eq("is_optional", false)
+        .gte("date", run.period_start)
+        .lte("date", run.period_end);
+      const currentHash = await computeInputFingerprint(
+        currentEntries,
+        employees,
+        ((currentHolidays ?? []) as any[]).map((h) => h.date as string),
+      );
+      if (run.input_hash && currentHash !== run.input_hash) {
+        throw new Error(
+          "Attendance, salary or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
         );
       }
     }

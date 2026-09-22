@@ -20,7 +20,12 @@
  *   Net              = Gross - Total Deductions
  */
 
-import { summarize, weightOf, type Summary } from "@/lib/attendance";
+import {
+  summarize,
+  weightFor,
+  type CodeTreatmentMap,
+  type Summary,
+} from "@/lib/attendance";
 
 export type WeekOffPattern =
   "five_day" | "six_day" | "alternate_saturday" | "custom";
@@ -231,15 +236,33 @@ export function computePayslip(input: {
   monthlyTds?: number;
   manualDeductions?: DeductionsOverride;
   deductions?: number;
+  /** Configured Payroll Treatment (category + day weight) per short code (F1). */
+  codeTreatmentMap?: CodeTreatmentMap;
+  /**
+   * Whether the employee's scope covers the full calendar length of the
+   * period (no mid-period join/exit). When true, a full-attendance month
+   * always pays the full base salary regardless of the period's length
+   * (28–31 days) — decision D1. When omitted, inferred from scopedDays vs.
+   * the configured standard days (kept for callers/tests that don't pass it).
+   */
+  fullPeriod?: boolean;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
-  const summary = summarize(input.approvedCodes);
+  const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
 
-  const markedDays = input.approvedCodes.reduce(
-    (total, code) => total + weightOf(code),
+  // Sum of day weights across every marked code, including codes treated as
+  // Unpaid Loss of Pay ("other" category) — those still occupy a calendar
+  // day but must not count as worked. summary.other holds exactly that
+  // marked-but-unpaid weight, so subtracting it back out of the marked total
+  // converts "marked" into "marked and payable" without double-counting.
+  const markedWeight = input.approvedCodes.reduce(
+    (total, code) => total + weightFor(code, input.codeTreatmentMap),
     0,
   );
-  const absentDays = Math.max(0, round2(input.scopedDays - markedDays));
+  const absentDays = Math.max(
+    0,
+    round2(input.scopedDays - markedWeight + summary.other),
+  );
 
   // Use cumulative leave balance if available, otherwise monthly rule allowance
   const clAllowance =
@@ -256,8 +279,19 @@ export function computePayslip(input: {
 
   const baseSalary = round2(input.baseSalary || 0);
   const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);
+  // Decision D1: a full calendar month always pays the full base salary,
+  // whatever its length (28–31 days). Proration only applies when the
+  // employee's scope within the period is shorter than the period's own
+  // calendar length — i.e. a mid-period joiner or leaver. Comparing
+  // scopedDays against the *standard* days (a fixed divisor, e.g. 30) would
+  // wrongly prorate every 28/29-day February even at full attendance, so
+  // callers that know the period's real length should pass `fullPeriod`.
+  const isFullPeriod =
+    input.fullPeriod !== undefined
+      ? input.fullPeriod
+      : input.scopedDays >= rule.standard_days_per_period;
   let gross: number;
-  if (input.scopedDays < rule.standard_days_per_period) {
+  if (!isFullPeriod) {
     // Mid-period join / exit proration:
     gross = round2(perDay * payable);
   } else if (lossOfPay === 0) {
@@ -327,7 +361,10 @@ export function computePayslip(input: {
     }
   }
 
-  const totalDeductions = round2(pf + esi + pt + tds + other);
+  // F6: net pay may not go negative. Clamp total deductions to gross as a
+  // last line of defence; the primary guard rejects an over-gross deduction
+  // at the point it is entered (setPayslipDeduction).
+  const totalDeductions = Math.min(round2(pf + esi + pt + tds + other), gross);
   const netPay = round2(gross - totalDeductions);
 
   return {

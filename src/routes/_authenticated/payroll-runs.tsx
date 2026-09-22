@@ -27,7 +27,7 @@ import {
   runPayslipsQuery,
   teamsQuery,
 } from "@/lib/data";
-import { currentMonthKey, monthLabel } from "@/lib/month";
+import { monthLabel, previousMonthKey } from "@/lib/month";
 import {
   formatMoney,
   PAYSLIP_DAY_COLUMNS,
@@ -71,7 +71,9 @@ function PayrollRunsPage() {
   const { data: runs = [] } = useQuery(payrollRunsQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [month, setMonth] = useState(currentMonthKey());
+  // F65: default to the last completed month, not the running one — a run
+  // can no longer be created for the current month anyway (F36).
+  const [month, setMonth] = useState(previousMonthKey());
   const [teamId, setTeamId] = useState("");
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [publishConfirmText, setPublishConfirmText] = useState("");
@@ -268,6 +270,7 @@ function PayrollRunsPage() {
             id="run-month"
             type="month"
             value={month}
+            max={previousMonthKey()}
             onChange={(e) => setMonth(e.target.value)}
             className="h-8 w-44 text-xs"
           />

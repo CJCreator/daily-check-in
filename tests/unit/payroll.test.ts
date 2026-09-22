@@ -432,6 +432,170 @@ test("Payroll: Manual deduction overrides and legacy flat deduction handling", (
   assert.equal(payslipLegacy.total_deductions, 5000);
 });
 
+test("F2/D1: full-attendance February (28 days) pays full base salary, no LOP", () => {
+  // scopedDays (28) < standard_days_per_period (30) but the employee worked
+  // the *entire* period — fullPeriod must drive the pay, not a comparison
+  // against the standard-days divisor.
+  const res = computePayslip({
+    approvedCodes: Array(28).fill("P"),
+    scopedDays: 28,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    fullPeriod: true,
+  });
+  assert.equal(res.payable_days, 28);
+  assert.equal(res.loss_of_pay_days, 0);
+  assert.equal(
+    res.gross_pay,
+    30000,
+    "a full but short February must not be prorated down",
+  );
+});
+
+test("F2/D1: leap-year February (29 days), 30-day and 31-day months all pay full base at full attendance", () => {
+  for (const days of [29, 30, 31]) {
+    const res = computePayslip({
+      approvedCodes: Array(days).fill("P"),
+      scopedDays: days,
+      baseSalary: 30000,
+      rule: DEFAULT_RULE,
+      fullPeriod: true,
+    });
+    assert.equal(res.gross_pay, 30000, `${days}-day month should pay 30000`);
+    assert.equal(res.loss_of_pay_days, 0);
+  }
+});
+
+test("F2/D1: a mid-period joiner/leaver is still prorated (fullPeriod: false)", () => {
+  const res = computePayslip({
+    approvedCodes: Array(16).fill("P"),
+    scopedDays: 16,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    fullPeriod: false,
+  });
+  assert.equal(res.gross_pay, 16000);
+});
+
+test("F2/D1: a short February with one absence docks exactly one day, not a bigger prorated slice", () => {
+  const res = computePayslip({
+    approvedCodes: Array(27).fill("P"), // 1 day absent out of 28
+    scopedDays: 28,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    fullPeriod: true,
+  });
+  assert.equal(res.loss_of_pay_days, 1);
+  assert.equal(res.gross_pay, 29000); // 30000 - (30000/30)*1
+});
+
+test("F1/D2: an unclassified/custom code backfilled to unpaid_loss_of_pay docks pay (repro: 20P + 10 unpaid)", () => {
+  const res = computePayslip({
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("CUSTOM")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    codeTreatmentMap: {
+      CUSTOM: { treatment: "unpaid_loss_of_pay" },
+    },
+    fullPeriod: true,
+  });
+  assert.equal(res.loss_of_pay_days, 10, "unpaid days must dock LOP");
+  assert.equal(res.payable_days, 20);
+  assert.equal(res.gross_pay, 20000);
+});
+
+test("F1: renaming a code's short_code does not change pay, only its treatment does", () => {
+  const paidAsOldName = computePayslip({
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("XYZ")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    codeTreatmentMap: { XYZ: { treatment: "paid_working" } },
+    fullPeriod: true,
+  });
+  const renamedSameTreatment = computePayslip({
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("RENAMED")],
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    codeTreatmentMap: { RENAMED: { treatment: "paid_working" } },
+    fullPeriod: true,
+  });
+  assert.equal(paidAsOldName.gross_pay, renamedSameTreatment.gross_pay);
+  assert.equal(paidAsOldName.gross_pay, 30000);
+});
+
+test("F1: one test per Payroll Treatment proves the pay effect", () => {
+  const base = {
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    fullPeriod: true,
+  };
+
+  const paidWorking = computePayslip({
+    ...base,
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("X")],
+    codeTreatmentMap: { X: { treatment: "paid_working" } },
+  });
+  assert.equal(paidWorking.gross_pay, 30000, "paid_working counts as worked");
+
+  const paidNonWorking = computePayslip({
+    ...base,
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("X")],
+    codeTreatmentMap: { X: { treatment: "paid_non_working" } },
+  });
+  assert.equal(
+    paidNonWorking.gross_pay,
+    30000,
+    "paid_non_working (e.g. holiday) still counts as payable",
+  );
+
+  const unpaidLop = computePayslip({
+    ...base,
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("X")],
+    codeTreatmentMap: { X: { treatment: "unpaid_loss_of_pay" } },
+  });
+  assert.equal(unpaidLop.gross_pay, 20000, "unpaid_loss_of_pay docks pay");
+
+  const leaveDeduction = computePayslip({
+    ...base,
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("X")],
+    codeTreatmentMap: { X: { treatment: "leave_deduction" } },
+    availableLeaveBalance: 10, // enough balance to cover all 10 days
+  });
+  assert.equal(
+    leaveDeduction.gross_pay,
+    30000,
+    "leave_deduction within balance is fully paid",
+  );
+  const leaveDeductionExcess = computePayslip({
+    ...base,
+    approvedCodes: [...Array(20).fill("P"), ...Array(10).fill("X")],
+    codeTreatmentMap: { X: { treatment: "leave_deduction" } },
+    availableLeaveBalance: 4, // only 4 of the 10 days covered
+  });
+  assert.equal(
+    leaveDeductionExcess.gross_pay,
+    24000,
+    "leave_deduction beyond balance docks the excess as LOP",
+  );
+});
+
+test("F6: total deductions never push net pay below zero", () => {
+  const res = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 10000,
+    rule: DEFAULT_RULE,
+    manualDeductions: { other: 50000 },
+  });
+  assert.ok(res.net_pay >= 0, `net pay must not be negative: ${res.net_pay}`);
+  assert.equal(res.net_pay, 0);
+  assert.equal(res.total_deductions, res.gross_pay);
+});
+
 test("Payroll: 31-day month full attendance clamps to base salary without inflation", () => {
   // In July / August (31 days), 31 approved codes with standard 30-day divisor
   const resFull31 = computePayslip({

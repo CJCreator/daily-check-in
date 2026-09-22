@@ -60,6 +60,11 @@ export const CODE_WEIGHT: Record<string, number> = {
   HCL: 0.5,
 };
 
+export type CodeTreatmentMap = Record<
+  string,
+  { treatment?: PayrollTreatment; weight?: number; category?: Category }
+>;
+
 /** Categories that count towards Total Payable Days. */
 export const PAYABLE_CATEGORIES: Category[] = [
   "present",
@@ -76,6 +81,16 @@ export function categoryOf(shortCode: string): Category {
 
 export function weightOf(shortCode: string): number {
   return CODE_WEIGHT[shortCode] ?? 1;
+}
+
+/** Day weight for a code, honouring a configured treatment map's override first. */
+export function weightFor(
+  shortCode: string,
+  treatmentMap?: CodeTreatmentMap,
+): number {
+  const configured = treatmentMap?.[shortCode]?.weight;
+  if (configured !== undefined) return configured;
+  return weightOf(shortCode);
 }
 
 export type Summary = {
@@ -105,12 +120,48 @@ const EMPTY: Summary = {
 /**
  * Total Payable Days = Present + Paid Holiday + Week Off + On Duty/WFH + Comp-off + Casual Leave.
  * Late arrivals and excess unaccrued leave are docked via Loss of Pay.
+ *
+ * F1: Reads configured payroll_treatment from attendance_codes when provided.
  */
-export function summarize(shortCodes: string[]): Summary {
+export function summarize(
+  shortCodes: string[],
+  treatmentMap?: CodeTreatmentMap,
+): Summary {
   const result: Summary = { ...EMPTY };
   for (const code of shortCodes) {
-    const category = categoryOf(code);
-    const weight = weightOf(code);
+    let category: Category;
+    let weight: number;
+
+    if (treatmentMap && treatmentMap[code]) {
+      const info = treatmentMap[code];
+      weight = weightFor(code, treatmentMap);
+      if (info.category) {
+        category = info.category;
+      } else if (code === "LA") {
+        category = "late";
+      } else {
+        switch (info.treatment) {
+          case "paid_working":
+            category = code === "WFH" || code === "OD" ? "on_duty" : "present";
+            break;
+          case "paid_non_working":
+            category = code === "WO" ? "week_off" : "paid_holiday";
+            break;
+          case "leave_deduction":
+            category =
+              code === "HCL" || code === "CCL" ? "comp_leave" : "casual_leave";
+            break;
+          case "unpaid_loss_of_pay":
+          default:
+            category = "other";
+            break;
+        }
+      }
+    } else {
+      category = categoryOf(code);
+      weight = weightOf(code);
+    }
+
     result[category] += weight;
     if (PAYABLE_CATEGORIES.includes(category)) {
       result.payable += weight;

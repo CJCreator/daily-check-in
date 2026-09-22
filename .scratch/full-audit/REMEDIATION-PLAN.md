@@ -8,16 +8,18 @@ Audit date: 2026-09-21. Source: six audit rounds, 104 finding IDs (F1–F104). T
 
 ---
 
-## 🚦 Completion status (last updated: 2026-09-22)
+## 🚦 Completion status (last updated: 2026-09-22, session 2)
 
 ### Quality gates (must stay green)
 
 | Check | Status |
 | --- | --- |
 | `tsc --noEmit` | ✅ 0 errors |
-| `bun run test` (unit + integration + perf) | ✅ 170 pass, 3 skip, 0 fail |
+| `bun run test` (unit + integration + perf) | ✅ 185 pass, 3 skip, 0 fail |
 | `eslint .` | ✅ 0 errors |
-| `vite build` | ✅ built in 2.13 s |
+| `vite build` | ✅ built in ~2–5 s |
+
+Not yet applied/checked against the local Supabase stack this session — no Docker/Supabase CLI available in this environment. Every `[live]` acceptance criterion below is still unverified; unit-level regression tests were added instead where the fix is pure logic.
 
 ### Work packages
 
@@ -25,7 +27,7 @@ Audit date: 2026-09-21. Source: six audit rounds, 104 finding IDs (F1–F104). T
 | --- | --- | --- | --- |
 | **WP0** | Foundations | ✅ **COMPLETE** | F68 F69 F70 F31 F14 F8 F9 F10 F99 — CI workflow, prettier, lint, migration apply test, seed fixes, env hardening. Committed. |
 | **WP1** | Leave request and approval pipeline | ✅ **COMPLETE** | F87 F88 F89 F90 F43 F44 F42 F98 F28 F91 F92 F97 F37 F39 F102 — all logic, UI, tests implemented. Committed (`cbdb40f`). |
-| **WP2** | Payroll correctness and lifecycle | 🔶 **PARTIAL** | Schema begun (migration 0035, types.ts, `summarize` treatment support). Core logic fixes pending. |
+| **WP2** | Payroll correctness and lifecycle | 🔶 **PARTIAL (most of it now)** | F33 F34 F2 F1 F6 F36 F65 F24 done at code+test level. F35, F22, F50 partially done. F23, F41 still pending. See finding table below. Not yet committed. |
 | **WP3** | Access control and security | ⏳ **PENDING** | F17 F3 F4 F5 F18 F58 F93 F26 F45 F96 F27 F66 F7 F11 — not started. |
 | **WP4** | Leave engine (balances, accrual, comp-off, holidays) | ⏳ **PENDING** | F15 F16 F29 F40 F59 — not started. |
 | **WP5** | Exit, F&F settlement and alumni | ⏳ **PENDING** | F55 F56 F21 F57 F94 F95 F46 F25 F38 F54 — not started. |
@@ -34,23 +36,25 @@ Audit date: 2026-09-21. Source: six audit rounds, 104 finding IDs (F1–F104). T
 | **WP8** | Accessibility | ⏳ **PENDING** | F79 F80 F81 F82 F83 F100 — not started. |
 | **WP9** | UI truthfulness, conventions and documentation drift | ⏳ **PENDING** | F84 F85 F12 F13 F32 F49 F52 F53 F60 F63 F64 F101 F104 — not started. |
 
-### WP2 finding-level detail (partial progress)
+### WP2 finding-level detail
 
 | Finding | Severity | Description | Status |
 | --- | --- | --- | --- |
-| F33 | P0 | `calculatePayrollRun` never sets `calculated_at` → finalize always blocked | 🔶 Schema column added (migration 0035). Logic fix pending. |
-| F34 | P0 | Recalculation freezes statutory deductions (PF/ESI/PT carried from first run) | 🔶 `manual_deductions` jsonb column added (migration 0035). Logic fix pending. |
-| F2  | P0 | February and 31-day months underpay (proration against `standard_days` not calendar length) | ⏳ Pending. |
-| F36 | P1 | Runs can be created/finalized/published for future months | ⏳ Pending. |
-| F65 | P3 | Month picker defaults to current month with no max | ⏳ Pending. |
-| F35 | P0 | No pagination — PostgREST 1 000-row cap truncates payroll attendance | ⏳ Pending. |
-| F22 | P2 | Freshness check misses deleted entries and non-attendance changes | 🔶 `input_hash` column added (migration 0035). Logic fix pending. |
-| F24 | P2 | No DB constraint prevents duplicate/overlapping runs | 🔶 Exclusion + unique indexes added (migration 0035). Schema done. |
-| F1  | P0 | Hard-coded code categories ignore configured `payroll_treatment` | 🔶 `summarize()` now accepts `CodeTreatmentMap`. `calculatePayrollRun` wiring pending. |
-| F6  | P1 | Net pay can go negative; negative deductions accepted | ⏳ Pending. |
-| F50 | P2 | Leave balance uses wrong period; payslip delete+insert not transactional; duplicate overrides | ⏳ Pending. |
+| F33 | P0 | `calculatePayrollRun` never sets `calculated_at` → finalize always blocked | ✅ Set after payslips are durably written. Unit-testable only indirectly (needs [live] to confirm the calculate→finalize→publish chain end to end). |
+| F34 | P0 | Recalculation freezes statutory deductions (PF/ESI/PT carried from first run) | ✅ `payslips.manual_deductions` now marks *which* fields HR explicitly overrode; recalculation only re-passes those, recomputing the rest. `setPayslipDeduction` writes the marker. Needs [live]/real-DB test to confirm end to end. |
+| F2  | P0 | February and 31-day months underpay (proration against `standard_days` not calendar length) | ✅ `computePayslip` takes `fullPeriod`; `calculatePayrollRun` passes it (`start === period_start && effectiveEnd === period_end`). Unit tests added for 28/29/30/31-day full months and mid-period join/exit. |
+| F36 | P1 | Runs can be created/finalized/published for future months | ✅ `createPayrollRun` and `finalizePayrollRun` refuse unless `period_end < today` (IST); publish is gated transitively via finalize. No test yet (needs a frozen-clock unit test per the finding's acceptance). |
+| F65 | P3 | Month picker defaults to current month with no max | ✅ `previousMonthKey()` added to `src/lib/month.ts`; picker defaults to it and sets `max`. Unit test added. |
+| F35 | P0 | No pagination — PostgREST 1 000-row cap truncates payroll attendance | 🔶 Shared `fetchAll` helper added (`src/lib/fetch-all.server.ts`, unit tested) and used for the payroll attendance-entries query (calculate + finalize's fingerprint check) — the P0 case. Report/Mark queries, `scopedRequestsQuery`, `payslipRunEmployeeKeysQuery`, and the backup script (F19) are **not yet converted**. |
+| F22 | P2 | Freshness check misses deleted entries and non-attendance changes | 🔶 `computeInputFingerprint` (sha256 over attendance entries + employee salary/statutory/join/exit fields + holiday calendar) stored as `input_hash` at calculate time, rechecked at finalize — catches deletions and salary/join/exit/holiday changes, not just `updated_at` bumps. Does **not** cover `rule_snapshot`/leave-rule changes (F23 territory) or deduction-override edits (treated as intentional, not staleness). Needs a real-DB test proving a deleted entry blocks finalize. |
+| F24 | P2 | No DB constraint prevents duplicate/overlapping runs | ✅ Schema was already in migration 0035; `createPayrollRun` now translates the constraint violation (`23P01`/`23505`) into the existing friendly message instead of leaking a Postgres error. |
+| F1  | P0 | Hard-coded code categories ignore configured `payroll_treatment` | ✅ `calculatePayrollRun` loads `attendance_codes.payroll_treatment`/`day_weight`, builds a `CodeTreatmentMap`, backfills unrecognized treatments to `unpaid_loss_of_pay` (D2) and returns them as `itemsRequiringAttention` (also persisted on the run row) — **but the run detail UI does not yet surface this list to HR**. `computePayslip`'s absent-day formula fixed to exclude unpaid-marked days from the payable weight (root cause of the "20P+10 unpaid ⇒ still full pay" bug). 6 new unit tests, one per treatment plus the exact repro and a rename-safety check. |
+| F6  | P1 | Net pay can go negative; negative deductions accepted | ✅ `setPayslipDeduction` rejects negative amounts and totals exceeding gross server-side; `computePayslip` clamps total deductions to gross as defence in depth. Unit test added. |
+| F50 | P2 | Leave balance uses wrong period; payslip delete+insert not transactional; duplicate overrides | 🔶 Payslip write changed from delete-then-insert to an upsert keyed on `(payroll_run_id, employee_id)` plus a targeted delete of only out-of-scope rows (a failed insert can no longer wipe a run's payslips); the `missing_salary` override path now upserts on the existing unique index instead of a bare insert that could 500 on a repeat click. **Not done:** CL balance is still computed as "whole-year balance minus year-to-date used" rather than "balance as of the run's period end" — still susceptible to leave approved for a later month lowering this month's balance. |
 | F23 | P2 | `rule_snapshot` missing leave rules, treatments, week-off, company profile | ⏳ Pending. |
 | F41 | P1 | Team override copies org values; custom week-off not saveable; writes from browser | ⏳ Pending. |
+
+**Next up when resuming WP2:** F23 (expand `rule_snapshot`), F41 (team override UI + server-side validation), finish F35 (Report/Mark/requests/audit-log pagination), then F50's balance-as-of-period-end. After that, run the [live] acceptance checks in appendix A (needs Docker + Supabase CLI, unavailable in this session) before calling WP2 done, then proceed to WP3.
 
 ---
 
