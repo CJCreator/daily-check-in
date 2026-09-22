@@ -6,6 +6,54 @@ Audit date: 2026-09-21. Source: six audit rounds, 104 finding IDs (F1–F104). T
 
 **Revision 2 (2026-09-21):** the owner accepted the recommended default for all twelve decisions (D1–D12, section 2). Nothing is waiting on the owner for implementation; the only open approvals are the proposed `CONTEXT.md`/ADR wording changes P1–P11 in section 2.1, which the agent must not apply itself.
 
+---
+
+## 🚦 Completion status (last updated: 2026-09-22)
+
+### Quality gates (must stay green)
+
+| Check | Status |
+| --- | --- |
+| `tsc --noEmit` | ✅ 0 errors |
+| `bun run test` (unit + integration + perf) | ✅ 170 pass, 3 skip, 0 fail |
+| `eslint .` | ✅ 0 errors |
+| `vite build` | ✅ built in 2.13 s |
+
+### Work packages
+
+| WP | Title | Status | Notes |
+| --- | --- | --- | --- |
+| **WP0** | Foundations | ✅ **COMPLETE** | F68 F69 F70 F31 F14 F8 F9 F10 F99 — CI workflow, prettier, lint, migration apply test, seed fixes, env hardening. Committed. |
+| **WP1** | Leave request and approval pipeline | ✅ **COMPLETE** | F87 F88 F89 F90 F43 F44 F42 F98 F28 F91 F92 F97 F37 F39 F102 — all logic, UI, tests implemented. Committed (`cbdb40f`). |
+| **WP2** | Payroll correctness and lifecycle | 🔶 **PARTIAL** | Schema begun (migration 0035, types.ts, `summarize` treatment support). Core logic fixes pending. |
+| **WP3** | Access control and security | ⏳ **PENDING** | F17 F3 F4 F5 F18 F58 F93 F26 F45 F96 F27 F66 F7 F11 — not started. |
+| **WP4** | Leave engine (balances, accrual, comp-off, holidays) | ⏳ **PENDING** | F15 F16 F29 F40 F59 — not started. |
+| **WP5** | Exit, F&F settlement and alumni | ⏳ **PENDING** | F55 F56 F21 F57 F94 F95 F46 F25 F38 F54 — not started. |
+| **WP6** | Data integrity and operations | ⏳ **PENDING** | F19 F20 F30 F47 F48 F51 F61 F62 F67 — not started. |
+| **WP7** | Responsiveness | ⏳ **PENDING** | F71 F72 F73 F74 F75 F76 F77 F78 — not started. |
+| **WP8** | Accessibility | ⏳ **PENDING** | F79 F80 F81 F82 F83 F100 — not started. |
+| **WP9** | UI truthfulness, conventions and documentation drift | ⏳ **PENDING** | F84 F85 F12 F13 F32 F49 F52 F53 F60 F63 F64 F101 F104 — not started. |
+
+### WP2 finding-level detail (partial progress)
+
+| Finding | Severity | Description | Status |
+| --- | --- | --- | --- |
+| F33 | P0 | `calculatePayrollRun` never sets `calculated_at` → finalize always blocked | 🔶 Schema column added (migration 0035). Logic fix pending. |
+| F34 | P0 | Recalculation freezes statutory deductions (PF/ESI/PT carried from first run) | 🔶 `manual_deductions` jsonb column added (migration 0035). Logic fix pending. |
+| F2  | P0 | February and 31-day months underpay (proration against `standard_days` not calendar length) | ⏳ Pending. |
+| F36 | P1 | Runs can be created/finalized/published for future months | ⏳ Pending. |
+| F65 | P3 | Month picker defaults to current month with no max | ⏳ Pending. |
+| F35 | P0 | No pagination — PostgREST 1 000-row cap truncates payroll attendance | ⏳ Pending. |
+| F22 | P2 | Freshness check misses deleted entries and non-attendance changes | 🔶 `input_hash` column added (migration 0035). Logic fix pending. |
+| F24 | P2 | No DB constraint prevents duplicate/overlapping runs | 🔶 Exclusion + unique indexes added (migration 0035). Schema done. |
+| F1  | P0 | Hard-coded code categories ignore configured `payroll_treatment` | 🔶 `summarize()` now accepts `CodeTreatmentMap`. `calculatePayrollRun` wiring pending. |
+| F6  | P1 | Net pay can go negative; negative deductions accepted | ⏳ Pending. |
+| F50 | P2 | Leave balance uses wrong period; payslip delete+insert not transactional; duplicate overrides | ⏳ Pending. |
+| F23 | P2 | `rule_snapshot` missing leave rules, treatments, week-off, company profile | ⏳ Pending. |
+| F41 | P1 | Team override copies org values; custom week-off not saveable; writes from browser | ⏳ Pending. |
+
+---
+
 ## 0. How to use this document (read first)
 
 **Audience:** a coding agent (or engineer) who will fix the app. Each finding has: where it is, what is wrong, how to resolve it, and acceptance criteria you can check.
