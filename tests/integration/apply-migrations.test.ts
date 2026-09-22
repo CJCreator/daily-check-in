@@ -52,6 +52,47 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
       expect(sql).not.toMatch(/DROP\s+DATABASE/i);
     }
   });
+
+  // F18 (remaining piece, D4): the authenticated role's UPDATE grant on
+  // employees must no longer cover the statutory/exit/active/status/email
+  // columns saveEmployee (HR-only, service-role) is the only application
+  // path meant to touch.
+  it("revokes UPDATE on sensitive employees columns from authenticated (F18)", () => {
+    const file0038 = migrationFiles.find((f) => f.startsWith("0038_"));
+    expect(file0038).toBeDefined();
+
+    const sql = readFileSync(join(migrationsDir, file0038!), "utf8");
+    expect(sql).toMatch(
+      /REVOKE\s+UPDATE\s+ON\s+public\.employees\s+FROM\s+authenticated/i,
+    );
+
+    const blockedColumns = [
+      "is_pf_eligible",
+      "pf_capped",
+      "is_esi_eligible",
+      "exit_date",
+      "last_working_day",
+      "offboarding_status",
+      "active",
+      "status",
+      "email",
+    ];
+    const grantMatch = sql.match(
+      /GRANT\s+UPDATE\s*\(([\s\S]*?)\)\s+ON\s+public\.employees\s+TO\s+authenticated/i,
+    );
+    expect(grantMatch).not.toBeNull();
+    const regrantedColumns = grantMatch![1]
+      .split(",")
+      .map((c) => c.trim())
+      .filter(Boolean);
+    for (const blocked of blockedColumns) {
+      expect(regrantedColumns).not.toContain(blocked);
+    }
+    // Sanity: the migration still leaves *some* columns writable directly
+    // (the fields a non-HR user legitimately owns), so this isn't a
+    // blanket lockdown that would break every other write path.
+    expect(regrantedColumns.length).toBeGreaterThan(0);
+  });
 });
 
 const testDbUrl =

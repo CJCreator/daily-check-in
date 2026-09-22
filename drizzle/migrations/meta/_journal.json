@@ -267,6 +267,13 @@
       "when": 1789712000000,
       "tag": "0037_wp3_team_lead_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1789712100000,
+      "tag": "0038_revoke_employee_sensitive_columns",
+      "breakpoints": true
     }
   ]
 }
