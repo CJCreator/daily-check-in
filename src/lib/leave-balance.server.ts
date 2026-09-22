@@ -4,7 +4,9 @@
  * with capped rollover (e.g., up to N days max_cl_carry_forward).
  */
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 type Db = AdminClient;
 
 export type LeaveBalanceRecord = {
@@ -104,7 +106,9 @@ export async function getOrInitializeLeaveBalance(
         .maybeSingle();
 
       const maxCarryForward =
-        rules?.max_cl_carry_forward != null ? Number(rules.max_cl_carry_forward) : 3;
+        rules?.max_cl_carry_forward != null
+          ? Number(rules.max_cl_carry_forward)
+          : 3;
 
       carriedForward = Math.min(prevClosing, maxCarryForward);
     }
@@ -157,7 +161,12 @@ export async function recordLeaveConsumption(
 ): Promise<void> {
   const maxAttempts = 10;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const record = await getOrInitializeLeaveBalance(db, employeeId, year, codeId);
+    const record = await getOrInitializeLeaveBalance(
+      db,
+      employeeId,
+      year,
+      codeId,
+    );
     const newUsed = record.used_days + days;
 
     const { data, error } = await db
@@ -172,7 +181,47 @@ export async function recordLeaveConsumption(
       return;
     }
   }
-  throw new Error("Concurrent modification: failed to record leave consumption after retries");
+  throw new Error(
+    "Concurrent modification: failed to record leave consumption after retries",
+  );
+}
+
+/**
+ * Restore consumed leave balance upon cancellation or withdrawal of approved leave.
+ * Uses conditional update and retry loop to prevent lost updates under concurrency.
+ */
+export async function restoreLeaveConsumption(
+  db: Db,
+  employeeId: string,
+  year: number,
+  days: number,
+  codeId?: string | null,
+): Promise<void> {
+  const maxAttempts = 10;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const record = await getOrInitializeLeaveBalance(
+      db,
+      employeeId,
+      year,
+      codeId,
+    );
+    const newUsed = Math.max(0, record.used_days - days);
+
+    const { data, error } = await db
+      .from("leave_balances")
+      .update({ used_days: newUsed, updated_at: new Date().toISOString() })
+      .eq("id", record.id)
+      .eq("used_days", record.used_days)
+      .select("id");
+
+    if (error) throw new Error(error.message);
+    if (data && data.length > 0) {
+      return;
+    }
+  }
+  throw new Error(
+    "Concurrent modification: failed to restore leave consumption after retries",
+  );
 }
 
 /**
@@ -197,7 +246,9 @@ export async function rolloverAnnualBalances(
     .maybeSingle();
 
   const maxCarryForward =
-    rules?.max_cl_carry_forward != null ? Number(rules.max_cl_carry_forward) : 3;
+    rules?.max_cl_carry_forward != null
+      ? Number(rules.max_cl_carry_forward)
+      : 3;
 
   let count = 0;
   for (const emp of activeEmployees ?? []) {
@@ -262,7 +313,9 @@ export function resolveLeaveRule(
     max_carry_forward: Number(rule.max_carry_forward ?? 0),
     requires_balance_check: Boolean(rule.requires_balance_check),
     policy_warning_threshold:
-      rule.policy_warning_threshold != null ? Number(rule.policy_warning_threshold) : null,
+      rule.policy_warning_threshold != null
+        ? Number(rule.policy_warning_threshold)
+        : null,
   };
 }
 
@@ -289,13 +342,20 @@ export async function accrueMonthlyLeaveBalances(
 
   let count = 0;
   if (leaveRules.length > 0) {
-    const codeIds = [...new Set(leaveRules.map((r: any) => r.code_id as string))];
+    const codeIds = [
+      ...new Set(leaveRules.map((r: any) => r.code_id as string)),
+    ];
     for (const emp of activeEmployees) {
       for (const codeId of codeIds) {
         const resolved = resolveLeaveRule(leaveRules, codeId, emp.team_id);
         if (!resolved || resolved.monthly_allowance <= 0) continue;
 
-        const balance = await getOrInitializeLeaveBalance(db, emp.id, year, codeId);
+        const balance = await getOrInitializeLeaveBalance(
+          db,
+          emp.id,
+          year,
+          codeId,
+        );
         let newAccrued = balance.accrued_days + resolved.monthly_allowance;
         if (resolved.annual_quota != null) {
           newAccrued = Math.min(newAccrued, resolved.annual_quota);
@@ -320,7 +380,9 @@ export async function accrueMonthlyLeaveBalances(
       .limit(1)
       .maybeSingle();
     const allowance =
-      salaryRule?.cl_monthly_allowance != null ? Number(salaryRule.cl_monthly_allowance) : 1;
+      salaryRule?.cl_monthly_allowance != null
+        ? Number(salaryRule.cl_monthly_allowance)
+        : 1;
 
     for (const emp of activeEmployees) {
       const balance = await getOrInitializeLeaveBalance(db, emp.id, year);
@@ -413,7 +475,9 @@ export async function creditCompOffIfEligible(
       })),
     );
     const rule = ruleFor(snapshot, emp?.team_id ?? null);
-    if (isWeekOff(params.date, rule.week_off_pattern, rule.custom_week_off_days)) {
+    if (
+      isWeekOff(params.date, rule.week_off_pattern, rule.custom_week_off_days)
+    ) {
       isEligibleDay = true;
     }
   }
@@ -432,7 +496,12 @@ export async function creditCompOffIfEligible(
   const year = parseInt(params.date.slice(0, 4), 10);
 
   // Credit comp-off in leave_balances
-  const balance = await getOrInitializeLeaveBalance(db, params.employeeId, year, compOffCodeId);
+  const balance = await getOrInitializeLeaveBalance(
+    db,
+    params.employeeId,
+    year,
+    compOffCodeId,
+  );
   const newAccrued = balance.accrued_days + 1;
 
   await db
@@ -459,4 +528,3 @@ export async function creditCompOffIfEligible(
 
   return { credited: true };
 }
-

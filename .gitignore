@@ -35,5 +35,12 @@ dist-ssr
 test-results/
 playwright-report/
 
-# Workflows (requires workflow OAuth scope to push)
-.github/
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Backups
+backups/
+
+

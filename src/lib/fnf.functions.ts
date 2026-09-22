@@ -21,7 +21,9 @@ import {
 import { buildSnapshot, ruleFor } from "@/lib/payroll";
 import { buildPdf, type PdfLine } from "@/lib/pdf.server";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -36,18 +38,30 @@ async function requireHr(context: any) {
     .eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) throw new Error("Only HR / Admin can perform this action.");
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can perform this action.");
 }
 
 async function verifyHrOrSelf(context: any, employeeId: string) {
   const { userId } = context;
   const db = await admin();
-  const { data: roleRows } = await db.from("user_roles").select("role").eq("user_id", userId);
-  const isHr = ((roleRows ?? []) as { role: Role }[]).some((r) => r.role === "hr_admin");
+  const { data: roleRows } = await db
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+  const isHr = ((roleRows ?? []) as { role: Role }[]).some(
+    (r) => r.role === "hr_admin",
+  );
   if (isHr) return;
-  const { data: emp } = await db.from("employees").select("id").eq("user_id", userId).maybeSingle();
+  const { data: emp } = await db
+    .from("employees")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
   if (!emp || emp.id !== employeeId) {
-    throw new Error("You are not authorized to access this separation document.");
+    throw new Error(
+      "You are not authorized to access this separation document.",
+    );
   }
 }
 
@@ -68,7 +82,9 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
     const db = await admin();
     const { data: employee, error: empErr } = await db
       .from("employees")
-      .select("id, name, employee_code, offboarding_status, last_working_day, exit_date, join_date")
+      .select(
+        "id, name, employee_code, offboarding_status, last_working_day, exit_date, join_date",
+      )
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -81,7 +97,8 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
         .eq("id", 1)
         .maybeSingle();
       const allowedDays =
-        fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
+        fnfSettings?.alumni_portal_days ??
+        DEFAULT_FNF_SETTINGS.alumni_portal_days;
       const lwd = employee.last_working_day || employee.exit_date;
       const isActive = isAlumniAccessActive(lwd, allowedDays);
       if (!isActive) {
@@ -112,7 +129,11 @@ export const getFnfSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const db = await admin();
-    const { data, error } = await db.from("fnf_settings").select("*").eq("id", 1).maybeSingle();
+    const { data, error } = await db
+      .from("fnf_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) return DEFAULT_FNF_SETTINGS;
     return {
@@ -130,12 +151,22 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
         input.encashment_wage_basis === "gross_salary"
           ? ("gross_salary" as const)
           : ("basic_only" as const),
-      encashment_divisor: input.encashment_divisor || ("standard_days" as const),
+      encashment_divisor:
+        input.encashment_divisor || ("standard_days" as const),
       default_notice_days: Math.max(0, Number(input.default_notice_days || 60)),
       gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
-      gratuity_statutory_cap: Math.max(0, Number(input.gratuity_statutory_cap || 2000000)),
-      gratuity_days_multiplier: Math.max(1, Number(input.gratuity_days_multiplier || 15)),
-      gratuity_month_divisor: Math.max(1, Number(input.gratuity_month_divisor || 26)),
+      gratuity_statutory_cap: Math.max(
+        0,
+        Number(input.gratuity_statutory_cap || 2000000),
+      ),
+      gratuity_days_multiplier: Math.max(
+        1,
+        Number(input.gratuity_days_multiplier || 15),
+      ),
+      gratuity_month_divisor: Math.max(
+        1,
+        Number(input.gratuity_month_divisor || 26),
+      ),
       alumni_portal_days: Math.max(1, Number(input.alumni_portal_days || 90)),
     };
   })
@@ -183,7 +214,9 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
         id: input.id ? String(input.id) : undefined,
         title,
         department,
-        description: input.description ? String(input.description).trim() : null,
+        description: input.description
+          ? String(input.description).trim()
+          : null,
         sort_order: Number(input.sort_order || 100),
       };
     },
@@ -223,7 +256,10 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
-    const { error } = await db.from("clearance_checkpoints_catalog").delete().eq("id", data.id);
+    const { error } = await db
+      .from("clearance_checkpoints_catalog")
+      .delete()
+      .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
@@ -255,7 +291,9 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
       .in("employee_id", empIds);
     if (setErr) throw new Error(setErr.message);
 
-    const settlementMap = new Map((settlements ?? []).map((s) => [s.employee_id, s]));
+    const settlementMap = new Map(
+      (settlements ?? []).map((s) => [s.employee_id, s]),
+    );
 
     return (employees ?? []).map((e) => ({
       ...e,
@@ -274,13 +312,17 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       notice_period_days?: number;
     }) => {
       if (!input.employee_id) throw new Error("Employee ID is required.");
-      if (!input.resignation_date) throw new Error("Resignation date is required.");
-      if (!input.last_working_day) throw new Error("Last working day is required.");
+      if (!input.resignation_date)
+        throw new Error("Resignation date is required.");
+      if (!input.last_working_day)
+        throw new Error("Last working day is required.");
       return {
         employee_id: String(input.employee_id),
         resignation_date: String(input.resignation_date),
         last_working_day: String(input.last_working_day),
-        exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
+        exit_reason: input.exit_reason
+          ? String(input.exit_reason).trim()
+          : null,
         notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
       };
     },
@@ -296,12 +338,15 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       .single();
     if (!existingEmp) throw new Error("Employee not found.");
     if (existingEmp.offboarding_status === "settled_and_archived") {
-      throw new Error("Cannot initiate offboarding: employee is already settled and archived.");
+      throw new Error(
+        "Cannot initiate offboarding: employee is already settled and archived.",
+      );
     }
 
     const { getTodayInIst } = await import("@/lib/timezone");
     const todayStr = getTodayInIst();
-    const newStatus = data.last_working_day > todayStr ? "notice_period" : "clearance_pending";
+    const newStatus =
+      data.last_working_day > todayStr ? "notice_period" : "clearance_pending";
 
     // 1. Update employee record
     const { error: empErr } = await db
@@ -412,7 +457,10 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
 
     await db
       .from("fnf_settlements")
-      .update({ asset_recovery_amount: totalAssetRecovery, updated_at: new Date().toISOString() })
+      .update({
+        asset_recovery_amount: totalAssetRecovery,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", data.settlement_id);
 
     return { ok: true as const, totalAssetRecovery };
@@ -485,9 +533,12 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     const lwdDate = new Date(settlement.last_working_day + "T00:00:00Z");
     const servedDays = Math.max(
       0,
-      Math.floor((lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24)) + 1,
+      Math.floor(
+        (lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24),
+      ) + 1,
     );
-    const requiredDays = settlement.notice_required_days || settings.default_notice_days;
+    const requiredDays =
+      settlement.notice_required_days || settings.default_notice_days;
     const shortfallDays = computeNoticeShortfall(requiredDays, servedDays);
 
     const divisor = resolveDivisor({
@@ -504,7 +555,10 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     });
 
     // 2. Gratuity calculation
-    const completedYears = computeCompletedYears(employee.join_date, settlement.last_working_day);
+    const completedYears = computeCompletedYears(
+      employee.join_date,
+      settlement.last_working_day,
+    );
     const gratuity = computeGratuity({
       basicWage,
       completedYears,
@@ -540,13 +594,19 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
 
     const exitMonthAlreadyPaid = Boolean(lockedSlip);
     const exitMonthDay = lwdDate.getUTCDate();
-    const proratedPayableDays = exitMonthAlreadyPaid ? 0 : Math.min(standardDays, exitMonthDay);
+    const proratedPayableDays = exitMonthAlreadyPaid
+      ? 0
+      : Math.min(standardDays, exitMonthDay);
     const perDaySalary = baseSalary / standardDays;
-    const proratedSalary = exitMonthAlreadyPaid ? 0 : round2(perDaySalary * proratedPayableDays);
+    const proratedSalary = exitMonthAlreadyPaid
+      ? 0
+      : round2(perDaySalary * proratedPayableDays);
 
     // 4. Leave encashment
     const encashmentWageBasis =
-      settings.encashment_wage_basis === "gross_salary" ? baseSalary : basicWage;
+      settings.encashment_wage_basis === "gross_salary"
+        ? baseSalary
+        : basicWage;
     const leaveEncashment = computeLeaveEncashment({
       encashedDays: totalLeaveBalance,
       wageBasisAmount: encashmentWageBasis,
@@ -636,7 +696,9 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     const db = await admin();
 
     // 1. Recalculate with updated flags
-    const calculated = await calculateFnfDraft({ data: { settlement_id: data.settlement_id } });
+    const calculated = await calculateFnfDraft({
+      data: { settlement_id: data.settlement_id },
+    });
 
     // 2. Persist updated draft
     const { error: updErr } = await db
@@ -675,7 +737,9 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       .single();
 
     if (emp?.offboarding_status === "settled_and_archived") {
-      throw new Error("Cannot modify draft: employee is already settled and archived.");
+      throw new Error(
+        "Cannot modify draft: employee is already settled and archived.",
+      );
     }
 
     await db
@@ -709,10 +773,15 @@ export async function finalizeAndSettleFnfCore(
     .single();
 
   if (employee?.offboarding_status === "settled_and_archived") {
-    throw new Error("Cannot finalize settlement: employee is already settled and archived.");
+    throw new Error(
+      "Cannot finalize settlement: employee is already settled and archived.",
+    );
   }
   const allowedSettleStatuses = ["settlement_drafted", "clearance_pending"];
-  if (employee?.offboarding_status && !allowedSettleStatuses.includes(employee.offboarding_status)) {
+  if (
+    employee?.offboarding_status &&
+    !allowedSettleStatuses.includes(employee.offboarding_status)
+  ) {
     throw new Error(
       `Cannot finalize settlement from status '${employee.offboarding_status}'. Settlement must be drafted first.`,
     );
@@ -724,9 +793,13 @@ export async function finalizeAndSettleFnfCore(
     .select("id, checkpoint_name, status")
     .eq("settlement_id", settlement.id);
 
-  const pendingClearances = (clearances ?? []).filter((c: any) => c.status === "pending");
+  const pendingClearances = (clearances ?? []).filter(
+    (c: any) => c.status === "pending",
+  );
   if (pendingClearances.length > 0) {
-    const names = pendingClearances.map((c: any) => c.checkpoint_name).join(", ");
+    const names = pendingClearances
+      .map((c: any) => c.checkpoint_name)
+      .join(", ");
     throw new Error(
       `Cannot finalize settlement: clearance checkpoints are still pending (${names}). All checkpoints must be cleared or waived first.`,
     );
@@ -874,7 +947,8 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
       .select("*")
       .eq("id", settlement.employee_id)
       .single();
-    if (!employee) throw new Error("Employee record not found for this settlement.");
+    if (!employee)
+      throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db
       .from("company_profile")
       .select("*")
@@ -890,15 +964,28 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
       },
     ];
     if (companyProfile?.brand_name) {
-      lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
+      lines.push({
+        kind: "text",
+        text: `(${companyProfile.brand_name})`,
+        size: 10,
+      });
     }
-    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state]
+    const addr = [
+      companyProfile?.address_line1,
+      companyProfile?.city,
+      companyProfile?.state,
+    ]
       .filter(Boolean)
       .join(", ");
     if (addr) lines.push({ kind: "text", text: addr, size: 9 });
 
     lines.push({ kind: "gap", height: 6 });
-    lines.push({ kind: "text", text: "FULL & FINAL SETTLEMENT STATEMENT", size: 14, bold: true });
+    lines.push({
+      kind: "text",
+      text: "FULL & FINAL SETTLEMENT STATEMENT",
+      size: 14,
+      bold: true,
+    });
     lines.push({
       kind: "text",
       text: `Status: ${settlement.status.toUpperCase()}  |  Settled: ${settlement.settled_at?.slice(0, 10) || "DRAFT"}`,
@@ -924,7 +1011,12 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
     });
 
     lines.push({ kind: "gap", height: 8 });
-    lines.push({ kind: "text", text: "1. EARNINGS & ACCRUALS", size: 11, bold: true });
+    lines.push({
+      kind: "text",
+      text: "1. EARNINGS & ACCRUALS",
+      size: 11,
+      bold: true,
+    });
     lines.push({
       kind: "text",
       text: `Prorated Salary (${settlement.prorated_payable_days} Days)............. ${formatMoney(Number(settlement.prorated_salary_amount))}`,
@@ -945,7 +1037,12 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
     });
 
     lines.push({ kind: "rule" });
-    lines.push({ kind: "text", text: "2. RECOVERIES & DEDUCTIONS", size: 11, bold: true });
+    lines.push({
+      kind: "text",
+      text: "2. RECOVERIES & DEDUCTIONS",
+      size: 11,
+      bold: true,
+    });
     lines.push({
       kind: "text",
       text: `Notice Shortfall (${settlement.notice_shortfall_days} Days)............ ${formatMoney(Number(settlement.notice_recovery_amount))}${settlement.notice_waived ? " (WAIVED)" : ""}`,
@@ -1001,13 +1098,22 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
     }
 
     lines.push({ kind: "gap", height: 16 });
-    lines.push({ kind: "text", text: "Authorized Signatory", size: 10, bold: true });
+    lines.push({
+      kind: "text",
+      text: "Authorized Signatory",
+      size: 10,
+      bold: true,
+    });
     lines.push({
       kind: "text",
       text: companyProfile?.signatory_name || "Head of People Operations",
       size: 9,
     });
-    lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 9,
+    });
 
     const pdfBytes = buildPdf(lines);
     return {
@@ -1037,7 +1143,8 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       .select("*")
       .eq("id", settlement.employee_id)
       .single();
-    if (!employee) throw new Error("Employee record not found for this settlement.");
+    if (!employee)
+      throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db
       .from("company_profile")
       .select("*")
@@ -1059,8 +1166,16 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       },
     ];
     if (companyProfile?.brand_name)
-      lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
-    const addr = [companyProfile?.address_line1, companyProfile?.city, companyProfile?.state]
+      lines.push({
+        kind: "text",
+        text: `(${companyProfile.brand_name})`,
+        size: 10,
+      });
+    const addr = [
+      companyProfile?.address_line1,
+      companyProfile?.city,
+      companyProfile?.state,
+    ]
       .filter(Boolean)
       .join(", ");
     if (addr) lines.push({ kind: "text", text: addr, size: 9 });
@@ -1068,10 +1183,20 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: `Date: ${todayStr}`, size: 10 });
     lines.push({ kind: "gap", height: 6 });
-    lines.push({ kind: "text", text: "RELIEVING & EXPERIENCE CERTIFICATE", size: 14, bold: true });
+    lines.push({
+      kind: "text",
+      text: "RELIEVING & EXPERIENCE CERTIFICATE",
+      size: 14,
+      bold: true,
+    });
     lines.push({ kind: "rule" });
 
-    lines.push({ kind: "text", text: "TO WHOMSOEVER IT MAY CONCERN", size: 11, bold: true });
+    lines.push({
+      kind: "text",
+      text: "TO WHOMSOEVER IT MAY CONCERN",
+      size: 11,
+      bold: true,
+    });
     lines.push({ kind: "gap", height: 8 });
 
     lines.push({
@@ -1112,10 +1237,15 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     });
     lines.push({
       kind: "text",
-      text: companyProfile?.signatory_designation || "Head of People Operations",
+      text:
+        companyProfile?.signatory_designation || "Head of People Operations",
       size: 9,
     });
-    lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 9,
+    });
 
     const pdfBytes = buildPdf(lines);
     return {
@@ -1145,7 +1275,8 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       .select("*")
       .eq("id", settlement.employee_id)
       .single();
-    if (!employee) throw new Error("Employee record not found for this settlement.");
+    if (!employee)
+      throw new Error("Employee record not found for this settlement.");
     const { data: companyProfile } = await db
       .from("company_profile")
       .select("*")
@@ -1171,7 +1302,11 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       },
     ];
     if (companyProfile?.brand_name)
-      lines.push({ kind: "text", text: `(${companyProfile.brand_name})`, size: 10 });
+      lines.push({
+        kind: "text",
+        text: `(${companyProfile.brand_name})`,
+        size: 10,
+      });
 
     lines.push({ kind: "gap", height: 6 });
     lines.push({
@@ -1196,11 +1331,20 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
     });
 
     lines.push({ kind: "gap", height: 8 });
-    lines.push({ kind: "text", text: "Departmental Sign-off Status:", size: 11, bold: true });
+    lines.push({
+      kind: "text",
+      text: "Departmental Sign-off Status:",
+      size: 11,
+      bold: true,
+    });
 
     for (const c of clearances ?? []) {
       const statusText =
-        c.status === "cleared" ? "[CLEARED]" : c.status === "waived" ? "[WAIVED]" : "[PENDING]";
+        c.status === "cleared"
+          ? "[CLEARED]"
+          : c.status === "waived"
+            ? "[WAIVED]"
+            : "[PENDING]";
       const recovery =
         Number(c.recovery_amount) > 0
           ? ` (Deduction: ${formatMoney(Number(c.recovery_amount))})`
@@ -1227,7 +1371,11 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       size: 10,
       bold: true,
     });
-    lines.push({ kind: "text", text: companyProfile?.legal_name || "Company Legal Name", size: 9 });
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 9,
+    });
 
     const pdfBytes = buildPdf(lines);
     return {

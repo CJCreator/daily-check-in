@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 function bearer(request: Request): string | null {
-  const match = /^Bearer ([^\s,]+)$/.exec(request.headers.get("authorization") ?? "");
+  const match = /^Bearer ([^\s,]+)$/.exec(
+    request.headers.get("authorization") ?? "",
+  );
   return match?.[1] ?? null;
 }
 
@@ -16,7 +18,8 @@ export const Route = createFileRoute("/api/public/cron/leave-rollover")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { supabaseAdmin } =
+          await import("@/integrations/supabase/client.server");
 
         // Either the platform cron secret, or the token held for the database schedule.
         const platformDenied = await authenticateCronRequest(request);
@@ -38,12 +41,17 @@ export const Route = createFileRoute("/api/public/cron/leave-rollover")({
         const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
-          const { rolloverAnnualBalances } = await import("@/lib/leave-balance.server");
+          const { rolloverAnnualBalances } =
+            await import("@/lib/leave-balance.server");
           const currentYear = new Date().getFullYear();
           const fromYear = currentYear - 1;
           const toYear = currentYear;
 
-          const result = await rolloverAnnualBalances(supabaseAdmin, fromYear, toYear);
+          const result = await rolloverAnnualBalances(
+            supabaseAdmin,
+            fromYear,
+            toYear,
+          );
           const completedAt = new Date().toISOString();
 
           await recordCronRun(supabaseAdmin, {
@@ -57,7 +65,9 @@ export const Route = createFileRoute("/api/public/cron/leave-rollover")({
           // Optional dead man's snitch / healthchecks ping
           const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
           if (heartbeatUrl) {
-            fetch(heartbeatUrl).catch((e) => console.error("Heartbeat ping failed:", e));
+            fetch(heartbeatUrl).catch((e) =>
+              console.error("Heartbeat ping failed:", e),
+            );
           }
 
           return Response.json({

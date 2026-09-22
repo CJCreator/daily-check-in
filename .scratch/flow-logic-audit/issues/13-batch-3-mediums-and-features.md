@@ -27,6 +27,7 @@ Implement the remaining MEDIUM findings and the three remaining feature builds (
 ## Answer
 
 All 13 work items have been fully implemented and verified:
+
 1. **CAS Decision Guard**: Added `.eq("status", "pending").eq("current_stage", request.current_stage)` conditional update checks to `processLeaveDecision` (approve, reject, force-resolve) and in `sweepApprovalTimeouts` in `src/lib/chain-flow.server.ts`.
 2. **Submission Upsert Guard**: Added pre-check against `attendance_entries` in `submitLeaveRequestRangeCore` refusing if approved/applied attendance is already marked for the selected range.
 3. **Batch Decide Partial Success**: Updated `batchDecideLeaveRequests` to use `Promise.allSettled` and return `{ ok: true, count, succeeded, failed, total, action }`.
@@ -42,6 +43,7 @@ All 13 work items have been fully implemented and verified:
 13. **Optional Holidays Claim Flow**: Added `claimOptionalHoliday` and `getMyOptionalHolidayClaims` in `src/lib/holidays.functions.ts` enforcing a 2-day annual quota and routing via approval or direct attendance mark. Wired into `src/routes/_authenticated/holidays.tsx` with live quota badge and claim buttons.
 
 Verification:
+
 - Added 9 unit tests in `tests/unit/batch3-mediums-features.test.ts`.
 - `bun test tests/unit tests/integration tests/perf`: 123 passing tests across 20 test files, 0 failures.
 - `bunx tsc --noEmit`: 0 errors (clean).

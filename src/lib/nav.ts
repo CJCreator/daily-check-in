@@ -150,7 +150,8 @@ export function canReachPath(
   opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
 ): boolean {
   const cleanPath = (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
-  if (cleanPath === "" || cleanPath === "/" || cleanPath === "/profile") return true;
+  if (cleanPath === "" || cleanPath === "/" || cleanPath === "/profile")
+    return true;
 
   // Derive allowed routes directly from the nav model
   const nav = getNavForRole(roles, opts);
@@ -189,7 +190,11 @@ export function canReachPath(
 
 /** Team leads, managers, and HR edit attendance reports in their respective scopes. */
 export function canEditReport(roles: Role[]): boolean {
-  return roles.includes("team_lead") || roles.includes("manager") || roles.includes("hr_admin");
+  return (
+    roles.includes("team_lead") ||
+    roles.includes("manager") ||
+    roles.includes("hr_admin")
+  );
 }
 
 /**
@@ -216,7 +221,8 @@ export function canManageTeam({
 }): boolean {
   if (roles.includes("hr_admin")) return true;
   if (!teamId || !managedTeamIds) return false;
-  const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+  const set =
+    managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
   return set.has(teamId);
 }
 
@@ -230,7 +236,11 @@ export function canEditEmployeeAttendance({
 }: {
   roles: Role[];
   myEmployeeId: string | null;
-  targetEmployee: { id: string; team_id: string | null; skip_level_manager_id?: string | null };
+  targetEmployee: {
+    id: string;
+    team_id: string | null;
+    skip_level_manager_id?: string | null;
+  };
   teams: { id: string; lead_employee_id: string | null }[];
   managedTeamIds?: string[] | Set<string>;
 }): boolean {
@@ -244,7 +254,8 @@ export function canEditEmployeeAttendance({
   }
 
   if (roles.includes("manager") && targetEmployee.team_id && managedTeamIds) {
-    const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+    const set =
+      managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
     if (set.has(targetEmployee.team_id)) return true;
   }
 

@@ -17,7 +17,7 @@
     "test:perf": "bun test tests/perf",
     "test:e2e": "playwright test tests/e2e",
     "test:a11y": "playwright test tests/a11y",
-    "test:coverage": "bun test --coverage tests/unit/payroll.test.ts tests/unit/leave-balance.test.ts tests/unit/approval-chain.test.ts",
+    "test:coverage": "bun run scripts/check-coverage.ts",
     "test:all": "bun test tests/unit tests/integration tests/perf && playwright test",
     "seed": "bun scripts/seed-company.ts",
     "seed:verify": "bun scripts/seed-company.ts --verify",

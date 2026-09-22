@@ -26,14 +26,18 @@ function openSelectPolicies(table: string) {
   );
   const found: { file: string; name: string; index: number }[] = [];
   migrations.forEach((m, index) => {
-    for (const match of m.sql.matchAll(re)) found.push({ file: m.file, name: match[1]!, index });
+    for (const match of m.sql.matchAll(re))
+      found.push({ file: m.file, name: match[1]!, index });
   });
   return found;
 }
 
 function dropped(name: string, table: string): number {
   return migrations.findIndex((m) =>
-    new RegExp(`DROP POLICY IF EXISTS\\s+"${name}"\\s+ON\\s+public\\.${table}`, "i").test(m.sql),
+    new RegExp(
+      `DROP POLICY IF EXISTS\\s+"${name}"\\s+ON\\s+public\\.${table}`,
+      "i",
+    ).test(m.sql),
   );
 }
 
@@ -44,23 +48,31 @@ describe("migrations: sensitive tables are not open to every signed-in user", ()
         const droppedAt = migrations.findIndex(
           (m, i) =>
             i > policy.index &&
-            new RegExp(`DROP POLICY IF EXISTS\\s+"${policy.name}"\\s+ON\\s+public\\.${table}`, "i").test(
-              m.sql,
-            ),
+            new RegExp(
+              `DROP POLICY IF EXISTS\\s+"${policy.name}"\\s+ON\\s+public\\.${table}`,
+              "i",
+            ).test(m.sql),
         );
         expect(
           droppedAt,
           `"${policy.name}" on ${table} (from ${policy.file}) is never dropped`,
         ).toBeGreaterThan(-1);
       }
-      expect(dropped("teams readable by authenticated", "teams")).toBeGreaterThan(-1);
+      expect(
+        dropped("teams readable by authenticated", "teams"),
+      ).toBeGreaterThan(-1);
     });
   }
 
   test("browser role cannot select tax identifiers from company_profile", () => {
     const sql = migrations.map((m) => m.sql).join("\n");
-    expect(sql).toMatch(/REVOKE SELECT ON public\.company_profile FROM authenticated/);
-    const grant = /GRANT SELECT \(([^)]*)\) ON public\.company_profile TO authenticated/i.exec(sql);
+    expect(sql).toMatch(
+      /REVOKE SELECT ON public\.company_profile FROM authenticated/,
+    );
+    const grant =
+      /GRANT SELECT \(([^)]*)\) ON public\.company_profile TO authenticated/i.exec(
+        sql,
+      );
     expect(grant).not.toBeNull();
     for (const col of ["gstin", "pan", "cin"]) {
       expect(grant![1]!.split(/[\s,]+/)).not.toContain(col);
@@ -75,43 +87,51 @@ describe("migrations: sensitive tables are not open to every signed-in user", ()
 
 const dbUrl = process.env["TEST_DATABASE_URL"];
 
-describe.skipIf(!dbUrl)("live database: plain employee visibility (TEST_DATABASE_URL)", () => {
-  async function asPlainEmployee<T>(fn: (sql: any) => Promise<T>): Promise<T> {
-    const { default: postgres } = await import("postgres");
-    const sql = postgres(dbUrl!, { max: 1 });
-    try {
-      return await sql.begin(async (tx: any) => {
-        const [emp] = await tx`
+describe.skipIf(!dbUrl)(
+  "live database: plain employee visibility (TEST_DATABASE_URL)",
+  () => {
+    async function asPlainEmployee<T>(
+      fn: (sql: any) => Promise<T>,
+    ): Promise<T> {
+      const { default: postgres } = await import("postgres");
+      const sql = postgres(dbUrl!, { max: 1 });
+      try {
+        return await sql.begin(async (tx: any) => {
+          const [emp] = await tx`
           SELECT e.user_id FROM public.employees e
           WHERE e.user_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = e.user_id AND r.role IN ('hr_admin','manager'))
             AND NOT EXISTS (SELECT 1 FROM public.manager_teams mt WHERE mt.manager_employee_id = e.id)
             AND NOT EXISTS (SELECT 1 FROM public.teams t WHERE t.lead_employee_id = e.id)
           LIMIT 1`;
-        if (!emp) throw new Error("No plain employee found in the test database");
-        await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: emp.user_id, role: "authenticated" })}, true)`;
-        await tx`SET LOCAL ROLE authenticated`;
-        return fn(tx);
-      });
-    } finally {
-      await sql.end();
+          if (!emp)
+            throw new Error("No plain employee found in the test database");
+          await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: emp.user_id, role: "authenticated" })}, true)`;
+          await tx`SET LOCAL ROLE authenticated`;
+          return fn(tx);
+        });
+      } finally {
+        await sql.end();
+      }
     }
-  }
 
-  test("tax identifiers are refused", async () => {
-    await expect(
-      asPlainEmployee((tx) => tx`SELECT gstin, pan, cin FROM public.company_profile`),
-    ).rejects.toThrow(/permission denied/i);
-  });
+    test("tax identifiers are refused", async () => {
+      await expect(
+        asPlainEmployee(
+          (tx) => tx`SELECT gstin, pan, cin FROM public.company_profile`,
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    });
 
-  test("only their own team is listed, and no other team's managers", async () => {
-    const { teams, links, own } = await asPlainEmployee(async (tx) => ({
-      teams: await tx`SELECT id FROM public.teams`,
-      links: await tx`SELECT team_id FROM public.manager_teams`,
-      own: await tx`SELECT team_id FROM public.employees WHERE user_id = auth.uid()`,
-    }));
-    const ownTeams = new Set(own.map((r: any) => r.team_id));
-    for (const t of teams) expect(ownTeams.has(t.id)).toBe(true);
-    for (const l of links) expect(ownTeams.has(l.team_id)).toBe(true);
-  });
-});
+    test("only their own team is listed, and no other team's managers", async () => {
+      const { teams, links, own } = await asPlainEmployee(async (tx) => ({
+        teams: await tx`SELECT id FROM public.teams`,
+        links: await tx`SELECT team_id FROM public.manager_teams`,
+        own: await tx`SELECT team_id FROM public.employees WHERE user_id = auth.uid()`,
+      }));
+      const ownTeams = new Set(own.map((r: any) => r.team_id));
+      for (const t of teams) expect(ownTeams.has(t.id)).toBe(true);
+      for (const l of links) expect(ownTeams.has(l.team_id)).toBe(true);
+    });
+  },
+);

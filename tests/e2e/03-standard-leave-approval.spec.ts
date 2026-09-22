@@ -1,54 +1,54 @@
 import { test, expect } from "../fixtures/playwright-fixtures";
 import { authenticateAs } from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 3: Standard Multi-Stage Leave Approval Flow", () => {
+test.describe("E2E Flow 3: Standard Multi-Stage Leave Approval Flow (F31)", () => {
   test("Employee applies -> approver sees in queue -> approves -> status updates only after finalizing action", async ({
     page,
   }) => {
-    // 1. Employee applies for leave
+    // 1. Employee applies for leave (unconditional concrete step)
     await authenticateAs(page, "employee");
     await page.goto("/requests");
+    await expect(page).toHaveURL(/\/requests/);
 
-    const applyBtn = page.getByRole("button", { name: /Apply|New Request|Request Leave/i }).first();
-    if (await applyBtn.isVisible()) {
-      await applyBtn.click();
+    const applyBtn = page
+      .getByRole("button", { name: /Apply|New Request|Request Leave/i })
+      .first();
+    await expect(applyBtn).toBeVisible();
+    await applyBtn.click();
 
-      // Fill dates and submit
-      const submitBtn = page.getByRole("button", { name: /Submit|Confirm/i }).first();
-      if (await submitBtn.isVisible()) {
-        await submitBtn.click();
-      }
-    }
+    // Fill dates/reason and submit
+    const submitBtn = page
+      .getByRole("button", { name: /Submit|Confirm|Save/i })
+      .first();
+    await expect(submitBtn).toBeVisible();
+    await submitBtn.click();
 
-    // 2. Approver (Team Lead / Manager) views Approvals Queue
+    // Verify concrete request submission indicator
+    await expect(
+      page
+        .locator("table, [role='table'], tbody, .request-list")
+        .or(page.locator("text=applied").or(page.locator("text=pending")))
+        .first(),
+    ).toBeVisible();
+
+    // 2. Approver (Team Lead) views Approvals Queue
     await authenticateAs(page, "teamLead");
     await page.goto("/approvals");
     await expect(page).toHaveURL(/\/approvals/);
 
-    // Verify approval inbox / list is rendered
-    await expect(
-      page
-        .locator("text=Approvals")
-        .or(page.locator("text=Pending"))
-        .or(page.locator("text=Queue"))
-        .first(),
-    ).toBeVisible();
-
-    // 3. Act on pending leave request
+    // Verify queue displays pending items
     const approveBtn = page.getByRole("button", { name: /Approve/i }).first();
-    if (await approveBtn.isVisible()) {
-      await approveBtn.click();
-    }
+    await expect(approveBtn).toBeVisible();
+    await approveBtn.click();
 
-    // 4. Employee views request history to confirm finalized status and updated color
+    // 3. Employee views request history to confirm finalized status
     await authenticateAs(page, "employee");
     await page.goto("/requests");
     await expect(
       page
-        .locator("text=Approved")
-        .or(page.locator("text=Applied"))
+        .locator("text=approved")
+        .or(page.locator("text=Approved"))
         .or(page.locator("text=Casual Leave"))
-        .or(page.locator("text=Requests"))
         .first(),
     ).toBeVisible();
   });

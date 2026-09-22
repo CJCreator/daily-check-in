@@ -83,7 +83,9 @@ export class InMemoryTestDatabase {
 
   public hasRole(userId: string | null | undefined, role: Role): boolean {
     if (!userId) return false;
-    return this.tables.user_roles.some((r) => r.user_id === userId && r.role === role);
+    return this.tables.user_roles.some(
+      (r) => r.user_id === userId && r.role === role,
+    );
   }
 
   public currentEmployeeId(userId: string | null | undefined): string | null {
@@ -99,7 +101,9 @@ export class InMemoryTestDatabase {
     if (!teamId || !userId) return false;
     const empId = this.currentEmployeeId(userId);
     if (!empId) return false;
-    return this.tables.teams.some((t) => t.id === teamId && t.lead_employee_id === empId);
+    return this.tables.teams.some(
+      (t) => t.id === teamId && t.lead_employee_id === empId,
+    );
   }
 
   public canManageTeam(
@@ -114,7 +118,10 @@ export class InMemoryTestDatabase {
     );
   }
 
-  public canOverride(targetEmployeeId: string, userId: string | null | undefined): boolean {
+  public canOverride(
+    targetEmployeeId: string,
+    userId: string | null | undefined,
+  ): boolean {
     if (!userId) return false;
     const empId = this.currentEmployeeId(userId);
     if (!empId) return false;
@@ -122,7 +129,10 @@ export class InMemoryTestDatabase {
     return !!target && target.skip_level_manager_id === empId;
   }
 
-  public canViewEmployee(targetEmployeeId: string, userId: string | null | undefined): boolean {
+  public canViewEmployee(
+    targetEmployeeId: string,
+    userId: string | null | undefined,
+  ): boolean {
     if (!userId) return false;
     if (this.hasRole(userId, "hr_admin")) return true;
     const empId = this.currentEmployeeId(userId);
@@ -133,10 +143,12 @@ export class InMemoryTestDatabase {
     if (!target) return false;
 
     // Direct report to team lead
-    if (target.team_id && this.isTeamLeadOf(target.team_id, userId)) return true;
+    if (target.team_id && this.isTeamLeadOf(target.team_id, userId))
+      return true;
 
     // Team managed by manager
-    if (target.team_id && this.canManageTeam(target.team_id, userId)) return true;
+    if (target.team_id && this.canManageTeam(target.team_id, userId))
+      return true;
 
     // Skip-level override
     if (target.skip_level_manager_id === empId) return true;
@@ -202,28 +214,36 @@ export class InMemoryTestDatabase {
     return {
       auth: {
         getUser: async () => ({
-          data: session ? { user: { id: session.userId, email: session.email } } : null,
+          data: session
+            ? { user: { id: session.userId, email: session.email } }
+            : null,
           error: session ? null : new Error("Not authenticated"),
         }),
         getClaims: async () => ({
-          data: session ? { claims: { sub: session.userId, role: session.role } } : null,
+          data: session
+            ? { claims: { sub: session.userId, role: session.role } }
+            : null,
           error: session ? null : new Error("Not authenticated"),
         }),
       },
       storage: {
         from: (bucket: string) => ({
           upload: async (filePath: string, bytes: any, _options?: any) => {
-            if (!db.storageBuckets[bucket]) db.storageBuckets[bucket] = new Map();
+            if (!db.storageBuckets[bucket])
+              db.storageBuckets[bucket] = new Map();
             db.storageBuckets[bucket].set(filePath, bytes);
             return { data: { path: filePath }, error: null };
           },
           download: async (filePath: string) => {
             const data = db.storageBuckets[bucket]?.get(filePath);
-            if (!data) return { data: null, error: new Error("File not found") };
+            if (!data)
+              return { data: null, error: new Error("File not found") };
             return { data, error: null };
           },
           getPublicUrl: (filePath: string) => ({
-            data: { publicUrl: `https://test-storage.local/${bucket}/${filePath}` },
+            data: {
+              publicUrl: `https://test-storage.local/${bucket}/${filePath}`,
+            },
           }),
         }),
       },
@@ -245,7 +265,8 @@ export class MockTableQuery {
   private sortAscending: boolean = true;
   private orClause?: string;
 
-  private pendingAction: "select" | "insert" | "update" | "delete" | "upsert" = "select";
+  private pendingAction: "select" | "insert" | "update" | "delete" | "upsert" =
+    "select";
   private pendingPayload: any;
 
   constructor(
@@ -355,7 +376,9 @@ export class MockTableQuery {
         return this.db.canViewEmployee(row.employee_id, userId);
 
       case "leave_request_events": {
-        const req = this.db.tables.leave_requests.find((r) => r.id === row.request_id);
+        const req = this.db.tables.leave_requests.find(
+          (r) => r.id === row.request_id,
+        );
         return !!req && this.db.canViewEmployee(req.employee_id, userId);
       }
 
@@ -372,7 +395,9 @@ export class MockTableQuery {
         if (this.db.hasRole(userId, "hr_admin")) return true;
         const myEmpId = this.db.currentEmployeeId(userId);
         if (row.employee_id !== myEmpId) return false;
-        const run = this.db.tables.payroll_runs.find((r) => r.id === row.payroll_run_id);
+        const run = this.db.tables.payroll_runs.find(
+          (r) => r.id === row.payroll_run_id,
+        );
         return run?.status === "published";
       }
 
@@ -411,7 +436,8 @@ export class MockTableQuery {
       const val = row[f.field];
       if (f.op === "eq" && val !== f.val) return false;
       if (f.op === "neq" && val === f.val) return false;
-      if (f.op === "in" && (!Array.isArray(f.val) || !f.val.includes(val))) return false;
+      if (f.op === "in" && (!Array.isArray(f.val) || !f.val.includes(val)))
+        return false;
       if (f.op === "gte" && !(val >= f.val)) return false;
       if (f.op === "lte" && !(val <= f.val)) return false;
       if (f.op === "gt" && !(val > f.val)) return false;
@@ -468,10 +494,19 @@ export class MockTableQuery {
         if (!this.isServiceRole) {
           const userId = this.session?.userId;
           if (!userId)
-            return { data: null, error: new Error("Unauthorized: authentication required") };
+            return {
+              data: null,
+              error: new Error("Unauthorized: authentication required"),
+            };
 
-          if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
-            return { data: null, error: new Error("RLS: codes managed by hr admin only") };
+          if (
+            this.tableName === "attendance_codes" &&
+            !this.db.hasRole(userId, "hr_admin")
+          ) {
+            return {
+              data: null,
+              error: new Error("RLS: codes managed by hr admin only"),
+            };
           }
 
           if (this.tableName === "attendance_entries") {
@@ -485,7 +520,9 @@ export class MockTableQuery {
             if (!allowed) {
               return {
                 data: null,
-                error: new Error("RLS: Not authorized to edit attendance for this employee/date"),
+                error: new Error(
+                  "RLS: Not authorized to edit attendance for this employee/date",
+                ),
               };
             }
           }
@@ -513,16 +550,26 @@ export class MockTableQuery {
         if (this.filterRow(row)) {
           if (!this.isServiceRole) {
             const userId = this.session?.userId;
-            if (this.tableName === "attendance_codes" && !this.db.hasRole(userId, "hr_admin")) {
+            if (
+              this.tableName === "attendance_codes" &&
+              !this.db.hasRole(userId, "hr_admin")
+            ) {
               return {
                 data: null,
-                error: new Error("RLS: Only HR Admin can update attendance codes"),
+                error: new Error(
+                  "RLS: Only HR Admin can update attendance codes",
+                ),
               };
             }
-            if (this.tableName === "payroll_runs" && row.status === "published") {
+            if (
+              this.tableName === "payroll_runs" &&
+              row.status === "published"
+            ) {
               return {
                 data: null,
-                error: new Error("Database-level guard: Published payroll run is immutable"),
+                error: new Error(
+                  "Database-level guard: Published payroll run is immutable",
+                ),
               };
             }
             if (this.tableName === "attendance_entries") {
@@ -532,7 +579,11 @@ export class MockTableQuery {
                 userId,
                 currentIst,
               );
-              if (!allowed) return { data: null, error: new Error("RLS: Attendance edit denied") };
+              if (!allowed)
+                return {
+                  data: null,
+                  error: new Error("RLS: Attendance edit denied"),
+                };
             }
           }
           table[i] = {
@@ -549,14 +600,18 @@ export class MockTableQuery {
     if (this.pendingAction === "delete") {
       const table = this.db.tables[this.tableName] || [];
       const before = table.length;
-      this.db.tables[this.tableName] = table.filter((row) => !this.filterRow(row));
+      this.db.tables[this.tableName] = table.filter(
+        (row) => !this.filterRow(row),
+      );
       return { data: null, error: null };
     }
 
     if (this.pendingAction === "upsert") {
       const { values, options } = this.pendingPayload;
       const items = Array.isArray(values) ? values : [values];
-      const conflictKeys = options?.onConflict ? options.onConflict.split(",") : ["id"];
+      const conflictKeys = options?.onConflict
+        ? options.onConflict.split(",")
+        : ["id"];
       const table = this.db.tables[this.tableName] || [];
 
       for (const item of items) {
@@ -618,7 +673,8 @@ export class MockTableQuery {
     const res = await this.execute();
     if (res.error) return res;
     if (Array.isArray(res.data)) {
-      if (res.data.length === 0) return { data: null, error: new Error("Row not found") };
+      if (res.data.length === 0)
+        return { data: null, error: new Error("Row not found") };
       return { data: res.data[0], error: null };
     }
     if (!res.data) return { data: null, error: new Error("Row not found") };

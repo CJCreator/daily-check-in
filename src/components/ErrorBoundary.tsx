@@ -1,12 +1,21 @@
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Copy, RefreshCw, RotateCcw, Home } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  RotateCcw,
+  Home,
+} from "lucide-react";
 import { toast } from "sonner";
 import { reportLovableError } from "@/lib/lovable-error-reporting";
 import { Button } from "@/components/ui/button";
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
-  fallback?: ReactNode | ((props: { error: Error; reset: () => void }) => ReactNode);
+  fallback?:
+    ReactNode | ((props: { error: Error; reset: () => void }) => ReactNode);
   boundaryName?: string;
   onReset?: () => void;
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
@@ -20,7 +29,10 @@ interface ErrorBoundaryState {
   isDetailsOpen: boolean;
 }
 
-export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+export class ErrorBoundary extends Component<
+  ErrorBoundaryProps,
+  ErrorBoundaryState
+> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = {
@@ -41,7 +53,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     // Diagnostic logging
     const boundaryName = this.props.boundaryName || "ErrorBoundary";
-    const pathname = typeof window !== "undefined" ? window.location.pathname : "unknown";
+    const pathname =
+      typeof window !== "undefined" ? window.location.pathname : "unknown";
     const timestamp = new Date().toISOString();
 
     console.error(`[${boundaryName}] Uncaught runtime render error:`, {
@@ -67,7 +80,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     // Automatically reset error boundary if resetKeys change (e.g. route navigation)
     if (this.state.hasError && this.props.resetKeys && prevProps.resetKeys) {
       const hasChanged = this.props.resetKeys.some(
-        (key, index) => !Object.is(key, prevProps.resetKeys?.[index])
+        (key, index) => !Object.is(key, prevProps.resetKeys?.[index]),
       );
       if (hasChanged) {
         this.reset();
@@ -101,12 +114,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       stack: error?.stack,
       componentStack: errorInfo?.componentStack,
       url: typeof window !== "undefined" ? window.location.href : "unknown",
-      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
+      userAgent:
+        typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
       timestamp: new Date().toISOString(),
     };
 
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(JSON.stringify(diagnostics, null, 2))
+      navigator.clipboard
+        .writeText(JSON.stringify(diagnostics, null, 2))
         .then(() => toast.success("Diagnostic details copied to clipboard."))
         .catch(() => toast.error("Failed to copy diagnostics."));
     }
@@ -144,7 +159,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         </h2>
 
         <p className="mt-2 text-center text-xs sm:text-sm text-muted-foreground max-w-md">
-          An unexpected application error occurred while rendering this view. Your session and data are intact.
+          An unexpected application error occurred while rendering this view.
+          Your session and data are intact.
         </p>
 
         {/* Primary Action Buttons */}
@@ -197,7 +213,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
-              {isDetailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              {isDetailsOpen ? (
+                <ChevronDown className="size-3.5" />
+              ) : (
+                <ChevronRight className="size-3.5" />
+              )}
               Technical Diagnostic Details
             </span>
             <span className="text-[11px] font-mono text-destructive/80 truncate max-w-[200px]">
@@ -224,12 +244,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
               <div className="overflow-x-auto rounded-md bg-muted/60 p-3 font-mono text-[11px] text-foreground space-y-2 border border-border">
                 <div>
-                  <span className="font-semibold text-destructive">Error: </span>
+                  <span className="font-semibold text-destructive">
+                    Error:{" "}
+                  </span>
                   <span>{error.message}</span>
                 </div>
                 {error.stack && (
                   <div>
-                    <span className="font-semibold text-muted-foreground">Stack Trace:</span>
+                    <span className="font-semibold text-muted-foreground">
+                      Stack Trace:
+                    </span>
                     <pre className="mt-1 whitespace-pre-wrap text-[10px] leading-tight text-muted-foreground">
                       {error.stack}
                     </pre>
@@ -237,7 +261,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 )}
                 {errorInfo?.componentStack && (
                   <div>
-                    <span className="font-semibold text-muted-foreground">Component Stack:</span>
+                    <span className="font-semibold text-muted-foreground">
+                      Component Stack:
+                    </span>
                     <pre className="mt-1 whitespace-pre-wrap text-[10px] leading-tight text-muted-foreground">
                       {errorInfo.componentStack}
                     </pre>

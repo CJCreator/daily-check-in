@@ -13,7 +13,9 @@ import {
 } from "@/lib/payroll";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -27,7 +29,8 @@ async function requireHr(context: any) {
     supabase.from("employees").select("id").eq("user_id", userId).maybeSingle(),
   ]);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) throw new Error("Only HR / Admin can do this.");
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can do this.");
   return { employeeId: (employee?.id as string | undefined) ?? null };
 }
 
@@ -47,7 +50,10 @@ export const listBaseSalaries = createServerFn({ method: "POST" })
     const db = await admin();
     const { data } = await db.from("employees").select("id, base_salary");
     const map: Record<string, number | null> = {};
-    for (const row of (data ?? []) as { id: string; base_salary: number | null }[]) {
+    for (const row of (data ?? []) as {
+      id: string;
+      base_salary: number | null;
+    }[]) {
       map[row.id] = row.base_salary === null ? null : Number(row.base_salary);
     }
     return map;
@@ -58,7 +64,9 @@ export const setBaseSalary = createServerFn({ method: "POST" })
   .validator((input: { employeeId: string; amount: number | null }) => {
     if (!input?.employeeId) throw new Error("Missing employee.");
     const amount =
-      input.amount === null || input.amount === undefined || Number.isNaN(Number(input.amount))
+      input.amount === null ||
+      input.amount === undefined ||
+      Number.isNaN(Number(input.amount))
         ? null
         : Number(input.amount);
     if (amount !== null && (amount < 0 || amount > 1_000_000_000))
@@ -99,12 +107,20 @@ async function scopeEmployees(
 }
 
 async function loadRun(db: AdminClient, runId: string) {
-  const { data } = await db.from("payroll_runs").select("*").eq("id", runId).maybeSingle();
+  const { data } = await db
+    .from("payroll_runs")
+    .select("*")
+    .eq("id", runId)
+    .maybeSingle();
   if (!data) throw new Error("Payroll run not found.");
   return data as any;
 }
 
-async function blockersFor(db: AdminClient, run: any, preloadedEmployees?: any[]) {
+async function blockersFor(
+  db: AdminClient,
+  run: any,
+  preloadedEmployees?: any[],
+) {
   const mod = await import("@/lib/blockers.server");
   return mod.runBlockers(db, run, preloadedEmployees);
 }
@@ -114,22 +130,33 @@ async function blockersFor(db: AdminClient, run: any, preloadedEmployees?: any[]
 export const createPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { month: string; teamId?: string | null }) => {
-    if (!/^\d{4}-\d{2}$/.test(String(input?.month ?? ""))) throw new Error("Pick a month.");
-    return { month: input.month, teamId: input.teamId ? String(input.teamId) : null };
+    if (!/^\d{4}-\d{2}$/.test(String(input?.month ?? "")))
+      throw new Error("Pick a month.");
+    return {
+      month: input.month,
+      teamId: input.teamId ? String(input.teamId) : null,
+    };
   })
   .handler(async ({ data, context }) => {
     const { employeeId } = await requireHr(context);
     const db = await admin();
     const { from, to } = monthRange(data.month);
 
-    let existingQuery = db.from("payroll_runs").select("id").eq("period_start", from);
+    let existingQuery = db
+      .from("payroll_runs")
+      .select("id")
+      .eq("period_start", from);
     existingQuery = data.teamId
       ? existingQuery.eq("team_id", data.teamId)
       : existingQuery.is("team_id", null);
     const { data: existing } = await existingQuery.maybeSingle();
     // A run for this period/team already exists — hand it back instead of erroring.
     if (existing)
-      return { ok: true as const, runId: existing.id as string, existed: true as const };
+      return {
+        ok: true as const,
+        runId: existing.id as string,
+        existed: true as const,
+      };
 
     const { data: overlappingRuns } = await db
       .from("payroll_runs")
@@ -155,7 +182,8 @@ export const createPayrollRun = createServerFn({ method: "POST" })
     const { data: rules } = await db.from("salary_rules").select("*");
     // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
     // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
-    const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const num = (v: unknown) =>
+      v === null || v === undefined ? null : Number(v);
     const snapshot = buildSnapshot(
       ((rules ?? []) as any[]).map((r) => ({
         id: r.id,
@@ -194,7 +222,11 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error) throw new Error(error.message);
-    return { ok: true as const, runId: run.id as string, existed: false as const };
+    return {
+      ok: true as const,
+      runId: run.id as string,
+      existed: false as const,
+    };
   });
 
 export const listRunBlockers = createServerFn({ method: "POST" })
@@ -223,9 +255,12 @@ export const overrideBlocker = createServerFn({ method: "POST" })
       if (!input?.runId) throw new Error("Missing run.");
       return {
         runId: String(input.runId),
-        leaveRequestId: input.leaveRequestId ? String(input.leaveRequestId) : null,
+        leaveRequestId: input.leaveRequestId
+          ? String(input.leaveRequestId)
+          : null,
         employeeId: input.employeeId ? String(input.employeeId) : null,
-        kind: (input.kind ?? "pending_leave") as "pending_leave" | "missing_salary",
+        kind: (input.kind ?? "pending_leave") as
+          "pending_leave" | "missing_salary",
         note: input.note ? String(input.note) : null,
       };
     },
@@ -234,7 +269,8 @@ export const overrideBlocker = createServerFn({ method: "POST" })
     const { employeeId } = await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft") throw new Error("Only a draft run can be changed.");
+    if (run.status !== "draft")
+      throw new Error("Only a draft run can be changed.");
 
     if (data.kind === "missing_salary" && data.employeeId) {
       const { error } = await db.from("payroll_run_overrides").insert({
@@ -271,21 +307,36 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft") throw new Error("Only a draft run can be recalculated.");
+    if (run.status !== "draft")
+      throw new Error("Only a draft run can be recalculated.");
 
-    const employees = await scopeEmployees(db, run.team_id, run.period_start, run.period_end);
-    if (employees.length === 0) throw new Error("No active or eligible employees in this scope.");
+    const employees = await scopeEmployees(
+      db,
+      run.team_id,
+      run.period_start,
+      run.period_end,
+    );
+    if (employees.length === 0)
+      throw new Error("No active or eligible employees in this scope.");
 
     const blockers = await blockersFor(db, run, employees);
     if (blockers.length > 0) {
-      const leaveBlockers = blockers.filter((b: any) => b.kind === "pending_leave");
-      const salaryBlockers = blockers.filter((b: any) => b.kind === "missing_salary");
+      const leaveBlockers = blockers.filter(
+        (b: any) => b.kind === "pending_leave",
+      );
+      const salaryBlockers = blockers.filter(
+        (b: any) => b.kind === "missing_salary",
+      );
       const messages: string[] = [];
       if (leaveBlockers.length > 0) {
-        messages.push(`${leaveBlockers.length} leave request(s) awaiting approval.`);
+        messages.push(
+          `${leaveBlockers.length} leave request(s) awaiting approval.`,
+        );
       }
       if (salaryBlockers.length > 0) {
-        messages.push(`${salaryBlockers.length} employee(s) missing base salary.`);
+        messages.push(
+          `${salaryBlockers.length} employee(s) missing base salary.`,
+        );
       }
       throw new Error(
         `${messages.join(" ")} Resolve or override all blockers before calculating payroll.`,
@@ -295,9 +346,14 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const { getTodayInIst } = await import("@/lib/timezone");
     const today = getTodayInIst();
 
-    const { data: codes } = await db.from("attendance_codes").select("id, short_code");
+    const { data: codes } = await db
+      .from("attendance_codes")
+      .select("id, short_code");
     const shortById = new Map(
-      ((codes ?? []) as any[]).map((c) => [c.id as string, c.short_code as string]),
+      ((codes ?? []) as any[]).map((c) => [
+        c.id as string,
+        c.short_code as string,
+      ]),
     );
 
     const { data: entries } = await db
@@ -335,7 +391,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       .eq("is_optional", false)
       .gte("date", run.period_start)
       .lte("date", run.period_end);
-    const holidayDates = new Set(((holidays ?? []) as any[]).map((h) => h.date as string));
+    const holidayDates = new Set(
+      ((holidays ?? []) as any[]).map((h) => h.date as string),
+    );
 
     // keep any manual deductions already entered on a draft payslip
     const { data: previous } = await db
@@ -369,7 +427,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
               ? Number(p.deduction_other)
               : undefined,
           deductions:
-            p.deductions !== null && p.deductions !== undefined ? Number(p.deductions) : undefined,
+            p.deductions !== null && p.deductions !== undefined
+              ? Number(p.deductions)
+              : undefined,
         },
       ]),
     );
@@ -379,16 +439,24 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const runYear = parseInt(run.period_start.slice(0, 4), 10);
     const { data: balanceRows } = await db
       .from("leave_balances")
-      .select("employee_id, carried_forward_days, accrued_days, used_days, code_id")
+      .select(
+        "employee_id, carried_forward_days, accrued_days, used_days, code_id",
+      )
       .eq("year", runYear);
 
-    const clCodeId = [...shortById.entries()].find(([_, short]) => short === "CL")?.[0];
-    const balanceByEmployee = new Map<string, { totalEarned: number; used: number }>();
+    const clCodeId = [...shortById.entries()].find(
+      ([_, short]) => short === "CL",
+    )?.[0];
+    const balanceByEmployee = new Map<
+      string,
+      { totalEarned: number; used: number }
+    >();
     for (const b of (balanceRows ?? []) as any[]) {
       if (clCodeId && b.code_id && b.code_id !== clCodeId) continue;
       const existing = balanceByEmployee.get(b.employee_id);
       if (existing && !b.code_id) continue;
-      const totalEarned = Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
+      const totalEarned =
+        Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
       const used = Number(b.used_days ?? 0);
       balanceByEmployee.set(b.employee_id, { totalEarned, used });
     }
@@ -404,7 +472,10 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     }
 
     const rows = employees.map((employee) => {
-      const start = employee.join_date > run.period_start ? employee.join_date : run.period_start;
+      const start =
+        employee.join_date > run.period_start
+          ? employee.join_date
+          : run.period_start;
       const effectiveEnd =
         employee.exit_date && employee.exit_date < run.period_end
           ? employee.exit_date
@@ -428,7 +499,13 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         for (const dStr of periodDates) {
           if (dStr < start || dStr > countUntil) continue;
           if (!markedDates.has(dStr) && !holidayDates.has(dStr)) {
-            if (isWeekOff(dStr, employeeRule.week_off_pattern, employeeRule.custom_week_off_days)) {
+            if (
+              isWeekOff(
+                dStr,
+                employeeRule.week_off_pattern,
+                employeeRule.custom_week_off_days,
+              )
+            ) {
               codes.push("WO");
             }
           }
@@ -450,7 +527,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         scopedDays,
         baseSalary: Number(employee.base_salary ?? 0),
         rule: ruleFor(snapshot, employee.team_id),
-        ...(availableLeaveBalance !== undefined ? { availableLeaveBalance } : {}),
+        ...(availableLeaveBalance !== undefined
+          ? { availableLeaveBalance }
+          : {}),
         isPfEligible: employee.is_pf_eligible,
         pfCapped: employee.pf_capped,
         isEsiEligible: employee.is_esi_eligible,
@@ -495,7 +574,6 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const { error } = await db.from("payslips").insert(rows as any);
     if (error) throw new Error(error.message);
 
-
     return { ok: true as const, count: rows.length };
   });
 
@@ -514,12 +592,16 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       if (!input?.payslipId) throw new Error("Missing payslip.");
       return {
         payslipId: String(input.payslipId),
-        deductions: input.deductions !== undefined ? round2(Number(input.deductions)) : undefined,
+        deductions:
+          input.deductions !== undefined
+            ? round2(Number(input.deductions))
+            : undefined,
         pf: input.pf !== undefined ? round2(Number(input.pf)) : undefined,
         esi: input.esi !== undefined ? round2(Number(input.esi)) : undefined,
         pt: input.pt !== undefined ? round2(Number(input.pt)) : undefined,
         tds: input.tds !== undefined ? round2(Number(input.tds)) : undefined,
-        other: input.other !== undefined ? round2(Number(input.other)) : undefined,
+        other:
+          input.other !== undefined ? round2(Number(input.other)) : undefined,
       };
     },
   )
@@ -535,12 +617,26 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
     const run = await loadRun(db, (payslip as any).payroll_run_id);
     if (run.status !== "draft") throw new Error("This run is locked.");
 
-    const pf = data.pf !== undefined ? data.pf : Number((payslip as any).deduction_pf ?? 0);
-    const esi = data.esi !== undefined ? data.esi : Number((payslip as any).deduction_esi ?? 0);
-    const pt = data.pt !== undefined ? data.pt : Number((payslip as any).deduction_pt ?? 0);
-    const tds = data.tds !== undefined ? data.tds : Number((payslip as any).deduction_tds ?? 0);
+    const pf =
+      data.pf !== undefined
+        ? data.pf
+        : Number((payslip as any).deduction_pf ?? 0);
+    const esi =
+      data.esi !== undefined
+        ? data.esi
+        : Number((payslip as any).deduction_esi ?? 0);
+    const pt =
+      data.pt !== undefined
+        ? data.pt
+        : Number((payslip as any).deduction_pt ?? 0);
+    const tds =
+      data.tds !== undefined
+        ? data.tds
+        : Number((payslip as any).deduction_tds ?? 0);
     let other =
-      data.other !== undefined ? data.other : Number((payslip as any).deduction_other ?? 0);
+      data.other !== undefined
+        ? data.other
+        : Number((payslip as any).deduction_other ?? 0);
 
     if (
       data.deductions !== undefined &&
@@ -585,8 +681,10 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft") throw new Error("Only a draft run can be finalized.");
-    if (!run.calculated_at) throw new Error("Calculate the run before finalizing it.");
+    if (run.status !== "draft")
+      throw new Error("Only a draft run can be finalized.");
+    if (!run.calculated_at)
+      throw new Error("Calculate the run before finalizing it.");
 
     const { count } = await db
       .from("payslips")
@@ -594,7 +692,12 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       .eq("payroll_run_id", run.id);
     if (!count) throw new Error("Calculate the run before finalizing it.");
 
-    const employees = await scopeEmployees(db, run.team_id, run.period_start, run.period_end);
+    const employees = await scopeEmployees(
+      db,
+      run.team_id,
+      run.period_start,
+      run.period_end,
+    );
     if (employees.length > 0) {
       const { data: modifiedAttendance } = await db
         .from("attendance_entries")
@@ -626,13 +729,22 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------- publish */
 
-async function renderPayslipPdf(payslip: any, teamName: string | null, companyProfile?: any) {
+async function renderPayslipPdf(
+  payslip: any,
+  teamName: string | null,
+  companyProfile?: any,
+) {
   const { buildPdf } = await import("@/lib/pdf.server");
   const { formatMoney, PAYSLIP_DAY_COLUMNS } = await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
   const lines: any[] = [
-    { kind: "text", text: companyProfile?.legal_name || "Company Name", size: 16, bold: true },
+    {
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Name",
+      size: 16,
+      bold: true,
+    },
   ];
 
   const addressParts = [
@@ -665,8 +777,17 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   });
   lines.push({ kind: "text", text: period, size: 10 });
   lines.push({ kind: "rule" });
-  lines.push({ kind: "text", text: payslip.employee_name, size: 13, bold: true });
-  lines.push({ kind: "text", text: `Team: ${teamName || "Not assigned"}`, size: 10 });
+  lines.push({
+    kind: "text",
+    text: payslip.employee_name,
+    size: 13,
+    bold: true,
+  });
+  lines.push({
+    kind: "text",
+    text: `Team: ${teamName || "Not assigned"}`,
+    size: 10,
+  });
 
   if (payslip.pan || payslip.uan || payslip.esi_number) {
     const ids = [
@@ -680,11 +801,24 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   }
 
   lines.push({ kind: "gap", height: 8 });
-  lines.push({ kind: "text", text: "Attendance breakdown", size: 11, bold: true });
+  lines.push({
+    kind: "text",
+    text: "Attendance breakdown",
+    size: 11,
+    bold: true,
+  });
 
   for (const column of PAYSLIP_DAY_COLUMNS) {
-    if (column.key === "late_arrivals" && companyProfile?.show_late_arrivals === false) continue;
-    if (column.key === "comp_off_days" && companyProfile?.show_comp_off === false) continue;
+    if (
+      column.key === "late_arrivals" &&
+      companyProfile?.show_late_arrivals === false
+    )
+      continue;
+    if (
+      column.key === "comp_off_days" &&
+      companyProfile?.show_comp_off === false
+    )
+      continue;
 
     lines.push({
       kind: "text",
@@ -710,9 +844,15 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   });
 
   lines.push({ kind: "rule" });
-  lines.push({ kind: "text", text: "Statutory Deductions", size: 11, bold: true });
+  lines.push({
+    kind: "text",
+    text: "Statutory Deductions",
+    size: 11,
+    bold: true,
+  });
   const isPreStatutory =
-    (payslip as any).basic_wage === null || (payslip as any).basic_wage === undefined;
+    (payslip as any).basic_wage === null ||
+    (payslip as any).basic_wage === undefined;
   if (isPreStatutory) {
     lines.push({
       kind: "text",
@@ -747,10 +887,9 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
     });
   }
   if (Number(payslip.deduction_other ?? 0) > 0) {
-    const otherLabel = (companyProfile?.other_deductions_label || "Other Deductions").padEnd(
-      24,
-      " ",
-    );
+    const otherLabel = (
+      companyProfile?.other_deductions_label || "Other Deductions"
+    ).padEnd(24, " ");
     lines.push({
       kind: "text",
       text: `${otherLabel} ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
@@ -788,7 +927,8 @@ async function renderPayslipPdf(payslip: any, teamName: string | null, companyPr
   lines.push({
     kind: "text",
     text:
-      companyProfile?.payslip_disclaimer || "Computer generated payslip. No signature required.",
+      companyProfile?.payslip_disclaimer ||
+      "Computer generated payslip. No signature required.",
     size: 8,
   });
   return buildPdf(lines);
@@ -804,21 +944,30 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "finalized") throw new Error("Finalize the run before publishing it.");
+    if (run.status !== "finalized")
+      throw new Error("Finalize the run before publishing it.");
 
-    const { data: payslips } = await db.from("payslips").select("*").eq("payroll_run_id", run.id);
-    if (!payslips || payslips.length === 0) throw new Error("This run has no payslips.");
+    const { data: payslips } = await db
+      .from("payslips")
+      .select("*")
+      .eq("payroll_run_id", run.id);
+    if (!payslips || payslips.length === 0)
+      throw new Error("This run has no payslips.");
 
-    const [{ data: teams }, { data: employees }, { data: profile }] = await Promise.all([
-      db.from("teams").select("id, name"),
-      db.from("employees").select("id, team_id"),
-      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
-    ]);
+    const [{ data: teams }, { data: employees }, { data: profile }] =
+      await Promise.all([
+        db.from("teams").select("id, name"),
+        db.from("employees").select("id, team_id"),
+        db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+      ]);
     const teamById = new Map(
       ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
     );
     const teamOf = new Map(
-      ((employees ?? []) as any[]).map((e) => [e.id as string, e.team_id as string | null]),
+      ((employees ?? []) as any[]).map((e) => [
+        e.id as string,
+        e.team_id as string | null,
+      ]),
     );
 
     // Generate and upload PDFs concurrently in batches of 10
@@ -835,11 +984,16 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
             profile,
           );
           const path = `${payslip.employee_id}/${run.id}.pdf`;
-          const { error } = await db.storage.from("payslips").upload(path, bytes, {
-            contentType: "application/pdf",
-            upsert: true,
-          });
-          if (error) throw new Error(`Could not generate payslip PDFs: ${error.message}`);
+          const { error } = await db.storage
+            .from("payslips")
+            .upload(path, bytes, {
+              contentType: "application/pdf",
+              upsert: true,
+            });
+          if (error)
+            throw new Error(
+              `Could not generate payslip PDFs: ${error.message}`,
+            );
           return { id: payslip.id, path };
         }),
       );
@@ -850,7 +1004,9 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     for (let i = 0; i < uploaded.length; i += 15) {
       const chunk = uploaded.slice(i, i + 15);
       await Promise.all(
-        chunk.map((item) => db.from("payslips").update({ pdf_url: item.path }).eq("id", item.id)),
+        chunk.map((item) =>
+          db.from("payslips").update({ pdf_url: item.path }).eq("id", item.id),
+        ),
       );
     }
 
@@ -879,10 +1035,18 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     const { notify } = await import("@/lib/notify.server");
 
     // Batch query employee user IDs to eliminate N+1 queries
-    const empIds = Array.from(new Set((payslips as any[]).map((p) => p.employee_id)));
-    const { data: empUsers } = await db.from("employees").select("id, user_id").in("id", empIds);
+    const empIds = Array.from(
+      new Set((payslips as any[]).map((p) => p.employee_id)),
+    );
+    const { data: empUsers } = await db
+      .from("employees")
+      .select("id, user_id")
+      .in("id", empIds);
     const userIdByEmp = new Map(
-      ((empUsers ?? []) as any[]).map((u) => [u.id as string, u.user_id as string | null]),
+      ((empUsers ?? []) as any[]).map((u) => [
+        u.id as string,
+        u.user_id as string | null,
+      ]),
     );
 
     const notifications = (payslips as any[]).map((payslip) => ({
@@ -910,7 +1074,11 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const [{ data: roleRows }, { data: me }] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", userId),
-      supabase.from("employees").select("id").eq("user_id", userId).maybeSingle(),
+      supabase
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle(),
     ]);
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = roles.includes("hr_admin");
@@ -921,7 +1089,8 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
       .select("id, employee_id, pdf_url, payroll_run_id")
       .eq("id", data.payslipId)
       .maybeSingle();
-    if (!payslip || !(payslip as any).pdf_url) throw new Error("This payslip isn't published yet.");
+    if (!payslip || !(payslip as any).pdf_url)
+      throw new Error("This payslip isn't published yet.");
 
     const run = await loadRun(db, (payslip as any).payroll_run_id);
     const isOwner = me?.id && (payslip as any).employee_id === me.id;

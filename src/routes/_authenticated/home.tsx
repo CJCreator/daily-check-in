@@ -22,7 +22,8 @@ export const Route = createFileRoute("/_authenticated/home")({
       { property: "og:title", content: "Home — Attendance Tracker" },
       {
         property: "og:description",
-        content: "A unified cockpit for attendance, work clock and team approvals.",
+        content:
+          "A unified cockpit for attendance, work clock and team approvals.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -41,8 +42,11 @@ const TITLE: Record<string, string> = {
 function HomePage() {
   const { data: me } = useQuery(meQuery);
   const kind = getHomeTitleForRole(me?.roles ?? []);
-  const isManagementRole = kind === "hr_admin" || kind === "manager" || kind === "team_lead";
-  const [activePersona, setActivePersona] = useState<"all" | "personal" | "management">("all");
+  const isManagementRole =
+    kind === "hr_admin" || kind === "manager" || kind === "team_lead";
+  const [activePersona, setActivePersona] = useState<
+    "all" | "personal" | "management"
+  >("all");
 
   const personaSwitcher = isManagementRole ? (
     <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
@@ -85,28 +89,38 @@ function HomePage() {
     </div>
   ) : null;
 
-  const showPersonal = !isManagementRole || activePersona === "all" || activePersona === "personal";
+  const showPersonal =
+    !isManagementRole ||
+    activePersona === "all" ||
+    activePersona === "personal";
   const showManagement =
-    isManagementRole && (activePersona === "all" || activePersona === "management");
+    isManagementRole &&
+    (activePersona === "all" || activePersona === "management");
 
   return (
     <AppShell
       wide={true}
-      title={activePersona === "personal" ? "My Day" : TITLE[kind] ?? "Home"}
+      title={activePersona === "personal" ? "My Day" : (TITLE[kind] ?? "Home")}
       actions={personaSwitcher}
     >
       <div className="space-y-6 pb-12">
         {showPersonal && <CockpitHome />}
 
         {showManagement && (
-          <div className={cn("space-y-4", showPersonal && "mt-8 pt-6 border-t border-border")}>
+          <div
+            className={cn(
+              "space-y-4",
+              showPersonal && "mt-8 pt-6 border-t border-border",
+            )}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-foreground">
                   Manager &amp; Approver Operations
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Pending actions and team attendance status for your role ({TITLE[kind]}).
+                  Pending actions and team attendance status for your role (
+                  {TITLE[kind]}).
                 </p>
               </div>
             </div>

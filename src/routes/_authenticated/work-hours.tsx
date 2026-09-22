@@ -14,7 +14,8 @@ export const Route = createFileRoute("/_authenticated/work-hours")({
       { property: "og:title", content: "Daily Hours & Breaks Dashboard" },
       {
         property: "og:description",
-        content: "Track daily hours, breaks and lunch grouped by department and team.",
+        content:
+          "Track daily hours, breaks and lunch grouped by department and team.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -54,30 +54,52 @@ export async function notify(db: Db, rows: NotifyRow[]) {
     (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
   );
   for (const alert of cliqAlerts) {
-    const title = alert.type === "payroll_ready" ? "Payroll Ready" : "Leave Approval Needed";
+    const title =
+      alert.type === "payroll_ready"
+        ? "Payroll Ready"
+        : "Leave Approval Needed";
     sendZohoCliqNotification(alert.message, title).catch(() => {});
   }
 }
 
 /** Only accounts that have actually signed in can act — pending ones can't. */
-export async function userIdsForEmployees(db: Db, employeeIds: string[]): Promise<string[]> {
+export async function userIdsForEmployees(
+  db: Db,
+  employeeIds: string[],
+): Promise<string[]> {
   if (employeeIds.length === 0) return [];
   const { data } = await db
     .from("employees")
     .select("user_id, status, active")
     .in("id", employeeIds);
-  return ((data ?? []) as { user_id: string | null; status: string; active: boolean }[])
+  return (
+    (data ?? []) as {
+      user_id: string | null;
+      status: string;
+      active: boolean;
+    }[]
+  )
     .filter((r) => !!r.user_id && r.status === "active" && r.active)
     .map((r) => r.user_id as string);
 }
 
-export async function employeeUserId(db: Db, employeeId: string): Promise<string | null> {
-  const { data } = await db.from("employees").select("user_id").eq("id", employeeId).maybeSingle();
+export async function employeeUserId(
+  db: Db,
+  employeeId: string,
+): Promise<string | null> {
+  const { data } = await db
+    .from("employees")
+    .select("user_id")
+    .eq("id", employeeId)
+    .maybeSingle();
   return (data?.user_id as string | null) ?? null;
 }
 
 export async function usersWithRole(db: Db, role: Role): Promise<string[]> {
-  const { data } = await db.from("user_roles").select("user_id").eq("role", role);
+  const { data } = await db
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", role);
   return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id);
 }
 
@@ -87,39 +109,54 @@ export async function stageApproverUserIds(
   stage: ChainStage,
   targetEmployeeId: string,
 ): Promise<string[]> {
-  if (stage.approver_role === "hr_admin") return usersWithRole(db, "hr_admin");
+  const targetUserId = await employeeUserId(db, targetEmployeeId);
 
-  const { data: target } = await db
-    .from("employees")
-    .select("team_id")
-    .eq("id", targetEmployeeId)
-    .maybeSingle();
-  if (!target?.team_id) return [];
-
-  if (stage.approver_role === "team_lead") {
-    const { data: team } = await db
-      .from("teams")
-      .select("lead_employee_id")
-      .eq("id", target.team_id)
+  let approverIds: string[] = [];
+  if (stage.approver_role === "hr_admin") {
+    approverIds = await usersWithRole(db, "hr_admin");
+  } else {
+    const { data: target } = await db
+      .from("employees")
+      .select("team_id")
+      .eq("id", targetEmployeeId)
       .maybeSingle();
-    return team?.lead_employee_id ? userIdsForEmployees(db, [team.lead_employee_id]) : [];
+    if (!target?.team_id) return [];
+
+    if (stage.approver_role === "team_lead") {
+      const { data: team } = await db
+        .from("teams")
+        .select("lead_employee_id")
+        .eq("id", target.team_id)
+        .maybeSingle();
+      approverIds = team?.lead_employee_id
+        ? await userIdsForEmployees(db, [team.lead_employee_id])
+        : [];
+    } else {
+      const { data: links } = await db
+        .from("manager_teams")
+        .select("manager_employee_id")
+        .eq("team_id", target.team_id);
+      approverIds = await userIdsForEmployees(
+        db,
+        ((links ?? []) as { manager_employee_id: string }[]).map(
+          (l) => l.manager_employee_id,
+        ),
+      );
+    }
   }
 
-  const { data: links } = await db
-    .from("manager_teams")
-    .select("manager_employee_id")
-    .eq("team_id", target.team_id);
-  return userIdsForEmployees(
-    db,
-    ((links ?? []) as { manager_employee_id: string }[]).map((l) => l.manager_employee_id),
-  );
+  // Always exclude the requester's own user ID so they cannot approve their own request (F92, F43)
+  return approverIds.filter((id) => id !== targetUserId);
 }
 
 /**
  * After a leave request resolves, tell HR about any draft payroll run whose
  * blocking "applied" leaves are now all cleared.
  */
-export async function notifyRunsReady(db: Db, request: { employee_id: string; date: string }) {
+export async function notifyRunsReady(
+  db: Db,
+  request: { employee_id: string; date: string },
+) {
   const { data: employee } = await db
     .from("employees")
     .select("team_id")

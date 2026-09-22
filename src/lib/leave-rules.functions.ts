@@ -4,7 +4,9 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -19,7 +21,8 @@ async function requireHr(context: any) {
     .eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) throw new Error("Only HR / Admin can manage leave rules.");
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can manage leave rules.");
 }
 
 export type LeaveRule = {
@@ -50,7 +53,9 @@ export const listLeaveRules = createServerFn({ method: "GET" })
       max_carry_forward: Number(r.max_carry_forward),
       requires_balance_check: Boolean(r.requires_balance_check),
       policy_warning_threshold:
-        r.policy_warning_threshold !== null ? Number(r.policy_warning_threshold) : null,
+        r.policy_warning_threshold !== null
+          ? Number(r.policy_warning_threshold)
+          : null,
       created_at: r.created_at,
       updated_at: r.updated_at,
     })) as LeaveRule[];
@@ -82,7 +87,8 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
         max_carry_forward: Math.max(0, Number(input.max_carry_forward || 0)),
         requires_balance_check: input.requires_balance_check !== false,
         policy_warning_threshold:
-          input.policy_warning_threshold !== undefined && input.policy_warning_threshold !== null
+          input.policy_warning_threshold !== undefined &&
+          input.policy_warning_threshold !== null
             ? Math.max(0, Number(input.policy_warning_threshold))
             : null,
       };
@@ -102,7 +108,10 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     };
     if (data.id) {
-      const { error } = await db.from("leave_rules").update(payload).eq("id", data.id);
+      const { error } = await db
+        .from("leave_rules")
+        .update(payload)
+        .eq("id", data.id);
       if (error) throw new Error(error.message);
     } else {
       const { error } = await db.from("leave_rules").insert(payload);

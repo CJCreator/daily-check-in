@@ -58,7 +58,9 @@ export async function scopeEmployees(
       .select("employee_id")
       .eq("status", "settled");
     settledEmployeeIds = new Set(
-      ((settledFnf ?? []) as any[]).map((s: any) => s.employee_id).filter(Boolean),
+      ((settledFnf ?? []) as any[])
+        .map((s: any) => s.employee_id)
+        .filter(Boolean),
     );
   } catch {
     // If table or mock client has no fnf_settlements
@@ -68,7 +70,8 @@ export async function scopeEmployees(
     if (emp.offboarding_status === "settled_and_archived") return false;
     if (settledEmployeeIds.has(emp.id)) return false;
     if (periodStart) {
-      if (emp.last_working_day && emp.last_working_day < periodStart) return false;
+      if (emp.last_working_day && emp.last_working_day < periodStart)
+        return false;
       if (emp.exit_date && emp.exit_date < periodStart) return false;
     }
     return true;
@@ -112,11 +115,16 @@ export async function runBlockers(
     .eq("payroll_run_id", run.id);
 
   const overriddenLeaves = new Set(
-    ((overrides ?? []) as any[]).map((o) => o.leave_request_id as string).filter(Boolean),
+    ((overrides ?? []) as any[])
+      .map((o) => o.leave_request_id as string)
+      .filter(Boolean),
   );
   const overriddenSalaries = new Set(
     ((overrides ?? []) as any[])
-      .filter((o) => o.kind === "missing_salary" || (o.employee_id && !o.leave_request_id))
+      .filter(
+        (o) =>
+          o.kind === "missing_salary" || (o.employee_id && !o.leave_request_id),
+      )
       .map((o) => o.employee_id as string)
       .filter(Boolean),
   );

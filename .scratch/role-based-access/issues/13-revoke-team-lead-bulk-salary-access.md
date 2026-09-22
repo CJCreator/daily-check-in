@@ -15,7 +15,10 @@ How should `src/lib/bulk-salaries.functions.ts` (`salaryScope`) and the route `/
 1. **Server Function Authorization (`src/lib/bulk-salaries.functions.ts`)**:
    - Update `salaryScope(supabase, userId)`:
      ```ts
-     async function salaryScope(supabase: SupabaseClient, userId: string): Promise<Scope> {
+     async function salaryScope(
+       supabase: SupabaseClient,
+       userId: string,
+     ): Promise<Scope> {
        const isHr = await hasRole(supabase, userId, "hr_admin");
        if (!isHr) {
          throw new Error("Only HR / Admin can upload or adjust base salaries.");

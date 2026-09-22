@@ -127,13 +127,17 @@ function OffboardingPage() {
   }>({
     employee_id: "",
     resignation_date: new Date().toISOString().slice(0, 10),
-    last_working_day: new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10),
+    last_working_day: new Date(Date.now() + 60 * 86400000)
+      .toISOString()
+      .slice(0, 10),
     notice_period_days: 60,
     exit_reason: "",
   });
 
   const [clearanceModalOpen, setClearanceModalOpen] = useState(false);
-  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [selectedSettlementId, setSelectedSettlementId] = useState<
+    string | null
+  >(null);
   const [selectedEmployeeName, setSelectedEmployeeName] = useState("");
 
   const [settlementModalOpen, setSettlementModalOpen] = useState(false);
@@ -161,7 +165,9 @@ function OffboardingPage() {
     onSuccess: () => {
       refresh();
       setInitiateModalOpen(false);
-      toast.success("Offboarding initiated and clearance checkpoints scaffolded.");
+      toast.success(
+        "Offboarding initiated and clearance checkpoints scaffolded.",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -211,17 +217,23 @@ function OffboardingPage() {
     onSuccess: () => {
       refresh();
       setSettlementModalOpen(false);
-      toast.success("Full & Final settlement finalized, locked, and account archived!");
+      toast.success(
+        "Full & Final settlement finalized, locked, and account archived!",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   // Download PDF helpers
-  const downloadPdf = async (type: "statement" | "relieving" | "no_dues", settlementId: string) => {
+  const downloadPdf = async (
+    type: "statement" | "relieving" | "no_dues",
+    settlementId: string,
+  ) => {
     try {
       toast.info("Generating authoritative PDF...");
       let res;
-      if (type === "statement") res = await getFnfPdf({ data: { settlement_id: settlementId } });
+      if (type === "statement")
+        res = await getFnfPdf({ data: { settlement_id: settlementId } });
       else if (type === "relieving")
         res = await getRelievingPdf({ data: { settlement_id: settlementId } });
       else res = await getNoDuesPdf({ data: { settlement_id: settlementId } });
@@ -237,13 +249,18 @@ function OffboardingPage() {
     }
   };
 
-  const openSettlementInspector = async (settlementId: string, empName: string) => {
+  const openSettlementInspector = async (
+    settlementId: string,
+    empName: string,
+  ) => {
     setSelectedSettlementId(settlementId);
     setSelectedEmployeeName(empName);
     setSettlementModalOpen(true);
     setCalcLoading(true);
     try {
-      const calc = await computeDraft({ data: { settlement_id: settlementId } });
+      const calc = await computeDraft({
+        data: { settlement_id: settlementId },
+      });
       setActiveCalculation(calc);
       setNoticeWaived(calc.notice_waived);
       setNoticeWaiverReason("");
@@ -267,23 +284,38 @@ function OffboardingPage() {
     );
   }
 
-  const teamName = (id: string | null) => teams.find((t) => t.id === id)?.name ?? "General";
+  const teamName = (id: string | null) =>
+    teams.find((t) => t.id === id)?.name ?? "General";
 
   // Pipeline Counts
-  const noticeCount = employees.filter((e) => e.offboarding_status === "notice_period").length;
+  const noticeCount = employees.filter(
+    (e) => e.offboarding_status === "notice_period",
+  ).length;
   const clearanceCount = employees.filter(
     (e) => e.offboarding_status === "clearance_pending",
   ).length;
-  const draftCount = employees.filter((e) => e.offboarding_status === "settlement_drafted").length;
+  const draftCount = employees.filter(
+    (e) => e.offboarding_status === "settlement_drafted",
+  ).length;
   const settledCount = employees.filter(
     (e) => e.offboarding_status === "settled_and_archived",
   ).length;
 
   const filteredEmployees = employees.filter((e) => {
-    if (activeTab === "notice" && e.offboarding_status !== "notice_period") return false;
-    if (activeTab === "clearance" && e.offboarding_status !== "clearance_pending") return false;
-    if (activeTab === "draft" && e.offboarding_status !== "settlement_drafted") return false;
-    if (activeTab === "settled" && e.offboarding_status !== "settled_and_archived") return false;
+    if (activeTab === "notice" && e.offboarding_status !== "notice_period")
+      return false;
+    if (
+      activeTab === "clearance" &&
+      e.offboarding_status !== "clearance_pending"
+    )
+      return false;
+    if (activeTab === "draft" && e.offboarding_status !== "settlement_drafted")
+      return false;
+    if (
+      activeTab === "settled" &&
+      e.offboarding_status !== "settled_and_archived"
+    )
+      return false;
 
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
@@ -300,7 +332,11 @@ function OffboardingPage() {
     <AppShell
       title="Employee Offboarding & F&F"
       actions={
-        <Button size="sm" onClick={() => setInitiateModalOpen(true)} className="gap-1.5">
+        <Button
+          size="sm"
+          onClick={() => setInitiateModalOpen(true)}
+          className="gap-1.5"
+        >
           <UserX className="size-4" />
           Initiate Offboarding
         </Button>
@@ -311,28 +347,44 @@ function OffboardingPage() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Serving Notice</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Serving Notice
+              </span>
               <Clock className="size-4 text-amber-500" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight">{noticeCount}</div>
-            <p className="text-[11px] text-muted-foreground">Daily check-in active until LWD</p>
+            <div className="mt-2 text-2xl font-bold tracking-tight">
+              {noticeCount}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Daily check-in active until LWD
+            </p>
           </div>
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Clearance Pending</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Clearance Pending
+              </span>
               <ShieldCheck className="size-4 text-sky-500" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight">{clearanceCount}</div>
-            <p className="text-[11px] text-muted-foreground">LWD reached; hardware & dues check</p>
+            <div className="mt-2 text-2xl font-bold tracking-tight">
+              {clearanceCount}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              LWD reached; hardware & dues check
+            </p>
           </div>
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Settlement Drafted</span>
+              <span className="text-xs font-medium text-muted-foreground">
+                Settlement Drafted
+              </span>
               <FileText className="size-4 text-purple-500" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight">{draftCount}</div>
+            <div className="mt-2 text-2xl font-bold tracking-tight">
+              {draftCount}
+            </div>
             <p className="text-[11px] text-muted-foreground">
               F&F numbers calculated; awaiting lock
             </p>
@@ -345,14 +397,22 @@ function OffboardingPage() {
               </span>
               <CheckCircle2 className="size-4 text-emerald-500" />
             </div>
-            <div className="mt-2 text-2xl font-bold tracking-tight">{settledCount}</div>
-            <p className="text-[11px] text-muted-foreground">Locked; 90-day alumni vault</p>
+            <div className="mt-2 text-2xl font-bold tracking-tight">
+              {settledCount}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Locked; 90-day alumni vault
+            </p>
           </div>
         </div>
 
         {/* Filter and Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full sm:w-auto">
+          <Tabs
+            value={activeTab}
+            onValueChange={setActiveTab}
+            className="w-full sm:w-auto"
+          >
             <TabsList className="bg-muted/60">
               <TabsTrigger value="all" className="text-xs">
                 All ({employees.length})
@@ -390,27 +450,44 @@ function OffboardingPage() {
             <thead className="bg-muted/60 text-xs">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">Employee</th>
-                <th className="px-3 py-2 text-left font-medium">Lifecycle Stage</th>
-                <th className="px-3 py-2 text-left font-medium">Resignation &amp; LWD</th>
-                <th className="px-3 py-2 text-right font-medium">Net Settlement</th>
+                <th className="px-3 py-2 text-left font-medium">
+                  Lifecycle Stage
+                </th>
+                <th className="px-3 py-2 text-left font-medium">
+                  Resignation &amp; LWD
+                </th>
+                <th className="px-3 py-2 text-right font-medium">
+                  Net Settlement
+                </th>
                 <th className="px-3 py-2 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredEmployees.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-xs text-muted-foreground">
-                    {isLoading ? "Loading offboarding records..." : "No employees in this stage."}
+                  <td
+                    colSpan={5}
+                    className="p-8 text-center text-xs text-muted-foreground"
+                  >
+                    {isLoading
+                      ? "Loading offboarding records..."
+                      : "No employees in this stage."}
                   </td>
                 </tr>
               ) : (
                 filteredEmployees.map((e) => {
                   const s = e.settlement;
-                  const isSettled = e.offboarding_status === "settled_and_archived";
+                  const isSettled =
+                    e.offboarding_status === "settled_and_archived";
                   return (
-                    <tr key={e.id} className="border-t hover:bg-muted/30 transition-colors">
+                    <tr
+                      key={e.id}
+                      className="border-t hover:bg-muted/30 transition-colors"
+                    >
                       <td className="px-3 py-2.5">
-                        <div className="font-medium text-foreground">{e.name}</div>
+                        <div className="font-medium text-foreground">
+                          {e.name}
+                        </div>
                         <div className="text-[11px] text-muted-foreground">
                           {e.employee_code ? `${e.employee_code} • ` : ""}
                           {teamName(e.team_id)}
@@ -440,7 +517,8 @@ function OffboardingPage() {
                       </td>
                       <td className="px-3 py-2.5 text-xs">
                         <div>
-                          <strong>LWD:</strong> {e.last_working_day || e.exit_date || "Not set"}
+                          <strong>LWD:</strong>{" "}
+                          {e.last_working_day || e.exit_date || "Not set"}
                         </div>
                         <div className="text-muted-foreground">
                           Resigned: {e.resignation_date || "—"}
@@ -450,7 +528,8 @@ function OffboardingPage() {
                         {s ? (
                           Number(s.recovery_demand_amount) > 0 ? (
                             <span className="text-rose-600 font-semibold">
-                              Due: {formatMoney(Number(s.recovery_demand_amount))}
+                              Due:{" "}
+                              {formatMoney(Number(s.recovery_demand_amount))}
                             </span>
                           ) : (
                             <span className="text-emerald-600 font-semibold">
@@ -480,7 +559,9 @@ function OffboardingPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => openSettlementInspector(s.id, e.name)}
+                              onClick={() =>
+                                openSettlementInspector(s.id, e.name)
+                              }
                             >
                               {isSettled ? "View F&F" : "Compute F&F"}
                             </Button>
@@ -512,8 +593,8 @@ function OffboardingPage() {
           <DialogHeader>
             <DialogTitle>Initiate Employee Offboarding</DialogTitle>
             <DialogDescription>
-              Assign resignation date and Last Working Day (LWD). Checkpoints will be automatically
-              scaffolded.
+              Assign resignation date and Last Working Day (LWD). Checkpoints
+              will be automatically scaffolded.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -523,7 +604,9 @@ function OffboardingPage() {
                 id="init-emp"
                 placeholder="Employee UUID or Code"
                 value={initDraft.employee_id}
-                onChange={(e) => setInitDraft({ ...initDraft, employee_id: e.target.value })}
+                onChange={(e) =>
+                  setInitDraft({ ...initDraft, employee_id: e.target.value })
+                }
               />
               <p className="text-[11px] text-muted-foreground">
                 Enter the employee ID or select from directory.
@@ -536,7 +619,12 @@ function OffboardingPage() {
                   id="init-res"
                   type="date"
                   value={initDraft.resignation_date}
-                  onChange={(e) => setInitDraft({ ...initDraft, resignation_date: e.target.value })}
+                  onChange={(e) =>
+                    setInitDraft({
+                      ...initDraft,
+                      resignation_date: e.target.value,
+                    })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -545,7 +633,12 @@ function OffboardingPage() {
                   id="init-lwd"
                   type="date"
                   value={initDraft.last_working_day}
-                  onChange={(e) => setInitDraft({ ...initDraft, last_working_day: e.target.value })}
+                  onChange={(e) =>
+                    setInitDraft({
+                      ...initDraft,
+                      last_working_day: e.target.value,
+                    })
+                  }
                 />
               </div>
             </div>
@@ -556,7 +649,10 @@ function OffboardingPage() {
                 type="number"
                 value={initDraft.notice_period_days}
                 onChange={(e) =>
-                  setInitDraft({ ...initDraft, notice_period_days: Number(e.target.value) })
+                  setInitDraft({
+                    ...initDraft,
+                    notice_period_days: Number(e.target.value),
+                  })
                 }
               />
             </div>
@@ -566,15 +662,23 @@ function OffboardingPage() {
                 id="init-reason"
                 placeholder="e.g. Better opportunity / Personal reasons"
                 value={initDraft.exit_reason}
-                onChange={(e) => setInitDraft({ ...initDraft, exit_reason: e.target.value })}
+                onChange={(e) =>
+                  setInitDraft({ ...initDraft, exit_reason: e.target.value })
+                }
               />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setInitiateModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setInitiateModalOpen(false)}
+            >
               Cancel
             </Button>
-            <Button onClick={() => initiateMutation.mutate()} disabled={initiateMutation.isPending}>
+            <Button
+              onClick={() => initiateMutation.mutate()}
+              disabled={initiateMutation.isPending}
+            >
               Confirm Offboarding
             </Button>
           </DialogFooter>
@@ -587,16 +691,21 @@ function OffboardingPage() {
           <DialogHeader>
             <DialogTitle>Departmental Clearance Checklist</DialogTitle>
             <DialogDescription>
-              Clear checkpoints for {selectedEmployeeName}. Recorded recovery fees roll into F&F
-              deductions.
+              Clear checkpoints for {selectedEmployeeName}. Recorded recovery
+              fees roll into F&F deductions.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto space-y-3 pr-1">
             {activeCalculation?.clearances?.map((c: FnfClearance) => (
-              <div key={c.id} className="rounded-md border p-3 text-xs space-y-2 bg-muted/20">
+              <div
+                key={c.id}
+                className="rounded-md border p-3 text-xs space-y-2 bg-muted/20"
+              >
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="font-semibold text-foreground">{c.checkpoint_name}</span>
+                    <span className="font-semibold text-foreground">
+                      {c.checkpoint_name}
+                    </span>
                     <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase">
                       {c.department}
                     </span>
@@ -623,7 +732,9 @@ function OffboardingPage() {
                   </Select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">Recovery Amount (₹):</span>
+                  <span className="text-muted-foreground">
+                    Recovery Amount (₹):
+                  </span>
                   <Input
                     type="number"
                     defaultValue={c.recovery_amount}
@@ -642,7 +753,10 @@ function OffboardingPage() {
             ))}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setClearanceModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setClearanceModalOpen(false)}
+            >
               Close
             </Button>
           </DialogFooter>
@@ -654,7 +768,9 @@ function OffboardingPage() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Full &amp; Final Settlement Statement</DialogTitle>
-            <DialogDescription>Calculation breakdown for {selectedEmployeeName}.</DialogDescription>
+            <DialogDescription>
+              Calculation breakdown for {selectedEmployeeName}.
+            </DialogDescription>
           </DialogHeader>
 
           {calcLoading || !activeCalculation ? (
@@ -670,7 +786,8 @@ function OffboardingPage() {
                 </h4>
                 <div className="flex justify-between">
                   <span>
-                    Prorated Monthly Salary ({activeCalculation.prorated_payable_days} Days)
+                    Prorated Monthly Salary (
+                    {activeCalculation.prorated_payable_days} Days)
                     {activeCalculation.exit_month_already_paid && (
                       <span className="text-[11px] text-amber-600 dark:text-amber-400 ml-1">
                         (Settled in regular payroll)
@@ -683,7 +800,8 @@ function OffboardingPage() {
                 </div>
                 <div className="flex justify-between">
                   <span>
-                    Unavailed Leave Encashment ({activeCalculation.total_leave_balance} Days)
+                    Unavailed Leave Encashment (
+                    {activeCalculation.total_leave_balance} Days)
                   </span>
                   <span className="font-semibold tabular-nums">
                     {formatMoney(activeCalculation.leave_encashment_amount)}
@@ -692,7 +810,8 @@ function OffboardingPage() {
                 <div className="flex justify-between items-center">
                   <div>
                     <span>
-                      Statutory Gratuity ({activeCalculation.completed_years} Completed Years)
+                      Statutory Gratuity ({activeCalculation.completed_years}{" "}
+                      Completed Years)
                     </span>
                     <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
                       <Switch
@@ -700,7 +819,9 @@ function OffboardingPage() {
                         onCheckedChange={setGratuityWaived}
                         id="grat-waive"
                       />
-                      <label htmlFor="grat-waive">Waive 5-year tenure rule</label>
+                      <label htmlFor="grat-waive">
+                        Waive 5-year tenure rule
+                      </label>
                     </div>
                   </div>
                   <span className="font-semibold tabular-nums">
@@ -723,7 +844,8 @@ function OffboardingPage() {
                 <div className="flex justify-between items-center">
                   <div>
                     <span>
-                      Notice Shortfall ({activeCalculation.shortfall_days} Days Shortfall)
+                      Notice Shortfall ({activeCalculation.shortfall_days} Days
+                      Shortfall)
                     </span>
                     <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
                       <Switch
@@ -772,11 +894,12 @@ function OffboardingPage() {
                 {activeCalculation.recovery_demand_amount > 0 ? (
                   <div className="rounded border border-rose-500/50 bg-rose-500/10 p-3 text-rose-800 dark:text-rose-300 space-y-1">
                     <div className="font-bold text-sm">
-                      Company Recovery Due: {formatMoney(activeCalculation.recovery_demand_amount)}
+                      Company Recovery Due:{" "}
+                      {formatMoney(activeCalculation.recovery_demand_amount)}
                     </div>
                     <p className="text-[11px]">
-                      Recoveries exceed earnings. Net pay floors at ₹0.00 and a formal Recovery
-                      Demand Notice is issued.
+                      Recoveries exceed earnings. Net pay floors at ₹0.00 and a
+                      formal Recovery Demand Notice is issued.
                     </p>
                   </div>
                 ) : (
@@ -796,7 +919,9 @@ function OffboardingPage() {
                     variant="outline"
                     size="sm"
                     className="text-xs gap-1"
-                    onClick={() => downloadPdf("statement", selectedSettlementId)}
+                    onClick={() =>
+                      downloadPdf("statement", selectedSettlementId)
+                    }
                   >
                     <FileText className="size-3.5" /> F&amp;F Statement PDF
                   </Button>
@@ -804,7 +929,9 @@ function OffboardingPage() {
                     variant="outline"
                     size="sm"
                     className="text-xs gap-1"
-                    onClick={() => downloadPdf("relieving", selectedSettlementId)}
+                    onClick={() =>
+                      downloadPdf("relieving", selectedSettlementId)
+                    }
                   >
                     <FileCheck className="size-3.5" /> Relieving Letter PDF
                   </Button>
@@ -822,7 +949,10 @@ function OffboardingPage() {
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setSettlementModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setSettlementModalOpen(false)}
+            >
               Close
             </Button>
             <Button

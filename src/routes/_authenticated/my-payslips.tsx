@@ -27,9 +27,15 @@ export const Route = createFileRoute("/_authenticated/my-payslips")({
   head: () => ({
     meta: [
       { title: "My Payslips — Attendance Tracker" },
-      { name: "description", content: "View and download your published payslips by pay period." },
+      {
+        name: "description",
+        content: "View and download your published payslips by pay period.",
+      },
       { property: "og:title", content: "My Payslips" },
-      { property: "og:description", content: "View and download your published payslips." },
+      {
+        property: "og:description",
+        content: "View and download your published payslips.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -41,7 +47,9 @@ function MyPayslipsPage() {
   const { data: me } = useQuery(meQuery);
   const employeeId = me?.employee?.id;
   const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
-  const { data: payslips = [], isLoading } = useQuery(myPayslipsQuery(employeeId));
+  const { data: payslips = [], isLoading } = useQuery(
+    myPayslipsQuery(employeeId),
+  );
   const getUrl = useServerFn(payslipDownloadUrl);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -49,7 +57,10 @@ function MyPayslipsPage() {
   const totalNet = payslips.reduce((sum, p) => sum + (p.net_pay || 0), 0);
   const avgDays =
     payslips.length > 0
-      ? (payslips.reduce((sum, p) => sum + (Number(p.payable_days) || 0), 0) / payslips.length).toFixed(1)
+      ? (
+          payslips.reduce((sum, p) => sum + (Number(p.payable_days) || 0), 0) /
+          payslips.length
+        ).toFixed(1)
       : "0";
 
   async function download(payslip: Payslip) {
@@ -57,9 +68,13 @@ function MyPayslipsPage() {
     try {
       const { url } = await getUrl({ data: { payslipId: payslip.id } });
       window.open(url, "_blank", "noopener");
-      toast.success(`Opening payslip for ${monthLabel(payslip.period_start.slice(0, 7))}`);
+      toast.success(
+        `Opening payslip for ${monthLabel(payslip.period_start.slice(0, 7))}`,
+      );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not open the payslip.");
+      toast.error(
+        e instanceof Error ? e.message : "Could not open the payslip.",
+      );
     } finally {
       setBusy(null);
     }
@@ -73,7 +88,9 @@ function MyPayslipsPage() {
           <div className="flex items-center gap-2">
             <Landmark className="size-3.5 text-primary" />
             <span className="font-semibold text-foreground">
-              {isSettled ? "Alumni Financial Archive" : "Employee Financial Vault"}
+              {isSettled
+                ? "Alumni Financial Archive"
+                : "Employee Financial Vault"}
             </span>
             <span>• Currency: INR (₹)</span>
           </div>
@@ -104,7 +121,9 @@ function MyPayslipsPage() {
                     {latest ? formatMoney(latest.net_pay) : "₹0"}
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
-                    {latest ? `${formatDays(Number(latest.payable_days))} payable days credited` : ""}
+                    {latest
+                      ? `${formatDays(Number(latest.payable_days))} payable days credited`
+                      : ""}
                   </div>
                 </div>
                 {latest && (
@@ -131,23 +150,30 @@ function MyPayslipsPage() {
                   {formatMoney(totalNet)}
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-0.5">
-                  Across {payslips.length} published period{payslips.length === 1 ? "" : "s"}
+                  Across {payslips.length} published period
+                  {payslips.length === 1 ? "" : "s"}
                 </div>
               </div>
               <div className="text-[11px] text-muted-foreground pt-1 border-t border-border/60 flex items-center justify-between">
                 <span>Avg. Payable:</span>
-                <span className="font-semibold text-foreground">{avgDays} days / mo</span>
+                <span className="font-semibold text-foreground">
+                  {avgDays} days / mo
+                </span>
               </div>
             </div>
           </div>
         )}
 
-        {isLoading && <p className="text-xs text-muted-foreground">Loading published records…</p>}
+        {isLoading && (
+          <p className="text-xs text-muted-foreground">
+            Loading published records…
+          </p>
+        )}
 
         {!isLoading && payslips.length === 0 && (
           <div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">
-            No published payslips available yet. Your monthly vouchers will appear here after payroll
-            is finalized and published by HR.
+            No published payslips available yet. Your monthly vouchers will
+            appear here after payroll is finalized and published by HR.
           </div>
         )}
 
@@ -166,18 +192,35 @@ function MyPayslipsPage() {
             <table className="w-full text-xs">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="px-4 py-2.5 text-left font-medium text-foreground">Month</th>
-                  <th className="px-4 py-2.5 text-left font-medium text-foreground">Period</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-foreground">Payable</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-foreground">Gross</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-foreground">Deductions</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-foreground">Net Pay</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-foreground">Action</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-foreground">
+                    Month
+                  </th>
+                  <th className="px-4 py-2.5 text-left font-medium text-foreground">
+                    Period
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                    Payable
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                    Gross
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                    Deductions
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                    Net Pay
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {payslips.map((payslip) => (
-                  <tr key={payslip.id} className="hover:bg-muted/30 transition-colors">
+                  <tr
+                    key={payslip.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
                     <td className="px-4 py-3 font-semibold text-foreground">
                       {monthLabel(payslip.period_start.slice(0, 7))}
                     </td>
@@ -218,8 +261,9 @@ function MyPayslipsPage() {
         <div className="rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">
           <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
           <span>
-            Statutory withholding complies with Indian Provident Fund (PF), Employee State
-            Insurance (ESI), and Professional Tax (PT) governance rules.
+            Statutory withholding complies with Indian Provident Fund (PF),
+            Employee State Insurance (ESI), and Professional Tax (PT) governance
+            rules.
           </span>
         </div>
       </div>

@@ -39,9 +39,24 @@ describe("Batch 3: Mediums and Features", () => {
     ];
 
     db.tables.attendance_codes = [
-      { id: "code-p", short_code: "P", label: "Present", requires_approval: false },
-      { id: "code-ccl", short_code: "CCL", label: "Comp-off", requires_approval: true },
-      { id: "code-ph", short_code: "PH", label: "Paid Holiday", requires_approval: false },
+      {
+        id: "code-p",
+        short_code: "P",
+        label: "Present",
+        requires_approval: false,
+      },
+      {
+        id: "code-ccl",
+        short_code: "CCL",
+        label: "Comp-off",
+        requires_approval: true,
+      },
+      {
+        id: "code-ph",
+        short_code: "PH",
+        label: "Paid Holiday",
+        requires_approval: false,
+      },
     ];
 
     db.tables.company_holidays = [];
@@ -189,9 +204,9 @@ describe("Batch 3: Mediums and Features", () => {
         },
       ];
 
-      await expect(
-        finalizeAndSettleFnfCore(client, "set-1"),
-      ).rejects.toThrow(/already settled and archived/);
+      await expect(finalizeAndSettleFnfCore(client, "set-1")).rejects.toThrow(
+        /already settled and archived/,
+      );
     });
 
     it("refuses to settle an employee if settlement has not been drafted", async () => {
@@ -205,9 +220,9 @@ describe("Batch 3: Mediums and Features", () => {
         },
       ];
 
-      await expect(
-        finalizeAndSettleFnfCore(client, "set-2"),
-      ).rejects.toThrow(/Settlement must be drafted first/);
+      await expect(finalizeAndSettleFnfCore(client, "set-2")).rejects.toThrow(
+        /Settlement must be drafted first/,
+      );
     });
   });
 });

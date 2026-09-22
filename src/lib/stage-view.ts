@@ -5,7 +5,7 @@
  */
 
 import type { ChainStage, RequestEvent } from "@/lib/approval";
-import type { Role } from "@/lib/roles";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export type StageState = "done" | "current" | "upcoming";
 
@@ -46,13 +46,17 @@ export function approversForStage(
   const usable = (id: string | null | undefined) => {
     const person = id ? byId.get(id) : undefined;
     if (!person || !person.active || !person.user_id) return null;
-    return person.status === "active" ? person.name : `${person.name} (not signed in yet)`;
+    return person.status === "active"
+      ? person.name
+      : `${person.name} (not signed in yet)`;
   };
 
   if (stage.approver_role === "hr_admin") {
     return people.employees
       .filter((e) => e.active && hasRole(people, e.user_id, "hr_admin"))
-      .map((e) => (e.status === "active" ? e.name : `${e.name} (not signed in yet)`));
+      .map((e) =>
+        e.status === "active" ? e.name : `${e.name} (not signed in yet)`,
+      );
   }
   if (stage.approver_role === "team_lead") {
     const team = people.teams.find((t) => t.id === targetTeamId);
@@ -76,10 +80,14 @@ export function describeStages(input: {
   now?: number;
 }): StageView[] {
   const now = input.now ?? Date.now();
-  const ordered = [...input.stages].sort((a, b) => a.stage_order - b.stage_order);
+  const ordered = [...input.stages].sort(
+    (a, b) => a.stage_order - b.stage_order,
+  );
 
   return ordered.map((stage) => {
-    const events = input.events.filter((e) => e.stage_order === stage.stage_order);
+    const events = input.events.filter(
+      (e) => e.stage_order === stage.stage_order,
+    );
     const state: StageState =
       events.length > 0 || stage.stage_order < input.currentStage
         ? "done"
@@ -93,7 +101,9 @@ export function describeStages(input: {
     let overdue = false;
     let daysLeft: number | null = null;
     if (state === "current" && stage.timeout_days !== null) {
-      const due = new Date(input.stageEnteredAt).getTime() + stage.timeout_days * 86_400_000;
+      const due =
+        new Date(input.stageEnteredAt).getTime() +
+        stage.timeout_days * 86_400_000;
       dueAt = new Date(due).toISOString();
       overdue = due <= now;
       daysLeft = Math.ceil((due - now) / 86_400_000);
@@ -116,4 +126,89 @@ export function escalationLabel(view: StageView): string | null {
   if (view.stage.timeout_days === null) return "No auto-escalation";
   if (view.overdue) return "Overdue — auto-approves on the next daily run";
   return `Auto-approves in ${Math.max(1, view.daysLeft ?? 0)} day(s)`;
+}
+
+/**
+ * Summarizes the current sign-off status of a leave request for display in
+ * My Requests and audit tables, truthfully reflecting the real actor role and stage.
+ */
+export function getStageSummary(
+  events: RequestEvent[],
+  status: string,
+  options?: {
+    currentStage?: number;
+    nameOf?: (employeeId: string | null) => string | null | undefined;
+  },
+): string {
+  if (status === "withdrawn") return "Withdrawn by you";
+  if (status === "rejected") {
+    const rejectEvent = events.find(
+      (e) =>
+        e.action === "rejected" || e.action === "skip_level_override_rejected",
+    );
+    return rejectEvent?.comment
+      ? `Rejected: ${rejectEvent.comment}`
+      : "Rejected";
+  }
+  if (status === "approved") {
+    const lastEvent = events
+      .filter(
+        (e) =>
+          e.action === "approved" ||
+          e.action === "auto_approved" ||
+          e.action === "skip_level_override",
+      )
+      .at(-1);
+    if (!lastEvent) return "Approved";
+    if (lastEvent.action === "auto_approved") {
+      return "Auto-approved by timeout";
+    }
+    if (lastEvent.action === "skip_level_override") {
+      return "Approved by skip-level manager (override)";
+    }
+    const resolvedName = options?.nameOf
+      ? options.nameOf(lastEvent.actor_employee_id)
+      : null;
+    const roleLabel = lastEvent.actor_role
+      ? ROLE_LABEL[lastEvent.actor_role]
+      : null;
+    const actor =
+      roleLabel && resolvedName
+        ? `${roleLabel} (${resolvedName})`
+        : resolvedName || roleLabel || "HR / Admin";
+    return `Approved by ${actor}`;
+  }
+
+  // Pending status
+  const approvalEvents = events.filter((e) => e.action === "approved");
+  const skipEvents = events.filter((e) => e.action === "skipped");
+  const escalated = events.find((e) => e.action === "escalated_to_admin");
+
+  if (escalated) {
+    return "Escalated to HR / Admin • Awaiting decision";
+  }
+
+  if (approvalEvents.length > 0) {
+    const lastApprover = approvalEvents.at(-1);
+    const resolvedName = options?.nameOf
+      ? options.nameOf(lastApprover?.actor_employee_id ?? null)
+      : null;
+    const roleLabel = lastApprover?.actor_role
+      ? ROLE_LABEL[lastApprover.actor_role]
+      : "Approver";
+    const actor = resolvedName || roleLabel;
+    return `Signed off by ${actor} • Awaiting next stage`;
+  }
+
+  if (skipEvents.length > 0) {
+    const lastSkipped = skipEvents.at(-1);
+    const nextStage = (lastSkipped?.stage_order ?? 1) + 1;
+    return `Stage ${lastSkipped?.stage_order} skipped • Awaiting stage ${options?.currentStage ?? nextStage}`;
+  }
+
+  if (options?.currentStage && options.currentStage > 1) {
+    return `Awaiting stage ${options.currentStage}`;
+  }
+
+  return "Waiting for first sign-off";
 }

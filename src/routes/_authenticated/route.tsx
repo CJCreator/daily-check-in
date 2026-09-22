@@ -25,7 +25,8 @@ export const Route = createFileRoute("/_authenticated")({
 
     const roles = me.roles;
     const employee = me.employee;
-    const isSettledAlumni = employee?.offboarding_status === "settled_and_archived";
+    const isSettledAlumni =
+      employee?.offboarding_status === "settled_and_archived";
 
     // Alumni may only access three pages — enforce before role-based guard.
     const ALUMNI_ALLOWED = ["/home", "/my-payslips", "/profile"];
@@ -54,7 +55,10 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedPendingSkeleton() {
   return (
-    <div className="min-h-screen bg-background text-foreground" data-testid="authenticated-pending-skeleton">
+    <div
+      className="min-h-screen bg-background text-foreground"
+      data-testid="authenticated-pending-skeleton"
+    >
       <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between border-b bg-background/95 px-4 backdrop-blur">
         <div className="flex items-center gap-3">
           <div className="h-6 w-28 animate-pulse rounded bg-muted" />

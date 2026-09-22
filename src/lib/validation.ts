@@ -8,14 +8,23 @@ import { z } from "zod";
 
 /** Reusable field rules. */
 export const fields = {
-  id: (label = "ID") => z.string({ required_error: `${label} is required.` }).min(1, `${label} is required.`),
+  id: (label = "ID") =>
+    z
+      .string({ required_error: `${label} is required.` })
+      .min(1, `${label} is required.`),
   isoDate: (label = "Date") =>
     z
       .string({ required_error: `${label} is required.` })
       .trim()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, `${label} must be a valid date (YYYY-MM-DD).`),
+      .regex(
+        /^\d{4}-\d{2}-\d{2}$/,
+        `${label} must be a valid date (YYYY-MM-DD).`,
+      ),
   requiredText: (label: string) =>
-    z.string({ required_error: `${label} is required.` }).trim().min(1, `${label} is required.`),
+    z
+      .string({ required_error: `${label} is required.` })
+      .trim()
+      .min(1, `${label} is required.`),
 };
 
 /**

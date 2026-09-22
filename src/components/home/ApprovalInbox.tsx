@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertCircle, CheckCheck, CheckSquare, FileText, Square, XCircle } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCheck,
+  CheckSquare,
+  FileText,
+  Square,
+  XCircle,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -17,9 +24,23 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { isFinalizingRole, requestsAwaiting } from "@/lib/approval";
-import { batchDecideLeaveRequests, decideLeaveRequest } from "@/lib/approvals.functions";
-import { chainsQuery, codesQuery, employeesQuery, meQuery, scopedRequestsQuery } from "@/lib/data";
+import {
+  hasCoverageConflict,
+  isFinalizingRole,
+  requestsAwaiting,
+  type CoverageConflictContext,
+} from "@/lib/approval";
+import {
+  batchDecideLeaveRequests,
+  decideLeaveRequest,
+} from "@/lib/approvals.functions";
+import {
+  chainsQuery,
+  codesQuery,
+  employeesQuery,
+  meQuery,
+  scopedRequestsQuery,
+} from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 
 /** Pending requests waiting on this viewer, actionable inline with bulk edit mode. */
@@ -40,23 +61,45 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   const [batchRejectModalOpen, setBatchRejectModalOpen] = useState(false);
   const [batchRejectReason, setBatchRejectReason] = useState("");
   const [batchApproveComment, setBatchApproveComment] = useState("");
-  const [rejectItem, setRejectItem] = useState<{ id: string; name: string; date: string } | null>(
-    null,
-  );
+  const [rejectItem, setRejectItem] = useState<{
+    id: string;
+    name: string;
+    date: string;
+  } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  const waiting = requestsAwaiting(requests, chains, me?.roles ?? [], me?.employee?.id);
+  const waiting = requestsAwaiting(
+    requests,
+    chains,
+    me?.roles ?? [],
+    me?.employee?.id,
+  );
   const codeById = new Map(codes.map((c) => [c.id, c]));
   const nameById = new Map(employees.map((e) => [e.id, e.name]));
 
-  // Pre-calculate date concurrency: count how many people requested the same date
-  const dateCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { request } of waiting) {
-      counts.set(request.date, (counts.get(request.date) ?? 0) + 1);
-    }
-    return counts;
-  }, [waiting]);
+  const employeeTeamMap = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.team_id])),
+    [employees],
+  );
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === "pending"),
+    [requests],
+  );
+  const approvedLeaves = useMemo(
+    () =>
+      requests
+        .filter((r) => r.status === "approved")
+        .map((r) => ({ employee_id: r.employee_id, date: r.date })),
+    [requests],
+  );
+  const coverageContext: CoverageConflictContext = useMemo(
+    () => ({
+      employeeTeamMap,
+      pendingRequests,
+      approvedLeaves,
+    }),
+    [employeeTeamMap, pendingRequests, approvedLeaves],
+  );
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -74,7 +117,11 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
       refresh();
       setRejectItem(null);
       setRejectReason("");
-      toast.success(result?.visible_status === "approved" ? "Approved." : "Decision recorded.");
+      toast.success(
+        result?.visible_status === "approved"
+          ? "Approved."
+          : "Decision recorded.",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -113,9 +160,12 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   }
 
   function selectAllRoutine() {
-    // Routine = no notes and no date conflict (count === 1)
+    // Routine = no notes and no team coverage conflict
     const routineIds = waiting
-      .filter(({ request }) => !request.note && (dateCounts.get(request.date) ?? 0) <= 1)
+      .filter(
+        ({ request }) =>
+          !request.note && !hasCoverageConflict(request, coverageContext),
+      )
       .map(({ request }) => request.id);
     setSelectedIds(new Set(routineIds));
   }
@@ -124,9 +174,11 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
     setSelectedIds(new Set());
   }
 
-  const selectedList = waiting.filter(({ request }) => selectedIds.has(request.id));
-  const hasSelectedConflicts = selectedList.some(
-    ({ request }) => (dateCounts.get(request.date) ?? 0) > 1,
+  const selectedList = waiting.filter(({ request }) =>
+    selectedIds.has(request.id),
+  );
+  const hasSelectedConflicts = selectedList.some(({ request }) =>
+    hasCoverageConflict(request, coverageContext),
   );
   const hasSelectedNotes = selectedList.some(({ request }) => !!request.note);
 
@@ -153,7 +205,9 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 {bulkMode ? "Exit bulk mode" : "Bulk edit"}
               </Button>
             )}
-            <span className="text-xs text-muted-foreground">{waiting.length} pending</span>
+            <span className="text-xs text-muted-foreground">
+              {waiting.length} pending
+            </span>
           </div>
         }
       >
@@ -162,13 +216,20 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-foreground">Bulk Edit Mode</span>
+                <span className="font-semibold text-foreground">
+                  Bulk Edit Mode
+                </span>
                 <span className="text-muted-foreground">
                   ({selectedIds.size} of {waiting.length} selected)
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button variant="ghost" size="sm" onClick={selectAll} className="h-7 text-xs px-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={selectAll}
+                  className="h-7 text-xs px-2"
+                >
                   Select all
                 </Button>
                 <Button
@@ -215,8 +276,8 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
         )}
 
         <ul className="divide-y">
-          {displayedRequests.map(({ request, stage }) => {
-            const hasConflict = (dateCounts.get(request.date) ?? 0) > 1;
+          {displayedRequests.map(({ request, stage, isStepIn }) => {
+            const hasConflict = hasCoverageConflict(request, coverageContext);
             const code = codeById.get(request.code_id);
             const isChecked = selectedIds.has(request.id);
 
@@ -230,7 +291,10 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 }`}
                 onClick={(e) => {
                   // In bulk mode, clicking the item row toggles selection
-                  if (bulkMode && (e.target as HTMLElement).tagName !== "BUTTON") {
+                  if (
+                    bulkMode &&
+                    (e.target as HTMLElement).tagName !== "BUTTON"
+                  ) {
                     toggleSelect(request.id);
                   }
                 }}
@@ -260,16 +324,26 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 <span className="text-sm font-medium">
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">{request.date}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {request.date}
+                </span>
 
-                {code && <StatusChip code={code.short_code} status={code.short_code} />}
+                {code && (
+                  <StatusChip code={code.short_code} status={code.short_code} />
+                )}
+
+                {isStepIn && (
+                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    Step-in
+                  </span>
+                )}
 
                 {hasConflict && (
                   <StatusChip
                     variant="warning"
                     icon={<AlertCircle className="size-3" />}
-                    label="Team overlap"
-                    title="Multiple team members requested time off on this date"
+                    label="Coverage Conflict"
+                    title="Another team member has pending or approved leave on this date"
                   />
                 )}
 
@@ -285,7 +359,9 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
 
                 <span className="text-[11px] text-muted-foreground">
                   Stage {stage.stage_order} — {ROLE_LABEL[stage.approver_role]}
-                  {isFinalizingRole(stage.approver_role) ? " (Final)" : " (Passes on)"}
+                  {isFinalizingRole(stage.approver_role)
+                    ? " (Final)"
+                    : " (Passes on)"}
                 </span>
 
                 {!bulkMode && (
@@ -307,7 +383,9 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                     <Button
                       size="sm"
                       disabled={act.isPending}
-                      onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
+                      onClick={() =>
+                        act.mutate({ requestId: request.id, action: "approve" })
+                      }
                     >
                       Approve request
                     </Button>
@@ -320,7 +398,8 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
 
         {waiting.length === 0 && (
           <Empty>
-            No pending requests to review. When team members apply for leave, they will appear here.
+            No pending requests to review. When team members apply for leave,
+            they will appear here.
           </Empty>
         )}
         {waiting.length > limit && (
@@ -343,21 +422,28 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           <div className="space-y-3 py-2 text-xs">
             {hasSelectedConflicts && (
               <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-800 dark:text-amber-300">
-                <strong>Team Concurrency Warning:</strong> Some selected requests share the same
-                date. Please verify adequate team coverage.
+                <strong>Team Concurrency Warning:</strong> Some selected
+                requests share the same date. Please verify adequate team
+                coverage.
               </div>
             )}
 
             {hasSelectedNotes && (
               <div className="rounded border bg-muted/40 p-2.5 text-muted-foreground">
-                <strong>Note attached:</strong> One or more requests include employee notes.
+                <strong>Note attached:</strong> One or more requests include
+                employee notes.
               </div>
             )}
 
             <div className="max-h-48 overflow-y-auto divide-y border rounded">
               {selectedList.map(({ request }) => (
-                <div key={request.id} className="flex items-center justify-between p-2">
-                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                <div
+                  key={request.id}
+                  className="flex items-center justify-between p-2"
+                >
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id)}
+                  </span>
                   <span className="text-muted-foreground">{request.date}</span>
                 </div>
               ))}
@@ -379,7 +465,11 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setBatchModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBatchModalOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -400,23 +490,31 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
       </Dialog>
 
       {/* Bulk Rejection Confirmation Dialog */}
-      <Dialog open={batchRejectModalOpen} onOpenChange={setBatchRejectModalOpen}>
+      <Dialog
+        open={batchRejectModalOpen}
+        onOpenChange={setBatchRejectModalOpen}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-destructive">
               Reject {selectedIds.size} Requests
             </DialogTitle>
             <DialogDescription>
-              Provide a reason for rejecting all selected leave requests. Each employee will be
-              notified.
+              Provide a reason for rejecting all selected leave requests. Each
+              employee will be notified.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
             <div className="max-h-40 overflow-y-auto divide-y border rounded">
               {selectedList.map(({ request }) => (
-                <div key={request.id} className="flex items-center justify-between p-2">
-                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                <div
+                  key={request.id}
+                  className="flex items-center justify-between p-2"
+                >
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id)}
+                  </span>
                   <span className="text-muted-foreground">{request.date}</span>
                 </div>
               ))}
@@ -438,7 +536,11 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setBatchRejectModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBatchRejectModalOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -460,10 +562,15 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
       </Dialog>
 
       {/* Individual Rejection Accountability Dialog */}
-      <Dialog open={!!rejectItem} onOpenChange={(open) => !open && setRejectItem(null)}>
+      <Dialog
+        open={!!rejectItem}
+        onOpenChange={(open) => !open && setRejectItem(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">Reject Leave Request</DialogTitle>
+            <DialogTitle className="text-destructive">
+              Reject Leave Request
+            </DialogTitle>
             <DialogDescription>
               Rejecting {rejectItem?.name}'s request for {rejectItem?.date}.
             </DialogDescription>
@@ -484,7 +591,11 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setRejectItem(null)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRejectItem(null)}
+            >
               Cancel
             </Button>
             <Button

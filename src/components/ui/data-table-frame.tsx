@@ -15,8 +15,6 @@ interface DataTableFrameProps {
  */
 export function DataTableFrame({ children, className }: DataTableFrameProps) {
   return (
-    <div className={cn("w-full overflow-x-auto", className)}>
-      {children}
-    </div>
+    <div className={cn("w-full overflow-x-auto", className)}>{children}</div>
   );
 }

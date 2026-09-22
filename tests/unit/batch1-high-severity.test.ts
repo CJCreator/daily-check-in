@@ -7,7 +7,10 @@ import {
   getOrInitializeLeaveBalance,
   recordLeaveConsumption,
 } from "../../src/lib/leave-balance.server";
-import { sweepApprovalTimeouts, syncRequest } from "../../src/lib/chain-flow.server";
+import {
+  sweepApprovalTimeouts,
+  syncRequest,
+} from "../../src/lib/chain-flow.server";
 
 test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurrency-safe", async () => {
   const db = new InMemoryTestDatabase();
@@ -23,8 +26,16 @@ test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurren
     recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1),
   ]);
 
-  const updated = await getOrInitializeLeaveBalance(client, "emp-concurrency-1", 2026);
-  assert.equal(updated.used_days, 3, "Concurrent increments must not lose updates");
+  const updated = await getOrInitializeLeaveBalance(
+    client,
+    "emp-concurrency-1",
+    2026,
+  );
+  assert.equal(
+    updated.used_days,
+    3,
+    "Concurrent increments must not lose updates",
+  );
 });
 
 test("Batch 1 High Fix 1: sweepApprovalTimeouts increments used_days in leave balance upon terminal auto-approval", async () => {
@@ -54,11 +65,17 @@ test("Batch 1 High Fix 1: sweepApprovalTimeouts increments used_days in leave ba
   const swept = await sweepApprovalTimeouts(client);
   assert.ok(swept >= 1);
 
-  const req = db.tables.leave_requests.find((r) => r.id === "req-sweep-terminal-approval");
+  const req = db.tables.leave_requests.find(
+    (r) => r.id === "req-sweep-terminal-approval",
+  );
   assert.equal(req?.status, "approved");
 
   const balance = await getOrInitializeLeaveBalance(client, empId, 2026);
-  assert.equal(balance.used_days, initialUsed + 1, "Used days must increment upon terminal auto-approval");
+  assert.equal(
+    balance.used_days,
+    initialUsed + 1,
+    "Used days must increment upon terminal auto-approval",
+  );
 });
 
 test("Batch 1 High Fix 2: Offboarding cleanup auto-withdraws pending leave requests after LWD", async () => {
@@ -123,8 +140,14 @@ test("Batch 1 High Fix 2: Offboarding cleanup auto-withdraws pending leave reque
   );
   assert.ok(withdrawalEvent, "Withdrawal event must be recorded");
 
-  const updatedEntry = db.tables.attendance_entries.find((e) => e.id === "entry-post-lwd");
-  assert.notEqual(updatedEntry?.approval_state, "applied", "Attendance entry must no longer be applied");
+  const updatedEntry = db.tables.attendance_entries.find(
+    (e) => e.id === "entry-post-lwd",
+  );
+  assert.notEqual(
+    updatedEntry?.approval_state,
+    "applied",
+    "Attendance entry must no longer be applied",
+  );
 });
 
 test("Batch 1 High Fix 3 & 4: Attendance supersede logic protects pending leave and supersedes approved leave", async () => {
@@ -166,7 +189,9 @@ test("Batch 1 High Fix 3 & 4: Attendance supersede logic protects pending leave 
   );
 
   // Case B: Day has an approved leave request -> attendance mark supersedes it
-  db.tables.leave_requests = db.tables.leave_requests.filter((r) => r.id !== "req-pending-today");
+  db.tables.leave_requests = db.tables.leave_requests.filter(
+    (r) => r.id !== "req-pending-today",
+  );
   const approvedReqId = "req-approved-today";
   db.tables.leave_requests.push({
     id: approvedReqId,
@@ -207,7 +232,9 @@ test("Batch 1 High Fix 3 & 4: Attendance supersede logic protects pending leave 
     { onConflict: "employee_id,date" },
   );
 
-  const supersededReq = db.tables.leave_requests.find((r) => r.id === approvedReqId);
+  const supersededReq = db.tables.leave_requests.find(
+    (r) => r.id === approvedReqId,
+  );
   assert.equal(supersededReq?.status, "withdrawn");
   assert.equal(supersededReq?.visible_status, "withdrawn");
 

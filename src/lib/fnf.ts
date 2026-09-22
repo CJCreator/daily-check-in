@@ -4,12 +4,17 @@
  */
 
 export type OffboardingStatus =
-  "active" | "notice_period" | "clearance_pending" | "settlement_drafted" | "settled_and_archived";
+  | "active"
+  | "notice_period"
+  | "clearance_pending"
+  | "settlement_drafted"
+  | "settled_and_archived";
 
 export type FnfStatus = "draft" | "approved" | "settled";
 
 export type EncashmentWageBasis = "basic_only" | "gross_salary";
-export type EncashmentDivisor = "standard_days" | "calendar_days" | "fixed_30_days";
+export type EncashmentDivisor =
+  "standard_days" | "calendar_days" | "fixed_30_days";
 
 export type FnfSettings = {
   id: number;
@@ -100,7 +105,10 @@ export function round2(v: number): number {
  * Calculates continuous tenure years per the Payment of Gratuity Act 1972 convention.
  * Continuous service exceeding 6 months (> 180 days) in the final year is rounded up to a full year.
  */
-export function computeCompletedYears(joinDateStr: string, lwdStr: string): number {
+export function computeCompletedYears(
+  joinDateStr: string,
+  lwdStr: string,
+): number {
   const join = new Date(joinDateStr + "T00:00:00Z");
   const lwd = new Date(lwdStr + "T00:00:00Z");
   const diffTime = lwd.getTime() - join.getTime();
@@ -137,7 +145,8 @@ export function computeGratuity({
   if (completedYears < minYears && !forceWaiveTenure) {
     return 0;
   }
-  const raw = (daysMultiplier * basicWage * completedYears) / Math.max(1, monthDivisor);
+  const raw =
+    (daysMultiplier * basicWage * completedYears) / Math.max(1, monthDivisor);
   return Math.min(statutoryCap, round2(raw));
 }
 
@@ -178,7 +187,10 @@ export function computeLeaveEncashment({
 /**
  * Computes notice shortfall days.
  */
-export function computeNoticeShortfall(requiredDays: number, servedDays: number): number {
+export function computeNoticeShortfall(
+  requiredDays: number,
+  servedDays: number,
+): number {
   return Math.max(0, requiredDays - servedDays);
 }
 

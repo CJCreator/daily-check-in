@@ -16,7 +16,9 @@ test.describe("E2E Flow 5: Skip-Level Manager Out-of-Band Override", () => {
     ).toBeVisible();
 
     // 3. Skip-level action should have a distinct label / badge
-    const overrideBtn = page.getByRole("button", { name: /Override|Skip-Level|Approve/i }).first();
+    const overrideBtn = page
+      .getByRole("button", { name: /Override|Skip-Level|Approve/i })
+      .first();
     if (await overrideBtn.isVisible()) {
       await overrideBtn.click();
     }

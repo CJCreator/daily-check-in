@@ -30,6 +30,7 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { validateChain } from "../src/lib/approval";
 
 // =============================================================================
 // 1. DETERMINISTIC IDENTIFIERS & CONSTANTS
@@ -162,6 +163,8 @@ export const SEED_IDS = {
 
     settlementGratuity: "80000000-0000-4000-8000-000000000001",
     settlementShortfall: "80000000-0000-4000-8000-000000000002",
+    settlementClearance: "80000000-0000-4000-8000-000000000003",
+    settlementNotice: "80000000-0000-4000-8000-000000000004",
   },
 
   requests: {
@@ -170,6 +173,7 @@ export const SEED_IDS = {
     rejected: "c0000000-0000-4000-8000-000000000003",
     withdrawn: "c0000000-0000-4000-8000-000000000004",
     escalated: "c0000000-0000-4000-8000-000000000005",
+    approvedRohan: "c0000000-0000-4000-8000-000000000006",
   },
 };
 
@@ -1210,9 +1214,9 @@ export function getApprovalChainStagesData() {
       chain_id: SEED_IDS.chains.orgDefaultCl,
       stage_order: 2,
       approver_role: "manager" as const,
-      timeout_days: 3,
+      timeout_days: null,
     },
-    // Frontend Team Override CL: Step 1 = Team Lead (1d timeout), Step 2 = HR Admin (2d timeout)
+    // Frontend Team Override CL: Step 1 = Team Lead (1d timeout), Step 2 = HR Admin (terminating)
     {
       id: "80000000-0000-4000-8000-000000000011",
       chain_id: SEED_IDS.chains.teamFrontendCl,
@@ -1225,9 +1229,9 @@ export function getApprovalChainStagesData() {
       chain_id: SEED_IDS.chains.teamFrontendCl,
       stage_order: 2,
       approver_role: "hr_admin" as const,
-      timeout_days: 2,
+      timeout_days: null,
     },
-    // Org Default SL: 1 Step = Team Lead
+    // Org Default SL: Step 1 = Team Lead (2d timeout), Step 2 = Manager (terminating)
     {
       id: "80000000-0000-4000-8000-000000000021",
       chain_id: SEED_IDS.chains.orgDefaultSl,
@@ -1235,7 +1239,14 @@ export function getApprovalChainStagesData() {
       approver_role: "team_lead" as const,
       timeout_days: 2,
     },
-    // Org Default PL: Step 1 = Team Lead, Step 2 = Manager
+    {
+      id: "80000000-0000-4000-8000-000000000022",
+      chain_id: SEED_IDS.chains.orgDefaultSl,
+      stage_order: 2,
+      approver_role: "manager" as const,
+      timeout_days: null,
+    },
+    // Org Default PL: Step 1 = Team Lead, Step 2 = Manager (terminating)
     {
       id: "80000000-0000-4000-8000-000000000031",
       chain_id: SEED_IDS.chains.orgDefaultPl,
@@ -1248,7 +1259,7 @@ export function getApprovalChainStagesData() {
       chain_id: SEED_IDS.chains.orgDefaultPl,
       stage_order: 2,
       approver_role: "manager" as const,
-      timeout_days: 5,
+      timeout_days: null,
     },
   ];
 }
@@ -1366,13 +1377,36 @@ export function getLeaveBalancesData(employees: EmployeeSeedSpec[]) {
 // 7. INTERACTIVE SAMPLE ATTENDANCE & LEAVE REQUESTS (LIVE UI DEMO)
 // =============================================================================
 
-export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
+export function getDemoAttendanceAndRequests(todayStr?: string) {
+  const currentToday =
+    todayStr ||
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+      new Date(),
+    );
+
+  const parseIso = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(Date.UTC(y!, m! - 1, d!));
+  };
+  const addDays = (s: string, n: number) => {
+    const d = parseIso(s);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const dMinus2 = addDays(currentToday, -2);
+  const dMinus1 = addDays(currentToday, -1);
+  const dPlus2 = addDays(currentToday, 2);
+  const dPlus5 = addDays(currentToday, 5);
+  const dPlus7 = addDays(currentToday, 7);
+
   // 1. Leave Requests across all distinct lifecycle states
-  const reqPendingLead = "c0000000-0000-4000-8000-000000000001";
-  const reqPendingMgr = "c0000000-0000-4000-8000-000000000002";
-  const reqRejected = "c0000000-0000-4000-8000-000000000003";
-  const reqWithdrawn = "c0000000-0000-4000-8000-000000000004";
-  const reqAutoEscalated = "c0000000-0000-4000-8000-000000000005";
+  const reqPendingLead = SEED_IDS.requests.pendingLead;
+  const reqPendingMgr = SEED_IDS.requests.pendingMgr;
+  const reqRejected = SEED_IDS.requests.rejected;
+  const reqWithdrawn = SEED_IDS.requests.withdrawn;
+  const reqAutoEscalated = SEED_IDS.requests.escalated;
+  const reqApprovedRohan = SEED_IDS.requests.approvedRohan;
 
   const leaveRequests = [
     // 1. Pending at Team Lead stage (Ananya Sharma - Frontend)
@@ -1380,27 +1414,27 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       id: reqPendingLead,
       employee_id: SEED_IDS.employees.feMembers[1],
       code_id: SEED_IDS.codes.casualLeave,
-      date: "2026-09-22",
+      date: dPlus5,
       note: "Personal family commitment",
       chain_id: SEED_IDS.chains.teamFrontendCl,
       current_stage: 1, // At Team Lead review
-      status: "pending",
-      visible_status: "applied",
-      stage_entered_at: "2026-09-17T09:00:00Z",
+      status: "pending" as const,
+      visible_status: "applied" as const,
+      stage_entered_at: `${dMinus1}T09:00:00Z`,
     },
 
-    // 2. Pending at Manager stage (Rohan Joshi - Frontend, same date 2026-09-22 for coverage conflict testing!)
+    // 2. Pending at Manager stage (Rohan Joshi - Frontend, same date dPlus5 for coverage conflict testing!)
     {
       id: reqPendingMgr,
       employee_id: SEED_IDS.employees.feMembers[0],
       code_id: SEED_IDS.codes.casualLeave,
-      date: "2026-09-22",
+      date: dPlus5,
       note: "Family wedding attendance",
       chain_id: SEED_IDS.chains.teamFrontendCl,
       current_stage: 2, // At Manager review (Stage 1 approved)
-      status: "pending",
-      visible_status: "applied",
-      stage_entered_at: "2026-09-17T11:00:00Z",
+      status: "pending" as const,
+      visible_status: "applied" as const,
+      stage_entered_at: `${dMinus1}T11:00:00Z`,
     },
 
     // 3. Rejected with a reason (Kabir Rao - Frontend)
@@ -1408,13 +1442,13 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       id: reqRejected,
       employee_id: SEED_IDS.employees.feMembers[2],
       code_id: SEED_IDS.codes.casualLeave,
-      date: "2026-09-24",
+      date: dPlus7,
       note: "Extended travel",
       chain_id: SEED_IDS.chains.teamFrontendCl,
       current_stage: 1,
-      status: "rejected",
-      visible_status: "rejected",
-      stage_entered_at: "2026-09-16T10:00:00Z",
+      status: "rejected" as const,
+      visible_status: "rejected" as const,
+      stage_entered_at: `${dMinus2}T10:00:00Z`,
     },
 
     // 4. Withdrawn by employee (Shreya Iyer - Frontend)
@@ -1422,13 +1456,13 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       id: reqWithdrawn,
       employee_id: SEED_IDS.employees.feMembers[3],
       code_id: SEED_IDS.codes.casualLeave,
-      date: "2026-09-25",
+      date: dPlus2,
       note: "Dentist appointment",
       chain_id: SEED_IDS.chains.teamFrontendCl,
       current_stage: 1,
-      status: "withdrawn",
-      visible_status: "withdrawn",
-      stage_entered_at: "2026-09-15T09:00:00Z",
+      status: "withdrawn" as const,
+      visible_status: "withdrawn" as const,
+      stage_entered_at: `${dMinus2}T09:00:00Z`,
     },
 
     // 5. Timed out and auto-escalated (Varun Reddy - Backend)
@@ -1436,13 +1470,27 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       id: reqAutoEscalated,
       employee_id: SEED_IDS.employees.beMembers[0],
       code_id: SEED_IDS.codes.casualLeave,
-      date: "2026-09-18",
+      date: dMinus2,
       note: "Urgent administrative work",
       chain_id: SEED_IDS.chains.orgDefaultCl,
       current_stage: 2, // Auto-progressed past TL stage to Manager
-      status: "pending",
-      visible_status: "applied",
-      stage_entered_at: "2026-09-17T08:00:00Z",
+      status: "pending" as const,
+      visible_status: "applied" as const,
+      stage_entered_at: `${dMinus1}T08:00:00Z`,
+    },
+
+    // 6. Approved request (Rohan Joshi - Frontend)
+    {
+      id: reqApprovedRohan,
+      employee_id: SEED_IDS.employees.feMembers[0],
+      code_id: SEED_IDS.codes.casualLeave,
+      date: dMinus1,
+      note: "Attended family function",
+      chain_id: SEED_IDS.chains.teamFrontendCl,
+      current_stage: 2,
+      status: "approved" as const,
+      visible_status: "approved" as const,
+      stage_entered_at: `${dMinus1}T12:00:00Z`,
     },
   ];
 
@@ -1476,7 +1524,8 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       action: "approved",
       actor_employee_id: SEED_IDS.employees.tlFrontend,
       actor_role: "team_lead" as const,
-      comment: "Approved by Team Lead; escalated to Engineering Manager for final signoff.",
+      comment:
+        "Approved by Team Lead; escalated to Engineering Manager for final signoff.",
     },
 
     // Request 3 Events (Rejected by Arjun Mehta with recorded business justification)
@@ -1496,7 +1545,8 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       action: "rejected",
       actor_employee_id: SEED_IDS.employees.tlFrontend,
       actor_role: "team_lead" as const,
-      comment: "Sprint release freeze window — critical deployment scheduled for this date.",
+      comment:
+        "Sprint release freeze window — critical deployment scheduled for this date.",
     },
 
     // Request 4 Events (Withdrawn by employee Shreya Iyer)
@@ -1536,7 +1586,37 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
       action: "auto_approved",
       actor_employee_id: null,
       actor_role: "team_lead" as const,
-      comment: "No decision within 2 day(s). Auto-escalated to Engineering Manager stage.",
+      comment:
+        "No decision within 2 day(s). Auto-escalated to Engineering Manager stage.",
+    },
+
+    // Request 6 Events (Approved Rohan)
+    {
+      id: "d0000000-0000-4000-8000-000000000010",
+      request_id: reqApprovedRohan,
+      stage_order: 1,
+      action: "applied",
+      actor_employee_id: SEED_IDS.employees.feMembers[0],
+      actor_role: "employee" as const,
+      comment: "Applied for 1 day Casual Leave",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000011",
+      request_id: reqApprovedRohan,
+      stage_order: 1,
+      action: "approved",
+      actor_employee_id: SEED_IDS.employees.tlFrontend,
+      actor_role: "team_lead" as const,
+      comment: "Approved by Team Lead.",
+    },
+    {
+      id: "d0000000-0000-4000-8000-000000000012",
+      request_id: reqApprovedRohan,
+      stage_order: 2,
+      action: "approved",
+      actor_employee_id: SEED_IDS.employees.manager,
+      actor_role: "manager" as const,
+      comment: "Final approval granted.",
     },
   ];
 
@@ -1546,33 +1626,37 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
     {
       id: "b0000000-0000-4000-8000-000000000001",
       employee_id: SEED_IDS.employees.hrAdmin,
-      date: todayStr,
+      date: currentToday,
       code_id: SEED_IDS.codes.present,
       approval_state: "approved",
+      leave_request_id: null,
       note: "Office check-in (HR Ops)",
     },
     {
       id: "b0000000-0000-4000-8000-000000000002",
       employee_id: SEED_IDS.employees.manager,
-      date: todayStr,
+      date: currentToday,
       code_id: SEED_IDS.codes.present,
       approval_state: "approved",
+      leave_request_id: null,
       note: "Executive sync & sprint reviews",
     },
     {
       id: "b0000000-0000-4000-8000-000000000003",
       employee_id: SEED_IDS.employees.tlFrontend,
-      date: todayStr,
+      date: currentToday,
       code_id: SEED_IDS.codes.wfh,
       approval_state: "approved",
+      leave_request_id: null,
       note: "Remote sprint planning",
     },
     {
       id: "b0000000-0000-4000-8000-000000000004",
       employee_id: SEED_IDS.employees.feMembers[0],
-      date: todayStr,
+      date: currentToday,
       code_id: SEED_IDS.codes.present,
       approval_state: "approved",
+      leave_request_id: null,
       note: "Onsite feature implementation",
     },
 
@@ -1580,41 +1664,46 @@ export function getDemoAttendanceAndRequests(todayStr: string = "2026-09-17") {
     {
       id: "b0000000-0000-4000-8000-000000000011",
       employee_id: SEED_IDS.employees.feMembers[1],
-      date: "2026-09-22",
+      date: dPlus5,
       code_id: SEED_IDS.codes.casualLeave,
       approval_state: "applied",
+      leave_request_id: reqPendingLead,
       note: "Personal family commitment",
     },
     {
       id: "b0000000-0000-4000-8000-000000000012",
       employee_id: SEED_IDS.employees.feMembers[0],
-      date: "2026-09-22",
+      date: dMinus1,
       code_id: SEED_IDS.codes.casualLeave,
-      approval_state: "applied",
-      note: "Family wedding attendance",
+      approval_state: "approved",
+      leave_request_id: reqApprovedRohan,
+      note: "Attended family function",
     },
     {
       id: "b0000000-0000-4000-8000-000000000013",
       employee_id: SEED_IDS.employees.feMembers[2],
-      date: "2026-09-24",
+      date: dPlus7,
       code_id: SEED_IDS.codes.casualLeave,
       approval_state: "rejected",
+      leave_request_id: reqRejected,
       note: "Extended travel",
     },
     {
       id: "b0000000-0000-4000-8000-000000000014",
       employee_id: SEED_IDS.employees.feMembers[3],
-      date: "2026-09-25",
+      date: dPlus2,
       code_id: SEED_IDS.codes.casualLeave,
       approval_state: "withdrawn",
+      leave_request_id: reqWithdrawn,
       note: "Dentist appointment",
     },
     {
       id: "b0000000-0000-4000-8000-000000000015",
       employee_id: SEED_IDS.employees.beMembers[0],
-      date: "2026-09-18",
+      date: dMinus2,
       code_id: SEED_IDS.codes.casualLeave,
       approval_state: "applied",
+      leave_request_id: reqAutoEscalated,
       note: "Urgent administrative work",
     },
   ];
@@ -1667,7 +1756,8 @@ export function getClearanceCheckpointsCatalogData() {
       title: "ID Card & Physical Access Badge Return",
       department: "Operations",
       sort_order: 4,
-      description: "Collect physical office RFID badge, pedestal keys, and parking access permit.",
+      description:
+        "Collect physical office RFID badge, pedestal keys, and parking access permit.",
     },
     {
       id: SEED_IDS.fnf.checkpointHandover,
@@ -1713,7 +1803,7 @@ export function getFnfSettlementsData() {
       settled_at: "2026-06-30T17:00:00Z",
     },
 
-    // 2. Recovery Demand Shortfall Scenario (Rahul Deshmukh: 12 days served, 48 days shortfall + unreturned asset)
+    // 2. Drafted Case with Recovery Shortfall (Rahul Deshmukh: Product & Design Member 2)
     {
       id: SEED_IDS.fnf.settlementShortfall,
       employee_id: SEED_IDS.employees.pdMembers[1],
@@ -1724,23 +1814,85 @@ export function getFnfSettlementsData() {
       notice_required_days: 60,
       notice_served_days: 12,
       notice_shortfall_days: 48,
-      notice_recovery_amount: 72000.0, // (45,000 / 30) * 48 days shortfall = ₹72,000
-      notice_waived: false,
-      notice_waiver_reason: null,
+      notice_waived: true,
+      notice_waiver_reason:
+        "Partial notice period waiver approved by Department Head.",
       prorated_payable_days: 12,
       prorated_salary_amount: 18000.0, // (45,000 / 30) * 12 = ₹18,000
       encashed_days: 2,
       leave_encashment_amount: 1500.0, // (22,500 / 30) * 2 = ₹1,500
-      gratuity_years: 2,
+      gratuity_years: 1.5,
       gratuity_amount: 0.0, // Ineligible (< 5 years)
       gratuity_waived: false,
-      asset_recovery_amount: 8500.0, // External monitor unreturned
+      asset_recovery_amount: 2500.0,
+      notice_recovery_amount: 20000.0,
       settlement_tds: 0.0,
-      gross_settlement: 19500.0, // Total earnings: ₹19,500
-      net_settlement: 0.0, // Floored at 0 per Property 4
-      recovery_demand_amount: 61000.0, // (72,000 + 8,500) - 19,500 = ₹61,000
+      gross_settlement: 19500.0,
+      net_settlement: 0.0,
+      recovery_demand_amount: 3000.0,
       notes:
-        "Early exit without serving complete 60-day notice. Recovery demand issued with unreturned hardware penalty.",
+        "Drafted settlement with net recovery demand due to notice shortfall and asset damage.",
+      settled_at: null,
+    },
+
+    // 3. Clearance Pending Case (Tanya Sen: Product & Design Member 3)
+    {
+      id: SEED_IDS.fnf.settlementClearance,
+      employee_id: SEED_IDS.employees.pdMembers[2],
+      status: "draft",
+      resignation_date: "2026-07-15",
+      last_working_day: "2026-09-15",
+      exit_reason: "Relocation to European office",
+      notice_required_days: 60,
+      notice_served_days: 60,
+      notice_shortfall_days: 0,
+      notice_recovery_amount: 0.0,
+      notice_waived: false,
+      notice_waiver_reason: null,
+      prorated_payable_days: 15,
+      prorated_salary_amount: 32500.0,
+      encashed_days: 5,
+      leave_encashment_amount: 5416.67,
+      gratuity_years: 3.5,
+      gratuity_amount: 0.0,
+      gratuity_waived: false,
+      asset_recovery_amount: 0.0,
+      settlement_tds: 2500.0,
+      gross_settlement: 37916.67,
+      net_settlement: 35416.67,
+      recovery_demand_amount: 0.0,
+      notes: "Departmental clearances in progress.",
+      settled_at: null,
+    },
+
+    // 4. Notice Period Case (Gaurav Nair: DevOps & QA Member 5)
+    {
+      id: SEED_IDS.fnf.settlementNotice,
+      employee_id: SEED_IDS.employees.doMembers[4],
+      status: "draft",
+      resignation_date: "2026-08-15",
+      last_working_day: "2026-10-15",
+      exit_reason: "New venture / start-up opportunity",
+      notice_required_days: 60,
+      notice_served_days: 35,
+      notice_shortfall_days: 0,
+      notice_recovery_amount: 0.0,
+      notice_waived: false,
+      notice_waiver_reason: null,
+      prorated_payable_days: 30,
+      prorated_salary_amount: 48000.0,
+      encashed_days: 4,
+      leave_encashment_amount: 3200.0,
+      gratuity_years: 2.0,
+      gratuity_amount: 0.0,
+      gratuity_waived: false,
+      asset_recovery_amount: 0.0,
+      settlement_tds: 3000.0,
+      gross_settlement: 51200.0,
+      net_settlement: 48200.0,
+      recovery_demand_amount: 0.0,
+      notes:
+        "Serving notice period. Clearances will initiate 1 week prior to LWD.",
       settled_at: null,
     },
   ];
@@ -1750,10 +1902,12 @@ export function getFnfClearancesData() {
   const checkpoints = getClearanceCheckpointsCatalogData();
   const gratuityId = SEED_IDS.fnf.settlementGratuity;
   const shortfallId = SEED_IDS.fnf.settlementShortfall;
+  const clearanceId = SEED_IDS.fnf.settlementClearance;
+  const noticeId = SEED_IDS.fnf.settlementNotice;
 
   const rows: any[] = [];
 
-  // All completed clearances for Harish Pillai
+  // 1. All completed clearances for Harish Pillai
   for (let i = 0; i < checkpoints.length; i++) {
     rows.push({
       id: `f0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
@@ -1766,7 +1920,7 @@ export function getFnfClearancesData() {
     });
   }
 
-  // Clearances for Rahul Deshmukh: IT has unreturned monitor with 8,500 recovery
+  // 2. Clearances for Rahul Deshmukh: IT has unreturned hardware with 2,500 recovery
   for (let i = 0; i < checkpoints.length; i++) {
     const isIt = checkpoints[i].department === "IT";
     rows.push({
@@ -1775,12 +1929,90 @@ export function getFnfClearancesData() {
       checkpoint_name: checkpoints[i].title,
       department: checkpoints[i].department,
       status: "cleared",
-      recovery_amount: isIt ? 8500.0 : 0.0,
-      notes: isIt ? "External 4K monitor damaged/unreturned — cost recovery applied." : "Cleared.",
+      recovery_amount: isIt ? 2500.0 : 0.0,
+      notes: isIt
+        ? "Access keycard unreturned — replacement fee applied."
+        : "Cleared.",
+    });
+  }
+
+  // 3. Clearances for Tanya Sen: IT, Engineering, Operations cleared; Finance & Security pending
+  for (let i = 0; i < checkpoints.length; i++) {
+    const isPending =
+      checkpoints[i].department === "Finance" ||
+      checkpoints[i].department === "Security";
+    rows.push({
+      id: `f0000000-0000-4000-8000-${String(i + 21).padStart(12, "0")}`,
+      settlement_id: clearanceId,
+      checkpoint_name: checkpoints[i].title,
+      department: checkpoints[i].department,
+      status: isPending ? "pending" : "cleared",
+      recovery_amount: 0.0,
+      notes: isPending
+        ? "Awaiting final department reconciliation."
+        : "Verified and cleared.",
+    });
+  }
+
+  // 4. Clearances for Gaurav Nair: all pending (serving notice)
+  for (let i = 0; i < checkpoints.length; i++) {
+    rows.push({
+      id: `f0000000-0000-4000-8000-${String(i + 31).padStart(12, "0")}`,
+      settlement_id: noticeId,
+      checkpoint_name: checkpoints[i].title,
+      department: checkpoints[i].department,
+      status: "pending",
+      recovery_amount: 0.0,
+      notes: "Pending initiation on notice completion.",
     });
   }
 
   return rows;
+}
+
+export function getDemoPayrollData() {
+  const runId = "a0000000-0000-4000-8000-000000000001";
+  const payslipId = "a0000000-0000-4000-8000-000000000002";
+  const harishId = SEED_IDS.employees.pdMembers[3];
+
+  const payrollRuns = [
+    {
+      id: runId,
+      period_start: "2026-06-01",
+      period_end: "2026-06-30",
+      status: "published" as const,
+      rule_snapshot: {},
+      created_by: SEED_IDS.employees.hrAdmin,
+      created_at: "2026-07-01T08:00:00Z",
+      finalized_at: "2026-07-01T09:00:00Z",
+      published_at: "2026-07-01T10:00:00Z",
+    },
+  ];
+
+  const payslips = [
+    {
+      id: payslipId,
+      payroll_run_id: runId,
+      employee_id: harishId,
+      employee_name: "Harish Pillai",
+      period_start: "2026-06-01",
+      period_end: "2026-06-30",
+      present_days: 22,
+      paid_holidays: 0,
+      week_offs: 8,
+      on_duty_wfh_days: 0,
+      comp_off_days: 0,
+      casual_leave_days: 0,
+      late_arrivals: 0,
+      loss_of_pay_days: 0,
+      payable_days: 30,
+      base_salary: 50000,
+      gross_pay: 50000,
+      net_pay: 46200,
+    },
+  ];
+
+  return { payrollRuns, payslips };
 }
 
 // =============================================================================
@@ -1799,10 +2031,12 @@ export function generateSqlScript(): string {
   const holidays = getCompanyHolidaysData();
   const balances = getLeaveBalancesData(employees);
   const demoOps = getDemoAttendanceAndRequests();
+  const demoPayroll = getDemoPayrollData();
 
   const escapeStr = (val: string | null | undefined) =>
     val === null || val === undefined ? "NULL" : `'${val.replace(/'/g, "''")}'`;
-  const jsonStr = (val: any) => `'${JSON.stringify(val).replace(/'/g, "''")}'::jsonb`;
+  const jsonStr = (val: any) =>
+    `'${JSON.stringify(val).replace(/'/g, "''")}'::jsonb`;
 
   const sql: string[] = [
     `-- =============================================================================`,
@@ -2010,14 +2244,6 @@ export function generateSqlScript(): string {
   }
 
   sql.push(``, `-- 13. Interactive Demo Attendance & Requests`);
-  for (const att of demoOps.attendanceEntries) {
-    sql.push(
-      `INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)`,
-      `VALUES ('${att.id}', '${att.employee_id}', '${att.date}', '${att.code_id}', '${att.approval_state}', ${escapeStr(att.note)})`,
-      `ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;`,
-    );
-  }
-
   for (const req of demoOps.leaveRequests) {
     sql.push(
       `INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)`,
@@ -2031,6 +2257,14 @@ export function generateSqlScript(): string {
       `INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)`,
       `VALUES ('${ev.id}', '${ev.request_id}', ${ev.stage_order}, '${ev.action}', '${ev.actor_employee_id}', '${ev.actor_role}', ${escapeStr(ev.comment)})`,
       `ON CONFLICT (id) DO NOTHING;`,
+    );
+  }
+
+  for (const att of demoOps.attendanceEntries) {
+    sql.push(
+      `INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)`,
+      `VALUES ('${att.id}', '${att.employee_id}', '${att.date}', '${att.code_id}', '${att.approval_state}', ${escapeStr(att.note)}, ${att.leave_request_id ? `'${att.leave_request_id}'` : "NULL"})`,
+      `ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;`,
     );
   }
 
@@ -2078,6 +2312,23 @@ export function generateSqlScript(): string {
       `INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)`,
       `VALUES ('${cl.id}', '${cl.settlement_id}', ${escapeStr(cl.checkpoint_name)}, ${escapeStr(cl.department)}, '${cl.status}', ${cl.recovery_amount}, ${escapeStr(cl.notes)})`,
       `ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;`,
+    );
+  }
+
+  sql.push(``, `-- 16. Demo Payroll Runs & Payslips`);
+  for (const pr of demoPayroll.payrollRuns) {
+    sql.push(
+      `INSERT INTO public.payroll_runs (id, period_start, period_end, status, rule_snapshot, created_by, created_at, finalized_at, published_at)`,
+      `VALUES ('${pr.id}', '${pr.period_start}', '${pr.period_end}', '${pr.status}', ${jsonStr(pr.rule_snapshot)}, '${pr.created_by}', '${pr.created_at}', '${pr.finalized_at}', '${pr.published_at}')`,
+      `ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status;`,
+    );
+  }
+
+  for (const ps of demoPayroll.payslips) {
+    sql.push(
+      `INSERT INTO public.payslips (id, payroll_run_id, employee_id, employee_name, period_start, period_end, present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days, casual_leave_days, late_arrivals, loss_of_pay_days, payable_days, base_salary, gross_pay, net_pay)`,
+      `VALUES ('${ps.id}', '${ps.payroll_run_id}', '${ps.employee_id}', ${escapeStr(ps.employee_name)}, '${ps.period_start}', '${ps.period_end}', ${ps.present_days}, ${ps.paid_holidays}, ${ps.week_offs}, ${ps.on_duty_wfh_days}, ${ps.comp_off_days}, ${ps.casual_leave_days}, ${ps.late_arrivals}, ${ps.loss_of_pay_days}, ${ps.payable_days}, ${ps.base_salary}, ${ps.gross_pay}, ${ps.net_pay})`,
+      `ON CONFLICT (id) DO UPDATE SET net_pay = EXCLUDED.net_pay;`,
     );
   }
 
@@ -2175,7 +2426,10 @@ export async function runSeed(
       exit_date: e.exitDate ?? null,
       exit_reason: e.exitReason ?? null,
       notice_period_days: e.noticePeriodDays ?? 60,
-      first_login_at: e.firstLoginAt !== undefined ? e.firstLoginAt : new Date().toISOString(),
+      first_login_at:
+        e.firstLoginAt !== undefined
+          ? e.firstLoginAt
+          : new Date().toISOString(),
     }));
 
     db.tables.user_roles = employees.map((e, idx) => ({
@@ -2200,9 +2454,13 @@ export async function runSeed(
     db.tables.leave_requests = demoOps.leaveRequests;
     db.tables.leave_request_events = demoOps.leaveRequestEvents;
     db.tables.fnf_settings = [getFnfSettingsData()];
-    db.tables.clearance_checkpoints_catalog = getClearanceCheckpointsCatalogData();
+    db.tables.clearance_checkpoints_catalog =
+      getClearanceCheckpointsCatalogData();
     db.tables.fnf_settlements = getFnfSettlementsData();
     db.tables.fnf_clearances = getFnfClearancesData();
+    const demoPayroll = getDemoPayrollData();
+    db.tables.payroll_runs = demoPayroll.payrollRuns;
+    db.tables.payslips = demoPayroll.payslips;
 
     return {
       success: true,
@@ -2218,15 +2476,20 @@ export async function runSeed(
   }
 
   // 2. Direct PostgreSQL Execution (via LOVABLE_DB_MIGRATION_URL or DATABASE_URL)
-  const dbUrl = process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
+  const dbUrl =
+    process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
   if (dbUrl) {
-    console.log("[Seed] Connecting to PostgreSQL directly via connection string...");
+    console.log(
+      "[Seed] Connecting to PostgreSQL directly via connection string...",
+    );
     const postgresMod = await import("postgres");
     const sqlClient = postgresMod.default(dbUrl, { max: 1 });
 
     try {
       if (options.dryRun) {
-        console.log("[Seed] Dry-run enabled — verifying connection without mutating.");
+        console.log(
+          "[Seed] Dry-run enabled — verifying connection without mutating.",
+        );
         const res = await sqlClient`SELECT 1 as connected`;
         return {
           success: true,
@@ -2242,7 +2505,9 @@ export async function runSeed(
       }
 
       await sqlClient.unsafe(sql);
-      console.log("[Seed] PostgreSQL transactional seed completed successfully.");
+      console.log(
+        "[Seed] PostgreSQL transactional seed completed successfully.",
+      );
 
       return {
         success: true,
@@ -2285,9 +2550,90 @@ export async function runSeed(
       };
     }
 
-    // Provision auth users so every demo persona can immediately log in
-    console.log("[Seed] Provisioning auth accounts...");
+    const assertOk = (operation: string, res: { error: any }) => {
+      if (res.error) {
+        throw new Error(
+          `[Seed Failed] ${operation}: ${res.error.message || JSON.stringify(res.error)}`,
+        );
+      }
+    };
+
+    // 1. Upsert company profile
+    assertOk(
+      "company_profile",
+      await supabase.from("company_profile").upsert(getCompanyProfileData()),
+    );
+
+    // 2. Attendance codes: short_code is unique, so any pre-existing code wins its id.
+    // Everything downstream is remapped onto the surviving ids.
+    const seedCodes = getAttendanceCodesData();
+    const { data: liveCodes, error: codesErr } = await supabase
+      .from("attendance_codes")
+      .select("id, short_code");
+    assertOk("select attendance_codes", { error: codesErr });
+    const byShortCode = new Map(
+      (liveCodes ?? []).map((c: any) => [c.short_code, c.id]),
+    );
+    const codeIdMap = new Map<string, string>();
+    for (const code of seedCodes) {
+      const existingId = byShortCode.get(code.short_code);
+      if (existingId) {
+        codeIdMap.set(code.id, existingId);
+        assertOk(
+          `update attendance_code ${code.short_code}`,
+          await supabase
+            .from("attendance_codes")
+            .update({ ...code, id: existingId })
+            .eq("id", existingId),
+        );
+      } else {
+        codeIdMap.set(code.id, code.id);
+        assertOk(
+          `insert attendance_code ${code.short_code}`,
+          await supabase.from("attendance_codes").insert(code),
+        );
+      }
+    }
+    const remapCode = <T extends { code_id?: string | null }>(rows: T[]): T[] =>
+      rows.map((r) =>
+        r.code_id
+          ? { ...r, code_id: codeIdMap.get(r.code_id) ?? r.code_id }
+          : r,
+      );
+
+    // 3. Teams with null leads initially
+    const initialTeams = getTeamsData().map((t) => ({
+      ...t,
+      lead_employee_id: null,
+    }));
+    assertOk(
+      "teams (initial)",
+      await supabase.from("teams").upsert(initialTeams),
+    );
+
+    // 4. Pre-provision employees with pending status and user_id = null
+    // This allows migration 0022 handle_new_user() trigger to link without "Sign-ups are closed" error
+    // and ensures HR Admin employee gets the fixed deterministic seed id.
     const employees = getEmployeesSeedSpecs();
+    const preEmployees = employees.map((e) => ({
+      id: e.id,
+      user_id: null,
+      name: e.name,
+      email: e.email,
+      employee_code: e.employeeCode,
+      status: "pending",
+      join_date: e.joinDate,
+      team_id: e.teamId,
+    }));
+    assertOk(
+      "pre-provision employees",
+      await supabase
+        .from("employees")
+        .upsert(preEmployees, { onConflict: "id" }),
+    );
+
+    // 5. Provision auth users so every demo persona can immediately log in
+    console.log("[Seed] Provisioning auth accounts...");
     for (const emp of employees) {
       try {
         const { error } = await supabase.auth.admin.createUser({
@@ -2302,42 +2648,21 @@ export async function runSeed(
           !error.message.includes("already registered") &&
           !error.message.includes("duplicate")
         ) {
-          console.warn(`  Warning creating auth user ${emp.email}:`, error.message);
+          throw new Error(
+            `Failed to create auth user ${emp.email}: ${error.message}`,
+          );
         }
       } catch (err: any) {
-        // User may already exist, ignore
+        if (
+          !err.message?.includes("already registered") &&
+          !err.message?.includes("duplicate")
+        ) {
+          throw err;
+        }
       }
     }
 
-    // Upsert entities in proper dependency order
-    await supabase.from("company_profile").upsert(getCompanyProfileData());
-    // Attendance codes: short_code is unique, so any pre-existing code wins its id.
-    // Everything downstream is remapped onto the surviving ids.
-    const seedCodes = getAttendanceCodesData();
-    const { data: liveCodes } = await supabase.from("attendance_codes").select("id, short_code");
-    const byShortCode = new Map((liveCodes ?? []).map((c: any) => [c.short_code, c.id]));
-    const codeIdMap = new Map<string, string>();
-    for (const code of seedCodes) {
-      const existingId = byShortCode.get(code.short_code);
-      if (existingId) {
-        codeIdMap.set(code.id, existingId);
-        await supabase
-          .from("attendance_codes")
-          .update({ ...code, id: existingId })
-          .eq("id", existingId);
-      } else {
-        codeIdMap.set(code.id, code.id);
-        await supabase.from("attendance_codes").insert(code);
-      }
-    }
-    const remapCode = <T extends { code_id?: string | null }>(rows: T[]): T[] =>
-      rows.map((r) => (r.code_id ? { ...r, code_id: codeIdMap.get(r.code_id) ?? r.code_id } : r));
-
-    // Teams with null leads initially
-    const initialTeams = getTeamsData().map((t) => ({ ...t, lead_employee_id: null }));
-    await supabase.from("teams").upsert(initialTeams);
-
-    // Employees
+    // 6. Update full employee records with correct user_id, salary, and statutory fields
     const employeeRows = employees.map((e) => ({
       id: e.id,
       user_id: e.userId,
@@ -2366,42 +2691,67 @@ export async function runSeed(
       exit_date: e.exitDate ?? null,
       exit_reason: e.exitReason ?? null,
       notice_period_days: e.noticePeriodDays ?? 60,
-      first_login_at: e.firstLoginAt !== undefined ? e.firstLoginAt : new Date().toISOString(),
+      first_login_at:
+        e.firstLoginAt !== undefined
+          ? e.firstLoginAt
+          : new Date().toISOString(),
     }));
-    await supabase.from("employees").upsert(employeeRows);
+    assertOk(
+      "employees (full)",
+      await supabase.from("employees").upsert(employeeRows),
+    );
 
-    // Link leads to teams
+    // 7. Link leads to teams
     for (const t of getTeamsData()) {
-      await supabase.from("teams").update({ lead_employee_id: t.lead_employee_id }).eq("id", t.id);
+      assertOk(
+        `update team lead ${t.name}`,
+        await supabase
+          .from("teams")
+          .update({ lead_employee_id: t.lead_employee_id })
+          .eq("id", t.id),
+      );
     }
 
-    // Manager coverage
+    // 8. Manager coverage
     const managerTeams = getTeamsData().map((t) => ({
       manager_employee_id: SEED_IDS.employees.manager,
       team_id: t.id,
     }));
-    await supabase.from("manager_teams").upsert(managerTeams);
+    assertOk(
+      "manager_teams",
+      await supabase.from("manager_teams").upsert(managerTeams),
+    );
 
-    // User Roles
+    // 9. User Roles
     const userRoleRows = employees.map((e) => ({
       user_id: e.userId,
       role: e.role,
     }));
-    await supabase.from("user_roles").upsert(userRoleRows);
+    assertOk(
+      "user_roles",
+      await supabase.from("user_roles").upsert(userRoleRows),
+    );
 
-    // Rules & Policies
+    // 10. Rules & Policies
     // team_id is unique on salary_rules; a pre-existing row keeps its id.
     for (const rule of getSalaryRulesData() as any[]) {
       let q = supabase.from("salary_rules").select("id");
       q = rule.team_id ? q.eq("team_id", rule.team_id) : q.is("team_id", null);
-      const { data: existing } = await q.maybeSingle();
+      const { data: existing, error: sErr } = await q.maybeSingle();
+      assertOk("select salary_rule", { error: sErr });
       if (existing) {
-        await supabase
-          .from("salary_rules")
-          .update({ ...rule, id: existing.id })
-          .eq("id", existing.id);
+        assertOk(
+          "update salary_rule",
+          await supabase
+            .from("salary_rules")
+            .update({ ...rule, id: existing.id })
+            .eq("id", existing.id),
+        );
       } else {
-        await supabase.from("salary_rules").insert(rule);
+        assertOk(
+          "insert salary_rule",
+          await supabase.from("salary_rules").insert(rule),
+        );
       }
     }
 
@@ -2410,67 +2760,136 @@ export async function runSeed(
     const mergeByCodeAndTeam = async (table: string, rows: any[]) => {
       const idMap = new Map<string, string>();
       for (const row of rows) {
-        let query = supabase.from(table).select("id").eq("code_id", row.code_id);
-        query = row.team_id ? query.eq("team_id", row.team_id) : query.is("team_id", null);
-        const { data: existing } = await query.maybeSingle();
+        let query = supabase
+          .from(table)
+          .select("id")
+          .eq("code_id", row.code_id);
+        query = row.team_id
+          ? query.eq("team_id", row.team_id)
+          : query.is("team_id", null);
+        const { data: existing, error: mErr } = await query.maybeSingle();
+        assertOk(`select ${table}`, { error: mErr });
         if (existing) {
           idMap.set(row.id, existing.id);
-          await supabase
-            .from(table)
-            .update({ ...row, id: existing.id })
-            .eq("id", existing.id);
+          assertOk(
+            `update ${table}`,
+            await supabase
+              .from(table)
+              .update({ ...row, id: existing.id })
+              .eq("id", existing.id),
+          );
         } else {
           idMap.set(row.id, row.id);
-          await supabase.from(table).insert(row);
+          assertOk(`insert ${table}`, await supabase.from(table).insert(row));
         }
       }
       return idMap;
     };
 
-    await mergeByCodeAndTeam("leave_rules", remapCode(getLeaveRulesData() as any[]));
+    await mergeByCodeAndTeam(
+      "leave_rules",
+      remapCode(getLeaveRulesData() as any[]),
+    );
     const chainIdMap = await mergeByCodeAndTeam(
       "approval_chains",
       remapCode(getApprovalChainsData() as any[]),
     );
     const remapChain = (rows: any[]) =>
       rows.map((r) =>
-        r.chain_id ? { ...r, chain_id: chainIdMap.get(r.chain_id) ?? r.chain_id } : r,
+        r.chain_id
+          ? { ...r, chain_id: chainIdMap.get(r.chain_id) ?? r.chain_id }
+          : r,
       );
 
     for (const chainId of new Set(chainIdMap.values())) {
-      await supabase.from("approval_chain_stages").delete().eq("chain_id", chainId);
+      assertOk(
+        "delete approval_chain_stages",
+        await supabase
+          .from("approval_chain_stages")
+          .delete()
+          .eq("chain_id", chainId),
+      );
     }
-    await supabase
-      .from("approval_chain_stages")
-      .insert(remapChain(getApprovalChainStagesData() as any[]));
-    await supabase.from("company_holidays").upsert(getCompanyHolidaysData());
-    await supabase
-      .from("leave_balances")
-      .upsert(remapCode(getLeaveBalancesData(employees) as any[]));
+    assertOk(
+      "insert approval_chain_stages",
+      await supabase
+        .from("approval_chain_stages")
+        .insert(remapChain(getApprovalChainStagesData() as any[])),
+    );
+    assertOk(
+      "company_holidays",
+      await supabase.from("company_holidays").upsert(getCompanyHolidaysData()),
+    );
+    assertOk(
+      "leave_balances",
+      await supabase
+        .from("leave_balances")
+        .upsert(remapCode(getLeaveBalancesData(employees) as any[])),
+    );
 
+    // 11. Requests, Events, and Attendance (Requests inserted before Attendance for FK integrity)
     const demoOps = getDemoAttendanceAndRequests();
-    await supabase.from("attendance_entries").upsert(remapCode(demoOps.attendanceEntries as any[]));
-    await supabase
-      .from("leave_requests")
-      .upsert(remapChain(remapCode(demoOps.leaveRequests as any[])));
-    await supabase.from("leave_request_events").upsert(demoOps.leaveRequestEvents);
+    assertOk(
+      "leave_requests",
+      await supabase
+        .from("leave_requests")
+        .upsert(remapChain(remapCode(demoOps.leaveRequests as any[]))),
+    );
+    assertOk(
+      "leave_request_events",
+      await supabase
+        .from("leave_request_events")
+        .upsert(demoOps.leaveRequestEvents),
+    );
+    assertOk(
+      "attendance_entries",
+      await supabase
+        .from("attendance_entries")
+        .upsert(remapCode(demoOps.attendanceEntries as any[])),
+    );
 
-    // F&F Settings, Catalog, Settlements and Clearances
-    await supabase.from("fnf_settings").upsert(getFnfSettingsData());
-    await supabase
-      .from("clearance_checkpoints_catalog")
-      .upsert(getClearanceCheckpointsCatalogData());
+    // 12. F&F Settings, Catalog, Settlements and Clearances
+    assertOk(
+      "fnf_settings",
+      await supabase.from("fnf_settings").upsert(getFnfSettingsData()),
+    );
+    assertOk(
+      "clearance_checkpoints_catalog",
+      await supabase
+        .from("clearance_checkpoints_catalog")
+        .upsert(getClearanceCheckpointsCatalogData()),
+    );
     for (const settlement of getFnfSettlementsData()) {
       // Settled records are permanently locked by DB trigger; never re-write them.
-      const { data: locked } = await supabase
+      const { data: locked, error: sLockErr } = await supabase
         .from("fnf_settlements")
         .select("id")
         .eq("id", settlement.id)
         .eq("status", "settled")
         .maybeSingle();
-      if (!locked) await supabase.from("fnf_settlements").upsert(settlement);
+      assertOk("check locked settlement", { error: sLockErr });
+      if (!locked) {
+        assertOk(
+          "upsert fnf_settlement",
+          await supabase.from("fnf_settlements").upsert(settlement),
+        );
+      }
     }
-    await supabase.from("fnf_clearances").upsert(getFnfClearancesData());
+    assertOk(
+      "fnf_clearances",
+      await supabase.from("fnf_clearances").upsert(getFnfClearancesData()),
+    );
+
+    // 13. Demo Payroll Runs and Payslips
+    const demoPayroll = getDemoPayrollData();
+    assertOk(
+      "payroll_runs",
+      await supabase.from("payroll_runs").upsert(demoPayroll.payrollRuns),
+    );
+    assertOk(
+      "payslips",
+      await supabase.from("payslips").upsert(demoPayroll.payslips),
+    );
 
     return {
       success: true,
@@ -2518,7 +2937,9 @@ export interface VerificationResult {
   checks: { name: string; passed: boolean; details?: string }[];
 }
 
-export async function verifyCompanyData(dbInstance?: any): Promise<VerificationResult> {
+export async function verifyCompanyData(
+  dbInstance?: any,
+): Promise<VerificationResult> {
   const checks: { name: string; passed: boolean; details?: string }[] = [];
   const employees = getEmployeesSeedSpecs();
 
@@ -2528,14 +2949,21 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
   if (dbInstance && dbInstance.tables) {
     readTable = async (table: string) => dbInstance.tables[table] || [];
   } else {
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const supabaseUrl =
+      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceRoleKey) {
-      console.warn("Verification requires SUPABASE_SERVICE_ROLE_KEY or an in-memory test db.");
+      console.warn(
+        "Verification requires SUPABASE_SERVICE_ROLE_KEY or an in-memory test db.",
+      );
       return {
         passed: false,
         checks: [
-          { name: "Database Access", passed: false, details: "Missing SUPABASE_SERVICE_ROLE_KEY" },
+          {
+            name: "Database Access",
+            passed: false,
+            details: "Missing SUPABASE_SERVICE_ROLE_KEY",
+          },
         ],
       };
     }
@@ -2569,7 +2997,9 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
 
   // 3. Check Employee Count (Exactly 26)
   const empRows = await readTable("employees");
-  const seededEmps = empRows.filter((e: any) => e.email?.endsWith("@kirotech.in"));
+  const seededEmps = empRows.filter((e: any) =>
+    e.email?.endsWith("@kirotech.in"),
+  );
   checks.push({
     name: "Total Headcount (1 HR + 1 Mgr + 4 TLs + 20 Members = 26)",
     passed: seededEmps.length === 26,
@@ -2599,7 +3029,11 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
 
   // 5. Check Reporting Hierarchy
   const leadsHaveManager = seededEmps
-    .filter((e) => e.id === SEED_IDS.employees.tlFrontend || e.id === SEED_IDS.employees.tlBackend)
+    .filter(
+      (e) =>
+        e.id === SEED_IDS.employees.tlFrontend ||
+        e.id === SEED_IDS.employees.tlBackend,
+    )
     .every((e) => e.reporting_manager_id === SEED_IDS.employees.manager);
 
   const membersHaveLeads = seededEmps
@@ -2643,7 +3077,9 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
   // 8. Check Salary Rules & Sparse Inheritance
   const sRules = await readTable("salary_rules");
   const orgRule = sRules.find((r: any) => r.team_id === null);
-  const devopsRule = sRules.find((r: any) => r.team_id === SEED_IDS.teams.devops);
+  const devopsRule = sRules.find(
+    (r: any) => r.team_id === SEED_IDS.teams.devops,
+  );
   checks.push({
     name: "Salary Rules (Org Standard + DevOps Sparse Override)",
     passed:
@@ -2661,8 +3097,11 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
   // Resolve by short code: a pre-existing Casual Leave code keeps its own id.
   const allCodes = await readTable("attendance_codes");
   const clCodeId =
-    allCodes.find((c: any) => c.short_code === "CL")?.id ?? SEED_IDS.codes.casualLeave;
-  const clChain = chains.find((c: any) => c.code_id === clCodeId && c.team_id === null);
+    allCodes.find((c: any) => c.short_code === "CL")?.id ??
+    SEED_IDS.codes.casualLeave;
+  const clChain = chains.find(
+    (c: any) => c.code_id === clCodeId && c.team_id === null,
+  );
   const clStages = stages
     .filter((s: any) => s.chain_id === clChain?.id)
     .sort((a: any, b: any) => a.stage_order - b.stage_order);
@@ -2704,27 +3143,39 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
     (r: any) =>
       r.current_stage === 2 &&
       r.status === "pending" &&
-      leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "approved"),
+      leaveEvents.some(
+        (ev: any) => ev.request_id === r.id && ev.action === "approved",
+      ),
   );
   const hasRejected = leaveReqs.some(
     (r: any) =>
       r.status === "rejected" &&
       leaveEvents.some(
-        (ev: any) => ev.request_id === r.id && ev.action === "rejected" && ev.comment,
+        (ev: any) =>
+          ev.request_id === r.id && ev.action === "rejected" && ev.comment,
       ),
   );
   const hasWithdrawn = leaveReqs.some(
     (r: any) =>
       r.status === "withdrawn" &&
-      leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "withdrawn"),
+      leaveEvents.some(
+        (ev: any) => ev.request_id === r.id && ev.action === "withdrawn",
+      ),
   );
   const hasAutoEscalated = leaveReqs.some((r: any) =>
-    leaveEvents.some((ev: any) => ev.request_id === r.id && ev.action === "auto_approved"),
+    leaveEvents.some(
+      (ev: any) => ev.request_id === r.id && ev.action === "auto_approved",
+    ),
   );
 
   checks.push({
     name: "Leave Request Lifecycle (Pending TL/Mgr, Rejected, Withdrawn, Escalated)",
-    passed: hasPendingLead && hasPendingMgr && hasRejected && hasWithdrawn && hasAutoEscalated,
+    passed:
+      hasPendingLead &&
+      hasPendingMgr &&
+      hasRejected &&
+      hasWithdrawn &&
+      hasAutoEscalated,
     details: `${leaveReqs.length} requests covering all approval states and audit trails`,
   });
 
@@ -2744,7 +3195,11 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
 
   checks.push({
     name: "Offboarding Lifecycle States (Notice, Clearance, Drafted, Settled)",
-    passed: noticeCount >= 1 && clearanceCount >= 1 && draftedCount >= 1 && settledCount >= 1,
+    passed:
+      noticeCount >= 1 &&
+      clearanceCount >= 1 &&
+      draftedCount >= 1 &&
+      settledCount >= 1,
     details: `Notice: ${noticeCount}, Clearance: ${clearanceCount}, Drafted: ${draftedCount}, Settled: ${settledCount}`,
   });
 
@@ -2754,11 +3209,13 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
     (s: any) => Number(s.gratuity_amount) > 0 && Number(s.gratuity_years) >= 5,
   );
   const recoverySettlement = settlements.find(
-    (s: any) => Number(s.recovery_demand_amount) > 0 && Number(s.net_settlement) === 0,
+    (s: any) =>
+      Number(s.recovery_demand_amount) > 0 && Number(s.net_settlement) === 0,
   );
   const property4Holds = settlements.every(
     (s: any) =>
-      Math.min(Number(s.net_settlement), Number(s.recovery_demand_amount)) === 0 &&
+      Math.min(Number(s.net_settlement), Number(s.recovery_demand_amount)) ===
+        0 &&
       Number(s.net_settlement) >= 0 &&
       Number(s.recovery_demand_amount) >= 0,
   );
@@ -2767,6 +3224,81 @@ export async function verifyCompanyData(dbInstance?: any): Promise<VerificationR
     name: "F&F Settlement Compliance & Property 4 Mutual Exclusivity",
     passed: !!gratuitySettlement && !!recoverySettlement && property4Holds,
     details: `Gratuity Case: ₹${gratuitySettlement?.gratuity_amount}, Recovery Demand: ₹${recoverySettlement?.recovery_demand_amount}, Property 4: Verified`,
+  });
+
+  // 15. Check Attendance & Leave Request Linkage
+  const attendance = await readTable("attendance_entries");
+  const approvedReq = leaveReqs.find((r: any) => r.status === "approved");
+  const linkedAttendance = attendance.find(
+    (a: any) => approvedReq && a.leave_request_id === approvedReq.id,
+  );
+  checks.push({
+    name: "Attendance & Leave Request Linkage (Approved Leaves Sync to Attendance)",
+    passed: !!linkedAttendance,
+    details: linkedAttendance
+      ? `Attendance on ${linkedAttendance.date} linked to leave request ${linkedAttendance.leave_request_id}`
+      : "No attendance entries found with leave_request_id set",
+  });
+
+  // 16. Check Offboarding Checkpoint Clearances (All 4 Leavers have 5 Checkpoints = 20 Rows)
+  const clearances = await readTable("fnf_clearances");
+  const allFourLeaversHaveClearances =
+    settlements.length >= 4 &&
+    settlements.every((s: any) => {
+      const cls = clearances.filter((c: any) => c.settlement_id === s.id);
+      return cls.length === 5;
+    });
+  checks.push({
+    name: "Offboarding Clearances (All 4 Leavers have 5 Checkpoints = 20 Rows)",
+    passed: allFourLeaversHaveClearances && clearances.length >= 20,
+    details: `${clearances.length} clearance rows across ${settlements.length} leavers`,
+  });
+
+  // 17. Check Demo Payroll Run & Alumnus Payslip Published (Harish Pillai)
+  const payrollRuns = await readTable("payroll_runs");
+  const payslips = await readTable("payslips");
+  const hasPublishedRun = payrollRuns.some(
+    (r: any) => r.status === "published",
+  );
+  const harishPayslip = payslips.find(
+    (p: any) =>
+      p.employee_id === SEED_IDS.employees.pdMembers[3] &&
+      p.period_start === "2026-06-01",
+  );
+  checks.push({
+    name: "Demo Payroll Run & Alumnus Payslip Published (Harish Pillai)",
+    passed: hasPublishedRun && !!harishPayslip,
+    details: harishPayslip
+      ? `Run published for June 2026, payslip net pay ₹${harishPayslip.net_pay}`
+      : "Missing published payroll run or Harish Pillai payslip",
+  });
+
+  // 18. Check Approval Chains Validity (All chains satisfy validateChain)
+  const allChains = await readTable("approval_chains");
+  const allStages = await readTable("approval_chain_stages");
+  let allChainsValid = allChains.length > 0;
+  let invalidReason = "";
+  for (const ch of allChains) {
+    const chStages = allStages
+      .filter((s: any) => s.chain_id === ch.id)
+      .map((s: any) => ({
+        stage_order: s.stage_order,
+        approver_role: s.approver_role,
+        timeout_days: s.timeout_days,
+      }));
+    const validation = validateChain(chStages);
+    if (!validation.ok) {
+      allChainsValid = false;
+      invalidReason = `Chain ${ch.id}: ${validation.message}`;
+      break;
+    }
+  }
+  checks.push({
+    name: "Approval Chains Compliance (All chains satisfy validateChain)",
+    passed: allChainsValid,
+    details: allChainsValid
+      ? `All ${allChains.length} approval chains pass validation`
+      : invalidReason,
   });
 
   const allPassed = checks.every((c) => c.passed);
@@ -2785,6 +3317,8 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     const demoUserIds = new Set(getEmployeesSeedSpecs().map((e) => e.userId));
     const demoTeamIds = new Set(Object.values(SEED_IDS.teams));
 
+    dbInstance.tables.payslips = [];
+    dbInstance.tables.payroll_runs = [];
     dbInstance.tables.fnf_clearances = [];
     dbInstance.tables.fnf_settlements = [];
     dbInstance.tables.clearance_checkpoints_catalog = [];
@@ -2801,7 +3335,9 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     dbInstance.tables.manager_teams = dbInstance.tables.manager_teams.filter(
       (mt: any) => !demoTeamIds.has(mt.team_id),
     );
-    dbInstance.tables.teams = dbInstance.tables.teams.filter((t: any) => !demoTeamIds.has(t.id));
+    dbInstance.tables.teams = dbInstance.tables.teams.filter(
+      (t: any) => !demoTeamIds.has(t.id),
+    );
     dbInstance.tables.leave_balances = dbInstance.tables.leave_balances.filter(
       (b: any) => !demoEmpIds.has(b.employee_id),
     );
@@ -2820,21 +3356,45 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     const demoTeamIds = Object.values(SEED_IDS.teams);
 
     // Delete in reverse foreign key order
+    const demoPayroll = getDemoPayrollData();
+    const runIds = demoPayroll.payrollRuns.map((r) => r.id);
+    await supabase.from("payslips").delete().in("payroll_run_id", runIds);
+    await supabase.from("payroll_runs").delete().in("id", runIds);
+
+    const allSettlementIds = getFnfSettlementsData().map((s) => s.id);
     await supabase
       .from("fnf_clearances")
       .delete()
-      .in("settlement_id", [SEED_IDS.fnf.settlementGratuity, SEED_IDS.fnf.settlementShortfall]);
-    await supabase.from("fnf_settlements").delete().in("employee_id", demoEmpIds);
+      .in("settlement_id", allSettlementIds);
+    await supabase
+      .from("fnf_settlements")
+      .delete()
+      .in("employee_id", demoEmpIds);
     await supabase
       .from("clearance_checkpoints_catalog")
       .delete()
       .in("id", Object.values(SEED_IDS.fnf));
-    await supabase.from("leave_request_events").delete().in("actor_employee_id", demoEmpIds);
-    await supabase.from("leave_requests").delete().in("employee_id", demoEmpIds);
-    await supabase.from("attendance_entries").delete().in("employee_id", demoEmpIds);
-    await supabase.from("leave_balances").delete().in("employee_id", demoEmpIds);
+    await supabase
+      .from("leave_request_events")
+      .delete()
+      .in("actor_employee_id", demoEmpIds);
+    await supabase
+      .from("leave_requests")
+      .delete()
+      .in("employee_id", demoEmpIds);
+    await supabase
+      .from("attendance_entries")
+      .delete()
+      .in("employee_id", demoEmpIds);
+    await supabase
+      .from("leave_balances")
+      .delete()
+      .in("employee_id", demoEmpIds);
     await supabase.from("manager_teams").delete().in("team_id", demoTeamIds);
-    await supabase.from("teams").update({ lead_employee_id: null }).in("id", demoTeamIds);
+    await supabase
+      .from("teams")
+      .update({ lead_employee_id: null })
+      .in("id", demoTeamIds);
     await supabase.from("employees").delete().in("id", demoEmpIds);
     await supabase.from("user_roles").delete().in("user_id", demoUserIds);
     await supabase.from("teams").delete().in("id", demoTeamIds);
@@ -2848,11 +3408,15 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
       }
     }
 
-    console.log("[Rollback] Successfully deleted demo employees, teams, and auth accounts.");
+    console.log(
+      "[Rollback] Successfully deleted demo employees, teams, and auth accounts.",
+    );
     return true;
   }
 
-  console.log("[Rollback] Rollback requires active database connection or in-memory DB.");
+  console.log(
+    "[Rollback] Rollback requires active database connection or in-memory DB.",
+  );
   return false;
 }
 
@@ -2867,9 +3431,13 @@ async function main() {
   const isDryRun = args.includes("--dry-run");
   const isSqlOnly = args.includes("--sql");
 
-  console.log("====================================================================");
+  console.log(
+    "====================================================================",
+  );
   console.log("  DAILY CHECK-IN: ENTERPRISE ONBOARDING & SEED ENGINE (INDIA)");
-  console.log("====================================================================");
+  console.log(
+    "====================================================================",
+  );
 
   if (isRollback) {
     await rollbackCompanyData();
@@ -2879,15 +3447,18 @@ async function main() {
   if (isVerify) {
     console.log("[CLI] Running verification suite...\n");
     let testDb: any;
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    const supabaseUrl =
+      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const dbUrl = process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
+    const dbUrl =
+      process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
 
     if (!serviceRoleKey && !dbUrl) {
       console.log(
         "[CLI] No remote database credentials (SUPABASE_SERVICE_ROLE_KEY / DATABASE_URL) — initializing in-memory test database for validation...",
       );
-      const { InMemoryTestDatabase } = await import("../tests/fixtures/test-db");
+      const { InMemoryTestDatabase } =
+        await import("../tests/fixtures/test-db");
       testDb = new InMemoryTestDatabase();
       await runSeed({ dbInstance: testDb });
     }
@@ -2895,9 +3466,13 @@ async function main() {
     const result = await verifyCompanyData(testDb);
     for (const check of result.checks) {
       const mark = check.passed ? "✓ PASS" : "✗ FAIL";
-      console.log(`[${mark}] ${check.name} ${check.details ? `— ${check.details}` : ""}`);
+      console.log(
+        `[${mark}] ${check.name} ${check.details ? `— ${check.details}` : ""}`,
+      );
     }
-    console.log("\n--------------------------------------------------------------------");
+    console.log(
+      "\n--------------------------------------------------------------------",
+    );
     if (result.passed) {
       console.log(" All verification checks PASSED successfully.");
       process.exit(0);
@@ -2908,7 +3483,9 @@ async function main() {
   }
 
   const result = await runSeed({ dryRun: isDryRun, exportSql: isSqlOnly });
-  console.log("\n--------------------------------------------------------------------");
+  console.log(
+    "\n--------------------------------------------------------------------",
+  );
   console.log(` Seed Execution Mode: ${result.mode}`);
   console.log(` Status: ${result.success ? "SUCCESS" : "FAILED"}`);
   console.log(` Employees Created: ${result.employeesCreated}`);
@@ -2918,12 +3495,16 @@ async function main() {
   console.log(` Balances Initialized: ${result.balancesCreated}`);
   console.log(` Gazetted Holidays: ${result.holidaysCreated}`);
   console.log(` Default Demo Password: ${DEMO_PASSWORD}`);
-  console.log("--------------------------------------------------------------------");
+  console.log(
+    "--------------------------------------------------------------------",
+  );
   console.log(`HR Admin Login: kavita.rao@kirotech.in`);
   console.log(`Manager Login:  vikram.singhania@kirotech.in`);
   console.log(`Lead Login:     arjun.mehta@kirotech.in`);
   console.log(`Member Login:   rohan.joshi@kirotech.in`);
-  console.log("====================================================================\n");
+  console.log(
+    "====================================================================\n",
+  );
 }
 
 if (import.meta.main) {

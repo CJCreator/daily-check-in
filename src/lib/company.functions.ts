@@ -2,7 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -49,7 +51,11 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const db = await admin();
-    const { data, error } = await db.from("company_profile").select("*").eq("id", 1).maybeSingle();
+    const { data, error } = await db
+      .from("company_profile")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) {
       // Seed fallback default
@@ -92,22 +98,32 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
     return {
       legal_name: legalName,
       brand_name: input.brand_name ? String(input.brand_name).trim() : null,
-      address_line1: input.address_line1 ? String(input.address_line1).trim() : null,
-      address_line2: input.address_line2 ? String(input.address_line2).trim() : null,
+      address_line1: input.address_line1
+        ? String(input.address_line1).trim()
+        : null,
+      address_line2: input.address_line2
+        ? String(input.address_line2).trim()
+        : null,
       city: input.city ? String(input.city).trim() : null,
       state: input.state ? String(input.state).trim() : null,
       pincode: input.pincode ? String(input.pincode).trim() : null,
       cin: input.cin ? String(input.cin).trim() : null,
       gstin: input.gstin ? String(input.gstin).trim() : null,
       pan: input.pan ? String(input.pan).trim() : null,
-      signatory_name: input.signatory_name ? String(input.signatory_name).trim() : null,
+      signatory_name: input.signatory_name
+        ? String(input.signatory_name).trim()
+        : null,
       signatory_designation: input.signatory_designation
         ? String(input.signatory_designation).trim()
         : null,
       logo_url: input.logo_url ? String(input.logo_url).trim() : null,
       payslip_title: String(input.payslip_title || "PAYSLIP").trim(),
-      other_deductions_label: String(input.other_deductions_label || "Other deductions").trim(),
-      payslip_disclaimer: input.payslip_disclaimer ? String(input.payslip_disclaimer).trim() : null,
+      other_deductions_label: String(
+        input.other_deductions_label || "Other deductions",
+      ).trim(),
+      payslip_disclaimer: input.payslip_disclaimer
+        ? String(input.payslip_disclaimer).trim()
+        : null,
       show_late_arrivals: input.show_late_arrivals !== false,
       show_comp_off: input.show_comp_off !== false,
       display_aliases: input.display_aliases ?? {},

@@ -66,7 +66,11 @@ export function BulkUploadFlow({
   ) {
     setBusy(true);
     try {
-      const result = await onValidate({ filename: name, batchId: existingBatch, rows: next });
+      const result = await onValidate({
+        filename: name,
+        batchId: existingBatch,
+        rows: next,
+      });
       setBatchId(result.batchId);
       setRows(result.rows);
       setDirty(false);
@@ -97,7 +101,9 @@ export function BulkUploadFlow({
   function patch(rowNumber: number, key: string, value: string) {
     setRows((prev) =>
       prev.map((r) =>
-        r.row_number === rowNumber ? { ...r, data: { ...r.data, [key]: value } } : r,
+        r.row_number === rowNumber
+          ? { ...r, data: { ...r.data, [key]: value } }
+          : r,
       ),
     );
     setDirty(true);
@@ -111,10 +117,18 @@ export function BulkUploadFlow({
         .filter((r) => r.status === "valid" && !committed.has(r.row_number))
         .map((r) => r.row_number);
       const result = await onCommit({ batchId, rowNumbers });
-      setCommitted((prev) => new Set([...prev, ...result.created.map((c) => c.row_number)]));
-      if (result.created.length) toast.success(committedLabel(result.created.length));
-      result.failed.forEach((f) => toast.error(`Row ${f.row_number}: ${f.error}`));
-      onCommitted?.(result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })));
+      setCommitted(
+        (prev) =>
+          new Set([...prev, ...result.created.map((c) => c.row_number)]),
+      );
+      if (result.created.length)
+        toast.success(committedLabel(result.created.length));
+      result.failed.forEach((f) =>
+        toast.error(`Row ${f.row_number}: ${f.error}`),
+      );
+      onCommitted?.(
+        result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })),
+      );
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -145,7 +159,11 @@ export function BulkUploadFlow({
         <Button onClick={() => fileRef.current?.click()} disabled={busy}>
           <Upload className="mr-1.5 size-4" /> Upload filled file
         </Button>
-        {filename && <span className="text-sm font-mono text-muted-foreground">{filename}</span>}
+        {filename && (
+          <span className="text-sm font-mono text-muted-foreground">
+            {filename}
+          </span>
+        )}
       </div>
 
       {notes.length > 0 && rows.length === 0 && (
@@ -164,11 +182,13 @@ export function BulkUploadFlow({
             </span>
             <span className="text-muted-foreground">/</span>
             <span className="tabular-nums text-muted-foreground">
-              <strong className="text-foreground">{invalidCount}</strong> need fixing
+              <strong className="text-foreground">{invalidCount}</strong> need
+              fixing
             </span>
             <span className="text-muted-foreground">/</span>
             <span className="tabular-nums text-muted-foreground">
-              <strong className="text-foreground">{committed.size}</strong> added
+              <strong className="text-foreground">{committed.size}</strong>{" "}
+              added
             </span>
             <div className="ml-auto flex gap-2">
               <Button
@@ -184,7 +204,10 @@ export function BulkUploadFlow({
               >
                 Re-check rows
               </Button>
-              <Button onClick={commit} disabled={busy || dirty || validCount === 0}>
+              <Button
+                onClick={commit}
+                disabled={busy || dirty || validCount === 0}
+              >
                 {dirty ? "Re-check first" : commitLabel(validCount)}
               </Button>
             </div>
@@ -203,10 +226,14 @@ export function BulkUploadFlow({
                       className="whitespace-nowrap border-b px-2.5 py-2 text-left font-medium"
                     >
                       {column.label}
-                      {column.required && <span className="text-destructive"> *</span>}
+                      {column.required && (
+                        <span className="text-destructive"> *</span>
+                      )}
                     </th>
                   ))}
-                  <th className="border-b px-2.5 py-2 text-left font-medium">Status</th>
+                  <th className="border-b px-2.5 py-2 text-left font-medium">
+                    Status
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -215,7 +242,10 @@ export function BulkUploadFlow({
                   return (
                     <tr
                       key={row.row_number}
-                      className={cn("hover:bg-muted/30 transition-colors", done && "opacity-60")}
+                      className={cn(
+                        "hover:bg-muted/30 transition-colors",
+                        done && "opacity-60",
+                      )}
                     >
                       <td className="sticky left-0 z-10 border-b bg-card px-2.5 py-1.5 tabular-nums text-muted-foreground">
                         {row.row_number}
@@ -223,11 +253,20 @@ export function BulkUploadFlow({
                       {spec.columns.map((column) => {
                         const error = row.errors[column.key];
                         return (
-                          <td key={column.key} className="border-b p-0 align-top">
+                          <td
+                            key={column.key}
+                            className="border-b p-0 align-top"
+                          >
                             <input
                               value={row.data[column.key] ?? ""}
                               disabled={done}
-                              onChange={(e) => patch(row.row_number, column.key, e.target.value)}
+                              onChange={(e) =>
+                                patch(
+                                  row.row_number,
+                                  column.key,
+                                  e.target.value,
+                                )
+                              }
                               title={error ?? undefined}
                               className={cn(
                                 "h-8 w-full min-w-28 bg-transparent px-2.5 outline-none focus:bg-accent/40 font-mono text-xs",

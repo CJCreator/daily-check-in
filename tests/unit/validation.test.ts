@@ -13,7 +13,9 @@ const holiday = parseInput(
 
 describe("parseInput", () => {
   test("trims text and applies defaults", () => {
-    expect(holiday({ holiday_date: "2026-01-26", name: "  Republic Day " })).toEqual({
+    expect(
+      holiday({ holiday_date: "2026-01-26", name: "  Republic Day " }),
+    ).toEqual({
       holiday_date: "2026-01-26",
       name: "Republic Day",
       is_optional: false,

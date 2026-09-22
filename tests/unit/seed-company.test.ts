@@ -66,7 +66,9 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     expect(tlUsers.length).toBe(4);
 
     // Verify 20 Members
-    const memberUsers = db.tables.user_roles.filter((r) => r.role === "employee");
+    const memberUsers = db.tables.user_roles.filter(
+      (r) => r.role === "employee",
+    );
     expect(memberUsers.length).toBe(20);
 
     // Verify Manager has 1:Many coverage across all 4 teams
@@ -105,7 +107,9 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     }
 
     // 3. Manager reports to HR Admin
-    const manager = db.tables.employees.find((e) => e.id === SEED_IDS.employees.manager);
+    const manager = db.tables.employees.find(
+      (e) => e.id === SEED_IDS.employees.manager,
+    );
     expect(manager?.reporting_manager_id).toBe(SEED_IDS.employees.hrAdmin);
   });
 
@@ -171,7 +175,7 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     const verification = await verifyCompanyData(db);
 
     expect(verification.passed).toBe(true);
-    expect(verification.checks.length).toBe(14);
+    expect(verification.checks.length).toBe(18);
     for (const check of verification.checks) {
       expect(check.passed).toBe(true);
     }
@@ -189,5 +193,9 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     expect(db.tables.user_roles.length).toBe(0);
     expect(db.tables.manager_teams.length).toBe(0);
     expect(db.tables.leave_balances.length).toBe(0);
+    expect(db.tables.fnf_settlements.length).toBe(0);
+    expect(db.tables.fnf_clearances.length).toBe(0);
+    expect(db.tables.payroll_runs.length).toBe(0);
+    expect(db.tables.payslips.length).toBe(0);
   });
 });

@@ -2,13 +2,18 @@ import { test as base, type Page } from "@playwright/test";
 import { AUTH_FIXTURES } from "./auth-fixtures";
 import type { Role } from "@/lib/roles";
 
-export async function authenticateAs(page: Page, roleKey: keyof typeof AUTH_FIXTURES = "employee") {
+export async function authenticateAs(
+  page: Page,
+  roleKey: keyof typeof AUTH_FIXTURES = "employee",
+) {
   page.on("console", (msg) => {
-    if (msg.type() === "error") console.log("[BROWSER ERROR]:", msg.text(), msg.location());
+    if (msg.type() === "error")
+      console.log("[BROWSER ERROR]:", msg.text(), msg.location());
   });
   page.on("pageerror", (err) => console.log("[PAGE ERROR]:", err));
   const session = AUTH_FIXTURES[roleKey];
-  const projectId = process.env.VITE_SUPABASE_PROJECT_ID || "hphsehdynimpbrsciekl";
+  const projectId =
+    process.env.VITE_SUPABASE_PROJECT_ID || "hphsehdynimpbrsciekl";
 
   const now = Math.floor(Date.now() / 1000);
   const storageKey = `sb-${projectId}-auth-token`;
@@ -97,7 +102,10 @@ export async function authenticateAs(page: Page, roleKey: keyof typeof AUTH_FIXT
       }
 
       if (url.includes("/rest/v1/user_roles")) {
-        const roles = session.role === "dualRole" ? ["manager", "team_lead"] : [session.role];
+        const roles =
+          session.role === "dualRole"
+            ? ["manager", "team_lead"]
+            : [session.role];
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -224,8 +232,16 @@ export async function authenticateAs(page: Page, roleKey: keyof typeof AUTH_FIXT
           contentType: "application/json",
           headers: corsHeaders,
           body: JSON.stringify([
-            { id: "team-alpha-001", name: "Engineering Alpha", lead_employee_id: "emp-lead-001" },
-            { id: "team-beta-002", name: "Design Beta", lead_employee_id: null },
+            {
+              id: "team-alpha-001",
+              name: "Engineering Alpha",
+              lead_employee_id: "emp-lead-001",
+            },
+            {
+              id: "team-beta-002",
+              name: "Design Beta",
+              lead_employee_id: null,
+            },
           ]),
         });
       }
@@ -250,7 +266,9 @@ export async function authenticateAs(page: Page, roleKey: keyof typeof AUTH_FIXT
           signatory_name: "Kiran Deshmukh",
           signatory_designation: "Head of People Operations",
         };
-        const isSingle = req.headers()["accept"]?.includes("vnd.pgrst.object+json");
+        const isSingle = req
+          .headers()
+          ["accept"]?.includes("vnd.pgrst.object+json");
         return route.fulfill({
           status: 200,
           contentType: "application/json",

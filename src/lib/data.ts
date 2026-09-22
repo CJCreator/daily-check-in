@@ -51,7 +51,11 @@ export type Employee = {
 export const EMPLOYEE_COLUMNS =
   "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, is_pf_eligible, pf_capped, is_esi_eligible, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
 
-export type Team = { id: string; name: string; lead_employee_id: string | null };
+export type Team = {
+  id: string;
+  name: string;
+  lead_employee_id: string | null;
+};
 
 export type Me = {
   userId: string;
@@ -76,7 +80,11 @@ export const meQuery = queryOptions({
     if (!user) return null;
 
     const [{ data: employeeInitial }, { data: roleRows }] = await Promise.all([
-      supabase.from("employees").select(EMPLOYEE_COLUMNS).eq("user_id", user.id).maybeSingle(),
+      supabase
+        .from("employees")
+        .select(EMPLOYEE_COLUMNS)
+        .eq("user_id", user.id)
+        .maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
     let employee = employeeInitial;
@@ -141,7 +149,10 @@ export const codesQuery = queryOptions({
 export const teamsQuery = queryOptions({
   queryKey: ["teams"],
   queryFn: async (): Promise<Team[]> => {
-    const { data, error } = await supabase.from("teams").select("*").order("name");
+    const { data, error } = await supabase
+      .from("teams")
+      .select("*")
+      .order("name");
     if (error) throw error;
     return (data ?? []) as Team[];
   },
@@ -150,7 +161,10 @@ export const teamsQuery = queryOptions({
 export const employeesQuery = queryOptions({
   queryKey: ["employees"],
   queryFn: async (): Promise<Employee[]> => {
-    const { data, error } = await supabase.from("employees").select(EMPLOYEE_COLUMNS).order("name");
+    const { data, error } = await supabase
+      .from("employees")
+      .select(EMPLOYEE_COLUMNS)
+      .order("name");
     if (error) throw error;
     return (data ?? []) as Employee[];
   },
@@ -174,7 +188,9 @@ export const isSkipLevelOverriderQuery = (employeeId?: string | null) =>
 export const rolesQuery = queryOptions({
   queryKey: ["all-roles"],
   queryFn: async (): Promise<{ user_id: string; role: Role }[]> => {
-    const { data, error } = await supabase.from("user_roles").select("user_id, role");
+    const { data, error } = await supabase
+      .from("user_roles")
+      .select("user_id, role");
     if (error) throw error;
     return (data ?? []) as { user_id: string; role: Role }[];
   },
@@ -207,7 +223,9 @@ export function dayEntriesQuery(date: string) {
     queryFn: async (): Promise<AttendanceEntry[]> => {
       const { data, error } = await supabase
         .from("attendance_entries")
-        .select("id, employee_id, date, code_id, note, approval_state, leave_request_id")
+        .select(
+          "id, employee_id, date, code_id, note, approval_state, leave_request_id",
+        )
         .eq("date", date);
       if (error) throw error;
       return (data ?? []) as AttendanceEntry[];
@@ -324,7 +342,9 @@ export function myRequestsQuery(employeeId?: string | null) {
 export const scopedRequestsQuery = queryOptions({
   queryKey: ["requests", "scope"],
   queryFn: async (): Promise<RequestWithEvents[]> => {
-    const { data, error } = await supabase.from("leave_requests").select(REQUEST_SELECT);
+    const { data, error } = await supabase
+      .from("leave_requests")
+      .select(REQUEST_SELECT);
     if (error) throw error;
     return mapRequests((data ?? []) as any[]);
   },
@@ -383,7 +403,9 @@ export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
       }
       const { data, error } = await q;
       if (error) return [];
-      return (data ?? []).map((r: any) => `${r.payroll_run_id}:${r.employee_id}`);
+      return (data ?? []).map(
+        (r: any) => `${r.payroll_run_id}:${r.employee_id}`,
+      );
     },
   });
 }
@@ -442,7 +464,9 @@ export function myPayslipsQuery(employeeId?: string | null) {
 /** Manager ↔ team links, used to name the approvers of each chain stage. */
 export const managerLinksQuery = queryOptions({
   queryKey: ["manager-links"],
-  queryFn: async (): Promise<{ manager_employee_id: string; team_id: string }[]> => {
+  queryFn: async (): Promise<
+    { manager_employee_id: string; team_id: string }[]
+  > => {
     const { data, error } = await supabase
       .from("manager_teams")
       .select("manager_employee_id, team_id");

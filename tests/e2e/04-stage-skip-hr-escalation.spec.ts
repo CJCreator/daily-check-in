@@ -20,7 +20,9 @@ test.describe("E2E Flow 4: Stage Skip & HR Escalation Safety Net", () => {
     ).toBeVisible();
 
     // 3. Inspect request history panel
-    const viewHistoryBtn = page.getByRole("button", { name: /History|Details|Audit/i }).first();
+    const viewHistoryBtn = page
+      .getByRole("button", { name: /History|Details|Audit/i })
+      .first();
     if (await viewHistoryBtn.isVisible()) {
       await viewHistoryBtn.click();
       // Should display skip or auto-progression events in the audit log

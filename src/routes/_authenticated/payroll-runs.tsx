@@ -20,9 +20,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDays } from "@/lib/attendance";
-import { isHrAdmin, meQuery, payrollRunsQuery, runPayslipsQuery, teamsQuery } from "@/lib/data";
+import {
+  isHrAdmin,
+  meQuery,
+  payrollRunsQuery,
+  runPayslipsQuery,
+  teamsQuery,
+} from "@/lib/data";
 import { currentMonthKey, monthLabel } from "@/lib/month";
-import { formatMoney, PAYSLIP_DAY_COLUMNS, RUN_STATUS_LABEL, type PayrollRun } from "@/lib/payroll";
+import {
+  formatMoney,
+  PAYSLIP_DAY_COLUMNS,
+  RUN_STATUS_LABEL,
+  type PayrollRun,
+} from "@/lib/payroll";
 import {
   calculatePayrollRun,
   createPayrollRun,
@@ -96,7 +107,9 @@ function PayrollRunsPage() {
       setSelectedId(result.runId);
       refresh();
       toast.success(
-        result.existed ? "That run already exists — opened it for you" : "Draft run created",
+        result.existed
+          ? "That run already exists — opened it for you"
+          : "Draft run created",
       );
     },
     onError: (e: Error) => toast.error(e.message),
@@ -106,9 +119,15 @@ function PayrollRunsPage() {
     mutationFn: async (kind: "calculate" | "finalize" | "publish") => {
       if (!runId) throw new Error("Pick a run.");
       if (kind === "calculate")
-        return { message: "Wages recalculated", ...(await calculate({ data: { runId } })) };
+        return {
+          message: "Wages recalculated",
+          ...(await calculate({ data: { runId } })),
+        };
       if (kind === "finalize")
-        return { message: "Payroll run finalized", ...(await finalize({ data: { runId } })) };
+        return {
+          message: "Payroll run finalized",
+          ...(await finalize({ data: { runId } })),
+        };
       return {
         message: "Payslips published",
         ...(await publish({ data: { runId } })),
@@ -162,8 +181,13 @@ function PayrollRunsPage() {
   });
 
   const saveDeduction = useMutation({
-    mutationFn: async ({ payslipId, value }: { payslipId: string; value: number }) =>
-      deduct({ data: { payslipId, deductions: value } }),
+    mutationFn: async ({
+      payslipId,
+      value,
+    }: {
+      payslipId: string;
+      value: number;
+    }) => deduct({ data: { payslipId, deductions: value } }),
     onMutate: async ({ payslipId, value }) => {
       const queryKey = ["payslips", "run", runId ?? "none"];
       await queryClient.cancelQueries({ queryKey });
@@ -199,7 +223,9 @@ function PayrollRunsPage() {
   if (!isHr) {
     return (
       <AppShell title="Payroll Runs">
-        <p className="text-sm text-muted-foreground">Only HR / Admin can open payroll runs.</p>
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin can open payroll runs.
+        </p>
       </AppShell>
     );
   }
@@ -232,7 +258,10 @@ function PayrollRunsPage() {
 
       <section className="mb-6 flex flex-wrap items-end gap-2 rounded-xl border border-border/80 bg-card p-4 shadow-xs">
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="run-month">
+          <label
+            className="text-xs font-medium text-muted-foreground"
+            htmlFor="run-month"
+          >
             Period
           </label>
           <Input
@@ -244,7 +273,10 @@ function PayrollRunsPage() {
           />
         </div>
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="run-team">
+          <label
+            className="text-xs font-medium text-muted-foreground"
+            htmlFor="run-team"
+          >
             Scope
           </label>
           <select
@@ -261,16 +293,24 @@ function PayrollRunsPage() {
             ))}
           </select>
         </div>
-        <Button size="sm" onClick={() => createRun.mutate()} disabled={createRun.isPending}>
+        <Button
+          size="sm"
+          onClick={() => createRun.mutate()}
+          disabled={createRun.isPending}
+        >
           Create draft run
         </Button>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-1">
-          <h2 className="mb-2 text-xs font-semibold text-muted-foreground">History</h2>
+          <h2 className="mb-2 text-xs font-semibold text-muted-foreground">
+            History
+          </h2>
           {runs.length === 0 && (
-            <p className="text-xs text-muted-foreground">No payroll runs recorded yet.</p>
+            <p className="text-xs text-muted-foreground">
+              No payroll runs recorded yet.
+            </p>
           )}
           <div className="flex lg:flex-col overflow-x-auto gap-2 lg:gap-1 pb-2 lg:pb-0">
             {runs.map((run) => (
@@ -283,9 +323,13 @@ function PayrollRunsPage() {
                     : "bg-card shadow-none"
                 }`}
               >
-                <div className="font-medium">{monthLabel(run.period_start.slice(0, 7))}</div>
+                <div className="font-medium">
+                  {monthLabel(run.period_start.slice(0, 7))}
+                </div>
                 <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <span className="truncate max-w-[100px]">{teamName(run.team_id)}</span>
+                  <span className="truncate max-w-[100px]">
+                    {teamName(run.team_id)}
+                  </span>
                   <StatusChip status={run.status} />
                 </div>
               </button>
@@ -305,7 +349,8 @@ function PayrollRunsPage() {
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <div className="mr-auto">
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
-                    {monthLabel(selected.period_start.slice(0, 7))} — {teamName(selected.team_id)}
+                    {monthLabel(selected.period_start.slice(0, 7))} —{" "}
+                    {teamName(selected.team_id)}
                   </h2>
                 </div>
                 {selected.status === "draft" && (
@@ -419,11 +464,12 @@ function PayrollRunsPage() {
               {selected.status === "draft" && blockers.length > 0 && (
                 <section className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-300 shadow-none">
                   <h3 className="text-sm font-semibold text-foreground">
-                    {blockers.length} item(s) require attention before calculation
+                    {blockers.length} item(s) require attention before
+                    calculation
                   </h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Resolve pending leave requests or missing employee salaries, or authorize an
-                    override.
+                    Resolve pending leave requests or missing employee salaries,
+                    or authorize an override.
                   </p>
                   <ul className="mt-3 space-y-2">
                     {blockers.map((blocker: any) => (
@@ -436,7 +482,9 @@ function PayrollRunsPage() {
                             {blocker.employee_name}
                           </span>
                           <StatusChip status={blocker.kind} />
-                          <span className="text-muted-foreground">{blocker.reason}</span>
+                          <span className="text-muted-foreground">
+                            {blocker.reason}
+                          </span>
                         </div>
                         {blocker.kind === "missing_salary" ? (
                           <div className="flex items-center gap-2">
@@ -444,7 +492,9 @@ function PayrollRunsPage() {
                               variant="outline"
                               size="sm"
                               disabled={overrideSalary.isPending}
-                              onClick={() => overrideSalary.mutate(blocker.employee_id)}
+                              onClick={() =>
+                                overrideSalary.mutate(blocker.employee_id)
+                              }
                             >
                               Authorize Zero Salary
                             </Button>
@@ -474,9 +524,18 @@ function PayrollRunsPage() {
               {payslips.length > 0 && (
                 <StatRow className="mb-4">
                   <Stat label="Total Employees" value={payslips.length} />
-                  <Stat label="Gross Remuneration" value={formatMoney(totals.gross)} />
-                  <Stat label="Total Deductions" value={formatMoney(totals.gross - totals.net)} />
-                  <Stat label="Net Disbursable" value={formatMoney(totals.net)} />
+                  <Stat
+                    label="Gross Remuneration"
+                    value={formatMoney(totals.gross)}
+                  />
+                  <Stat
+                    label="Total Deductions"
+                    value={formatMoney(totals.gross - totals.net)}
+                  />
+                  <Stat
+                    label="Net Disbursable"
+                    value={formatMoney(totals.net)}
+                  />
                 </StatRow>
               )}
 
@@ -496,8 +555,12 @@ function PayrollRunsPage() {
                         </th>
                       ))}
                       <th className="px-2 py-2 text-right font-medium">Base</th>
-                      <th className="px-2 py-2 text-right font-medium">Gross</th>
-                      <th className="px-2 py-2 text-right font-medium">Deductions</th>
+                      <th className="px-2 py-2 text-right font-medium">
+                        Gross
+                      </th>
+                      <th className="px-2 py-2 text-right font-medium">
+                        Deductions
+                      </th>
                       <th className="px-2 py-2 text-right font-medium">Net</th>
                     </tr>
                   </thead>
@@ -508,7 +571,10 @@ function PayrollRunsPage() {
                           {payslip.employee_name}
                         </td>
                         {PAYSLIP_DAY_COLUMNS.map((column) => (
-                          <td key={column.key} className="px-2 py-1.5 text-right tabular-nums">
+                          <td
+                            key={column.key}
+                            className="px-2 py-1.5 text-right tabular-nums"
+                          >
                             {formatDays(Number(payslip[column.key]))}
                           </td>
                         ))}
@@ -528,13 +594,18 @@ function PayrollRunsPage() {
                               onBlur={(e) => {
                                 const value = Number(e.target.value);
                                 if (value !== payslip.deductions) {
-                                  saveDeduction.mutate({ payslipId: payslip.id, value });
+                                  saveDeduction.mutate({
+                                    payslipId: payslip.id,
+                                    value,
+                                  });
                                 }
                               }}
                               className="h-7 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
                             />
                           ) : (
-                            <span className="tabular-nums">{formatMoney(payslip.deductions)}</span>
+                            <span className="tabular-nums">
+                              {formatMoney(payslip.deductions)}
+                            </span>
                           )}
                         </td>
                         <td className="px-2 py-1.5 text-right font-medium tabular-nums">
@@ -548,8 +619,8 @@ function PayrollRunsPage() {
                           colSpan={PAYSLIP_DAY_COLUMNS.length + 5}
                           className="px-3 py-6 text-center text-muted-foreground"
                         >
-                          No payslips calculated yet — select "Recalculate wages" to compute payable
-                          days and deductions.
+                          No payslips calculated yet — select "Recalculate
+                          wages" to compute payable days and deductions.
                         </td>
                       </tr>
                     )}
@@ -582,10 +653,12 @@ function PayrollRunsPage() {
       <Dialog open={publishModalOpen} onOpenChange={setPublishModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">Confirm Payroll Publication</DialogTitle>
+            <DialogTitle className="text-destructive">
+              Confirm Payroll Publication
+            </DialogTitle>
             <DialogDescription>
-              Publishing this run permanently locks it into PostgreSQL as immutable financial
-              history.
+              Publishing this run permanently locks it into PostgreSQL as
+              immutable financial history.
             </DialogDescription>
           </DialogHeader>
 
@@ -598,24 +671,30 @@ function PayrollRunsPage() {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Employees Included:</span>
+                <span className="text-muted-foreground">
+                  Employees Included:
+                </span>
                 <span className="font-semibold">{payslips.length}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Total Net Disbursement:</span>
+                <span className="text-muted-foreground">
+                  Total Net Disbursement:
+                </span>
                 <span className="font-semibold">{formatMoney(totals.net)}</span>
               </div>
             </div>
 
             <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-destructive">
-              <strong>Irrevocable Legal Lock:</strong> Once published, payslips become visible to
-              employees and database triggers permanently abort any update or deletion. Future
-              corrections must be processed as adjustments in subsequent months.
+              <strong>Irrevocable Legal Lock:</strong> Once published, payslips
+              become visible to employees and database triggers permanently
+              abort any update or deletion. Future corrections must be processed
+              as adjustments in subsequent months.
             </div>
 
             <div className="space-y-1">
               <Label htmlFor="confirm-publish" className="text-xs">
-                Type <strong className="text-foreground">PUBLISH</strong> to confirm:
+                Type <strong className="text-foreground">PUBLISH</strong> to
+                confirm:
               </Label>
               <Input
                 id="confirm-publish"
@@ -628,7 +707,11 @@ function PayrollRunsPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setPublishModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPublishModalOpen(false)}
+            >
               Cancel
             </Button>
             <Button

@@ -6,17 +6,25 @@ import { sendZohoCliqNotification } from "../../src/lib/notify.server";
 test("External Integrations: Zoho Cliq webhook failure degrades gracefully without throwing", async () => {
   // Set invalid webhook endpoint
   const originalWebhook = process.env["ZOHO_CLIQ_WEBHOOK_URL"];
-  process.env["ZOHO_CLIQ_WEBHOOK_URL"] = "https://invalid-webhook.nonexistent-domain.test/webhook";
+  process.env["ZOHO_CLIQ_WEBHOOK_URL"] =
+    "https://invalid-webhook.nonexistent-domain.test/webhook";
 
   // Attempting notification must not crash or throw unhandled exceptions
   let threw = false;
   try {
-    await sendZohoCliqNotification("Test critical notification alert", "Test Title");
+    await sendZohoCliqNotification(
+      "Test critical notification alert",
+      "Test Title",
+    );
   } catch {
     threw = true;
   }
 
-  assert.equal(threw, false, "Zoho Cliq failure must not block or crash the calling workflow");
+  assert.equal(
+    threw,
+    false,
+    "Zoho Cliq failure must not block or crash the calling workflow",
+  );
 
   if (originalWebhook) {
     process.env["ZOHO_CLIQ_WEBHOOK_URL"] = originalWebhook;
@@ -36,7 +44,10 @@ test("External Integrations: Email send retry and failure logging simulation", a
 
   const emailQueue: EmailTask[] = [];
 
-  async function dispatchEmail(task: EmailTask, mockSender: () => Promise<boolean>): Promise<void> {
+  async function dispatchEmail(
+    task: EmailTask,
+    mockSender: () => Promise<boolean>,
+  ): Promise<void> {
     while (task.attempts < task.maxRetries && task.status !== "sent") {
       task.attempts++;
       try {

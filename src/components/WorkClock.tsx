@@ -33,15 +33,21 @@ export function WorkClock() {
 
   const employee = me?.employee ?? null;
   const employeeId = employee?.id ?? null;
-  const { data: session = null } = useQuery(myWorkSessionQuery(today, employeeId));
+  const { data: session = null } = useQuery(
+    myWorkSessionQuery(today, employeeId),
+  );
   const shift = effectiveShift(employee, settings);
   const isAlumni = employee?.offboarding_status === "settled_and_archived";
 
-  const { data: breaks = [] } = useQuery(workBreaksQuery(today, session ? [session.id] : []));
+  const { data: breaks = [] } = useQuery(
+    workBreaksQuery(today, session ? [session.id] : []),
+  );
   const openBreak = breaks.find((b) => !b.ended_at) ?? null;
 
   // Keep the running timer fresh while checked in or on a break.
-  const hasActiveSession = Boolean(session?.check_in_at && !session?.check_out_at);
+  const hasActiveSession = Boolean(
+    session?.check_in_at && !session?.check_out_at,
+  );
   useEffect(() => {
     if (!hasActiveSession) return;
     const id = setInterval(() => setTick((n) => n + 1), 30_000);
@@ -55,10 +61,13 @@ export function WorkClock() {
 
   const checkIn = useMutation({
     mutationFn: async () => {
-      if (!employeeId) throw new Error("No employee record linked to your account.");
-      const { error } = await supabase
-        .from("work_sessions")
-        .insert({ employee_id: employeeId, date: today, check_in_at: new Date().toISOString() });
+      if (!employeeId)
+        throw new Error("No employee record linked to your account.");
+      const { error } = await supabase.from("work_sessions").insert({
+        employee_id: employeeId,
+        date: today,
+        check_in_at: new Date().toISOString(),
+      });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -70,7 +79,8 @@ export function WorkClock() {
 
   const startBreak = useMutation({
     mutationFn: async (kind: BreakKind) => {
-      if (!session || !employeeId) throw new Error("Log in before starting a break.");
+      if (!session || !employeeId)
+        throw new Error("Log in before starting a break.");
       if (session.check_out_at) throw new Error("Your day is already closed.");
       if (openBreak) throw new Error("A break is already running.");
       const { error } = await supabase.from("work_breaks").insert({
@@ -99,9 +109,14 @@ export function WorkClock() {
         .eq("id", openBreak.id);
       if (error) throw error;
       const total = totalBreakMinutes(
-        breaks.map((b) => (b.id === openBreak.id ? { ...b, ended_at: now, minutes } : b)),
+        breaks.map((b) =>
+          b.id === openBreak.id ? { ...b, ended_at: now, minutes } : b,
+        ),
       );
-      await supabase.from("work_sessions").update({ break_minutes: total }).eq("id", session.id);
+      await supabase
+        .from("work_sessions")
+        .update({ break_minutes: total })
+        .eq("id", session.id);
     },
     onSuccess: () => {
       invalidate();
@@ -158,7 +173,12 @@ export function WorkClock() {
   const endRef = session?.check_out_at ?? nowIso;
   const breakTotal = session ? totalBreakMinutes(breaks, endRef) : 0;
   const netMinutes = session
-    ? cappedWorkedMinutes(session.check_in_at, endRef, settings.max_daily_hours, breakTotal)
+    ? cappedWorkedMinutes(
+        session.check_in_at,
+        endRef,
+        settings.max_daily_hours,
+        breakTotal,
+      )
     : 0;
 
   return (
@@ -170,14 +190,17 @@ export function WorkClock() {
             Work hours today
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            Shift {shortTime(shift.start)}–{shortTime(shift.end)} · max {settings.max_daily_hours}h
-            counted per day · breaks and lunch are deducted
+            Shift {shortTime(shift.start)}–{shortTime(shift.end)} · max{" "}
+            {settings.max_daily_hours}h counted per day · breaks and lunch are
+            deducted
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="text-right">
-            <div className="text-lg font-semibold tabular-nums">{formatMinutes(netMinutes)}</div>
+            <div className="text-lg font-semibold tabular-nums">
+              {formatMinutes(netMinutes)}
+            </div>
             <div className="text-[11px] text-muted-foreground">
               {session
                 ? `In ${istClock(session.check_in_at)}${
@@ -192,13 +215,21 @@ export function WorkClock() {
           </div>
 
           {!session ? (
-            <Button size="sm" disabled={checkIn.isPending} onClick={() => checkIn.mutate()}>
+            <Button
+              size="sm"
+              disabled={checkIn.isPending}
+              onClick={() => checkIn.mutate()}
+            >
               <LogIn className="mr-1 size-4" /> Log in
             </Button>
           ) : !session.check_out_at ? (
             <div className="flex items-center gap-2">
               {openBreak ? (
-                <Button size="sm" disabled={endBreak.isPending} onClick={() => endBreak.mutate()}>
+                <Button
+                  size="sm"
+                  disabled={endBreak.isPending}
+                  onClick={() => endBreak.mutate()}
+                >
                   End {BREAK_LABEL[openBreak.kind].toLowerCase()}
                 </Button>
               ) : (

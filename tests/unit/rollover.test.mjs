@@ -6,7 +6,11 @@ import assert from "node:assert/strict";
  * At year end (December 31 -> January 1), unused leave is carried forward
  * up to the configured max_cl_carry_forward cap (default 3 days).
  */
-function rolloverLeaveBalance({ currentBalance, maxCarryForward = 3, annualGrant = 1 }) {
+function rolloverLeaveBalance({
+  currentBalance,
+  maxCarryForward = 3,
+  annualGrant = 1,
+}) {
   const carriedForward = Math.min(Math.max(0, currentBalance), maxCarryForward);
   const newBalance = carriedForward + annualGrant;
   const expired = Math.max(0, currentBalance - carriedForward);

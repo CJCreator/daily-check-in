@@ -26,6 +26,7 @@ Severity: medium
 
 Audited all files across `src/` for usages of `src/components/ui/chart.tsx` and `recharts`.
 Consumer inventory:
+
 - `src/components/ui/chart.tsx` is an unreferenced shadcn UI boilerplate component.
 - Exactly 0 files across `src/` import `chart.tsx` or `recharts`.
 - Because `chart.tsx` has zero consumers, Vite / Rolldown tree-shakes it entirely out of the production bundle (confirmed by inspecting `.output/public/assets` — neither `chart` nor `recharts` is emitted into the client bundle). No lazy-wrapping was required since no active routes render charts.

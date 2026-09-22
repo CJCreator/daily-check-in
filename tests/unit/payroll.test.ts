@@ -241,7 +241,11 @@ test("Payroll: ESI calculation (at, below, and above ₹21,000 gross threshold)"
   assert.equal(above.deduction_esi, 0);
 
   // Ineligible flag explicitly set to false
-  const optedOut = computePayslip({ ...baseInput, baseSalary: 18000, isEsiEligible: false });
+  const optedOut = computePayslip({
+    ...baseInput,
+    baseSalary: 18000,
+    isEsiEligible: false,
+  });
   assert.equal(optedOut.deduction_esi, 0);
 });
 
@@ -270,7 +274,10 @@ test("Payroll Property 1: Invariants (fast-check: payable <= scoped, deductions,
 
   fc.assert(
     fc.property(
-      fc.array(fc.constantFrom(...codeOptions), { minLength: 0, maxLength: 31 }),
+      fc.array(fc.constantFrom(...codeOptions), {
+        minLength: 0,
+        maxLength: 31,
+      }),
       fc.integer({ min: 1, max: 31 }),
       fc.integer({ min: 5000, max: 500000 }),
       fc.integer({ min: 0, max: 5 }),
@@ -279,7 +286,17 @@ test("Payroll Property 1: Invariants (fast-check: payable <= scoped, deductions,
       fc.boolean(),
       fc.boolean(),
       fc.integer({ min: 0, max: 10000 }),
-      (codes, scopedDays, baseSalary, clAllowance, lateLop, isPf, pfCapped, isEsi, tds) => {
+      (
+        codes,
+        scopedDays,
+        baseSalary,
+        clAllowance,
+        lateLop,
+        isPf,
+        pfCapped,
+        isEsi,
+        tds,
+      ) => {
         const rule: RuleParams = {
           ...DEFAULT_RULE,
           standard_days_per_period: scopedDays,
@@ -318,7 +335,9 @@ test("Payroll Property 1: Invariants (fast-check: payable <= scoped, deductions,
         );
 
         // Invariant 4: Net pay arithmetic consistency
-        const expectedNet = round2(payslip.gross_pay - payslip.total_deductions);
+        const expectedNet = round2(
+          payslip.gross_pay - payslip.total_deductions,
+        );
         assert.equal(
           payslip.net_pay,
           expectedNet,
@@ -358,7 +377,12 @@ test("Payroll: isWeekOff accurately calculates 5-day, 6-day, alternate Saturday,
 
   // buildSnapshot & ruleFor check
   const rules = [
-    { id: "r-org", team_id: null, cl_monthly_allowance: 1, basic_percentage: 50 },
+    {
+      id: "r-org",
+      team_id: null,
+      cl_monthly_allowance: 1,
+      basic_percentage: 50,
+    },
     { id: "r-team", team_id: "t-1", cl_monthly_allowance: 2 },
   ];
   const snapshot = buildSnapshot(rules as any);
@@ -419,7 +443,11 @@ test("Payroll: 31-day month full attendance clamps to base salary without inflat
 
   assert.equal(resFull31.payable_days, 31);
   assert.equal(resFull31.loss_of_pay_days, 0);
-  assert.equal(resFull31.gross_pay, 30000, "Gross pay must clamp to base salary and not inflate to 31000");
+  assert.equal(
+    resFull31.gross_pay,
+    30000,
+    "Gross pay must clamp to base salary and not inflate to 31000",
+  );
 
   // 1 day absent in 31-day month docks exactly 1 day (30000 - 1000 = 29000)
   const resAbsent1 = computePayslip({
@@ -431,6 +459,9 @@ test("Payroll: 31-day month full attendance clamps to base salary without inflat
 
   assert.equal(resAbsent1.payable_days, 30);
   assert.equal(resAbsent1.loss_of_pay_days, 1);
-  assert.equal(resAbsent1.gross_pay, 29000, "1 day LOP in 31-day month must dock exactly 1 day");
+  assert.equal(
+    resAbsent1.gross_pay,
+    29000,
+    "1 day LOP in 31-day month must dock exactly 1 day",
+  );
 });
-

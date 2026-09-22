@@ -1244,22 +1244,25 @@ INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_ro
 VALUES ('80000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 1, 'team_lead', 2)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
-VALUES ('80000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000001', 2, 'manager', 3)
+VALUES ('80000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000001', 2, 'manager', NULL)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
 VALUES ('80000000-0000-4000-8000-000000000011', '50000000-0000-4000-8000-000000000002', 1, 'team_lead', 1)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
-VALUES ('80000000-0000-4000-8000-000000000012', '50000000-0000-4000-8000-000000000002', 2, 'hr_admin', 2)
+VALUES ('80000000-0000-4000-8000-000000000012', '50000000-0000-4000-8000-000000000002', 2, 'hr_admin', NULL)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
 VALUES ('80000000-0000-4000-8000-000000000021', '50000000-0000-4000-8000-000000000003', 1, 'team_lead', 2)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
+VALUES ('80000000-0000-4000-8000-000000000022', '50000000-0000-4000-8000-000000000003', 2, 'manager', NULL)
+ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
+INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
 VALUES ('80000000-0000-4000-8000-000000000031', '50000000-0000-4000-8000-000000000004', 1, 'team_lead', 3)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 INSERT INTO public.approval_chain_stages (id, chain_id, stage_order, approver_role, timeout_days)
-VALUES ('80000000-0000-4000-8000-000000000032', '50000000-0000-4000-8000-000000000004', 2, 'manager', 5)
+VALUES ('80000000-0000-4000-8000-000000000032', '50000000-0000-4000-8000-000000000004', 2, 'manager', NULL)
 ON CONFLICT (id) DO UPDATE SET timeout_days = EXCLUDED.timeout_days;
 
 -- 11. Company Holidays (2026)
@@ -1378,47 +1381,23 @@ VALUES ('a0000000-0000-4000-8000-000000000026', '20000000-0000-4000-8000-0000000
 ON CONFLICT (id) DO UPDATE SET carried_forward_days = EXCLUDED.carried_forward_days, accrued_days = EXCLUDED.accrued_days, used_days = EXCLUDED.used_days;
 
 -- 13. Interactive Demo Attendance & Requests
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '2026-09-17', '40000000-0000-4000-8000-000000000001', 'approved', 'Office check-in (HR Ops)')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', '2026-09-17', '40000000-0000-4000-8000-000000000001', 'approved', 'Executive sync & sprint reviews')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000011', '2026-09-17', '40000000-0000-4000-8000-000000000005', 'approved', 'Remote sprint planning')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000101', '2026-09-17', '40000000-0000-4000-8000-000000000001', 'approved', 'Onsite feature implementation')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000102', '2026-09-22', '40000000-0000-4000-8000-000000000004', 'applied', 'Personal family commitment')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000101', '2026-09-22', '40000000-0000-4000-8000-000000000004', 'applied', 'Family wedding attendance')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000103', '2026-09-24', '40000000-0000-4000-8000-000000000004', 'rejected', 'Extended travel')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000104', '2026-09-25', '40000000-0000-4000-8000-000000000004', 'withdrawn', 'Dentist appointment')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
-INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note)
-VALUES ('b0000000-0000-4000-8000-000000000015', '20000000-0000-4000-8000-000000000201', '2026-09-18', '40000000-0000-4000-8000-000000000004', 'applied', 'Urgent administrative work')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000102', '40000000-0000-4000-8000-000000000004', '2026-09-22', 'Personal family commitment', '50000000-0000-4000-8000-000000000002', 1, 'pending', 'applied', '2026-09-17T09:00:00Z')
+VALUES ('c0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000102', '40000000-0000-4000-8000-000000000004', '2026-09-26', 'Personal family commitment', '50000000-0000-4000-8000-000000000002', 1, 'pending', 'applied', '2026-09-20T09:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000004', '2026-09-22', 'Family wedding attendance', '50000000-0000-4000-8000-000000000002', 2, 'pending', 'applied', '2026-09-17T11:00:00Z')
+VALUES ('c0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000004', '2026-09-26', 'Family wedding attendance', '50000000-0000-4000-8000-000000000002', 2, 'pending', 'applied', '2026-09-20T11:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000103', '40000000-0000-4000-8000-000000000004', '2026-09-24', 'Extended travel', '50000000-0000-4000-8000-000000000002', 1, 'rejected', 'rejected', '2026-09-16T10:00:00Z')
+VALUES ('c0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000103', '40000000-0000-4000-8000-000000000004', '2026-09-28', 'Extended travel', '50000000-0000-4000-8000-000000000002', 1, 'rejected', 'rejected', '2026-09-19T10:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000104', '40000000-0000-4000-8000-000000000004', '2026-09-25', 'Dentist appointment', '50000000-0000-4000-8000-000000000002', 1, 'withdrawn', 'withdrawn', '2026-09-15T09:00:00Z')
+VALUES ('c0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000104', '40000000-0000-4000-8000-000000000004', '2026-09-23', 'Dentist appointment', '50000000-0000-4000-8000-000000000002', 1, 'withdrawn', 'withdrawn', '2026-09-19T09:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
-VALUES ('c0000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000201', '40000000-0000-4000-8000-000000000004', '2026-09-18', 'Urgent administrative work', '50000000-0000-4000-8000-000000000001', 2, 'pending', 'applied', '2026-09-17T08:00:00Z')
+VALUES ('c0000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000201', '40000000-0000-4000-8000-000000000004', '2026-09-19', 'Urgent administrative work', '50000000-0000-4000-8000-000000000001', 2, 'pending', 'applied', '2026-09-20T08:00:00Z')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_requests (id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at)
+VALUES ('c0000000-0000-4000-8000-000000000006', '20000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000004', '2026-09-20', 'Attended family function', '50000000-0000-4000-8000-000000000002', 2, 'approved', 'approved', '2026-09-20T12:00:00Z')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
 VALUES ('d0000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', 1, 'applied', '20000000-0000-4000-8000-000000000102', 'employee', 'Applied for 1 day Casual Leave')
@@ -1447,6 +1426,42 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
 VALUES ('d0000000-0000-4000-8000-000000000009', 'c0000000-0000-4000-8000-000000000005', 1, 'auto_approved', 'null', 'team_lead', 'No decision within 2 day(s). Auto-escalated to Engineering Manager stage.')
 ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000010', 'c0000000-0000-4000-8000-000000000006', 1, 'applied', '20000000-0000-4000-8000-000000000101', 'employee', 'Applied for 1 day Casual Leave')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000011', 'c0000000-0000-4000-8000-000000000006', 1, 'approved', '20000000-0000-4000-8000-000000000011', 'team_lead', 'Approved by Team Lead.')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.leave_request_events (id, request_id, stage_order, action, actor_employee_id, actor_role, comment)
+VALUES ('d0000000-0000-4000-8000-000000000012', 'c0000000-0000-4000-8000-000000000006', 2, 'approved', '20000000-0000-4000-8000-000000000002', 'manager', 'Final approval granted.')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Office check-in (HR Ops)', NULL)
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Executive sync & sprint reviews', NULL)
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000011', '2026-09-21', '40000000-0000-4000-8000-000000000005', 'approved', 'Remote sprint planning', NULL)
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000101', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Onsite feature implementation', NULL)
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000102', '2026-09-26', '40000000-0000-4000-8000-000000000004', 'applied', 'Personal family commitment', 'c0000000-0000-4000-8000-000000000001')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000101', '2026-09-20', '40000000-0000-4000-8000-000000000004', 'approved', 'Attended family function', 'c0000000-0000-4000-8000-000000000006')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000103', '2026-09-28', '40000000-0000-4000-8000-000000000004', 'rejected', 'Extended travel', 'c0000000-0000-4000-8000-000000000003')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000104', '2026-09-23', '40000000-0000-4000-8000-000000000004', 'withdrawn', 'Dentist appointment', 'c0000000-0000-4000-8000-000000000004')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
+VALUES ('b0000000-0000-4000-8000-000000000015', '20000000-0000-4000-8000-000000000201', '2026-09-19', '40000000-0000-4000-8000-000000000004', 'applied', 'Urgent administrative work', 'c0000000-0000-4000-8000-000000000005')
+ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 
 -- 14. F&F Settings & Checkpoint Catalog
 INSERT INTO public.fnf_settings (id, default_notice_days, alumni_portal_days, encashment_divisor, encashment_wage_basis, gratuity_min_years, gratuity_statutory_cap, gratuity_days_multiplier, gratuity_month_divisor)
@@ -1490,40 +1505,104 @@ INSERT INTO public.fnf_settlements (
   gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at
 ) VALUES (
   '80000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000402', 'draft', '2026-08-20', '2026-08-31', 'Higher education',
-  60, 12, 48, 72000, false,
+  60, 12, 48, 20000, true,
   12, 18000, 2, 1500,
-  2, 0, false, 8500, 0,
-  19500, 0, 61000, 'Early exit without serving complete 60-day notice. Recovery demand issued with unreturned hardware penalty.', NULL
+  1.5, 0, false, 2500, 0,
+  19500, 0, 3000, 'Drafted settlement with net recovery demand due to notice shortfall and asset damage.', NULL
+) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;
+INSERT INTO public.fnf_settlements (
+  id, employee_id, status, resignation_date, last_working_day, exit_reason,
+  notice_required_days, notice_served_days, notice_shortfall_days, notice_recovery_amount, notice_waived,
+  prorated_payable_days, prorated_salary_amount, encashed_days, leave_encashment_amount,
+  gratuity_years, gratuity_amount, gratuity_waived, asset_recovery_amount, settlement_tds,
+  gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at
+) VALUES (
+  '80000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000403', 'draft', '2026-07-15', '2026-09-15', 'Relocation to European office',
+  60, 60, 0, 0, false,
+  15, 32500, 5, 5416.67,
+  3.5, 0, false, 0, 2500,
+  37916.67, 35416.67, 0, 'Departmental clearances in progress.', NULL
+) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;
+INSERT INTO public.fnf_settlements (
+  id, employee_id, status, resignation_date, last_working_day, exit_reason,
+  notice_required_days, notice_served_days, notice_shortfall_days, notice_recovery_amount, notice_waived,
+  prorated_payable_days, prorated_salary_amount, encashed_days, leave_encashment_amount,
+  gratuity_years, gratuity_amount, gratuity_waived, asset_recovery_amount, settlement_tds,
+  gross_settlement, net_settlement, recovery_demand_amount, notes, settled_at
+) VALUES (
+  '80000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000305', 'draft', '2026-08-15', '2026-10-15', 'New venture / start-up opportunity',
+  60, 35, 0, 0, false,
+  30, 48000, 4, 3200,
+  2, 0, false, 0, 3000,
+  51200, 48200, 0, 'Serving notice period. Clearances will initiate 1 week prior to LWD.', NULL
 ) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, net_settlement = EXCLUDED.net_settlement, recovery_demand_amount = EXCLUDED.recovery_demand_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000001', '80000000-0000-4000-8000-000000000001', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'completed', 0, 'Verified and approved.')
+VALUES ('f0000000-0000-4000-8000-000000000001', '80000000-0000-4000-8000-000000000001', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'cleared', 0, 'Verified and approved.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000002', '80000000-0000-4000-8000-000000000001', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'completed', 0, 'Verified and approved.')
+VALUES ('f0000000-0000-4000-8000-000000000002', '80000000-0000-4000-8000-000000000001', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'cleared', 0, 'Verified and approved.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000001', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'completed', 0, 'Verified and approved.')
+VALUES ('f0000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000001', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'cleared', 0, 'Verified and approved.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000004', '80000000-0000-4000-8000-000000000001', 'ID Card & Physical Access Badge Return', 'Operations', 'completed', 0, 'Verified and approved.')
+VALUES ('f0000000-0000-4000-8000-000000000004', '80000000-0000-4000-8000-000000000001', 'ID Card & Physical Access Badge Return', 'Operations', 'cleared', 0, 'Verified and approved.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000005', '80000000-0000-4000-8000-000000000001', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'completed', 0, 'Verified and approved.')
+VALUES ('f0000000-0000-4000-8000-000000000005', '80000000-0000-4000-8000-000000000001', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'cleared', 0, 'Verified and approved.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000011', '80000000-0000-4000-8000-000000000002', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'completed_with_recovery', 8500, 'External 4K monitor damaged/unreturned — cost recovery applied.')
+VALUES ('f0000000-0000-4000-8000-000000000011', '80000000-0000-4000-8000-000000000002', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'cleared', 2500, 'Access keycard unreturned — replacement fee applied.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000012', '80000000-0000-4000-8000-000000000002', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'completed', 0, 'Cleared.')
+VALUES ('f0000000-0000-4000-8000-000000000012', '80000000-0000-4000-8000-000000000002', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'cleared', 0, 'Cleared.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000013', '80000000-0000-4000-8000-000000000002', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'completed', 0, 'Cleared.')
+VALUES ('f0000000-0000-4000-8000-000000000013', '80000000-0000-4000-8000-000000000002', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'cleared', 0, 'Cleared.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000014', '80000000-0000-4000-8000-000000000002', 'ID Card & Physical Access Badge Return', 'Operations', 'completed', 0, 'Cleared.')
+VALUES ('f0000000-0000-4000-8000-000000000014', '80000000-0000-4000-8000-000000000002', 'ID Card & Physical Access Badge Return', 'Operations', 'cleared', 0, 'Cleared.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
 INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
-VALUES ('f0000000-0000-4000-8000-000000000015', '80000000-0000-4000-8000-000000000002', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'completed', 0, 'Cleared.')
+VALUES ('f0000000-0000-4000-8000-000000000015', '80000000-0000-4000-8000-000000000002', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'cleared', 0, 'Cleared.')
 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000021', '80000000-0000-4000-8000-000000000003', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'cleared', 0, 'Verified and cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000022', '80000000-0000-4000-8000-000000000003', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'pending', 0, 'Awaiting final department reconciliation.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000023', '80000000-0000-4000-8000-000000000003', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'pending', 0, 'Awaiting final department reconciliation.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000024', '80000000-0000-4000-8000-000000000003', 'ID Card & Physical Access Badge Return', 'Operations', 'cleared', 0, 'Verified and cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000025', '80000000-0000-4000-8000-000000000003', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'cleared', 0, 'Verified and cleared.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000031', '80000000-0000-4000-8000-000000000004', 'IT Asset Return (Laptop, Monitor, Peripherals)', 'IT', 'pending', 0, 'Pending initiation on notice completion.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000032', '80000000-0000-4000-8000-000000000004', 'Identity & Access Revocation (Slack, GitHub, VPN, Email)', 'Security', 'pending', 0, 'Pending initiation on notice completion.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000033', '80000000-0000-4000-8000-000000000004', 'Finance Dues & Travel Expense Reconciliation', 'Finance', 'pending', 0, 'Pending initiation on notice completion.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000034', '80000000-0000-4000-8000-000000000004', 'ID Card & Physical Access Badge Return', 'Operations', 'pending', 0, 'Pending initiation on notice completion.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+INSERT INTO public.fnf_clearances (id, settlement_id, checkpoint_name, department, status, recovery_amount, notes)
+VALUES ('f0000000-0000-4000-8000-000000000035', '80000000-0000-4000-8000-000000000004', 'Knowledge Transfer & Project Documentation Handover', 'Engineering', 'pending', 0, 'Pending initiation on notice completion.')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, recovery_amount = EXCLUDED.recovery_amount;
+
+-- 16. Demo Payroll Runs & Payslips
+INSERT INTO public.payroll_runs (id, period_start, period_end, status, rule_snapshot, created_by, created_at, finalized_at, published_at)
+VALUES ('a0000000-0000-4000-8000-000000000001', '2026-06-01', '2026-06-30', 'published', '{}'::jsonb, '20000000-0000-4000-8000-000000000001', '2026-07-01T08:00:00Z', '2026-07-01T09:00:00Z', '2026-07-01T10:00:00Z')
+ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status;
+INSERT INTO public.payslips (id, payroll_run_id, employee_id, employee_name, period_start, period_end, present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days, casual_leave_days, late_arrivals, loss_of_pay_days, payable_days, base_salary, gross_pay, net_pay)
+VALUES ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000404', 'Harish Pillai', '2026-06-01', '2026-06-30', 22, 0, 8, 0, 0, 0, 0, 0, 30, 50000, 50000, 46200)
+ON CONFLICT (id) DO UPDATE SET net_pay = EXCLUDED.net_pay;
 
 COMMIT;

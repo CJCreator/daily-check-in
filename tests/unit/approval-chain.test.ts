@@ -30,7 +30,9 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
   assert.equal(invalidLast.ok, false);
 
   // Chain ending in team_lead is invalid (must resolve to manager or hr_admin)
-  const invalidTl = validateChain([{ stage_order: 1, approver_role: "team_lead", timeout_days: 2 }]);
+  const invalidTl = validateChain([
+    { stage_order: 1, approver_role: "team_lead", timeout_days: 2 },
+  ]);
   assert.equal(invalidTl.ok, false);
   assert.match(invalidTl.message!, /cannot end in a team lead stage/i);
 
@@ -75,7 +77,12 @@ test("Approval: findActionableStage skips stages where no active approver exists
     { stage_order: 2, approver_role: "hr_admin", timeout_days: 2 },
   ];
 
-  const { stage, skipped } = await findActionableStage(db.createClient(), stages, 1, testEmpId);
+  const { stage, skipped } = await findActionableStage(
+    db.createClient(),
+    stages,
+    1,
+    testEmpId,
+  );
 
   // Stage 1 (team_lead) should be skipped because Team Beta has no lead!
   assert.equal(skipped.length, 1);
@@ -104,7 +111,12 @@ test("Approval: findActionableStage returns stage null when every stage has no a
     { stage_order: 2, approver_role: "manager", timeout_days: 2 },
   ];
 
-  const { stage, skipped } = await findActionableStage(db.createClient(), stages, 1, testEmpId);
+  const { stage, skipped } = await findActionableStage(
+    db.createClient(),
+    stages,
+    1,
+    testEmpId,
+  );
 
   // Both stages skipped
   assert.equal(skipped.length, 2);
@@ -192,15 +204,14 @@ test("Approval Property 3: Non-circular strictly terminating chain resolution (f
       ),
       (stageConfigs) => {
         // Build strictly ordered stages
-        const stages: (ChainStage & { hasActiveApprover: boolean })[] = stageConfigs.map(
-          (cfg, idx) => ({
+        const stages: (ChainStage & { hasActiveApprover: boolean })[] =
+          stageConfigs.map((cfg, idx) => ({
             id: `stage-${idx + 1}`,
             stage_order: idx + 1,
             approver_role: cfg.approver_role,
             timeout_days: cfg.timeout_days,
             hasActiveApprover: cfg.hasActiveApprover,
-          }),
-        );
+          }));
 
         // Simulate state machine progression from stage 1
         let currentOrder = 1;
@@ -209,11 +220,16 @@ test("Approval Property 3: Non-circular strictly terminating chain resolution (f
 
         while (currentOrder <= stages.length && stepCount < maxSteps) {
           stepCount++;
-          const targetStage = stages.find((s) => s.stage_order === currentOrder);
+          const targetStage = stages.find(
+            (s) => s.stage_order === currentOrder,
+          );
           if (!targetStage) break;
 
           // Progression rule: if no active approver and not hr_admin, skip to next stage
-          if (!targetStage.hasActiveApprover && targetStage.approver_role !== "hr_admin") {
+          if (
+            !targetStage.hasActiveApprover &&
+            targetStage.approver_role !== "hr_admin"
+          ) {
             currentOrder++;
           } else {
             // Stage is actionable, decide or timeout and advance
@@ -260,7 +276,9 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
   });
   await recordSkips(client, reqId, [stages[0]]);
   assert.ok(
-    db.tables.leave_request_events.some((ev) => ev.request_id === reqId && ev.action === "skipped"),
+    db.tables.leave_request_events.some(
+      (ev) => ev.request_id === reqId && ev.action === "skipped",
+    ),
   );
 
   // 3. syncRequest
@@ -282,7 +300,10 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
   });
 
   const sweptCount = await sweepApprovalTimeouts(client);
-  assert.ok(sweptCount >= 1, "Timed out request should be auto-advanced or auto-approved");
+  assert.ok(
+    sweptCount >= 1,
+    "Timed out request should be auto-advanced or auto-approved",
+  );
 
   // 5. sweepApprovalTimeouts advancing to next stage (next !== null)
   // Employee in Team Alpha where Stage 1 is Team Lead and Stage 2 is Manager with active approver
@@ -300,12 +321,19 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
 
   const sweptMulti = await sweepApprovalTimeouts(client);
   assert.ok(sweptMulti >= 1);
-  const updatedMulti = db.tables.leave_requests.find((r) => r.id === reqIdMulti);
-  assert.equal(updatedMulti?.current_stage, 2, "Request should advance from stage 1 to stage 2");
+  const updatedMulti = db.tables.leave_requests.find(
+    (r) => r.id === reqIdMulti,
+  );
+  assert.equal(
+    updatedMulti?.current_stage,
+    2,
+    "Request should advance from stage 1 to stage 2",
+  );
 });
 
 test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, and codes", async () => {
-  const { submitLeaveRequestRange } = await import("../../src/lib/approvals.functions");
+  const { submitLeaveRequestRange } =
+    await import("../../src/lib/approvals.functions");
 
   // @ts-expect-error server function internal validator
   const validator = (submitLeaveRequestRange as any).__validator;
@@ -365,4 +393,3 @@ test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, 
     );
   }
 });
-

@@ -28,7 +28,10 @@ export type WorkSweepResult = {
   autoCheckouts: number;
 };
 
-export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkSweepResult> {
+export async function sweepWorkSessions(
+  db: Db,
+  now = new Date(),
+): Promise<WorkSweepResult> {
   const date = getTodayInIst();
   const result: WorkSweepResult = {
     date,
@@ -49,9 +52,12 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
       settingsRow?.checkin_grace_minutes ?? DEFAULT_SHIFT.checkin_grace_minutes,
     ),
     checkout_grace_minutes: Number(
-      settingsRow?.checkout_grace_minutes ?? DEFAULT_SHIFT.checkout_grace_minutes,
+      settingsRow?.checkout_grace_minutes ??
+        DEFAULT_SHIFT.checkout_grace_minutes,
     ),
-    max_daily_hours: Number(settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours),
+    max_daily_hours: Number(
+      settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours,
+    ),
   };
 
   // Non-working day for the whole company → nothing to chase.
@@ -71,26 +77,43 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
     .eq("active", true);
 
   const people = ((employees ?? []) as any[]).filter(
-    (e) => e.user_id && e.status === "active" && e.offboarding_status !== "settled_and_archived",
+    (e) =>
+      e.user_id &&
+      e.status === "active" &&
+      e.offboarding_status !== "settled_and_archived",
   );
   if (people.length === 0) return result;
 
   const ids = people.map((p) => p.id as string);
 
-  const [{ data: entries }, { data: codes }, { data: sessions }, { data: sentToday }] =
-    await Promise.all([
-      db.from("attendance_entries").select("employee_id, code_id, approval_state").eq("date", date),
-      db.from("attendance_codes").select("id, short_code"),
-      db.from("work_sessions").select("*").eq("date", date).in("employee_id", ids),
-      db
-        .from("notifications")
-        .select("type, related_entity_id")
-        .in("type", ["work_checkin_reminder", "work_checkout_reminder"])
-        .like("related_entity_id", `%:${date}`),
-    ]);
+  const [
+    { data: entries },
+    { data: codes },
+    { data: sessions },
+    { data: sentToday },
+  ] = await Promise.all([
+    db
+      .from("attendance_entries")
+      .select("employee_id, code_id, approval_state")
+      .eq("date", date),
+    db.from("attendance_codes").select("id, short_code"),
+    db
+      .from("work_sessions")
+      .select("*")
+      .eq("date", date)
+      .in("employee_id", ids),
+    db
+      .from("notifications")
+      .select("type, related_entity_id")
+      .in("type", ["work_checkin_reminder", "work_checkout_reminder"])
+      .like("related_entity_id", `%:${date}`),
+  ]);
 
   const codeById = new Map(
-    ((codes ?? []) as any[]).map((c) => [c.id as string, c.short_code as string]),
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.short_code as string,
+    ]),
   );
   const entryByEmployee = new Map(
     ((entries ?? []) as any[]).map((e) => [e.employee_id as string, e]),
@@ -107,7 +130,10 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
 
   for (const person of people) {
     const key = `${person.id}:${date}`;
-    const start = istInstant(date, person.shift_start_time || settings.start_time);
+    const start = istInstant(
+      date,
+      person.shift_start_time || settings.start_time,
+    );
     const end = istInstant(date, person.shift_end_time || settings.end_time);
     const session = sessionByEmployee.get(person.id);
 
@@ -119,7 +145,10 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
 
     if (!session) {
       const dueAt = start.getTime() + settings.checkin_grace_minutes * 60_000;
-      if (now.getTime() >= dueAt && !alreadySent.has(`work_checkin_reminder|${key}`)) {
+      if (
+        now.getTime() >= dueAt &&
+        !alreadySent.has(`work_checkin_reminder|${key}`)
+      ) {
         checkinRows.push({
           userId: person.user_id,
           type: "work_checkin_reminder",
@@ -138,7 +167,9 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
 
     const autoAt = end.getTime() + settings.checkout_grace_minutes * 60_000;
     if (now.getTime() >= autoAt) {
-      const checkOutAt = new Date(Math.max(end.getTime(), new Date(session.check_in_at).getTime()));
+      const checkOutAt = new Date(
+        Math.max(end.getTime(), new Date(session.check_in_at).getTime()),
+      );
 
       // Close any break still running, capped at the auto check-out moment.
       const { data: breakRows } = await db
@@ -148,12 +179,21 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
       const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
         if (b.ended_at) return b;
         const ended = new Date(
-          Math.max(new Date(b.started_at).getTime(), Math.min(checkOutAt.getTime(), now.getTime())),
+          Math.max(
+            new Date(b.started_at).getTime(),
+            Math.min(checkOutAt.getTime(), now.getTime()),
+          ),
         ).toISOString();
-        return { ...b, ended_at: ended, minutes: grossMinutes(b.started_at, ended) };
+        return {
+          ...b,
+          ended_at: ended,
+          minutes: grossMinutes(b.started_at, ended),
+        };
       });
       for (const b of allBreaks) {
-        const original = ((breakRows ?? []) as any[]).find((r) => r.id === b.id);
+        const original = ((breakRows ?? []) as any[]).find(
+          (r) => r.id === b.id,
+        );
         if (original && !original.ended_at) {
           await db
             .from("work_breaks")
@@ -190,7 +230,10 @@ export async function sweepWorkSessions(db: Db, now = new Date()): Promise<WorkS
       continue;
     }
 
-    if (now.getTime() >= end.getTime() && !alreadySent.has(`work_checkout_reminder|${key}`)) {
+    if (
+      now.getTime() >= end.getTime() &&
+      !alreadySent.has(`work_checkout_reminder|${key}`)
+    ) {
       checkoutRows.push({
         userId: person.user_id,
         type: "work_checkout_reminder",

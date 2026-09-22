@@ -43,6 +43,12 @@ export function renderEmail(
 
   return {
     subject: (vars.subject ?? "").trim() || "A message from your HR team",
-    body: [`Hi ${vars.name},`, "", (vars.body ?? "").trim(), "", vars.appUrl].join("\n"),
+    body: [
+      `Hi ${vars.name},`,
+      "",
+      (vars.body ?? "").trim(),
+      "",
+      vars.appUrl,
+    ].join("\n"),
   };
 }

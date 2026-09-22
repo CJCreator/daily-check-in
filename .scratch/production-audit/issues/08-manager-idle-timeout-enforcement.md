@@ -7,12 +7,14 @@ Blocked by:
 ## Context
 
 In [`src/lib/security.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/security.ts#L8-L11):
+
 ```typescript
 export const HR_ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 export const MANAGER_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes for Manager / Team Lead
 ```
 
 In [`src/components/AppShell.tsx`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/components/AppShell.tsx#L76-L77):
+
 ```typescript
 useEffect(() => {
   if (!isHr) return;
@@ -42,4 +44,3 @@ useEffect(() => {
     - Standard `employee`: exempt from client inactivity force-logout.
   - Active activity listeners (`mousedown`, `keydown`, `scroll`, `touchstart`) reset the timer.
   - Dispatches customized toast notification specifying the exact timeout threshold upon automated logout.
-

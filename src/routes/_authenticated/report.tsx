@@ -38,8 +38,15 @@ import {
   type AttendanceCode,
   type AttendanceEntry,
 } from "@/lib/attendance";
-import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
-import { batchOverrideAttendanceEntries, overrideAttendanceEntry } from "@/lib/approvals.functions";
+import {
+  cellStyle,
+  neutralCellClass,
+  type VisibleStatus,
+} from "@/lib/approval";
+import {
+  batchOverrideAttendanceEntries,
+  overrideAttendanceEntry,
+} from "@/lib/approvals.functions";
 import {
   codesQuery,
   employeesQuery,
@@ -104,7 +111,9 @@ const ReportCell = memo(function ReportCell({
   const state = cellValue?.state ?? null;
   const future = date > today;
   const manual =
-    !!cellValue?.createdBy && !!employee.user_id && cellValue.createdBy !== employee.user_id;
+    !!cellValue?.createdBy &&
+    !!employee.user_id &&
+    cellValue.createdBy !== employee.user_id;
 
   const key = `${employee.id}|${date}`;
 
@@ -114,7 +123,9 @@ const ReportCell = memo(function ReportCell({
         type="button"
         aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
         aria-pressed={bulkMode ? isSelected : undefined}
-        data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
+        data-attendance-cell={
+          code && (!state || state === "approved") ? "true" : undefined
+        }
         title={
           locked
             ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
@@ -146,7 +157,10 @@ const ReportCell = memo(function ReportCell({
           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
           code && neutralCellClass(state),
           !code && future && "bg-muted/30",
-          bulkMode && canEditCell && !isSelected && "ring-1 ring-inset ring-border/60",
+          bulkMode &&
+            canEditCell &&
+            !isSelected &&
+            "ring-1 ring-inset ring-border/60",
           isSelected && "outline outline-2 -outline-offset-2 outline-primary",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary focus-visible:z-20",
         )}
@@ -176,7 +190,8 @@ export const Route = createFileRoute("/_authenticated/report")({
       { title: "Attendance Report — Attendance Tracker" },
       {
         name: "description",
-        content: "Spreadsheet-style monthly attendance report across employees with CSV export.",
+        content:
+          "Spreadsheet-style monthly attendance report across employees with CSV export.",
       },
       { property: "og:title", content: "Attendance Report" },
       {
@@ -200,10 +215,15 @@ function ReportPage() {
     name: string;
     leaveRequestId: string | null;
   } | null>(null);
-  const [pendingOverrideCode, setPendingOverrideCode] = useState<string | null | "CLEAR">(null);
+  const [pendingOverrideCode, setPendingOverrideCode] = useState<
+    string | null | "CLEAR"
+  >(null);
   const [bulkMode, setBulkMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
@@ -213,7 +233,9 @@ function ReportPage() {
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: entries = [] } = useQuery(monthEntriesQuery(month));
   const { data: me } = useQuery(meQuery);
-  const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
+  const { data: managedTeams = [] } = useQuery(
+    managedTeamsQuery(me?.employee?.id),
+  );
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
 
@@ -231,7 +253,9 @@ function ReportPage() {
       .map((r) => r.id);
   }, [payrollRuns, from, to]);
 
-  const { data: payslipKeys } = useQuery(payslipRunEmployeeKeysQuery(finalizedRunIds));
+  const { data: payslipKeys } = useQuery(
+    payslipRunEmployeeKeysQuery(finalizedRunIds),
+  );
   const days = useMemo(() => daysInMonth(month), [month]);
 
   /**
@@ -249,7 +273,8 @@ function ReportPage() {
         r.period_start <= to &&
         r.period_end >= from,
     );
-    if (locked.length === 0 || !payslipKeys || payslipKeys.length === 0) return set;
+    if (locked.length === 0 || !payslipKeys || payslipKeys.length === 0)
+      return set;
 
     const employeesByRun = new Map<string, string[]>();
     for (const key of payslipKeys) {
@@ -268,7 +293,8 @@ function ReportPage() {
         if (dateStr < r.period_start || dateStr > r.period_end) continue;
         const employeeIds = employeesByRun.get(r.id);
         if (!employeeIds) continue;
-        for (const employeeId of employeeIds) set.add(`${employeeId}|${dateStr}`);
+        for (const employeeId of employeeIds)
+          set.add(`${employeeId}|${dateStr}`);
       }
     }
     return set;
@@ -297,7 +323,10 @@ function ReportPage() {
   }, [employees, me?.roles, me?.employee?.id, teams, managedTeamIds]);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const teamById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
 
   const grid = useMemo(() => {
     const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
@@ -319,7 +348,10 @@ function ReportPage() {
     return employees
       .filter((e) => (team === "all" ? true : e.team_id === team))
       .filter((e) =>
-        term ? e.name.toLowerCase().includes(term) || e.email.toLowerCase().includes(term) : true,
+        term
+          ? e.name.toLowerCase().includes(term) ||
+            e.email.toLowerCase().includes(term)
+          : true,
       );
   }, [employees, team, search]);
 
@@ -368,11 +400,16 @@ function ReportPage() {
         let updated: AttendanceEntry[];
         if (newEntry.codeId === null) {
           updated = previous.filter(
-            (e) => !(e.employee_id === newEntry.employeeId && e.date === newEntry.date),
+            (e) =>
+              !(
+                e.employee_id === newEntry.employeeId &&
+                e.date === newEntry.date
+              ),
           );
         } else {
           const idx = previous.findIndex(
-            (e) => e.employee_id === newEntry.employeeId && e.date === newEntry.date,
+            (e) =>
+              e.employee_id === newEntry.employeeId && e.date === newEntry.date,
           );
           if (idx >= 0) {
             updated = [...previous];
@@ -433,14 +470,20 @@ function ReportPage() {
         const cellValue = row.byDate.get(isoDate(d));
         if (!cellValue) return "";
         const short = codeById.get(cellValue.codeId)?.short_code ?? "";
-        return cellValue.state === "approved" ? short : `${short} (${cellValue.state})`;
+        return cellValue.state === "approved"
+          ? short
+          : `${short} (${cellValue.state})`;
       }),
       ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
     ]);
     const csv = [header, ...lines]
-      .map((cells) => cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .map((cells) =>
+        cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","),
+      )
       .join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = `attendance-${month}.csv`;
@@ -465,7 +508,9 @@ function ReportPage() {
         const cellValue = row.byDate.get(isoDate(d));
         if (!cellValue) return "";
         const short = codeById.get(cellValue.codeId)?.short_code ?? "";
-        return cellValue.state === "approved" ? short : `${short} (${cellValue.state})`;
+        return cellValue.state === "approved"
+          ? short
+          : `${short} (${cellValue.state})`;
       }),
       ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
     ]);
@@ -479,7 +524,8 @@ function ReportPage() {
   const today = getTodayInIst();
 
   const isLocked = useCallback(
-    (employeeId: string, date: string) => lockedDatesSet.has(`${employeeId}|${date}`),
+    (employeeId: string, date: string) =>
+      lockedDatesSet.has(`${employeeId}|${date}`),
     [lockedDatesSet],
   );
 
@@ -563,7 +609,9 @@ function ReportPage() {
 
     // Optimistic update
     if (previous) {
-      const updatedMap = new Map(previous.map((e) => [`${e.employee_id}|${e.date}`, e]));
+      const updatedMap = new Map(
+        previous.map((e) => [`${e.employee_id}|${e.date}`, e]),
+      );
       for (const key of keys) {
         const [employeeId, date] = key.split("|") as [string, string];
         if (codeId === null) {
@@ -606,10 +654,15 @@ function ReportPage() {
     });
 
     try {
-      setBulkProgress({ done: Math.floor(keys.length / 2), total: keys.length });
+      setBulkProgress({
+        done: Math.floor(keys.length / 2),
+        total: keys.length,
+      });
       await batchOverrideFn({ data: { entries: entriesToUpdate } });
       setBulkProgress({ done: keys.length, total: keys.length });
-      toast.success(`Updated ${keys.length} ${keys.length === 1 ? "day" : "days"}`);
+      toast.success(
+        `Updated ${keys.length} ${keys.length === 1 ? "day" : "days"}`,
+      );
       setSelected(new Set());
       setBulkProgress(null);
     } catch (e) {
@@ -659,7 +712,9 @@ function ReportPage() {
             >
               <ChevronLeft className="size-4" />
             </Button>
-            <span className="min-w-32 text-center text-sm font-medium">{monthLabel(month)}</span>
+            <span className="min-w-32 text-center text-sm font-medium">
+              {monthLabel(month)}
+            </span>
             <Button
               aria-label="Next month"
               variant="outline"
@@ -777,9 +832,13 @@ function ReportPage() {
                       </button>
                     )}
                     <div>
-                      <div className="font-medium text-foreground">{employee.name}</div>
+                      <div className="font-medium text-foreground">
+                        {employee.name}
+                      </div>
                       <div className="text-[10px] text-muted-foreground">
-                        {employee.team_id ? teamById.get(employee.team_id) : "No team"}
+                        {employee.team_id
+                          ? teamById.get(employee.team_id)
+                          : "No team"}
                       </div>
                     </div>
                   </div>
@@ -787,7 +846,9 @@ function ReportPage() {
                 {days.map((d) => {
                   const date = isoDate(d);
                   const cellValue = byDate.get(date);
-                  const code = cellValue ? codeById.get(cellValue.codeId) : undefined;
+                  const code = cellValue
+                    ? codeById.get(cellValue.codeId)
+                    : undefined;
                   const locked = isLocked(employee.id, date);
                   const canEditCell = canEdit(employee.id, date);
                   const isSelected = selected.has(keyOf(employee.id, date));
@@ -864,7 +925,8 @@ function ReportPage() {
               {selected.size} {selected.size === 1 ? "day" : "days"} selected
             </span>
             <span className="text-xs text-muted-foreground">
-              Click cells, a date header, or “Row” to select. Then pick a status below.
+              Click cells, a date header, or “Row” to select. Then pick a status
+              below.
             </span>
             <div className="ml-auto flex items-center gap-2">
               {bulkProgress && (
@@ -872,7 +934,11 @@ function ReportPage() {
                   Updating {bulkProgress.done}/{bulkProgress.total}…
                 </span>
               )}
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelected(new Set())}
+              >
                 Clear selection
               </Button>
               <Button size="sm" variant="ghost" onClick={exitBulk}>
@@ -891,7 +957,9 @@ function ReportPage() {
                 className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
               >
                 <span className="font-semibold">{c.short_code}</span>
-                <span className="ml-1.5 text-[10px] text-muted-foreground">{c.label}</span>
+                <span className="ml-1.5 text-[10px] text-muted-foreground">
+                  {c.label}
+                </span>
               </button>
             ))}
             <Button
@@ -920,7 +988,9 @@ function ReportPage() {
             <DialogTitle>
               {cell?.name} — {cell?.date}
             </DialogTitle>
-            <DialogDescription>Set or clear the status for this day.</DialogDescription>
+            <DialogDescription>
+              Set or clear the status for this day.
+            </DialogDescription>
           </DialogHeader>
 
           {cell?.leaveRequestId && (
@@ -929,8 +999,8 @@ function ReportPage() {
                 <span>⚠️</span> Active Leave Request Attached
               </div>
               <p className="text-[11px] opacity-90">
-                This date has an active leave request. Changing or clearing this status will cancel
-                and supersede that leave request.
+                This date has an active leave request. Changing or clearing this
+                status will cancel and supersede that leave request.
               </p>
             </div>
           )}
@@ -941,7 +1011,8 @@ function ReportPage() {
                 Confirm override: Replace leave request with{" "}
                 {pendingOverrideCode === "CLEAR"
                   ? "clearing this date"
-                  : (codeById.get(pendingOverrideCode)?.label ?? pendingOverrideCode)}
+                  : (codeById.get(pendingOverrideCode)?.label ??
+                    pendingOverrideCode)}
                 ?
               </p>
               <div className="flex gap-2">
@@ -954,14 +1025,23 @@ function ReportPage() {
                     setCode.mutate({
                       employeeId: cell.employeeId,
                       date: cell.date,
-                      codeId: pendingOverrideCode === "CLEAR" ? null : pendingOverrideCode,
+                      codeId:
+                        pendingOverrideCode === "CLEAR"
+                          ? null
+                          : pendingOverrideCode,
                       leaveRequestId: cell.leaveRequestId,
                     });
                   }}
                 >
-                  {setCode.isPending ? "Updating..." : "Yes, supersede leave request"}
+                  {setCode.isPending
+                    ? "Updating..."
+                    : "Yes, supersede leave request"}
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setPendingOverrideCode(null)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPendingOverrideCode(null)}
+                >
                   Cancel
                 </Button>
               </div>
@@ -989,7 +1069,9 @@ function ReportPage() {
                     className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
                   >
                     <div className="font-semibold">{c.short_code}</div>
-                    <div className="text-[10px] text-muted-foreground">{c.label}</div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {c.label}
+                    </div>
                   </button>
                 ))}
               </div>

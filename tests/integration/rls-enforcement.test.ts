@@ -51,8 +51,12 @@ test("Integration RLS: Negative tests against permission matrix", async (t) => {
   ];
 
   // 1. Employee attempting to read another employee's attendance is rejected / filtered out
-  const empReadsAttendance = await empClient.from("attendance_entries").select("*");
-  const attendanceReadIds = (empReadsAttendance.data ?? []).map((r: any) => r.employee_id);
+  const empReadsAttendance = await empClient
+    .from("attendance_entries")
+    .select("*");
+  const attendanceReadIds = (empReadsAttendance.data ?? []).map(
+    (r: any) => r.employee_id,
+  );
   assert.ok(
     attendanceReadIds.includes(TEST_IDS.employees.employee),
     "Employee should see their own attendance",
@@ -71,7 +75,10 @@ test("Integration RLS: Negative tests against permission matrix", async (t) => {
     short_code: "MALICIOUS",
     label: "Manager Unauthorized Code",
   });
-  assert.ok(mgrWriteCode.error, "Manager write to attendance_codes must be rejected by RLS");
+  assert.ok(
+    mgrWriteCode.error,
+    "Manager write to attendance_codes must be rejected by RLS",
+  );
   assert.match(mgrWriteCode.error.message, /hr admin/i);
 
   // HR Admin can write attendance codes
@@ -91,7 +98,10 @@ test("Integration RLS: Negative tests against permission matrix", async (t) => {
 
   // HR Admin can read payroll runs
   const hrReadsPayroll = await hrClient.from("payroll_runs").select("*");
-  assert.ok((hrReadsPayroll.data?.length ?? 0) > 0, "HR Admin must be able to read payroll runs");
+  assert.ok(
+    (hrReadsPayroll.data?.length ?? 0) > 0,
+    "HR Admin must be able to read payroll runs",
+  );
 
   // 4. Regular employee attempting to read salary_rules is rejected by RLS
   const empReadsSalaryRules = await empClient.from("salary_rules").select("*");
@@ -111,12 +121,17 @@ test("Integration RLS: Negative tests against permission matrix", async (t) => {
     active: true,
   });
 
-  const tlEditOtherAttendance = await tlClient.from("attendance_entries").insert({
-    employee_id: otherTeamEmpId,
-    date: getTodayInIst(),
-    code_id: TEST_IDS.codes.noApproval,
-  });
-  assert.ok(tlEditOtherAttendance.error, "Team lead cannot edit attendance of other teams");
+  const tlEditOtherAttendance = await tlClient
+    .from("attendance_entries")
+    .insert({
+      employee_id: otherTeamEmpId,
+      date: getTodayInIst(),
+      code_id: TEST_IDS.codes.noApproval,
+    });
+  assert.ok(
+    tlEditOtherAttendance.error,
+    "Team lead cannot edit attendance of other teams",
+  );
 
   // 6. Employee attempting to edit attendance for past date is rejected by same-day lockout
   const empPastEdit = await empClient.from("attendance_entries").insert({
@@ -167,13 +182,25 @@ test("Integration RLS: Direct database functions verification (can_view_employee
 
   // --- can_edit_attendance tests ---
   // Employee marking today: true
-  assert.equal(db.canEditAttendance(targetEmpId, today, empUserId, today), true);
+  assert.equal(
+    db.canEditAttendance(targetEmpId, today, empUserId, today),
+    true,
+  );
   // Employee marking past date: false (same-day lockout)
-  assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", empUserId, today), false);
+  assert.equal(
+    db.canEditAttendance(targetEmpId, "2026-05-10", empUserId, today),
+    false,
+  );
   // Team Lead marking direct report for past date prior to payroll freeze: true (Req 4.3)
-  assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", tlUserId, today), true);
+  assert.equal(
+    db.canEditAttendance(targetEmpId, "2026-05-10", tlUserId, today),
+    true,
+  );
   // HR Admin marking past date prior to payroll freeze: true
-  assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", hrUserId, today), true);
+  assert.equal(
+    db.canEditAttendance(targetEmpId, "2026-05-10", hrUserId, today),
+    true,
+  );
 
   // When a finalized/published payroll run locks the period:
   db.tables.payroll_runs.push({
@@ -184,8 +211,14 @@ test("Integration RLS: Direct database functions verification (can_view_employee
     status: "finalized",
   });
   // Edits inside the locked period must now be rejected for ALL roles!
-  assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", tlUserId, today), false);
-  assert.equal(db.canEditAttendance(targetEmpId, "2026-05-10", hrUserId, today), false);
+  assert.equal(
+    db.canEditAttendance(targetEmpId, "2026-05-10", tlUserId, today),
+    false,
+  );
+  assert.equal(
+    db.canEditAttendance(targetEmpId, "2026-05-10", hrUserId, today),
+    false,
+  );
 
   // --- Post-Exit and Settled Alumni lockout tests (R4) ---
   const exitingEmpId = "emp-exiting";
@@ -202,17 +235,37 @@ test("Integration RLS: Direct database functions verification (can_view_employee
   });
 
   // Allowed on or before LWD:
-  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today), true);
+  assert.equal(
+    db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today),
+    true,
+  );
   // Refused strictly after LWD:
-  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-16", hrUserId, today), false);
-  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-16", "user-exiting", "2026-06-16"), false);
+  assert.equal(
+    db.canEditAttendance(exitingEmpId, "2026-06-16", hrUserId, today),
+    false,
+  );
+  assert.equal(
+    db.canEditAttendance(
+      exitingEmpId,
+      "2026-06-16",
+      "user-exiting",
+      "2026-06-16",
+    ),
+    false,
+  );
 
   // When transitioned to settled_and_archived: refused for all dates and all roles!
   const settledEmp = db.tables.employees.find((e) => e.id === exitingEmpId);
   settledEmp.offboarding_status = "settled_and_archived";
   settledEmp.active = false;
-  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today), false);
-  assert.equal(db.canEditAttendance(exitingEmpId, "2026-06-15", "user-exiting", today), false);
+  assert.equal(
+    db.canEditAttendance(exitingEmpId, "2026-06-15", hrUserId, today),
+    false,
+  );
+  assert.equal(
+    db.canEditAttendance(exitingEmpId, "2026-06-15", "user-exiting", today),
+    false,
+  );
 });
 
 test("Integration RLS: Sensitive PII column grants masking (base_salary, PAN, UAN, ESI)", async () => {
@@ -232,10 +285,18 @@ test("Integration RLS: Sensitive PII column grants masking (base_salary, PAN, UA
   assert.equal(tlView.error, null);
   assert.equal(tlView.data.name, "Aarav Sharma");
   // Sensitive columns MUST be masked/stripped for non-HR non-owner!
-  assert.equal(tlView.data.base_salary, undefined, "Team Lead cannot read base_salary");
+  assert.equal(
+    tlView.data.base_salary,
+    undefined,
+    "Team Lead cannot read base_salary",
+  );
   assert.equal(tlView.data.pan, undefined, "Team Lead cannot read PAN");
   assert.equal(tlView.data.uan, undefined, "Team Lead cannot read UAN");
-  assert.equal(tlView.data.esi_number, undefined, "Team Lead cannot read ESI number");
+  assert.equal(
+    tlView.data.esi_number,
+    undefined,
+    "Team Lead cannot read ESI number",
+  );
 
   // 2. Employee viewing their own record CAN read their own data
   const empSelf = await empClient

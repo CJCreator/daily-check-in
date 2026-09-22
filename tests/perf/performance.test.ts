@@ -44,16 +44,33 @@ test("Performance: Payroll run calculation for 100 employees completes within 30
     `Payroll calculation for 100 employees took ${durationMs}ms (target < 30,000ms)`,
   );
   // Typically takes < 50ms in pure JavaScript!
-  assert.ok(durationMs < 1000, `Calculation exceeded expected 1s optimization: ${durationMs}ms`);
+  assert.ok(
+    durationMs < 1000,
+    `Calculation exceeded expected 1s optimization: ${durationMs}ms`,
+  );
 });
 
 test("Performance: PDF generation per payslip < 5s & batch scaling (NFR-1.4)", () => {
   const sampleLines: PdfLine[] = [
-    { kind: "text", text: "Daily Check-In Technologies Pvt Ltd", size: 16, bold: true },
+    {
+      kind: "text",
+      text: "Daily Check-In Technologies Pvt Ltd",
+      size: 16,
+      bold: true,
+    },
     { kind: "text", text: "PAYSLIP - September 2026", size: 12 },
     { kind: "rule" },
-    { kind: "text", text: "Employee: Aarav Sharma  |  ID: EMP001", size: 10, bold: true },
-    { kind: "text", text: "Present: 22  |  Paid Holidays: 2  |  Week Offs: 4  |  LOP: 2", size: 9 },
+    {
+      kind: "text",
+      text: "Employee: Aarav Sharma  |  ID: EMP001",
+      size: 10,
+      bold: true,
+    },
+    {
+      kind: "text",
+      text: "Present: 22  |  Paid Holidays: 2  |  Week Offs: 4  |  LOP: 2",
+      size: 9,
+    },
     { kind: "gap", height: 10 },
     { kind: "text", text: "Gross Pay: Rs. 28,000.00", size: 10 },
     { kind: "text", text: "Total Deductions: Rs. 2,135.00", size: 10 },
@@ -70,7 +87,10 @@ test("Performance: PDF generation per payslip < 5s & batch scaling (NFR-1.4)", (
     singleDuration < 5000,
     `Single PDF generation took ${singleDuration}ms (target < 5000ms)`,
   );
-  assert.ok(singleDuration < 50, `Single PDF should take < 50ms: was ${singleDuration}ms`);
+  assert.ok(
+    singleDuration < 50,
+    `Single PDF should take < 50ms: was ${singleDuration}ms`,
+  );
 
   // 2. Batch generation test for 100 payslips
   const batchStart = performance.now();
@@ -164,8 +184,15 @@ test("Performance: Home screen load time under 2s for each role with realistic s
 
     // Home screen queries data: employee info, today's attendance, pending approvals / requests, announcements
     const [empRes, attRes, reqRes] = await Promise.all([
-      client.from("employees").select("*").eq("id", role.session.employeeId).maybeSingle(),
-      client.from("attendance_entries").select("*").eq("employee_id", role.session.employeeId),
+      client
+        .from("employees")
+        .select("*")
+        .eq("id", role.session.employeeId)
+        .maybeSingle(),
+      client
+        .from("attendance_entries")
+        .select("*")
+        .eq("employee_id", role.session.employeeId),
       client.from("leave_requests").select("*"),
     ]);
 
@@ -186,23 +213,26 @@ test("Performance: 100 simultaneous concurrent-user simulation (NFR-2.1)", async
   const totalConcurrentUsers = 100;
   const start = performance.now();
 
-  const promises = Array.from({ length: totalConcurrentUsers }, async (_, i) => {
-    // 50% perform mark-attendance, 50% perform read-report
-    const isMarker = i % 2 === 0;
-    const client = db.createClient(AUTH_FIXTURES.employee);
+  const promises = Array.from(
+    { length: totalConcurrentUsers },
+    async (_, i) => {
+      // 50% perform mark-attendance, 50% perform read-report
+      const isMarker = i % 2 === 0;
+      const client = db.createClient(AUTH_FIXTURES.employee);
 
-    if (isMarker) {
-      return client.from("attendance_entries").insert({
-        id: `att-concurrent-${i}`,
-        employee_id: TEST_IDS.employees.employee,
-        date: `2026-09-17`,
-        code_id: TEST_IDS.codes.noApproval,
-        approval_state: "approved",
-      });
-    } else {
-      return client.from("attendance_entries").select("*");
-    }
-  });
+      if (isMarker) {
+        return client.from("attendance_entries").insert({
+          id: `att-concurrent-${i}`,
+          employee_id: TEST_IDS.employees.employee,
+          date: `2026-09-17`,
+          code_id: TEST_IDS.codes.noApproval,
+          approval_state: "approved",
+        });
+      } else {
+        return client.from("attendance_entries").select("*");
+      }
+    },
+  );
 
   const results = await Promise.all(promises);
   const totalDuration = performance.now() - start;

@@ -45,7 +45,8 @@ export const Route = createFileRoute("/_authenticated/holidays")({
       { title: "Company Holidays — Attendance Tracker" },
       {
         name: "description",
-        content: "Manage company holidays and optional holidays for the organization.",
+        content:
+          "Manage company holidays and optional holidays for the organization.",
       },
       { property: "og:title", content: "Company Holidays" },
     ],
@@ -97,7 +98,9 @@ function HolidaysPage() {
       return claimHolidayFn({ data: { holidayId } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-optional-holiday-claims", selectedYear] });
+      queryClient.invalidateQueries({
+        queryKey: ["my-optional-holiday-claims", selectedYear],
+      });
       toast.success("Optional holiday claimed successfully");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -108,7 +111,9 @@ function HolidaysPage() {
       return saveHolidayFn({ data: d });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["company-holidays", selectedYear] });
+      queryClient.invalidateQueries({
+        queryKey: ["company-holidays", selectedYear],
+      });
       setDraft(null);
       toast.success("Holiday saved");
     },
@@ -120,7 +125,9 @@ function HolidaysPage() {
       return deleteHolidayFn({ data: { id } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["company-holidays", selectedYear] });
+      queryClient.invalidateQueries({
+        queryKey: ["company-holidays", selectedYear],
+      });
       toast.success("Holiday removed");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -128,12 +135,18 @@ function HolidaysPage() {
 
   const bulkMutation = useMutation({
     mutationFn: async (
-      items: Array<{ holiday_date: string; name: string; is_optional: boolean }>,
+      items: Array<{
+        holiday_date: string;
+        name: string;
+        is_optional: boolean;
+      }>,
     ) => {
       return bulkImportFn({ data: { holidays: items } });
     },
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["company-holidays", selectedYear] });
+      queryClient.invalidateQueries({
+        queryKey: ["company-holidays", selectedYear],
+      });
       setImportPreview(null);
       toast.success(`Successfully imported ${res.count} holidays`);
     },
@@ -160,14 +173,19 @@ function HolidaysPage() {
           toast.error("Could not read sheet content");
           return;
         }
-        const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
+        const rawJson =
+          XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
 
         if (rawJson.length === 0) {
           toast.error("Spreadsheet has no data rows");
           return;
         }
 
-        const parsed: Array<{ holiday_date: string; name: string; is_optional: boolean }> = [];
+        const parsed: Array<{
+          holiday_date: string;
+          name: string;
+          is_optional: boolean;
+        }> = [];
 
         for (const row of rawJson) {
           // Flexible key mapping
@@ -207,19 +225,24 @@ function HolidaysPage() {
               holiday_date: formattedDate,
               name: String(nameVal).trim(),
               is_optional:
-                String(optVal).toLowerCase() === "true" || String(optVal).toLowerCase() === "yes",
+                String(optVal).toLowerCase() === "true" ||
+                String(optVal).toLowerCase() === "yes",
             });
           }
         }
 
         if (parsed.length === 0) {
-          toast.error("Could not parse any valid holidays with Date and Name columns.");
+          toast.error(
+            "Could not parse any valid holidays with Date and Name columns.",
+          );
           return;
         }
 
         setImportPreview(parsed);
       } catch (err) {
-        toast.error(`Failed to read file: ${err instanceof Error ? err.message : "Unknown error"}`);
+        toast.error(
+          `Failed to read file: ${err instanceof Error ? err.message : "Unknown error"}`,
+        );
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
@@ -231,9 +254,17 @@ function HolidaysPage() {
     const XLSX = await import("xlsx");
     const sampleData = [
       { Date: `${selectedYear}-01-26`, Name: "Republic Day", Optional: "No" },
-      { Date: `${selectedYear}-08-15`, Name: "Independence Day", Optional: "No" },
+      {
+        Date: `${selectedYear}-08-15`,
+        Name: "Independence Day",
+        Optional: "No",
+      },
       { Date: `${selectedYear}-10-02`, Name: "Gandhi Jayanti", Optional: "No" },
-      { Date: `${selectedYear}-11-01`, Name: "Optional Festival", Optional: "Yes" },
+      {
+        Date: `${selectedYear}-11-01`,
+        Name: "Optional Festival",
+        Optional: "Yes",
+      },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
@@ -276,7 +307,11 @@ function HolidaysPage() {
                 className="hidden"
                 onChange={handleFileUpload}
               />
-              <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 <Upload className="mr-1.5 size-4" /> Bulk Import
               </Button>
               <Button
@@ -298,9 +333,9 @@ function HolidaysPage() {
     >
       <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Mandatory company holidays are automatically recognized by the payroll engine. Employees
-          on regular working days during a mandatory holiday are credited as Paid Holiday without
-          penalizing payable days.
+          Mandatory company holidays are automatically recognized by the payroll
+          engine. Employees on regular working days during a mandatory holiday
+          are credited as Paid Holiday without penalizing payable days.
         </p>
         <div className="text-xs font-medium px-2.5 py-1 rounded bg-muted/60 whitespace-nowrap">
           Optional Holiday Quota:{" "}
@@ -314,49 +349,80 @@ function HolidaysPage() {
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Date</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Day</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Holiday name</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Designation</th>
-              <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Date
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Day
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Holiday name
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Designation
+              </th>
+              <th className="px-3 py-2 text-right font-medium text-foreground">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
+                <td
+                  colSpan={5}
+                  className="px-3 py-8 text-center text-xs text-muted-foreground"
+                >
                   Loading holidays…
                 </td>
               </tr>
             ) : holidays.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                  No company holidays configured for {selectedYear}. Use "Add Holiday" to register
-                  official dates.
+                <td
+                  colSpan={5}
+                  className="px-3 py-8 text-center text-xs text-muted-foreground"
+                >
+                  No company holidays configured for {selectedYear}. Use "Add
+                  Holiday" to register official dates.
                 </td>
               </tr>
             ) : (
               holidays.map((holiday) => {
                 const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
-                const dayName = dateObj.toLocaleDateString("en-US", { weekday: "short" });
-                const isClaimed = claimsData?.claimedDates.includes(holiday.holiday_date);
+                const dayName = dateObj.toLocaleDateString("en-US", {
+                  weekday: "short",
+                });
+                const isClaimed = claimsData?.claimedDates.includes(
+                  holiday.holiday_date,
+                );
                 return (
-                  <tr key={holiday.id} className="border-t hover:bg-muted/30 transition-colors">
+                  <tr
+                    key={holiday.id}
+                    className="border-t hover:bg-muted/30 transition-colors"
+                  >
                     <td className="px-3 py-2 text-xs tabular-nums text-foreground">
                       {holiday.holiday_date}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground text-xs">{dayName}</td>
-                    <td className="px-3 py-2 font-medium text-foreground">{holiday.name}</td>
+                    <td className="px-3 py-2 text-muted-foreground text-xs">
+                      {dayName}
+                    </td>
+                    <td className="px-3 py-2 font-medium text-foreground">
+                      {holiday.name}
+                    </td>
                     <td className="px-3 py-2">
                       <StatusChip
                         status={holiday.is_optional ? "optional" : "mandatory"}
-                        label={holiday.is_optional ? "Optional holiday" : "Company holiday"}
+                        label={
+                          holiday.is_optional
+                            ? "Optional holiday"
+                            : "Company holiday"
+                        }
                       />
                     </td>
                     <td className="px-3 py-2 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        {holiday.is_optional && (
-                          isClaimed ? (
+                        {holiday.is_optional &&
+                          (isClaimed ? (
                             <span className="text-xs text-emerald-600 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
                               Claimed
                             </span>
@@ -365,7 +431,8 @@ function HolidaysPage() {
                               variant="outline"
                               size="sm"
                               disabled={
-                                claimMutation.isPending || (claimsData?.remainingQuota ?? 0) <= 0
+                                claimMutation.isPending ||
+                                (claimsData?.remainingQuota ?? 0) <= 0
                               }
                               onClick={() => claimMutation.mutate(holiday.id)}
                               title={
@@ -376,8 +443,7 @@ function HolidaysPage() {
                             >
                               Claim
                             </Button>
-                          )
-                        )}
+                          ))}
                         {isHr && (
                           <>
                             <Button
@@ -419,7 +485,9 @@ function HolidaysPage() {
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{draft?.id ? "Edit Holiday" : "New Holiday"}</DialogTitle>
+            <DialogTitle>
+              {draft?.id ? "Edit Holiday" : "New Holiday"}
+            </DialogTitle>
             <DialogDescription>
               Configure an official company holiday for {selectedYear}.
             </DialogDescription>
@@ -432,7 +500,9 @@ function HolidaysPage() {
                   id="hdate"
                   type="date"
                   value={draft.holiday_date}
-                  onChange={(e) => setDraft({ ...draft, holiday_date: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, holiday_date: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -450,13 +520,16 @@ function HolidaysPage() {
                     Optional / Restricted Holiday
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    Optional holidays are not auto-credited unless individually opted.
+                    Optional holidays are not auto-credited unless individually
+                    opted.
                   </p>
                 </div>
                 <Switch
                   id="hopt"
                   checked={draft.is_optional}
-                  onCheckedChange={(checked) => setDraft({ ...draft, is_optional: checked })}
+                  onCheckedChange={(checked) =>
+                    setDraft({ ...draft, is_optional: checked })
+                  }
                 />
               </div>
             </div>
@@ -476,12 +549,16 @@ function HolidaysPage() {
       </Dialog>
 
       {/* Bulk Import Preview Dialog */}
-      <Dialog open={!!importPreview} onOpenChange={(open) => !open && setImportPreview(null)}>
+      <Dialog
+        open={!!importPreview}
+        onOpenChange={(open) => !open && setImportPreview(null)}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Import Holidays Preview</DialogTitle>
             <DialogDescription>
-              Found {importPreview?.length ?? 0} holidays in spreadsheet. Review and confirm import.
+              Found {importPreview?.length ?? 0} holidays in spreadsheet. Review
+              and confirm import.
             </DialogDescription>
           </DialogHeader>
           {importPreview && (
@@ -499,7 +576,9 @@ function HolidaysPage() {
                     <tr key={i} className="border-t">
                       <td className="p-2 tabular-nums">{h.holiday_date}</td>
                       <td className="p-2 font-medium">{h.name}</td>
-                      <td className="p-2">{h.is_optional ? "Optional" : "Mandatory"}</td>
+                      <td className="p-2">
+                        {h.is_optional ? "Optional" : "Mandatory"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -512,7 +591,9 @@ function HolidaysPage() {
             </Button>
             <Button
               disabled={bulkMutation.isPending}
-              onClick={() => importPreview && bulkMutation.mutate(importPreview)}
+              onClick={() =>
+                importPreview && bulkMutation.mutate(importPreview)
+              }
             >
               Confirm Import ({importPreview?.length})
             </Button>

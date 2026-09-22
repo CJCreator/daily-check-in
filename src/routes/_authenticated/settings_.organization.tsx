@@ -78,7 +78,8 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
       { property: "og:title", content: "Organization Settings" },
       {
         property: "og:description",
-        content: "Maintain legal entity details, payslip formatting, and organization policies.",
+        content:
+          "Maintain legal entity details, payslip formatting, and organization policies.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -257,7 +258,9 @@ function OrganizationSettingsPage() {
       await mutateClearanceCheckpoint({ data: d });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["clearance-checkpoints-catalog"] });
+      queryClient.invalidateQueries({
+        queryKey: ["clearance-checkpoints-catalog"],
+      });
       setCheckpointDraft(null);
       toast.success("Clearance checkpoint saved");
     },
@@ -269,7 +272,9 @@ function OrganizationSettingsPage() {
       await removeClearanceCheckpoint({ data: { id } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["clearance-checkpoints-catalog"] });
+      queryClient.invalidateQueries({
+        queryKey: ["clearance-checkpoints-catalog"],
+      });
       toast.success("Clearance checkpoint removed");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -296,7 +301,9 @@ function OrganizationSettingsPage() {
   }
 
   const teamName = (id: string | null) =>
-    id ? (teams.find((t) => t.id === id)?.name ?? "Unknown team") : "All teams (org default)";
+    id
+      ? (teams.find((t) => t.id === id)?.name ?? "Unknown team")
+      : "All teams (org default)";
   const codeLabel = (id: string) => {
     const c = codes.find((code) => code.id === id);
     return c ? `${c.label} (${c.short_code})` : id;
@@ -309,7 +316,9 @@ function OrganizationSettingsPage() {
         <Button
           size="sm"
           disabled={saveProfileMutation.isPending}
-          onClick={() => profileDraft && saveProfileMutation.mutate(profileDraft)}
+          onClick={() =>
+            profileDraft && saveProfileMutation.mutate(profileDraft)
+          }
           className="gap-1.5"
         >
           <Save className="size-4" />
@@ -356,8 +365,8 @@ function OrganizationSettingsPage() {
                   Legal &amp; Statutory Identity
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Authoritative company credentials printed at the top of every generated payslip
-                  PDF letterhead.
+                  Authoritative company credentials printed at the top of every
+                  generated payslip PDF letterhead.
                 </p>
               </div>
 
@@ -369,7 +378,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.legal_name}
                     placeholder="e.g. Acme Technologies India Private Limited"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, legal_name: e.target.value })
+                      setProfileDraft({
+                        ...profileDraft,
+                        legal_name: e.target.value,
+                      })
                     }
                   />
                 </div>
@@ -380,7 +392,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.brand_name ?? ""}
                     placeholder="e.g. Acme Corp (optional)"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, brand_name: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        brand_name: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -394,7 +409,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.cin ?? ""}
                     placeholder="e.g. U72200KA2020PTC123456"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, cin: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        cin: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -405,7 +423,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.gstin ?? ""}
                     placeholder="e.g. 29ABCDE1234F1Z5"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, gstin: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        gstin: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -416,7 +437,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.pan ?? ""}
                     placeholder="e.g. ABCDE1234F"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, pan: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        pan: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -425,7 +449,9 @@ function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Registered Office Address</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Registered Office Address
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   Printed in the letterhead header block.
                 </p>
@@ -439,7 +465,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.address_line1 ?? ""}
                     placeholder="Suite / Floor / Building Name"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, address_line1: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        address_line1: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -450,7 +479,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.address_line2 ?? ""}
                     placeholder="Street / Landmark / Locality"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, address_line2: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        address_line2: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -464,7 +496,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.city ?? ""}
                     placeholder="e.g. Bengaluru"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, city: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        city: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -475,7 +510,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.state ?? ""}
                     placeholder="e.g. Karnataka"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, state: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        state: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -486,7 +524,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.pincode ?? ""}
                     placeholder="e.g. 560001"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, pincode: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        pincode: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -495,7 +536,9 @@ function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Signatory &amp; Branding</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Signatory &amp; Branding
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   Signatory details appearing at the bottom of payslips.
                 </p>
@@ -509,7 +552,10 @@ function OrganizationSettingsPage() {
                     value={profileDraft.signatory_name ?? ""}
                     placeholder="e.g. Jane Doe"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, signatory_name: e.target.value || null })
+                      setProfileDraft({
+                        ...profileDraft,
+                        signatory_name: e.target.value || null,
+                      })
                     }
                   />
                 </div>
@@ -539,7 +585,8 @@ function OrganizationSettingsPage() {
                   Payslip Document Parameters
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Customizable labels and footnote disclaimers on employee payslips.
+                  Customizable labels and footnote disclaimers on employee
+                  payslips.
                 </p>
               </div>
 
@@ -551,21 +598,30 @@ function OrganizationSettingsPage() {
                     value={profileDraft.payslip_title}
                     placeholder="PAYSLIP"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, payslip_title: e.target.value })
+                      setProfileDraft({
+                        ...profileDraft,
+                        payslip_title: e.target.value,
+                      })
                     }
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Header title rendered on the payslip (e.g. PAYSLIP or SALARY SLIP).
+                    Header title rendered on the payslip (e.g. PAYSLIP or SALARY
+                    SLIP).
                   </p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="other-deductions">Custom Deductions Line Label</Label>
+                  <Label htmlFor="other-deductions">
+                    Custom Deductions Line Label
+                  </Label>
                   <Input
                     id="other-deductions"
                     value={profileDraft.other_deductions_label}
                     placeholder="Other deductions"
                     onChange={(e) =>
-                      setProfileDraft({ ...profileDraft, other_deductions_label: e.target.value })
+                      setProfileDraft({
+                        ...profileDraft,
+                        other_deductions_label: e.target.value,
+                      })
                     }
                   />
                   <p className="text-[11px] text-muted-foreground">
@@ -575,7 +631,9 @@ function OrganizationSettingsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="disclaimer">Payslip Footnote / Legal Disclaimer</Label>
+                <Label htmlFor="disclaimer">
+                  Payslip Footnote / Legal Disclaimer
+                </Label>
                 <textarea
                   id="disclaimer"
                   rows={3}
@@ -597,37 +655,48 @@ function OrganizationSettingsPage() {
                 </h4>
                 <div className="flex items-center justify-between rounded-md border p-3">
                   <div>
-                    <Label htmlFor="toggle-late" className="text-sm font-normal">
+                    <Label
+                      htmlFor="toggle-late"
+                      className="text-sm font-normal"
+                    >
                       Show Late Arrivals Count
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Displays employee late check-in count and deduction calculation on the
-                      payslip.
+                      Displays employee late check-in count and deduction
+                      calculation on the payslip.
                     </p>
                   </div>
                   <Switch
                     id="toggle-late"
                     checked={profileDraft.show_late_arrivals}
                     onCheckedChange={(v) =>
-                      setProfileDraft({ ...profileDraft, show_late_arrivals: v })
+                      setProfileDraft({
+                        ...profileDraft,
+                        show_late_arrivals: v,
+                      })
                     }
                   />
                 </div>
 
                 <div className="flex items-center justify-between rounded-md border p-3">
                   <div>
-                    <Label htmlFor="toggle-comp" className="text-sm font-normal">
+                    <Label
+                      htmlFor="toggle-comp"
+                      className="text-sm font-normal"
+                    >
                       Show Comp-Off Leave Balances
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Displays earned compensatory off balance alongside casual leave on the
-                      payslip.
+                      Displays earned compensatory off balance alongside casual
+                      leave on the payslip.
                     </p>
                   </div>
                   <Switch
                     id="toggle-comp"
                     checked={profileDraft.show_comp_off}
-                    onCheckedChange={(v) => setProfileDraft({ ...profileDraft, show_comp_off: v })}
+                    onCheckedChange={(v) =>
+                      setProfileDraft({ ...profileDraft, show_comp_off: v })
+                    }
                   />
                 </div>
               </div>
@@ -636,10 +705,12 @@ function OrganizationSettingsPage() {
             {/* Live Letterhead Preview */}
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-3">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">Live Letterhead Preview</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Live Letterhead Preview
+                </h3>
                 <p className="text-xs text-muted-foreground">
-                  Authoritative typographic preview of how your company letterhead renders on
-                  generated PDF payslips.
+                  Authoritative typographic preview of how your company
+                  letterhead renders on generated PDF payslips.
                 </p>
               </div>
 
@@ -666,7 +737,9 @@ function OrganizationSettingsPage() {
                   </div>
                   <div className="flex flex-wrap gap-x-4 text-[11px] text-muted-foreground pt-1">
                     {profileDraft.cin && <span>CIN: {profileDraft.cin}</span>}
-                    {profileDraft.gstin && <span>GSTIN: {profileDraft.gstin}</span>}
+                    {profileDraft.gstin && (
+                      <span>GSTIN: {profileDraft.gstin}</span>
+                    )}
                     {profileDraft.pan && <span>PAN: {profileDraft.pan}</span>}
                   </div>
                 </div>
@@ -679,13 +752,17 @@ function OrganizationSettingsPage() {
 
                 <div className="border-t border-dashed pt-4 flex justify-between items-end text-xs text-muted-foreground">
                   <div className="max-w-md italic">
-                    {profileDraft.payslip_disclaimer || "Computer generated document."}
+                    {profileDraft.payslip_disclaimer ||
+                      "Computer generated document."}
                   </div>
                   <div className="text-right">
                     <div className="font-semibold text-foreground">
                       {profileDraft.signatory_name || "Authorized Signatory"}
                     </div>
-                    <div>{profileDraft.signatory_designation || "Signatory Designation"}</div>
+                    <div>
+                      {profileDraft.signatory_designation ||
+                        "Signatory Designation"}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -700,8 +777,8 @@ function OrganizationSettingsPage() {
                   Role &amp; Team Terminology
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Customize the display labels for roles and organizational units across UI cards
-                  and tables.
+                  Customize the display labels for roles and organizational
+                  units across UI cards and tables.
                 </p>
               </div>
 
@@ -783,9 +860,12 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Notification Templates</h3>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Notification Templates
+                  </h3>
                   <p className="text-xs text-muted-foreground">
-                    Reusable announcement and welcome email templates for employee communications.
+                    Reusable announcement and welcome email templates for
+                    employee communications.
                   </p>
                 </div>
                 <Button
@@ -811,28 +891,40 @@ function OrganizationSettingsPage() {
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Title</th>
                       <th className="px-3 py-2 text-left font-medium">Type</th>
-                      <th className="px-3 py-2 text-left font-medium">Subject</th>
-                      <th className="px-3 py-2 text-right font-medium">Actions</th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Subject
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {templates.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="p-4 text-center text-xs text-muted-foreground">
-                          No notification templates configured. Click &quot;Add Template&quot; to
-                          create one.
+                        <td
+                          colSpan={4}
+                          className="p-4 text-center text-xs text-muted-foreground"
+                        >
+                          No notification templates configured. Click &quot;Add
+                          Template&quot; to create one.
                         </td>
                       </tr>
                     ) : (
                       templates.map((t) => (
-                        <tr key={t.id} className="border-t hover:bg-muted/30 transition-colors">
+                        <tr
+                          key={t.id}
+                          className="border-t hover:bg-muted/30 transition-colors"
+                        >
                           <td className="px-3 py-2 font-medium">{t.title}</td>
                           <td className="px-3 py-2 text-xs">
                             <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[10px]">
                               {t.template_type}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">{t.subject}</td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">
+                            {t.subject}
+                          </td>
                           <td className="px-3 py-2 text-right">
                             <div className="flex justify-end gap-1.5">
                               <Button
@@ -845,7 +937,9 @@ function OrganizationSettingsPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => deleteTemplateMutation.mutate(t.id)}
+                                onClick={() =>
+                                  deleteTemplateMutation.mutate(t.id)
+                                }
                               >
                                 Delete
                               </Button>
@@ -869,8 +963,8 @@ function OrganizationSettingsPage() {
                     Leave Rules &amp; Allowances
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Define monthly accruals, annual limits, carry-forward caps, and policy
-                    thresholds for each leave code.
+                    Define monthly accruals, annual limits, carry-forward caps,
+                    and policy thresholds for each leave code.
                   </p>
                 </div>
                 <Button
@@ -897,26 +991,46 @@ function OrganizationSettingsPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Leave Code</th>
-                      <th className="px-3 py-2 text-left font-medium">Team Scope</th>
-                      <th className="px-3 py-2 text-right font-medium">Monthly Accrual</th>
-                      <th className="px-3 py-2 text-right font-medium">Annual Quota</th>
-                      <th className="px-3 py-2 text-right font-medium">Max Carry Forward</th>
-                      <th className="px-3 py-2 text-right font-medium">Actions</th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Leave Code
+                      </th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Team Scope
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Monthly Accrual
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Annual Quota
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Max Carry Forward
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {leaveRules.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="p-4 text-center text-xs text-muted-foreground">
-                          No customized leave rules configured yet. Default casual leave settings
-                          apply.
+                        <td
+                          colSpan={6}
+                          className="p-4 text-center text-xs text-muted-foreground"
+                        >
+                          No customized leave rules configured yet. Default
+                          casual leave settings apply.
                         </td>
                       </tr>
                     ) : (
                       leaveRules.map((rule) => (
-                        <tr key={rule.id} className="border-t hover:bg-muted/30 transition-colors">
-                          <td className="px-3 py-2 font-medium">{codeLabel(rule.code_id)}</td>
+                        <tr
+                          key={rule.id}
+                          className="border-t hover:bg-muted/30 transition-colors"
+                        >
+                          <td className="px-3 py-2 font-medium">
+                            {codeLabel(rule.code_id)}
+                          </td>
                           <td className="px-3 py-2 text-xs text-muted-foreground">
                             {teamName(rule.team_id)}
                           </td>
@@ -924,7 +1038,9 @@ function OrganizationSettingsPage() {
                             {rule.monthly_allowance} days
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.annual_quota !== null ? `${rule.annual_quota} days` : "Unlimited"}
+                            {rule.annual_quota !== null
+                              ? `${rule.annual_quota} days`
+                              : "Unlimited"}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-xs">
                             {rule.max_carry_forward !== null
@@ -943,7 +1059,9 @@ function OrganizationSettingsPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => deleteLeaveRuleMutation.mutate(rule.id)}
+                                onClick={() =>
+                                  deleteLeaveRuleMutation.mutate(rule.id)
+                                }
                               >
                                 Delete
                               </Button>
@@ -963,9 +1081,12 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Leave Encashment Policy</h3>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Leave Encashment Policy
+                  </h3>
                   <p className="text-xs text-muted-foreground">
-                    Determines how accrued, unavailed leaves are valued at employee separation.
+                    Determines how accrued, unavailed leaves are valued at
+                    employee separation.
                   </p>
                 </div>
                 {fnfDraft && (
@@ -1003,7 +1124,8 @@ function OrganizationSettingsPage() {
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] text-muted-foreground">
-                      Base salary component applied to calculate the daily leave encashment rate.
+                      Base salary component applied to calculate the daily leave
+                      encashment rate.
                     </p>
                   </div>
 
@@ -1011,7 +1133,10 @@ function OrganizationSettingsPage() {
                     <Label htmlFor="encash-divisor">Day Divisor Formula</Label>
                     <Select
                       value={fnfDraft.encashment_divisor}
-                      onValueChange={(val: "standard_days" | "calendar_days" | "fixed_30_days") =>
+                      onValueChange={(
+                        val:
+                          "standard_days" | "calendar_days" | "fixed_30_days",
+                      ) =>
                         setFnfDraft({ ...fnfDraft, encashment_divisor: val })
                       }
                     >
@@ -1022,15 +1147,17 @@ function OrganizationSettingsPage() {
                         <SelectItem value="standard_days">
                           Standard Rule Days (from Team Salary Rule)
                         </SelectItem>
-                        <SelectItem value="fixed_30_days">Fixed 30 Days Basis</SelectItem>
+                        <SelectItem value="fixed_30_days">
+                          Fixed 30 Days Basis
+                        </SelectItem>
                         <SelectItem value="calendar_days">
                           Actual Calendar Days in Exit Month
                         </SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] text-muted-foreground">
-                      Denominator used to derive per-day wage value for encashment and notice
-                      recovery.
+                      Denominator used to derive per-day wage value for
+                      encashment and notice recovery.
                     </p>
                   </div>
                 </div>
@@ -1043,53 +1170,70 @@ function OrganizationSettingsPage() {
                   Notice Period &amp; Gratuity Standards
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Statutory gratuity thresholds under Payment of Gratuity Act 1972 and separation
-                  notice defaults.
+                  Statutory gratuity thresholds under Payment of Gratuity Act
+                  1972 and separation notice defaults.
                 </p>
               </div>
 
               {fnfDraft && (
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor="fnf-notice">Default Notice Period (Days)</Label>
+                    <Label htmlFor="fnf-notice">
+                      Default Notice Period (Days)
+                    </Label>
                     <Input
                       id="fnf-notice"
                       type="number"
                       value={fnfDraft.default_notice_days}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, default_notice_days: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          default_notice_days: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-years">Gratuity Min Tenure (Years)</Label>
+                    <Label htmlFor="fnf-grat-years">
+                      Gratuity Min Tenure (Years)
+                    </Label>
                     <Input
                       id="fnf-grat-years"
                       type="number"
                       step="0.5"
                       value={fnfDraft.gratuity_min_years}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, gratuity_min_years: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          gratuity_min_years: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-cap">Statutory Gratuity Cap (₹)</Label>
+                    <Label htmlFor="fnf-grat-cap">
+                      Statutory Gratuity Cap (₹)
+                    </Label>
                     <Input
                       id="fnf-grat-cap"
                       type="number"
                       step="50000"
                       value={fnfDraft.gratuity_statutory_cap}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, gratuity_statutory_cap: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          gratuity_statutory_cap: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-mult">Gratuity Days Multiplier</Label>
+                    <Label htmlFor="fnf-grat-mult">
+                      Gratuity Days Multiplier
+                    </Label>
                     <Input
                       id="fnf-grat-mult"
                       type="number"
@@ -1110,19 +1254,27 @@ function OrganizationSettingsPage() {
                       type="number"
                       value={fnfDraft.gratuity_month_divisor}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, gratuity_month_divisor: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          gratuity_month_divisor: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="fnf-alumni">Alumni Vault Access (Days)</Label>
+                    <Label htmlFor="fnf-alumni">
+                      Alumni Vault Access (Days)
+                    </Label>
                     <Input
                       id="fnf-alumni"
                       type="number"
                       value={fnfDraft.alumni_portal_days}
                       onChange={(e) =>
-                        setFnfDraft({ ...fnfDraft, alumni_portal_days: Number(e.target.value) })
+                        setFnfDraft({
+                          ...fnfDraft,
+                          alumni_portal_days: Number(e.target.value),
+                        })
                       }
                     />
                   </div>
@@ -1137,8 +1289,8 @@ function OrganizationSettingsPage() {
                     Departmental Clearance Catalog
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Checkpoints automatically scaffolded when an employee enters separation
-                    clearance.
+                    Checkpoints automatically scaffolded when an employee enters
+                    separation clearance.
                   </p>
                 </div>
                 <Button
@@ -1161,23 +1313,39 @@ function OrganizationSettingsPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Checkpoint</th>
-                      <th className="px-3 py-2 text-left font-medium">Department</th>
-                      <th className="px-3 py-2 text-left font-medium">Description</th>
-                      <th className="px-3 py-2 text-right font-medium">Order</th>
-                      <th className="px-3 py-2 text-right font-medium">Actions</th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Checkpoint
+                      </th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Department
+                      </th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Description
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Order
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {clearanceCatalog.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="p-4 text-center text-xs text-muted-foreground">
+                        <td
+                          colSpan={5}
+                          className="p-4 text-center text-xs text-muted-foreground"
+                        >
                           No clearance checkpoints in catalog.
                         </td>
                       </tr>
                     ) : (
                       clearanceCatalog.map((c) => (
-                        <tr key={c.id} className="border-t hover:bg-muted/30 transition-colors">
+                        <tr
+                          key={c.id}
+                          className="border-t hover:bg-muted/30 transition-colors"
+                        >
                           <td className="px-3 py-2 font-medium">{c.title}</td>
                           <td className="px-3 py-2 text-xs">
                             <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[10px]">
@@ -1210,7 +1378,9 @@ function OrganizationSettingsPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => deleteCheckpointMutation.mutate(c.id)}
+                                onClick={() =>
+                                  deleteCheckpointMutation.mutate(c.id)
+                                }
                               >
                                 Delete
                               </Button>
@@ -1242,11 +1412,16 @@ function OrganizationSettingsPage() {
       </div>
 
       {/* NOTIFICATION TEMPLATE MODAL */}
-      <Dialog open={!!templateDraft} onOpenChange={(open) => !open && setTemplateDraft(null)}>
+      <Dialog
+        open={!!templateDraft}
+        onOpenChange={(open) => !open && setTemplateDraft(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {templateDraft?.id ? "Edit Notification Template" : "New Notification Template"}
+              {templateDraft?.id
+                ? "Edit Notification Template"
+                : "New Notification Template"}
             </DialogTitle>
             <DialogDescription>
               Create or modify a reusable template for employee notifications.
@@ -1260,7 +1435,12 @@ function OrganizationSettingsPage() {
                   id="t-title"
                   value={templateDraft.title}
                   placeholder="e.g. Monthly Town Hall Reminder"
-                  onChange={(e) => setTemplateDraft({ ...templateDraft, title: e.target.value })}
+                  onChange={(e) =>
+                    setTemplateDraft({
+                      ...templateDraft,
+                      title: e.target.value,
+                    })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -1275,7 +1455,9 @@ function OrganizationSettingsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="announcement">General Announcement</SelectItem>
+                    <SelectItem value="announcement">
+                      General Announcement
+                    </SelectItem>
                     <SelectItem value="welcome">Welcome Onboarding</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1286,7 +1468,12 @@ function OrganizationSettingsPage() {
                   id="t-subj"
                   value={templateDraft.subject}
                   placeholder="Subject line for email"
-                  onChange={(e) => setTemplateDraft({ ...templateDraft, subject: e.target.value })}
+                  onChange={(e) =>
+                    setTemplateDraft({
+                      ...templateDraft,
+                      subject: e.target.value,
+                    })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -1296,7 +1483,9 @@ function OrganizationSettingsPage() {
                   rows={5}
                   value={templateDraft.body}
                   placeholder="Message text..."
-                  onChange={(e) => setTemplateDraft({ ...templateDraft, body: e.target.value })}
+                  onChange={(e) =>
+                    setTemplateDraft({ ...templateDraft, body: e.target.value })
+                  }
                   className="w-full rounded-md border bg-background p-2 text-sm"
                 />
               </div>
@@ -1307,7 +1496,9 @@ function OrganizationSettingsPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => templateDraft && saveTemplateMutation.mutate(templateDraft)}
+              onClick={() =>
+                templateDraft && saveTemplateMutation.mutate(templateDraft)
+              }
               disabled={saveTemplateMutation.isPending}
             >
               Save Template
@@ -1317,12 +1508,18 @@ function OrganizationSettingsPage() {
       </Dialog>
 
       {/* LEAVE RULE MODAL */}
-      <Dialog open={!!leaveRuleDraft} onOpenChange={(open) => !open && setLeaveRuleDraft(null)}>
+      <Dialog
+        open={!!leaveRuleDraft}
+        onOpenChange={(open) => !open && setLeaveRuleDraft(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{leaveRuleDraft?.id ? "Edit Leave Rule" : "New Leave Rule"}</DialogTitle>
+            <DialogTitle>
+              {leaveRuleDraft?.id ? "Edit Leave Rule" : "New Leave Rule"}
+            </DialogTitle>
             <DialogDescription>
-              Configure monthly allowances and carry-forward limits for an attendance code.
+              Configure monthly allowances and carry-forward limits for an
+              attendance code.
             </DialogDescription>
           </DialogHeader>
           {leaveRuleDraft && (
@@ -1331,7 +1528,9 @@ function OrganizationSettingsPage() {
                 <Label htmlFor="lr-code">Attendance Code</Label>
                 <Select
                   value={leaveRuleDraft.code_id}
-                  onValueChange={(val) => setLeaveRuleDraft({ ...leaveRuleDraft, code_id: val })}
+                  onValueChange={(val) =>
+                    setLeaveRuleDraft({ ...leaveRuleDraft, code_id: val })
+                  }
                 >
                   <SelectTrigger id="lr-code">
                     <SelectValue placeholder="Select code" />
@@ -1361,7 +1560,9 @@ function OrganizationSettingsPage() {
                     <SelectValue placeholder="Select team scope" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All teams (Organization Default)</SelectItem>
+                    <SelectItem value="all">
+                      All teams (Organization Default)
+                    </SelectItem>
                     {teams.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
                         {t.name}
@@ -1400,7 +1601,9 @@ function OrganizationSettingsPage() {
                     onChange={(e) =>
                       setLeaveRuleDraft({
                         ...leaveRuleDraft,
-                        annual_quota: e.target.value ? Number(e.target.value) : null,
+                        annual_quota: e.target.value
+                          ? Number(e.target.value)
+                          : null,
                       })
                     }
                   />
@@ -1432,7 +1635,10 @@ function OrganizationSettingsPage() {
                   id="lr-check"
                   checked={leaveRuleDraft.requires_balance_check}
                   onCheckedChange={(v) =>
-                    setLeaveRuleDraft({ ...leaveRuleDraft, requires_balance_check: v })
+                    setLeaveRuleDraft({
+                      ...leaveRuleDraft,
+                      requires_balance_check: v,
+                    })
                   }
                 />
               </div>
@@ -1443,7 +1649,9 @@ function OrganizationSettingsPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => leaveRuleDraft && saveLeaveRuleMutation.mutate(leaveRuleDraft)}
+              onClick={() =>
+                leaveRuleDraft && saveLeaveRuleMutation.mutate(leaveRuleDraft)
+              }
               disabled={saveLeaveRuleMutation.isPending}
             >
               Save Rule
@@ -1453,14 +1661,20 @@ function OrganizationSettingsPage() {
       </Dialog>
 
       {/* CLEARANCE CHECKPOINT MODAL */}
-      <Dialog open={!!checkpointDraft} onOpenChange={(open) => !open && setCheckpointDraft(null)}>
+      <Dialog
+        open={!!checkpointDraft}
+        onOpenChange={(open) => !open && setCheckpointDraft(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {checkpointDraft?.id ? "Edit Clearance Checkpoint" : "New Clearance Checkpoint"}
+              {checkpointDraft?.id
+                ? "Edit Clearance Checkpoint"
+                : "New Clearance Checkpoint"}
             </DialogTitle>
             <DialogDescription>
-              Configure an offboarding clearance item automatically assigned during separation.
+              Configure an offboarding clearance item automatically assigned
+              during separation.
             </DialogDescription>
           </DialogHeader>
           {checkpointDraft && (
@@ -1472,7 +1686,10 @@ function OrganizationSettingsPage() {
                   value={checkpointDraft.title}
                   placeholder="e.g. Laptop & Hardware Handover"
                   onChange={(e) =>
-                    setCheckpointDraft({ ...checkpointDraft, title: e.target.value })
+                    setCheckpointDraft({
+                      ...checkpointDraft,
+                      title: e.target.value,
+                    })
                   }
                 />
               </div>
@@ -1490,11 +1707,17 @@ function OrganizationSettingsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="IT">IT &amp; Assets</SelectItem>
-                    <SelectItem value="Finance">Finance &amp; Accounts</SelectItem>
+                    <SelectItem value="Finance">
+                      Finance &amp; Accounts
+                    </SelectItem>
                     <SelectItem value="Operations">Operations</SelectItem>
                     <SelectItem value="HR">Human Resources</SelectItem>
-                    <SelectItem value="Administration">Administration &amp; Facilities</SelectItem>
-                    <SelectItem value="Legal">Legal &amp; Compliance</SelectItem>
+                    <SelectItem value="Administration">
+                      Administration &amp; Facilities
+                    </SelectItem>
+                    <SelectItem value="Legal">
+                      Legal &amp; Compliance
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -1506,7 +1729,10 @@ function OrganizationSettingsPage() {
                   value={checkpointDraft.description}
                   placeholder="e.g. Confirm return of laptop charger, access card, and peripherals"
                   onChange={(e) =>
-                    setCheckpointDraft({ ...checkpointDraft, description: e.target.value })
+                    setCheckpointDraft({
+                      ...checkpointDraft,
+                      description: e.target.value,
+                    })
                   }
                 />
               </div>
@@ -1532,8 +1758,13 @@ function OrganizationSettingsPage() {
               Cancel
             </Button>
             <Button
-              disabled={!checkpointDraft?.title || saveCheckpointMutation.isPending}
-              onClick={() => checkpointDraft && saveCheckpointMutation.mutate(checkpointDraft)}
+              disabled={
+                !checkpointDraft?.title || saveCheckpointMutation.isPending
+              }
+              onClick={() =>
+                checkpointDraft &&
+                saveCheckpointMutation.mutate(checkpointDraft)
+              }
             >
               Save Checkpoint
             </Button>

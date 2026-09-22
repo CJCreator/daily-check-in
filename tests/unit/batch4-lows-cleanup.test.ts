@@ -105,7 +105,9 @@ describe("Batch 4: LOWs and Cleanup", () => {
     });
 
     it("unblocks approvals for skip-level managers", () => {
-      expect(canReachPath(["employee"], "/approvals", { skipLevelOverride: true })).toBe(true);
+      expect(
+        canReachPath(["employee"], "/approvals", { skipLevelOverride: true }),
+      ).toBe(true);
     });
   });
 });

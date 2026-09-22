@@ -9,9 +9,19 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
   sheetName: "Employees",
   columns: [
     { key: "name", label: "Name", required: true, example: "Priya Sharma" },
-    { key: "email", label: "Email", required: true, example: "priya.sharma@example.com" },
+    {
+      key: "email",
+      label: "Email",
+      required: true,
+      example: "priya.sharma@example.com",
+    },
     { key: "phone_number", label: "Phone Number", example: "+91 98765 43210" },
-    { key: "employee_code", label: "Employee ID", required: true, example: "EMP-1042" },
+    {
+      key: "employee_code",
+      label: "Employee ID",
+      required: true,
+      example: "EMP-1042",
+    },
     { key: "team", label: "Team", example: "General" },
     {
       key: "role",
@@ -25,9 +35,18 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
       label: "Reporting Manager Email",
       example: "manager@example.com",
     },
-    { key: "skip_level_manager_email", label: "Skip-Level Manager Email", example: "" },
+    {
+      key: "skip_level_manager_email",
+      label: "Skip-Level Manager Email",
+      example: "",
+    },
     { key: "hr_contact_email", label: "HR Contact Email", example: "" },
-    { key: "join_date", label: "Join Date", example: "2026-09-01", hint: "YYYY-MM-DD" },
+    {
+      key: "join_date",
+      label: "Join Date",
+      example: "2026-09-01",
+      hint: "YYYY-MM-DD",
+    },
   ],
 };
 

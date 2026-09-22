@@ -63,7 +63,10 @@ export function shortTime(t: string | null | undefined): string {
 
 /** Per-employee override wins over the organization default. */
 export function effectiveShift(
-  employee: { shift_start_time?: string | null; shift_end_time?: string | null } | null | undefined,
+  employee:
+    | { shift_start_time?: string | null; shift_end_time?: string | null }
+    | null
+    | undefined,
   settings: ShiftSettings,
 ): { start: string; end: string } {
   return {
@@ -78,7 +81,10 @@ export function istInstant(date: string, time: string): Date {
 }
 
 /** Gross minutes between check-in and check-out (no cap, no breaks removed). */
-export function grossMinutes(checkInAt: string | Date, checkOutAt: string | Date): number {
+export function grossMinutes(
+  checkInAt: string | Date,
+  checkOutAt: string | Date,
+): number {
   const start = new Date(checkInAt).getTime();
   const end = new Date(checkOutAt).getTime();
   if (!isFinite(start) || !isFinite(end) || end <= start) return 0;
@@ -86,9 +92,13 @@ export function grossMinutes(checkInAt: string | Date, checkOutAt: string | Date
 }
 
 /** Total break/lunch minutes, counting any break still running up to `now`. */
-export function totalBreakMinutes(breaks: WorkBreak[], now: string | Date = new Date()): number {
+export function totalBreakMinutes(
+  breaks: WorkBreak[],
+  now: string | Date = new Date(),
+): number {
   return breaks.reduce((sum, b) => {
-    if (b.ended_at) return sum + (b.minutes ?? grossMinutes(b.started_at, b.ended_at));
+    if (b.ended_at)
+      return sum + (b.minutes ?? grossMinutes(b.started_at, b.ended_at));
     return sum + grossMinutes(b.started_at, now);
   }, 0);
 }
@@ -178,7 +188,10 @@ export function workSessionsQuery(date: string) {
   return queryOptions({
     queryKey: ["work-sessions", date],
     queryFn: async (): Promise<WorkSession[]> => {
-      const { data, error } = await supabase.from("work_sessions").select("*").eq("date", date);
+      const { data, error } = await supabase
+        .from("work_sessions")
+        .select("*")
+        .eq("date", date);
       if (error) throw error;
       return (data ?? []) as unknown as WorkSession[];
     },

@@ -43,7 +43,6 @@ REVOKE EXECUTE ON FUNCTION public.can_override(uuid) FROM anon;
 REVOKE EXECUTE ON FUNCTION public.can_manage_team(uuid) FROM anon;
 REVOKE EXECUTE ON FUNCTION public.is_team_lead_of(uuid) FROM anon;
 REVOKE EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) FROM anon;
-REVOKE EXECUTE ON FUNCTION public.current_user_roles() FROM anon;
 
 GRANT EXECUTE ON FUNCTION public.can_edit_attendance(uuid, date) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.can_edit_attendance(uuid) TO authenticated, service_role;
@@ -52,4 +51,4 @@ GRANT EXECUTE ON FUNCTION public.can_override(uuid) TO authenticated, service_ro
 GRANT EXECUTE ON FUNCTION public.can_manage_team(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.is_team_lead_of(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.current_user_roles() TO authenticated, service_role;
+

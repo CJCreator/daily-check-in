@@ -12,7 +12,8 @@ import {
 import { type VisibleStatus } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
-export type StatusIntent = "neutral" | "warning" | "info" | "success" | "danger";
+export type StatusIntent =
+  "neutral" | "warning" | "info" | "success" | "danger";
 
 /**
  * All color values reference CSS custom properties from styles.css rather than
@@ -31,7 +32,8 @@ export const INTENT_STYLES: Record<StatusIntent, string> = {
   info: "bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-200 dark:border-sky-500/40",
   success:
     "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200 dark:border-emerald-500/40",
-  danger: "bg-destructive/10 border-destructive/30 text-destructive dark:border-destructive/40",
+  danger:
+    "bg-destructive/10 border-destructive/30 text-destructive dark:border-destructive/40",
 };
 
 /**
@@ -46,7 +48,10 @@ export const INTENT_ICONS: Record<StatusIntent, React.ReactNode> = {
   danger: <XCircle className="size-2.5 shrink-0" aria-hidden="true" />,
 };
 
-export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label: string }> = {
+export const CANONICAL_STATUS_MAP: Record<
+  string,
+  { intent: StatusIntent; label: string }
+> = {
   // Leave request workflow statuses
   applied: { intent: "warning", label: "Applied" },
   approved: { intent: "success", label: "Approved" },
@@ -80,7 +85,10 @@ export const CANONICAL_STATUS_MAP: Record<string, { intent: StatusIntent; label:
   // Override markers
   skip_level_override: { intent: "info", label: "Skip-level override" },
   skip_level_rejected: { intent: "danger", label: "Skip-level rejected" },
-  skip_level_override_rejected: { intent: "danger", label: "Skip-level rejected" },
+  skip_level_override_rejected: {
+    intent: "danger",
+    label: "Skip-level rejected",
+  },
 
   // Attendance method markers
   approval_required: { intent: "warning", label: "Approval required" },
@@ -146,11 +154,15 @@ export function StatusChip({
   const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
   // Priority: explicit icon prop > terminal status icon > intent default icon
   const terminalIcon = getTerminalIcon(status);
-  const resolvedIcon = hideIcon ? null : (icon ?? terminalIcon ?? INTENT_ICONS[resolvedIntent]);
+  const resolvedIcon = hideIcon
+    ? null
+    : (icon ?? terminalIcon ?? INTENT_ICONS[resolvedIntent]);
 
   return (
     <span
-      title={title ?? (typeof displayLabel === "string" ? displayLabel : undefined)}
+      title={
+        title ?? (typeof displayLabel === "string" ? displayLabel : undefined)
+      }
       className={cn(
         "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums select-none",
         INTENT_STYLES[resolvedIntent],

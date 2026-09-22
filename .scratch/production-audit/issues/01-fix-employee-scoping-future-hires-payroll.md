@@ -14,9 +14,7 @@ export async function scopeEmployees(
   teamId: string | null,
   periodStart?: string,
 ): Promise<ScopedEmployee[]> {
-  let q = db
-    .from("employees")
-    .select("...");
+  let q = db.from("employees").select("...");
 
   if (periodStart) {
     q = q.or(`active.eq.true,exit_date.gte.${periodStart}`);
@@ -39,12 +37,14 @@ export async function scopeEmployees(
 ## Remediation Guidance
 
 Pass both `periodStart` and `periodEnd` to `scopeEmployees(db, teamId, periodStart, periodEnd)`. Update the query filter to strictly enforce:
+
 ```typescript
 q = q.lte("join_date", periodEnd);
 if (periodStart) {
   q = q.or(`exit_date.is.null,exit_date.gte.${periodStart}`);
 }
 ```
+
 Add unit tests verifying that employees with `join_date > period_end` are excluded from scoping and blockers.
 
 ## Answer
@@ -58,4 +58,3 @@ Add unit tests verifying that employees with `join_date > period_end` are exclud
 - **Verified via Integration Test**:
   - Added future hire assertion in [`tests/integration/server-functions.test.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/tests/integration/server-functions.test.ts#L189-L208).
   - Confirmed that employees with future `join_date` are omitted from scoped payroll calculations and do not generate false blockers.
-

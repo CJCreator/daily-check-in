@@ -49,10 +49,16 @@ export function setSimulatedTime(isoStringOrTimestamp: string | number) {
 /**
  * Advance simulated time by a given duration in days, hours, or milliseconds.
  */
-export function advanceTime(duration: { days?: number; hours?: number; ms?: number }) {
+export function advanceTime(duration: {
+  days?: number;
+  hours?: number;
+  ms?: number;
+}) {
   const current = simulatedNowMs !== null ? simulatedNowMs : RealDate.now();
   const addedMs =
-    (duration.days ?? 0) * 86_400_000 + (duration.hours ?? 0) * 3_600_000 + (duration.ms ?? 0);
+    (duration.days ?? 0) * 86_400_000 +
+    (duration.hours ?? 0) * 3_600_000 +
+    (duration.ms ?? 0);
   setSimulatedTime(current + addedMs);
 }
 
@@ -68,7 +74,8 @@ export function restoreRealTime() {
  * Formats the current simulated date as YYYY-MM-DD in Asia/Kolkata.
  */
 export function getSimulatedTodayInIst(): string {
-  const current = simulatedNowMs !== null ? new Date(simulatedNowMs) : new Date();
+  const current =
+    simulatedNowMs !== null ? new Date(simulatedNowMs) : new Date();
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: OPERATIONAL_TIMEZONE,
     year: "numeric",
@@ -102,7 +109,11 @@ export async function triggerApprovalTimeoutSweep(
 /**
  * Fast-forward / trigger the annual leave accrual & rollover job directly with controlled inputs.
  */
-export async function triggerLeaveAccrualAndRollover(db: any, fromYear: number, toYear: number) {
+export async function triggerLeaveAccrualAndRollover(
+  db: any,
+  fromYear: number,
+  toYear: number,
+) {
   const { rolloverAnnualBalances } = await import("@/lib/leave-balance.server");
   return rolloverAnnualBalances(db, fromYear, toYear);
 }

@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { createMemoryHistory, createRouter, createRootRoute, RouterProvider } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRouter,
+  createRootRoute,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import fs from "fs";
 import path from "path";
@@ -29,9 +34,19 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
         active: true,
       },
     });
-    queryClient.setQueryData(["notifications"], [
-      { id: "n-1", user_id: "u-1", type: "leave_submitted", message: "New leave request", read_at: null, created_at: new Date().toISOString() },
-    ]);
+    queryClient.setQueryData(
+      ["notifications"],
+      [
+        {
+          id: "n-1",
+          user_id: "u-1",
+          type: "leave_submitted",
+          message: "New leave request",
+          read_at: null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+    );
   });
 
   async function renderWithRouter(node: React.ReactNode) {
@@ -50,7 +65,11 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
   describe("1. Visible Skip Link & Main Content Target", () => {
     it("renders a visible skip link pointing to #main-content in AppShell", async () => {
       const html = await renderWithRouter(
-        React.createElement(AppShell, { title: "Test Page" }, React.createElement("div", null, "Page Body"))
+        React.createElement(
+          AppShell,
+          { title: "Test Page" },
+          React.createElement("div", null, "Page Body"),
+        ),
       );
 
       // Check skip link presence and attributes
@@ -69,7 +88,11 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
   describe("2. Header 44px+ Touch Targets", () => {
     it("renders mobile menu toggle button with at least 44px min-dimensions", async () => {
       const html = await renderWithRouter(
-        React.createElement(AppShell, { title: "Test Page" }, React.createElement("div", null, "Content"))
+        React.createElement(
+          AppShell,
+          { title: "Test Page" },
+          React.createElement("div", null, "Content"),
+        ),
       );
 
       expect(html).toContain('aria-label="Toggle navigation menu"');
@@ -81,7 +104,11 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
     it("renders sign out button with at least 44px min-dimensions", async () => {
       const html = await renderWithRouter(
-        React.createElement(AppShell, { title: "Test Page" }, React.createElement("div", null, "Content"))
+        React.createElement(
+          AppShell,
+          { title: "Test Page" },
+          React.createElement("div", null, "Content"),
+        ),
       );
 
       expect(html).toContain('aria-label="Sign out"');
@@ -102,7 +129,9 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
     });
 
     it("renders NotificationBell with at least 44px touch target", async () => {
-      const html = await renderWithRouter(React.createElement(NotificationBell));
+      const html = await renderWithRouter(
+        React.createElement(NotificationBell),
+      );
 
       expect(html).toContain('aria-haspopup="dialog"');
       expect(html).toContain("min-h-[44px]");
@@ -114,24 +143,36 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
   describe("3. Report & Chains Screens 44px Touch Targets", () => {
     it("has size-11 (min-h-[44px] min-w-[44px]) on month shift buttons in Report screen source", () => {
-      const reportPath = path.resolve(process.cwd(), "src/routes/_authenticated/report.tsx");
+      const reportPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/report.tsx",
+      );
       const content = fs.readFileSync(reportPath, "utf8");
 
       // Verify previous month and next month buttons have at least 44px
       expect(content).toContain('aria-label="Previous month"');
       expect(content).toContain('aria-label="Next month"');
-      expect(content).toContain('className="size-11 min-h-[44px] min-w-[44px]"');
+      expect(content).toContain(
+        'className="size-11 min-h-[44px] min-w-[44px]"',
+      );
     });
 
     it("has min-h-[44px] min-w-[44px] on icon action buttons in Chains screen source", () => {
-      const chainsPath = path.resolve(process.cwd(), "src/routes/_authenticated/chains.tsx");
+      const chainsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/chains.tsx",
+      );
       const content = fs.readFileSync(chainsPath, "utf8");
 
       // Verify remove route and remove stage buttons have at least 44px
       expect(content).toContain('aria-label="Remove team route"');
       expect(content).toContain('aria-label="Remove stage"');
-      expect(content).toContain('className="ml-1 size-11 min-h-[44px] min-w-[44px]"');
-      expect(content).toContain('className="mb-0.5 size-11 min-h-[44px] min-w-[44px]"');
+      expect(content).toContain(
+        'className="ml-1 size-11 min-h-[44px] min-w-[44px]"',
+      );
+      expect(content).toContain(
+        'className="mb-0.5 size-11 min-h-[44px] min-w-[44px]"',
+      );
     });
 
     it("ensures default buttonVariants icon size is at least 44px", () => {
@@ -145,7 +186,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
   describe("4. Logical Keyboard Navigation & Focus Accessibility", () => {
     it("ensures NotificationBell handles Escape key dismiss and focus return", () => {
-      const bellPath = path.resolve(process.cwd(), "src/components/NotificationBell.tsx");
+      const bellPath = path.resolve(
+        process.cwd(),
+        "src/components/NotificationBell.tsx",
+      );
       const content = fs.readFileSync(bellPath, "utf8");
 
       // Verify keyboard escape listener
@@ -156,7 +200,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
     });
 
     it("ensures ReportCell has visible focus outline styles for grid navigation", () => {
-      const reportPath = path.resolve(process.cwd(), "src/routes/_authenticated/report.tsx");
+      const reportPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/report.tsx",
+      );
       const content = fs.readFileSync(reportPath, "utf8");
 
       expect(content).toContain("focus-visible:outline");

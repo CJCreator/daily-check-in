@@ -4,7 +4,9 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -19,7 +21,8 @@ async function requireHr(context: any) {
     .eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) throw new Error("Only HR / Admin can manage templates.");
+  if (!roles.includes("hr_admin"))
+    throw new Error("Only HR / Admin can manage templates.");
 }
 
 export type NotificationTemplate = {
@@ -48,16 +51,21 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     parseInput(
-      z.object({
-        id: z.string().min(1).optional(),
-        title: fields.requiredText("Template title"),
-        template_type: z.enum(["welcome", "announcement"]).optional(),
-        subject: fields.requiredText("Subject"),
-        body: fields.requiredText("Body content"),
-      }).transform((v) => ({
-        ...v,
-        template_type: v.template_type === "welcome" ? ("welcome" as const) : ("announcement" as const),
-      })),
+      z
+        .object({
+          id: z.string().min(1).optional(),
+          title: fields.requiredText("Template title"),
+          template_type: z.enum(["welcome", "announcement"]).optional(),
+          subject: fields.requiredText("Subject"),
+          body: fields.requiredText("Body content"),
+        })
+        .transform((v) => ({
+          ...v,
+          template_type:
+            v.template_type === "welcome"
+              ? ("welcome" as const)
+              : ("announcement" as const),
+        })),
     ),
   )
   .handler(async ({ data, context }) => {
@@ -71,7 +79,10 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     };
     if (data.id) {
-      const { error } = await db.from("notification_templates").update(payload).eq("id", data.id);
+      const { error } = await db
+        .from("notification_templates")
+        .update(payload)
+        .eq("id", data.id);
       if (error) throw new Error(error.message);
     } else {
       const { error } = await db.from("notification_templates").insert(payload);
@@ -86,7 +97,10 @@ export const deleteNotificationTemplate = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireHr(context);
     const db = await admin();
-    const { error } = await db.from("notification_templates").delete().eq("id", data.id);
+    const { error } = await db
+      .from("notification_templates")
+      .delete()
+      .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });

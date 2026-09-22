@@ -7,9 +7,12 @@ Blocked by:
 ## Context
 
 In [`src/components/home/HomeHero.tsx`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/components/home/HomeHero.tsx#L160-L162), when an employee selects a date range for leave (e.g. June 1 to June 10):
+
 ```typescript
 for (const d of dates) {
-  await apply({ data: { date: d, codeId: selectedCodeId, note: leaveNote.trim() || null } });
+  await apply({
+    data: { date: d, codeId: selectedCodeId, note: leaveNote.trim() || null },
+  });
 }
 ```
 

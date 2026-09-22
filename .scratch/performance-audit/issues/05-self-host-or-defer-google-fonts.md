@@ -26,6 +26,7 @@ Choose one:
 ## Resolution
 
 Updated `src/routes/__root.tsx` head link tags to decouple Google Fonts from first paint:
+
 1. Added `<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />` for high-priority asynchronous font stylesheet fetching.
 2. Modified the stylesheet link to `media="print"` with `onLoad="this.media='all'"` so the browser does not block critical HTML parsing and first paint on the external Google Fonts network response.
 3. Fallback system fonts (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`) defined in `src/styles.css` render instantly with zero render-blocking delay.

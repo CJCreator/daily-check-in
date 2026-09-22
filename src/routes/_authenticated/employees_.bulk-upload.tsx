@@ -12,7 +12,10 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { EMPLOYEE_BULK_SPEC, TEMPLATE_NOTES } from "@/lib/bulk-employees";
 import type { BulkRowResult } from "@/lib/bulk-upload";
-import { commitEmployeeBatch, validateEmployeeBatch } from "@/lib/bulk-onboarding.functions";
+import {
+  commitEmployeeBatch,
+  validateEmployeeBatch,
+} from "@/lib/bulk-onboarding.functions";
 import { meQuery, teamsQuery } from "@/lib/data";
 
 export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
@@ -25,7 +28,10 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
           "Add many employees at once from an Excel template, with a validated review before anything is created.",
       },
       { property: "og:title", content: "Bulk onboarding" },
-      { property: "og:description", content: "Add many employees at once from an Excel template." },
+      {
+        property: "og:description",
+        content: "Add many employees at once from an Excel template.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -38,7 +44,9 @@ function BulkUploadPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
-  const [justAdded, setJustAdded] = useState<{ employeeId: string; name: string }[]>([]);
+  const [justAdded, setJustAdded] = useState<
+    { employeeId: string; name: string }[]
+  >([]);
   const [notifyOpen, setNotifyOpen] = useState(false);
 
   const validate = useServerFn(validateEmployeeBatch);
@@ -47,10 +55,16 @@ function BulkUploadPage() {
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const canOnboard = isHr || (me?.roles.includes("manager") ?? false);
   const redirectTo = useMemo(
-    () => (typeof window === "undefined" ? "" : `${window.location.origin}/set-password`),
+    () =>
+      typeof window === "undefined"
+        ? ""
+        : `${window.location.origin}/set-password`,
     [],
   );
-  const teamNames = useMemo(() => new Set(teams.map((t) => t.name.toLowerCase())), [teams]);
+  const teamNames = useMemo(
+    () => new Set(teams.map((t) => t.name.toLowerCase())),
+    [teams],
+  );
 
   async function createTeam(name: string) {
     const { error } = await supabase.from("teams").insert({ name });
@@ -65,7 +79,9 @@ function BulkUploadPage() {
   if (!canOnboard) {
     return (
       <AppShell title="Bulk onboarding">
-        <p className="text-sm text-muted-foreground">You don't have access to onboarding.</p>
+        <p className="text-sm text-muted-foreground">
+          You don't have access to onboarding.
+        </p>
       </AppShell>
     );
   }
@@ -83,8 +99,9 @@ function BulkUploadPage() {
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Download the template, fill it in, then upload it. Nothing is created until you review the
-        rows and choose to add them — invalid rows can be fixed right here and re-checked.
+        Download the template, fill it in, then upload it. Nothing is created
+        until you review the rows and choose to add them — invalid rows can be
+        fixed right here and re-checked.
       </p>
 
       <BulkUploadFlow
@@ -100,10 +117,18 @@ function BulkUploadPage() {
         }}
         renderRowAction={(row: BulkRowResult) => {
           const name = (row.data["team"] ?? "").trim();
-          if (!isHr || !row.errors["team"] || !name || teamNames.has(name.toLowerCase()))
+          if (
+            !isHr ||
+            !row.errors["team"] ||
+            !name ||
+            teamNames.has(name.toLowerCase())
+          )
             return null;
           return (
-            <button className="underline underline-offset-2" onClick={() => createTeam(name)}>
+            <button
+              className="underline underline-offset-2"
+              onClick={() => createTeam(name)}
+            >
               Create team "{name}"
             </button>
           );
@@ -112,12 +137,18 @@ function BulkUploadPage() {
 
       {justAdded.length > 0 && (
         <div className="mt-6 rounded-md border bg-card p-4">
-          <h2 className="text-sm font-semibold">{justAdded.length} accounts added</h2>
+          <h2 className="text-sm font-semibold">
+            {justAdded.length} accounts added
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            They show as “Pending first login” until they sign in. Send them their set-up email now
-            if you like.
+            They show as “Pending first login” until they sign in. Send them
+            their set-up email now if you like.
           </p>
-          <Button className="mt-3" size="sm" onClick={() => setNotifyOpen(true)}>
+          <Button
+            className="mt-3"
+            size="sm"
+            onClick={() => setNotifyOpen(true)}
+          >
             Send onboarding invitation
           </Button>
         </div>

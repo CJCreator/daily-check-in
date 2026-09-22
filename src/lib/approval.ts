@@ -52,7 +52,10 @@ export function isFinalizingRole(role: Role | null | undefined): boolean {
  * A chain must resolve to a finalizing stage held by a manager or HR / Admin.
  * A chain of team-lead stages alone can never produce an approved entry.
  */
-export function validateChain(stages: ChainStage[]): { ok: boolean; message?: string } {
+export function validateChain(stages: ChainStage[]): {
+  ok: boolean;
+  message?: string;
+} {
   if (stages.length === 0) {
     return { ok: false, message: "Add at least one approval stage." };
   }
@@ -66,9 +69,15 @@ export function validateChain(stages: ChainStage[]): { ok: boolean; message?: st
     };
   }
   if (
-    ordered.some((s) => s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365))
+    ordered.some(
+      (s) =>
+        s.timeout_days !== null && (s.timeout_days < 1 || s.timeout_days > 365),
+    )
   ) {
-    return { ok: false, message: "Auto-approve timeouts must be between 1 and 365 days." };
+    return {
+      ok: false,
+      message: "Auto-approve timeouts must be between 1 and 365 days.",
+    };
   }
   return { ok: true };
 }
@@ -132,7 +141,8 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   withdrawn: "Withdrawn",
   [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
-  escalated_to_admin: "Escalated to HR / Admin (no active approver on the chain)",
+  escalated_to_admin:
+    "Escalated to HR / Admin (no active approver on the chain)",
 };
 
 /** Attendance cell styling with CSS custom properties for dual-theme calibration. */
@@ -152,9 +162,12 @@ export function cellStyle(
   return undefined;
 }
 
-export function neutralCellClass(visible: VisibleStatus | null | undefined): string {
+export function neutralCellClass(
+  visible: VisibleStatus | null | undefined,
+): string {
   if (!visible || visible === "approved") return "";
-  if (visible === "applied") return "bg-muted text-muted-foreground border border-dashed";
+  if (visible === "applied")
+    return "bg-muted text-muted-foreground border border-dashed";
   return "bg-background text-muted-foreground line-through";
 }
 
@@ -169,21 +182,29 @@ type AwaitableRequest = {
 /**
  * Requests sitting at a stage this viewer can act on. Visibility itself is
  * already scoped by RLS — this only matches the stage role.
+ * Includes documented step-in (manager for team_lead stages, HR for all).
  */
 export function requestsAwaiting<T extends AwaitableRequest>(
   requests: T[],
   chains: { id: string; stages: ChainStage[] }[],
   roles: Role[],
   myEmployeeId?: string | null,
-): { request: T; stage: ChainStage }[] {
+): { request: T; stage: ChainStage; isStepIn?: boolean }[] {
   const chainById = new Map(chains.map((c) => [c.id, c]));
-  const result: { request: T; stage: ChainStage }[] = [];
+  const result: { request: T; stage: ChainStage; isStepIn?: boolean }[] = [];
+  const isHr = roles.includes("hr_admin");
+  const isManager = roles.includes("manager");
+
   for (const request of requests) {
     if (request.status !== "pending") continue;
     if (myEmployeeId && request.employee_id === myEmployeeId) continue;
-    const chain = request.chain_id ? chainById.get(request.chain_id) : undefined;
-    const stage = chain?.stages.find((s) => s.stage_order === request.current_stage);
-    const isHr = roles.includes("hr_admin");
+    const chain = request.chain_id
+      ? chainById.get(request.chain_id)
+      : undefined;
+    const stage = chain?.stages.find(
+      (s) => s.stage_order === request.current_stage,
+    );
+
     if (!stage) {
       if (isHr) {
         result.push({
@@ -193,25 +214,77 @@ export function requestsAwaiting<T extends AwaitableRequest>(
             approver_role: "hr_admin",
             timeout_days: null,
           },
+          isStepIn: false,
         });
       }
       continue;
     }
-    if (!isHr && !roles.includes(stage.approver_role)) continue;
-    result.push({ request, stage });
+
+    if (roles.includes(stage.approver_role)) {
+      result.push({ request, stage, isStepIn: false });
+    } else if (isManager && stage.approver_role === "team_lead") {
+      result.push({ request, stage, isStepIn: true });
+    } else if (isHr) {
+      result.push({ request, stage, isStepIn: true });
+    }
   }
   return result;
+}
+
+export type CoverageConflictContext = {
+  employeeTeamMap?: Map<string, string | null> | Record<string, string | null>;
+  pendingRequests: { id: string; employee_id: string; date: string }[];
+  approvedLeaves?: { employee_id: string; date: string }[];
+};
+
+/**
+ * Checks whether a leave request has a team coverage conflict.
+ * A conflict occurs if another teammate on the same team has a pending request
+ * or already has an approved leave on the same date. Requests from different teams do NOT conflict.
+ */
+export function hasCoverageConflict(
+  request: { id: string; employee_id: string; date: string },
+  context: CoverageConflictContext,
+): boolean {
+  const getTeam = (empId: string): string | null => {
+    if (!context.employeeTeamMap) return null;
+    if (context.employeeTeamMap instanceof Map) {
+      return context.employeeTeamMap.get(empId) ?? null;
+    }
+    return context.employeeTeamMap[empId] ?? null;
+  };
+
+  const myTeam = getTeam(request.employee_id);
+  if (!myTeam) return false;
+
+  const otherPendingInTeam = context.pendingRequests.some(
+    (other) =>
+      other.id !== request.id &&
+      other.date === request.date &&
+      getTeam(other.employee_id) === myTeam,
+  );
+  if (otherPendingInTeam) return true;
+
+  if (context.approvedLeaves) {
+    const approvedInTeam = context.approvedLeaves.some(
+      (approved) =>
+        approved.employee_id !== request.employee_id &&
+        approved.date === request.date &&
+        getTeam(approved.employee_id) === myTeam,
+    );
+    if (approvedInTeam) return true;
+  }
+
+  return false;
 }
 
 /**
  * The approval route that applies to one person: the route set up for their
  * team and this leave type, otherwise the organisation-wide one for the type.
  */
-export function pickChain<T extends { code_id: string; team_id: string | null }>(
-  chains: T[],
-  codeId: string,
-  teamId: string | null | undefined,
-): T | null {
+export function pickChain<
+  T extends { code_id: string; team_id: string | null },
+>(chains: T[], codeId: string, teamId: string | null | undefined): T | null {
   const forCode = chains.filter((c) => c.code_id === codeId);
   const scoped = teamId ? forCode.find((c) => c.team_id === teamId) : undefined;
   return scoped ?? forCode.find((c) => c.team_id === null) ?? null;

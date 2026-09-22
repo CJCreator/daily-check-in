@@ -30,7 +30,10 @@ export type NewAccount = {
 };
 
 /** Reads the caller's roles and managed teams with their own (RLS-scoped) client. */
-export async function loadScope(supabase: any, userId: string): Promise<OnboardScope> {
+export async function loadScope(
+  supabase: any,
+  userId: string,
+): Promise<OnboardScope> {
   const { data: roleRows, error } = await supabase
     .from("user_roles")
     .select("role")
@@ -40,7 +43,8 @@ export async function loadScope(supabase: any, userId: string): Promise<OnboardS
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
   const isHr = roles.includes("hr_admin");
   const isManager = roles.includes("manager");
-  if (!isHr && !isManager) throw new Error("You are not allowed to onboard people.");
+  if (!isHr && !isManager)
+    throw new Error("You are not allowed to onboard people.");
 
   let employeeId: string | null = null;
   let managedTeamIds: string[] = [];
@@ -58,14 +62,20 @@ export async function loadScope(supabase: any, userId: string): Promise<OnboardS
       .from("manager_teams")
       .select("team_id")
       .eq("manager_employee_id", employeeId);
-    managedTeamIds = ((links ?? []) as { team_id: string }[]).map((l) => l.team_id);
+    managedTeamIds = ((links ?? []) as { team_id: string }[]).map(
+      (l) => l.team_id,
+    );
   }
 
   return { isHr, isManager, employeeId, managedTeamIds };
 }
 
 /** Throws a user-facing message when a row falls outside the caller's scope. */
-export function assertAllowed(scope: OnboardScope, role: Role, teamId: string | null) {
+export function assertAllowed(
+  scope: OnboardScope,
+  role: Role,
+  teamId: string | null,
+) {
   if (scope.isHr) return;
   if (role !== "employee" && role !== "team_lead") {
     throw new Error("Managers can onboard employees and team leads only.");
@@ -80,7 +90,10 @@ export function assertAllowed(scope: OnboardScope, role: Role, teamId: string | 
  * Creates the pending employee row, sends the first-login invitation and
  * assigns the role. Rolls the employee row back if the invite fails.
  */
-export async function createPendingAccount(admin: any, input: NewAccount): Promise<string> {
+export async function createPendingAccount(
+  admin: any,
+  input: NewAccount,
+): Promise<string> {
   const { data: existing } = await admin
     .from("employees")
     .select("id")

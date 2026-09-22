@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { AttendanceCode, PayrollTreatment } from "@/lib/attendance";
 import { contrastText } from "@/lib/attendance";
+import { validateChain } from "@/lib/approval";
 import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
 
 export const Route = createFileRoute("/_authenticated/codes")({
@@ -37,12 +38,14 @@ export const Route = createFileRoute("/_authenticated/codes")({
       { title: "Manage Codes — Attendance Tracker" },
       {
         name: "description",
-        content: "Add, edit and archive the attendance status codes used across the app.",
+        content:
+          "Add, edit and archive the attendance status codes used across the app.",
       },
       { property: "og:title", content: "Manage Codes" },
       {
         property: "og:description",
-        content: "Maintain attendance status codes, colours and approval flags.",
+        content:
+          "Maintain attendance status codes, colours and approval flags.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -102,7 +105,10 @@ function CodesPage() {
 
       let codeId = d.id;
       if (d.id) {
-        const { error } = await supabase.from("attendance_codes").update(payload).eq("id", d.id);
+        const { error } = await supabase
+          .from("attendance_codes")
+          .update(payload)
+          .eq("id", d.id);
         if (error) throw error;
       } else {
         const { data, error } = await supabase
@@ -116,34 +122,72 @@ function CodesPage() {
 
       // Auto-scaffold default approval chain if approval required and none exists
       if (d.requires_approval && codeId) {
-        const { data: existingChains } = await supabase
+        const { data: existingChains, error: chainQueryErr } = await supabase
           .from("approval_chains")
-          .select("id")
+          .select("id, stages:approval_chain_stages(*)")
           .eq("code_id", codeId)
           .is("team_id", null);
 
+        if (chainQueryErr) throw chainQueryErr;
+
         if (!existingChains || existingChains.length === 0) {
+          const defaultStages = [
+            {
+              stage_order: 1,
+              approver_role: "team_lead" as const,
+              timeout_days: 2,
+            },
+            {
+              stage_order: 2,
+              approver_role: "manager" as const,
+              timeout_days: null,
+            },
+          ];
+
+          const validation = validateChain(defaultStages);
+          if (!validation.ok) {
+            throw new Error(
+              `Failed to validate default approval chain: ${validation.message}`,
+            );
+          }
+
           const { data: newChain, error: chainErr } = await supabase
             .from("approval_chains")
             .insert({ code_id: codeId, team_id: null })
             .select("id")
             .single();
 
-          if (!chainErr && newChain) {
-            await supabase.from("approval_chain_stages").insert([
-              {
+          if (chainErr || !newChain) {
+            throw new Error(
+              `Failed to scaffold approval chain: ${chainErr?.message || "Unknown error"}`,
+            );
+          }
+
+          const { error: stageErr } = await supabase
+            .from("approval_chain_stages")
+            .insert(
+              defaultStages.map((s) => ({
                 chain_id: newChain.id,
-                stage_order: 1,
-                approver_role: "team_lead",
-                timeout_days: 2,
-              },
-              {
-                chain_id: newChain.id,
-                stage_order: 2,
-                approver_role: "manager",
-                timeout_days: null,
-              },
-            ]);
+                stage_order: s.stage_order,
+                approver_role: s.approver_role,
+                timeout_days: s.timeout_days,
+              })),
+            );
+
+          if (stageErr) {
+            throw new Error(
+              `Failed to scaffold approval chain stages: ${stageErr.message}`,
+            );
+          }
+        } else if (existingChains[0]) {
+          // Existing chain exists: ensure it validates cleanly
+          const chain = existingChains[0];
+          const chainStages = (chain.stages as any[]) ?? [];
+          const validation = validateChain(chainStages);
+          if (!validation.ok) {
+            throw new Error(
+              `Cannot require approval: Existing approval chain is invalid (${validation.message}). Configure a valid chain before enabling approval.`,
+            );
           }
         }
       }
@@ -158,7 +202,10 @@ function CodesPage() {
 
   const remove = useMutation({
     mutationFn: async (code: AttendanceCode) => {
-      const { error } = await supabase.from("attendance_codes").delete().eq("id", code.id);
+      const { error } = await supabase
+        .from("attendance_codes")
+        .delete()
+        .eq("id", code.id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -203,26 +250,48 @@ function CodesPage() {
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Code</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Label</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Approval policy</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Payroll Treatment</th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">Usage count</th>
-              <th className="px-3 py-2 text-right font-medium text-foreground">Actions</th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Code
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Label
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Approval policy
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Payroll Treatment
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-foreground">
+                Usage count
+              </th>
+              <th className="px-3 py-2 text-right font-medium text-foreground">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody>
             {codes.map((code) => {
               const used = usage[code.id] ?? 0;
               return (
-                <tr key={code.id} className="border-t hover:bg-muted/30 transition-colors">
+                <tr
+                  key={code.id}
+                  className="border-t hover:bg-muted/30 transition-colors"
+                >
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2">
-                      <StatusChip code={code.short_code} status={code.short_code} />
-                      {code.archived && <StatusChip variant="neutral" label="Archived" />}
+                      <StatusChip
+                        code={code.short_code}
+                        status={code.short_code}
+                      />
+                      {code.archived && (
+                        <StatusChip variant="neutral" label="Archived" />
+                      )}
                     </div>
                   </td>
-                  <td className="px-3 py-2 font-medium text-foreground">{code.label}</td>
+                  <td className="px-3 py-2 font-medium text-foreground">
+                    {code.label}
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground text-xs">
                     {code.requires_approval ? (
                       <StatusChip variant="warning" label="Approval required" />
@@ -261,7 +330,8 @@ function CodesPage() {
                           setDraft({
                             ...code,
                             payroll_treatment:
-                              (code.payroll_treatment as PayrollTreatment) ?? "paid_working",
+                              (code.payroll_treatment as PayrollTreatment) ??
+                              "paid_working",
                           })
                         }
                       >
@@ -292,8 +362,8 @@ function CodesPage() {
         </table>
       </DataTableFrame>
       <p className="mt-2.5 text-xs text-muted-foreground">
-        Attendance codes actively recorded in employee entries cannot be permanently deleted.
-        Archive them to prevent new entries.
+        Attendance codes actively recorded in employee entries cannot be
+        permanently deleted. Archive them to prevent new entries.
       </p>
 
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
@@ -301,7 +371,8 @@ function CodesPage() {
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit code" : "New code"}</DialogTitle>
             <DialogDescription>
-              Short label, colour, payroll treatment, and whether it needs approval later.
+              Short label, colour, payroll treatment, and whether it needs
+              approval later.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -314,7 +385,10 @@ function CodesPage() {
                     value={draft.short_code}
                     maxLength={6}
                     onChange={(e) =>
-                      setDraft({ ...draft, short_code: e.target.value.toUpperCase() })
+                      setDraft({
+                        ...draft,
+                        short_code: e.target.value.toUpperCase(),
+                      })
                     }
                   />
                 </div>
@@ -325,7 +399,9 @@ function CodesPage() {
                     type="color"
                     className="h-9 p-1"
                     value={draft.color}
-                    onChange={(e) => setDraft({ ...draft, color: e.target.value })}
+                    onChange={(e) =>
+                      setDraft({ ...draft, color: e.target.value })
+                    }
                   />
                 </div>
               </div>
@@ -335,7 +411,9 @@ function CodesPage() {
                   id="label"
                   value={draft.label}
                   maxLength={60}
-                  onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, label: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -359,12 +437,14 @@ function CodesPage() {
                     <SelectItem value="leave_deduction">
                       Leave Deduction (Deducts from Leave Balance)
                     </SelectItem>
-                    <SelectItem value="unpaid_loss_of_pay">Unpaid / Loss of Pay (LOP)</SelectItem>
+                    <SelectItem value="unpaid_loss_of_pay">
+                      Unpaid / Loss of Pay (LOP)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  Determines how this code impacts monthly pay and attendance credit in payroll
-                  runs.
+                  Determines how this code impacts monthly pay and attendance
+                  credit in payroll runs.
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -373,7 +453,9 @@ function CodesPage() {
                   id="order"
                   type="number"
                   value={draft.sort_order}
-                  onChange={(e) => setDraft({ ...draft, sort_order: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, sort_order: Number(e.target.value) })
+                  }
                 />
               </div>
               <div className="flex items-center justify-between rounded-md border px-3 py-2">
@@ -382,13 +464,16 @@ function CodesPage() {
                     Requires approval
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
-                    Auto-scaffolds a default team-lead approval route if none exists.
+                    Auto-scaffolds a default team-lead approval route if none
+                    exists.
                   </p>
                 </div>
                 <Switch
                   id="approval"
                   checked={draft.requires_approval}
-                  onCheckedChange={(v) => setDraft({ ...draft, requires_approval: v })}
+                  onCheckedChange={(v) =>
+                    setDraft({ ...draft, requires_approval: v })
+                  }
                 />
               </div>
             </div>
@@ -397,7 +482,10 @@ function CodesPage() {
             <Button variant="outline" onClick={() => setDraft(null)}>
               Cancel
             </Button>
-            <Button onClick={() => draft && save.mutate(draft)} disabled={save.isPending}>
+            <Button
+              onClick={() => draft && save.mutate(draft)}
+              disabled={save.isPending}
+            >
               Save
             </Button>
           </DialogFooter>

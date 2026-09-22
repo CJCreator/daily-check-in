@@ -18,7 +18,10 @@ export function getTodayInIst(): string {
 
 /** Formats any Date or ISO timestamp into YYYY-MM-DD in Asia/Kolkata. */
 export function formatDateInIst(date: Date | string | number): string {
-  const d = typeof date === "string" || typeof date === "number" ? new Date(date) : date;
+  const d =
+    typeof date === "string" || typeof date === "number"
+      ? new Date(date)
+      : date;
   if (isNaN(d.getTime())) return "";
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: OPERATIONAL_TIMEZONE,

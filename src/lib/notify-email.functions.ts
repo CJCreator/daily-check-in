@@ -14,14 +14,19 @@ type SendInput = {
 export const sendNotificationEmails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: SendInput): SendInput => {
-    const employeeIds = Array.isArray(input?.employeeIds) ? input.employeeIds.map(String) : [];
+    const employeeIds = Array.isArray(input?.employeeIds)
+      ? input.employeeIds.map(String)
+      : [];
     if (!employeeIds.length) throw new Error("Pick at least one person.");
-    if (employeeIds.length > 200) throw new Error("Send to at most 200 people at a time.");
-    const template = input?.template === "announcement" ? "announcement" : "welcome";
+    if (employeeIds.length > 200)
+      throw new Error("Send to at most 200 people at a time.");
+    const template =
+      input?.template === "announcement" ? "announcement" : "welcome";
     if (template === "announcement" && !String(input?.body ?? "").trim()) {
       throw new Error("Write a message first.");
     }
-    if (!/^https?:\/\//.test(String(input?.redirectTo ?? ""))) throw new Error("Invalid link.");
+    if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
+      throw new Error("Invalid link.");
     return {
       employeeIds,
       template,
@@ -35,7 +40,8 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
     const { loadScope } = await import("@/lib/onboarding.server");
     const scope = await loadScope(supabase, userId);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
 
     const { data: people, error } = await supabaseAdmin
       .from("employees")
@@ -50,7 +56,10 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
 
     for (const person of (people ?? []) as any[]) {
       if (!scope.isHr && !scope.managedTeamIds.includes(person.team_id)) {
-        skipped.push({ name: person.name, reason: "outside the teams you manage" });
+        skipped.push({
+          name: person.name,
+          reason: "outside the teams you manage",
+        });
         continue;
       }
 
@@ -68,19 +77,24 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
           skipped.push({ name: person.name, reason: "already signed in" });
           continue;
         }
-        const invite = await supabaseAdmin.auth.admin.inviteUserByEmail(person.email, {
-          data: { name: person.name },
-          redirectTo: data.redirectTo,
-        });
+        const invite = await supabaseAdmin.auth.admin.inviteUserByEmail(
+          person.email,
+          {
+            data: { name: person.name },
+            redirectTo: data.redirectTo,
+          },
+        );
         failure = invite.error?.message ?? null;
       } else {
         // Prototype mode: Deliver as in-app notification & Zoho Cliq webhook
         if (person.user_id) {
-          const { error: notifError } = await supabaseAdmin.from("notifications").insert({
-            user_id: person.user_id,
-            type: "announcement",
-            message: `${data.subject}: ${data.body}`,
-          });
+          const { error: notifError } = await supabaseAdmin
+            .from("notifications")
+            .insert({
+              user_id: person.user_id,
+              type: "announcement",
+              message: `${data.subject}: ${data.body}`,
+            });
           if (notifError) failure = notifError.message;
         }
 

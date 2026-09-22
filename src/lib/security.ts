@@ -17,23 +17,39 @@ export const MANAGER_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes for Manager
  * - At least 1 number
  * - At least 1 special character
  */
-export function validatePasswordComplexity(password: string): { valid: boolean; error?: string } {
+export function validatePasswordComplexity(password: string): {
+  valid: boolean;
+  error?: string;
+} {
   if (!password || password.length < MIN_PASSWORD_LENGTH) {
-    return { valid: false, error: "Password must be at least 8 characters long." };
+    return {
+      valid: false,
+      error: "Password must be at least 8 characters long.",
+    };
   }
   if (!/[A-Z]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one uppercase letter (A-Z)." };
+    return {
+      valid: false,
+      error: "Password must contain at least one uppercase letter (A-Z).",
+    };
   }
   if (!/[a-z]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one lowercase letter (a-z)." };
+    return {
+      valid: false,
+      error: "Password must contain at least one lowercase letter (a-z).",
+    };
   }
   if (!/[0-9]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one number (0-9)." };
+    return {
+      valid: false,
+      error: "Password must contain at least one number (0-9).",
+    };
   }
   if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)) {
     return {
       valid: false,
-      error: "Password must contain at least one special character (!@#$%^&*...).",
+      error:
+        "Password must contain at least one special character (!@#$%^&*...).",
     };
   }
   return { valid: true };
@@ -55,7 +71,9 @@ export type PiiAccessLogEntry = {
  */
 const accessLogBuffer: PiiAccessLogEntry[] = [];
 
-export function logPiiAccess(entry: Omit<PiiAccessLogEntry, "timestamp">): PiiAccessLogEntry {
+export function logPiiAccess(
+  entry: Omit<PiiAccessLogEntry, "timestamp">,
+): PiiAccessLogEntry {
   const record: PiiAccessLogEntry = {
     ...entry,
     timestamp: new Date().toISOString(),
@@ -64,7 +82,9 @@ export function logPiiAccess(entry: Omit<PiiAccessLogEntry, "timestamp">): PiiAc
   return record;
 }
 
-export function getRecentPiiAccessLogs(limit: number = 50): PiiAccessLogEntry[] {
+export function getRecentPiiAccessLogs(
+  limit: number = 50,
+): PiiAccessLogEntry[] {
   return accessLogBuffer.slice(-limit);
 }
 
@@ -81,7 +101,10 @@ export type AuditLogInput = {
 /**
  * Persists an audit log entry to public.audit_logs for statutory compliance and forensic tracking.
  */
-export async function recordAuditLog(db: any, entry: AuditLogInput): Promise<void> {
+export async function recordAuditLog(
+  db: any,
+  entry: AuditLogInput,
+): Promise<void> {
   try {
     if (db?.from) {
       await db.from("audit_logs").insert({
@@ -127,13 +150,15 @@ export async function safeCompareTokens(
   }
 }
 
-
 /**
  * Validates and sanitizes redirect URLs for invite/auth flows to prevent open redirect
  * and phishing attacks. Enforces http/https protocol, ensures target path is an allowed
  * auth route (like /set-password), and verifies that domain matches the application origin.
  */
-export function sanitizeRedirectUrl(urlStr: string, hostHeader?: string | null): string {
+export function sanitizeRedirectUrl(
+  urlStr: string,
+  hostHeader?: string | null,
+): string {
   if (!urlStr || typeof urlStr !== "string") {
     throw new Error("Invalid redirect URL.");
   }
@@ -149,7 +174,9 @@ export function sanitizeRedirectUrl(urlStr: string, hostHeader?: string | null):
   }
 
   if (parsed.pathname !== "/set-password" && parsed.pathname !== "/auth") {
-    throw new Error("Redirect destination must be a designated authentication path.");
+    throw new Error(
+      "Redirect destination must be a designated authentication path.",
+    );
   }
 
   const appUrl = process.env["APP_URL"];
@@ -157,7 +184,9 @@ export function sanitizeRedirectUrl(urlStr: string, hostHeader?: string | null):
     try {
       const allowedOrigin = new URL(appUrl).origin;
       if (parsed.origin !== allowedOrigin) {
-        throw new Error("Redirect URL domain does not match configured application domain.");
+        throw new Error(
+          "Redirect URL domain does not match configured application domain.",
+        );
       }
     } catch {
       // Ignore invalid APP_URL in env
@@ -165,11 +194,13 @@ export function sanitizeRedirectUrl(urlStr: string, hostHeader?: string | null):
   } else if (hostHeader) {
     const hostWithoutPort = hostHeader.split(":")[0];
     const parsedHostWithoutPort = parsed.hostname;
-    if (parsedHostWithoutPort !== hostWithoutPort && hostWithoutPort !== "localhost") {
+    if (
+      parsedHostWithoutPort !== hostWithoutPort &&
+      hostWithoutPort !== "localhost"
+    ) {
       throw new Error("Redirect URL host does not match application host.");
     }
   }
 
   return parsed.toString();
 }
-

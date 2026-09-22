@@ -9,6 +9,7 @@ Blocked by:
 In TanStack Start and Router, `.inputValidator(...)` was deprecated in favor of `.validator(...)` with standard schema support (such as Zod).
 
 Currently, across `src/lib/*.functions.ts`, 35 server functions use the legacy syntax:
+
 - [`src/lib/approvals.functions.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/approvals.functions.ts#L40)
 - [`src/lib/payroll.functions.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/payroll.functions.ts#L58)
 - [`src/lib/employee.functions.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/employee.functions.ts#L48)
@@ -27,6 +28,7 @@ Currently, across `src/lib/*.functions.ts`, 35 server functions use the legacy s
 ## Remediation Guidance
 
 Define strongly-typed Zod schemas for all server function payloads and replace `.inputValidator(fn)` with `.validator(schema)`:
+
 ```typescript
 import { z } from "zod";
 

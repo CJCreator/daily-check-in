@@ -27,7 +27,8 @@ export const myProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<MyProfile | null> => {
     const { userId } = context;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
 
     const { data: me } = await supabaseAdmin
       .from("employees")
@@ -38,21 +39,30 @@ export const myProfile = createServerFn({ method: "GET" })
       .maybeSingle();
     if (!me) return null;
 
-    const ids = [me.reporting_manager_id, me.skip_level_manager_id, me.hr_contact_id].filter(
-      (id): id is string => !!id,
-    );
+    const ids = [
+      me.reporting_manager_id,
+      me.skip_level_manager_id,
+      me.hr_contact_id,
+    ].filter((id): id is string => !!id);
 
     const [{ data: people }, { data: team }] = await Promise.all([
       ids.length
         ? supabaseAdmin.from("employees").select("id, name").in("id", ids)
         : Promise.resolve({ data: [] as { id: string; name: string }[] }),
       me.team_id
-        ? supabaseAdmin.from("teams").select("name").eq("id", me.team_id).maybeSingle()
+        ? supabaseAdmin
+            .from("teams")
+            .select("name")
+            .eq("id", me.team_id)
+            .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
 
-    const nameById = new Map((people ?? []).map((p: any) => [p.id as string, p.name as string]));
-    const lookup = (id: string | null) => (id ? (nameById.get(id) ?? null) : null);
+    const nameById = new Map(
+      (people ?? []).map((p: any) => [p.id as string, p.name as string]),
+    );
+    const lookup = (id: string | null) =>
+      id ? (nameById.get(id) ?? null) : null;
 
     return {
       name: me.name,

@@ -4,7 +4,10 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 
 async function assertHrAdmin(supabase: any, userId: string) {
-  const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
   if (error) throw new Error(error.message);
   const roles = ((data ?? []) as { role: string }[]).map((r) => r.role);
   if (!roles.includes("hr_admin")) {
@@ -18,16 +21,29 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
     parseInput(
       z.object({
         id: fields.id("Leave balance ID"),
-        carriedForwardDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
-        accruedDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
-        usedDays: z.coerce.number().finite().default(0).transform((n) => Math.max(0, n)),
+        carriedForwardDays: z.coerce
+          .number()
+          .finite()
+          .default(0)
+          .transform((n) => Math.max(0, n)),
+        accruedDays: z.coerce
+          .number()
+          .finite()
+          .default(0)
+          .transform((n) => Math.max(0, n)),
+        usedDays: z.coerce
+          .number()
+          .finite()
+          .default(0)
+          .transform((n) => Math.max(0, n)),
       }),
     ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await assertHrAdmin(supabase, userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
 
     const { error } = await supabaseAdmin
       .from("leave_balances")

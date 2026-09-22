@@ -7,11 +7,17 @@ Blocked by:
 ## Context
 
 In [`src/lib/security.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/security.ts#L52-L69), PII access logging is implemented as:
+
 ```typescript
 const accessLogBuffer: PiiAccessLogEntry[] = [];
 
-export function logPiiAccess(entry: Omit<PiiAccessLogEntry, "timestamp">): PiiAccessLogEntry {
-  const record: PiiAccessLogEntry = { ...entry, timestamp: new Date().toISOString() };
+export function logPiiAccess(
+  entry: Omit<PiiAccessLogEntry, "timestamp">,
+): PiiAccessLogEntry {
+  const record: PiiAccessLogEntry = {
+    ...entry,
+    timestamp: new Date().toISOString(),
+  };
   accessLogBuffer.push(record);
   return record;
 }
@@ -58,4 +64,3 @@ export function logPiiAccess(entry: Omit<PiiAccessLogEntry, "timestamp">): PiiAc
   - Supports structured logging of actor, action, entity, JSONB metadata, IP address, and user agent.
 - **Added Unit Test in [`tests/unit/security.test.mjs`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/tests/unit/security.test.mjs#L88-L120)**:
   - Validated persistence to database table with metadata and context attributes.
-

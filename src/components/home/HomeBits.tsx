@@ -19,7 +19,9 @@ export function Panel({
       )}
     >
       <header className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
-        <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
+        <h2 className="text-sm font-semibold tracking-tight text-foreground">
+          {title}
+        </h2>
         {action}
       </header>
       <div className="p-3.5">{children}</div>
@@ -27,14 +29,28 @@ export function Panel({
   );
 }
 
-export function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+export function Stat({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
     <div className="min-w-24 border-r border-border px-3.5 py-2.5 last:border-r-0">
-      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div className="text-[11px] font-medium text-muted-foreground">
+        {label}
+      </div>
       <div className="mt-0.5 text-base font-semibold tabular-nums leading-tight text-foreground">
         {value}
       </div>
-      {hint && <div className="mt-0.5 text-[11px] text-muted-foreground/80">{hint}</div>}
+      {hint && (
+        <div className="mt-0.5 text-[11px] text-muted-foreground/80">
+          {hint}
+        </div>
+      )}
     </div>
   );
 }

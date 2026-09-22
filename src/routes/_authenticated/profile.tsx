@@ -16,7 +16,10 @@ export const Route = createFileRoute("/_authenticated/profile")({
           "Your employment details, account status and the people you report to — reporting manager, skip-level manager and HR contact.",
       },
       { property: "og:title", content: "My Profile" },
-      { property: "og:description", content: "Your employment details and reporting line." },
+      {
+        property: "og:description",
+        content: "Your employment details and reporting line.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -42,10 +45,13 @@ function ProfilePage() {
 
   return (
     <AppShell title="My Profile">
-      {isLoading && <p className="text-xs text-muted-foreground">Loading your profile…</p>}
+      {isLoading && (
+        <p className="text-xs text-muted-foreground">Loading your profile…</p>
+      )}
       {!isLoading && !data && (
         <p className="text-xs text-muted-foreground">
-          Your sign-in isn't linked to an employee record yet. Ask HR to check your account.
+          Your sign-in isn't linked to an employee record yet. Ask HR to check
+          your account.
         </p>
       )}
 
@@ -54,7 +60,9 @@ function ProfilePage() {
           <section className="rounded-md border bg-card text-card-foreground">
             <header className="flex items-center justify-between border-b px-4 py-3">
               <h2 className="text-sm font-semibold">Employment</h2>
-              <Badge variant={data.status === "pending" ? "outline" : "secondary"}>
+              <Badge
+                variant={data.status === "pending" ? "outline" : "secondary"}
+              >
                 {!data.active
                   ? "Offboarded"
                   : data.status === "pending"
@@ -79,8 +87,8 @@ function ProfilePage() {
             <Row label="Skip-level manager" value={data.skip_level_manager} />
             <Row label="HR contact" value={data.hr_contact} />
             <p className="px-4 py-3 text-xs text-muted-foreground">
-              These are the people who can approve your requests or step in on your behalf. Ask HR
-              to update them if anything looks wrong.
+              These are the people who can approve your requests or step in on
+              your behalf. Ask HR to update them if anything looks wrong.
             </p>
           </section>
         </div>

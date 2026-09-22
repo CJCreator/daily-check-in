@@ -20,6 +20,7 @@ Note: submission balance check (leave F2, also HIGH) is implemented with the Lea
 ## Answer
 
 All 4 HIGH fixes implemented and verified:
+
 1. **Ledger deduction on approval**:
    - `recordLeaveConsumption` now employs a conditional retry-loop comparing `used_days` to prevent lost updates under concurrency.
    - `getOrInitializeLeaveBalance` and `recordLeaveConsumption` support `code_id`.

@@ -10,7 +10,12 @@ export const SALARY_BULK_SPEC: BulkSpec = {
   columns: [
     { key: "employee_code", label: "Employee ID", example: "EMP-1042" },
     { key: "email", label: "Email", example: "priya.sharma@example.com" },
-    { key: "base_salary", label: "Base Salary", required: true, example: "60000" },
+    {
+      key: "base_salary",
+      label: "Base Salary",
+      required: true,
+      example: "60000",
+    },
   ],
 };
 

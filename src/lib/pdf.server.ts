@@ -4,7 +4,13 @@
  */
 
 export type PdfLine =
-  | { kind: "text"; text: string; size?: number; bold?: boolean; indent?: number }
+  | {
+      kind: "text";
+      text: string;
+      size?: number;
+      bold?: boolean;
+      indent?: number;
+    }
   | { kind: "rule" }
   | { kind: "gap"; height?: number };
 

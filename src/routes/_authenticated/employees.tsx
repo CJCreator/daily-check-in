@@ -52,7 +52,10 @@ export const Route = createFileRoute("/_authenticated/employees")({
         content: "Employee directory, team memberships and role management.",
       },
       { property: "og:title", content: "People" },
-      { property: "og:description", content: "Manage employees, teams and role assignments." },
+      {
+        property: "og:description",
+        content: "Manage employees, teams and role assignments.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -103,11 +106,15 @@ function EmployeesPage() {
   const [teamName, setTeamName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [notifyOpen, setNotifyOpen] = useState(false);
-  const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(null);
+  const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(
+    null,
+  );
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const myRoles = useMemo(() => me?.roles ?? [], [me?.roles]);
-  const { data: managedTeams = [] } = useQuery(managedTeamsQuery(me?.employee?.id));
+  const { data: managedTeams = [] } = useQuery(
+    managedTeamsQuery(me?.employee?.id),
+  );
   const managedTeamIds = useMemo(() => new Set(managedTeams), [managedTeams]);
   const loadSalaries = useServerFn(listBaseSalaries);
   const saveSalaryFn = useServerFn(setBaseSalary);
@@ -116,15 +123,21 @@ function EmployeesPage() {
   const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
 
   const activeHrAdminEmployees = useMemo(() => {
-    const hrUserIds = new Set(roleRows.filter((r) => r.role === "hr_admin").map((r) => r.user_id));
-    return employees.filter((e) => e.active && e.user_id && hrUserIds.has(e.user_id));
+    const hrUserIds = new Set(
+      roleRows.filter((r) => r.role === "hr_admin").map((r) => r.user_id),
+    );
+    return employees.filter(
+      (e) => e.active && e.user_id && hrUserIds.has(e.user_id),
+    );
   }, [roleRows, employees]);
 
   const isSoleActiveAdmin = (empId?: string) => {
     if (!empId) return false;
     const emp = employees.find((e) => e.id === empId);
     if (!emp || !emp.active || !emp.user_id) return false;
-    const isHrRole = roleRows.some((r) => r.user_id === emp.user_id && r.role === "hr_admin");
+    const isHrRole = roleRows.some(
+      (r) => r.user_id === emp.user_id && r.role === "hr_admin",
+    );
     return isHrRole && activeHrAdminEmployees.length <= 1;
   };
 
@@ -145,12 +158,14 @@ function EmployeesPage() {
     [statutoryRows],
   );
 
-
   const saveSalary = useMutation({
     mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
       const trimmed = amount.trim();
       return saveSalaryFn({
-        data: { employeeId: id, amount: trimmed === "" ? null : Number(trimmed) },
+        data: {
+          employeeId: id,
+          amount: trimmed === "" ? null : Number(trimmed),
+        },
       });
     },
     onSuccess: () => {
@@ -161,8 +176,14 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
-  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const nameById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.name])),
+    [employees],
+  );
+  const teamById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
 
   /**
    * Teams this viewer may assign someone to. A Manager may only move people between the
@@ -237,10 +258,20 @@ function EmployeesPage() {
   });
 
   const setRole = useMutation({
-    mutationFn: async ({ employee, role }: { employee: Employee; role: Role }) => {
+    mutationFn: async ({
+      employee,
+      role,
+    }: {
+      employee: Employee;
+      role: Role;
+    }) => {
       if (!employee.user_id)
-        throw new Error("This person hasn't signed in yet, so no role can be set.");
-      return setEmployeeRoleServer({ data: { userId: employee.user_id, role } });
+        throw new Error(
+          "This person hasn't signed in yet, so no role can be set.",
+        );
+      return setEmployeeRoleServer({
+        data: { userId: employee.user_id, role },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
@@ -265,7 +296,9 @@ function EmployeesPage() {
   const addTeam = useMutation({
     mutationFn: async (name: string) => {
       if (!name.trim()) throw new Error("Team name is required");
-      const { error } = await supabase.from("teams").insert({ name: name.trim() });
+      const { error } = await supabase
+        .from("teams")
+        .insert({ name: name.trim() });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -277,7 +310,13 @@ function EmployeesPage() {
   });
 
   const setTeamLead = useMutation({
-    mutationFn: async ({ teamId, employeeId }: { teamId: string; employeeId: string | null }) => {
+    mutationFn: async ({
+      teamId,
+      employeeId,
+    }: {
+      teamId: string;
+      employeeId: string | null;
+    }) => {
       const { error } = await supabase
         .from("teams")
         .update({ lead_employee_id: employeeId })
@@ -292,7 +331,13 @@ function EmployeesPage() {
   });
 
   const assignTeam = useMutation({
-    mutationFn: async ({ employeeId, teamId }: { employeeId: string; teamId: string | null }) => {
+    mutationFn: async ({
+      employeeId,
+      teamId,
+    }: {
+      employeeId: string;
+      teamId: string | null;
+    }) => {
       const { error } = await supabase
         .from("employees")
         .update({ team_id: teamId })
@@ -355,7 +400,8 @@ function EmployeesPage() {
         </div>
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
-            {employees.length} Active Member{employees.length === 1 ? "" : "s"} across {teams.length} Teams
+            {employees.length} Active Member{employees.length === 1 ? "" : "s"}{" "}
+            across {teams.length} Teams
           </span>
           <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -372,8 +418,14 @@ function EmployeesPage() {
                 <input
                   type="checkbox"
                   aria-label="Select everyone"
-                  checked={selected.length > 0 && selected.length === employees.length}
-                  onChange={(e) => setSelected(e.target.checked ? employees.map((x) => x.id) : [])}
+                  checked={
+                    selected.length > 0 && selected.length === employees.length
+                  }
+                  onChange={(e) =>
+                    setSelected(
+                      e.target.checked ? employees.map((x) => x.id) : [],
+                    )
+                  }
                 />
               </th>
               <th className="px-3 py-2 text-left font-medium">Name</th>
@@ -383,7 +435,11 @@ function EmployeesPage() {
               <th className="px-3 py-2 text-left font-medium">Role</th>
               <th className="px-3 py-2 text-left font-medium">Reports to</th>
               <th className="px-3 py-2 text-left font-medium">Account</th>
-              {isHr && <th className="px-3 py-2 text-right font-medium">Base salary</th>}
+              {isHr && (
+                <th className="px-3 py-2 text-right font-medium">
+                  Base salary
+                </th>
+              )}
               <th className="px-3 py-2 text-left font-medium">Joined</th>
               <th className="px-3 py-2 text-right font-medium">Actions</th>
             </tr>
@@ -401,14 +457,19 @@ function EmployeesPage() {
               </tr>
             ) : (
               employees.map((employee) => {
-                const roles = employee.user_id ? (rolesByUser.get(employee.user_id) ?? []) : [];
+                const roles = employee.user_id
+                  ? (rolesByUser.get(employee.user_id) ?? [])
+                  : [];
                 const canAssignTeam = canManageTeam({
                   roles: myRoles,
                   teamId: employee.team_id,
                   managedTeamIds,
                 });
                 return (
-                  <tr key={employee.id} className="border-t hover:bg-muted/30 transition-colors">
+                  <tr
+                    key={employee.id}
+                    className="border-t hover:bg-muted/30 transition-colors"
+                  >
                     <td className="px-3 py-2">
                       <input
                         type="checkbox"
@@ -433,7 +494,9 @@ function EmployeesPage() {
                         {employee.name}
                       </button>
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground">{employee.email}</td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {employee.email}
+                    </td>
                     <td className="px-3 py-2 text-xs font-mono text-muted-foreground">
                       {employee.employee_code ?? "—"}
                     </td>
@@ -463,7 +526,9 @@ function EmployeesPage() {
                           className="text-xs text-muted-foreground"
                           title="Only HR or a manager of this employee's team can reassign them"
                         >
-                          {employee.team_id ? (teamById.get(employee.team_id) ?? "—") : "No team"}
+                          {employee.team_id
+                            ? (teamById.get(employee.team_id) ?? "—")
+                            : "No team"}
                         </span>
                       )}
                     </td>
@@ -496,7 +561,8 @@ function EmployeesPage() {
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">
-                          {roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") || "Employee"}
+                          {roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") ||
+                            "Employee"}
                         </span>
                       )}
                     </td>
@@ -518,14 +584,18 @@ function EmployeesPage() {
                       <td className="px-3 py-2 text-right">
                         {salaryByEmployee.has(employee.id) ? (
                           <span className="font-mono text-xs">
-                            {formatMoney(salaryByEmployee.get(employee.id) ?? 0)}
+                            {formatMoney(
+                              salaryByEmployee.get(employee.id) ?? 0,
+                            )}
                           </span>
                         ) : (
                           <StatusChip status="missing_salary" />
                         )}
                       </td>
                     )}
-                    <td className="px-3 py-2 text-muted-foreground">{employee.join_date}</td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {employee.join_date}
+                    </td>
                     <td className="px-3 py-2 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <Button
@@ -540,16 +610,23 @@ function EmployeesPage() {
                               join_date: employee.join_date,
                               phone_number: employee.phone_number ?? "",
                               employee_code: employee.employee_code ?? "",
-                              reporting_manager_id: employee.reporting_manager_id ?? "",
-                              skip_level_manager_id: employee.skip_level_manager_id ?? "",
+                              reporting_manager_id:
+                                employee.reporting_manager_id ?? "",
+                              skip_level_manager_id:
+                                employee.skip_level_manager_id ?? "",
                               hr_contact_id: employee.hr_contact_id ?? "",
                               pan: statutoryById.get(employee.id)?.pan ?? "",
                               uan: statutoryById.get(employee.id)?.uan ?? "",
-                              esi_number: statutoryById.get(employee.id)?.esi_number ?? "",
+                              esi_number:
+                                statutoryById.get(employee.id)?.esi_number ??
+                                "",
                               is_pf_eligible: employee.is_pf_eligible ?? true,
                               pf_capped: employee.pf_capped ?? true,
                               is_esi_eligible: employee.is_esi_eligible ?? true,
-                              monthly_tds: String(statutoryById.get(employee.id)?.monthly_tds ?? ""),
+                              monthly_tds: String(
+                                statutoryById.get(employee.id)?.monthly_tds ??
+                                  "",
+                              ),
                             })
                           }
                         >
@@ -605,7 +682,10 @@ function EmployeesPage() {
                     aria-label={`Team lead for ${team.name}`}
                     value={team.lead_employee_id ?? ""}
                     onChange={(e) =>
-                      setTeamLead.mutate({ teamId: team.id, employeeId: e.target.value || null })
+                      setTeamLead.mutate({
+                        teamId: team.id,
+                        employeeId: e.target.value || null,
+                      })
                     }
                     className="h-8 rounded-md border bg-background px-2 text-xs"
                   >
@@ -638,10 +718,12 @@ function EmployeesPage() {
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{draft?.id ? "Edit employee" : "New employee"}</DialogTitle>
+            <DialogTitle>
+              {draft?.id ? "Edit employee" : "New employee"}
+            </DialogTitle>
             <DialogDescription>
-              Update details for an existing person. New accounts are created from the Onboard
-              screen.
+              Update details for an existing person. New accounts are created
+              from the Onboard screen.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -662,7 +744,9 @@ function EmployeesPage() {
                   type="email"
                   value={draft.email}
                   maxLength={255}
-                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, email: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -670,7 +754,9 @@ function EmployeesPage() {
                 <select
                   id="eteam"
                   value={draft.team_id}
-                  onChange={(e) => setDraft({ ...draft, team_id: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, team_id: e.target.value })
+                  }
                   className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                 >
                   <option value="">No team</option>
@@ -687,7 +773,9 @@ function EmployeesPage() {
                   id="ejoin"
                   type="date"
                   value={draft.join_date}
-                  onChange={(e) => setDraft({ ...draft, join_date: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, join_date: e.target.value })
+                  }
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -697,7 +785,9 @@ function EmployeesPage() {
                     id="ephone"
                     value={draft.phone_number}
                     maxLength={40}
-                    onChange={(e) => setDraft({ ...draft, phone_number: e.target.value })}
+                    onChange={(e) =>
+                      setDraft({ ...draft, phone_number: e.target.value })
+                    }
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -706,14 +796,24 @@ function EmployeesPage() {
                     id="ecode"
                     value={draft.employee_code}
                     maxLength={40}
-                    onChange={(e) => setDraft({ ...draft, employee_code: e.target.value })}
+                    onChange={(e) =>
+                      setDraft({ ...draft, employee_code: e.target.value })
+                    }
                   />
                 </div>
               </div>
               {(
                 [
-                  { id: "erm", label: "Reports to", key: "reporting_manager_id" },
-                  { id: "eskip", label: "Skip-level manager", key: "skip_level_manager_id" },
+                  {
+                    id: "erm",
+                    label: "Reports to",
+                    key: "reporting_manager_id",
+                  },
+                  {
+                    id: "eskip",
+                    label: "Skip-level manager",
+                    key: "skip_level_manager_id",
+                  },
                   { id: "ehr", label: "HR contact", key: "hr_contact_id" },
                 ] as const
               ).map((field) => (
@@ -722,7 +822,9 @@ function EmployeesPage() {
                   <select
                     id={field.id}
                     value={draft[field.key]}
-                    onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })}
+                    onChange={(e) =>
+                      setDraft({ ...draft, [field.key]: e.target.value })
+                    }
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                   >
                     <option value="">Not set</option>
@@ -749,7 +851,12 @@ function EmployeesPage() {
                       value={draft.pan}
                       maxLength={10}
                       placeholder="ABCDE1234F"
-                      onChange={(e) => setDraft({ ...draft, pan: e.target.value.toUpperCase() })}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          pan: e.target.value.toUpperCase(),
+                        })
+                      }
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -759,7 +866,9 @@ function EmployeesPage() {
                       value={draft.uan}
                       maxLength={20}
                       placeholder="12 digits"
-                      onChange={(e) => setDraft({ ...draft, uan: e.target.value })}
+                      onChange={(e) =>
+                        setDraft({ ...draft, uan: e.target.value })
+                      }
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -769,7 +878,9 @@ function EmployeesPage() {
                       value={draft.esi_number}
                       maxLength={20}
                       placeholder="17 digits"
-                      onChange={(e) => setDraft({ ...draft, esi_number: e.target.value })}
+                      onChange={(e) =>
+                        setDraft({ ...draft, esi_number: e.target.value })
+                      }
                     />
                   </div>
                 </div>
@@ -783,7 +894,9 @@ function EmployeesPage() {
                       min={0}
                       value={draft.monthly_tds}
                       placeholder="0"
-                      onChange={(e) => setDraft({ ...draft, monthly_tds: e.target.value })}
+                      onChange={(e) =>
+                        setDraft({ ...draft, monthly_tds: e.target.value })
+                      }
                     />
                   </div>
                   <div className="space-y-2 pt-1">
@@ -791,7 +904,12 @@ function EmployeesPage() {
                       <input
                         type="checkbox"
                         checked={draft.is_pf_eligible}
-                        onChange={(e) => setDraft({ ...draft, is_pf_eligible: e.target.checked })}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            is_pf_eligible: e.target.checked,
+                          })
+                        }
                       />
                       PF Eligible (12% of Basic)
                     </label>
@@ -800,7 +918,9 @@ function EmployeesPage() {
                         <input
                           type="checkbox"
                           checked={draft.pf_capped}
-                          onChange={(e) => setDraft({ ...draft, pf_capped: e.target.checked })}
+                          onChange={(e) =>
+                            setDraft({ ...draft, pf_capped: e.target.checked })
+                          }
                         />
                         Cap at ₹15k wage ceiling (₹1,800/mo)
                       </label>
@@ -809,7 +929,12 @@ function EmployeesPage() {
                       <input
                         type="checkbox"
                         checked={draft.is_esi_eligible}
-                        onChange={(e) => setDraft({ ...draft, is_esi_eligible: e.target.checked })}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            is_esi_eligible: e.target.checked,
+                          })
+                        }
                       />
                       ESI Eligible (0.75% if Gross &le; ₹21k)
                     </label>
@@ -833,13 +958,16 @@ function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!salaryDraft} onOpenChange={(open) => !open && setSalaryDraft(null)}>
+      <Dialog
+        open={!!salaryDraft}
+        onOpenChange={(open) => !open && setSalaryDraft(null)}
+      >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Base salary</DialogTitle>
             <DialogDescription>
-              {salaryDraft?.name} — used to derive per-day pay in payroll runs. Only HR / Admin can
-              see this.
+              {salaryDraft?.name} — used to derive per-day pay in payroll runs.
+              Only HR / Admin can see this.
             </DialogDescription>
           </DialogHeader>
           {salaryDraft && (
@@ -851,7 +979,9 @@ function EmployeesPage() {
                 min={0}
                 step="0.01"
                 value={salaryDraft.amount}
-                onChange={(e) => setSalaryDraft({ ...salaryDraft, amount: e.target.value })}
+                onChange={(e) =>
+                  setSalaryDraft({ ...salaryDraft, amount: e.target.value })
+                }
               />
             </div>
           )}
@@ -861,7 +991,11 @@ function EmployeesPage() {
             </Button>
             <Button
               onClick={() =>
-                salaryDraft && saveSalary.mutate({ id: salaryDraft.id, amount: salaryDraft.amount })
+                salaryDraft &&
+                saveSalary.mutate({
+                  id: salaryDraft.id,
+                  amount: salaryDraft.amount,
+                })
               }
               disabled={saveSalary.isPending}
             >
@@ -882,7 +1016,9 @@ function EmployeesPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">Offboard Employee</DialogTitle>
+            <DialogTitle className="text-destructive">
+              Offboard Employee
+            </DialogTitle>
             <DialogDescription>
               Deactivate {offboardDraft?.name} and terminate active access.
             </DialogDescription>
@@ -897,32 +1033,50 @@ function EmployeesPage() {
                   id="exit-date"
                   type="date"
                   value={offboardDraft.exitDate}
-                  onChange={(e) => setOffboardDraft({ ...offboardDraft, exitDate: e.target.value })}
+                  onChange={(e) =>
+                    setOffboardDraft({
+                      ...offboardDraft,
+                      exitDate: e.target.value,
+                    })
+                  }
                   className="h-8 text-xs"
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  Days past this date are excluded from future payroll runs. Final month payroll
-                  will prorate automatically.
+                  Days past this date are excluded from future payroll runs.
+                  Final month payroll will prorate automatically.
                 </p>
               </div>
 
               <div className="rounded border bg-muted/40 p-3 space-y-1.5">
-                <div className="font-semibold text-foreground">Operational Impact Checklist:</div>
+                <div className="font-semibold text-foreground">
+                  Operational Impact Checklist:
+                </div>
                 <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
                   <li>
-                    Active authentication sessions and passwords will be immediately terminated.
+                    Active authentication sessions and passwords will be
+                    immediately terminated.
                   </li>
-                  <li>Pending leave requests awaiting decision will be auto-rejected.</li>
-                  <li>Approved future leave entries after the exit date will be auto-withdrawn.</li>
-                  <li>Historical payroll and tax records are permanently preserved.</li>
+                  <li>
+                    Pending leave requests awaiting decision will be
+                    auto-rejected.
+                  </li>
+                  <li>
+                    Approved future leave entries after the exit date will be
+                    auto-withdrawn.
+                  </li>
+                  <li>
+                    Historical payroll and tax records are permanently
+                    preserved.
+                  </li>
                 </ul>
               </div>
 
               {isSoleActiveAdmin(offboardDraft.id) && (
                 <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive font-medium">
-                  Zero-Admin Safeguard: This employee is the sole active HR Admin. At least one
-                  active HR Admin is required to manage the organization. You must appoint or
-                  activate another HR Admin before offboarding this account.
+                  Zero-Admin Safeguard: This employee is the sole active HR
+                  Admin. At least one active HR Admin is required to manage the
+                  organization. You must appoint or activate another HR Admin
+                  before offboarding this account.
                 </div>
               )}
 
@@ -935,8 +1089,9 @@ function EmployeesPage() {
                   className="mt-0.5 size-3.5 rounded border-input cursor-pointer"
                 />
                 <span className="text-[11px] leading-tight">
-                  I confirm that {offboardDraft.name} is separating from the organization and
-                  understand their access will be revoked immediately.
+                  I confirm that {offboardDraft.name} is separating from the
+                  organization and understand their access will be revoked
+                  immediately.
                 </span>
               </label>
             </div>
@@ -956,7 +1111,9 @@ function EmployeesPage() {
               variant="destructive"
               size="sm"
               disabled={
-                offboard.isPending || !offboardConsent || isSoleActiveAdmin(offboardDraft?.id)
+                offboard.isPending ||
+                !offboardConsent ||
+                isSoleActiveAdmin(offboardDraft?.id)
               }
               onClick={() => offboardDraft && offboard.mutate(offboardDraft)}
             >
@@ -976,7 +1133,9 @@ function EmployeesPage() {
         open={!!viewingEmployeeId}
         onOpenChange={(open) => !open && setViewingEmployeeId(null)}
         employeeId={viewingEmployeeId}
-        statutory={viewingEmployeeId ? statutoryById.get(viewingEmployeeId) : undefined}
+        statutory={
+          viewingEmployeeId ? statutoryById.get(viewingEmployeeId) : undefined
+        }
       />
     </AppShell>
   );

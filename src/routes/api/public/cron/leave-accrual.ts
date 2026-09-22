@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 function bearer(request: Request): string | null {
-  const match = /^Bearer ([^\s,]+)$/.exec(request.headers.get("authorization") ?? "");
+  const match = /^Bearer ([^\s,]+)$/.exec(
+    request.headers.get("authorization") ?? "",
+  );
   return match?.[1] ?? null;
 }
 
@@ -15,7 +17,8 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { supabaseAdmin } =
+          await import("@/integrations/supabase/client.server");
 
         // Either the platform cron secret, or the token held for the database schedule.
         const platformDenied = await authenticateCronRequest(request);
@@ -37,10 +40,14 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
         const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
-          const { accrueMonthlyLeaveBalances } = await import("@/lib/leave-balance.server");
+          const { accrueMonthlyLeaveBalances } =
+            await import("@/lib/leave-balance.server");
           const currentYear = new Date().getFullYear();
 
-          const result = await accrueMonthlyLeaveBalances(supabaseAdmin, currentYear);
+          const result = await accrueMonthlyLeaveBalances(
+            supabaseAdmin,
+            currentYear,
+          );
           const completedAt = new Date().toISOString();
 
           await recordCronRun(supabaseAdmin, {
@@ -54,7 +61,9 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
           // Optional dead man's snitch / healthchecks ping
           const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
           if (heartbeatUrl) {
-            fetch(heartbeatUrl).catch((e) => console.error("Heartbeat ping failed:", e));
+            fetch(heartbeatUrl).catch((e) =>
+              console.error("Heartbeat ping failed:", e),
+            );
           }
 
           return Response.json({

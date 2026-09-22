@@ -29,7 +29,8 @@ function validate(input: OnboardInput): OnboardInput {
   const redirectTo = sanitizeRedirectUrl(String(input?.redirectTo ?? ""));
 
   if (!name || name.length > 100) throw new Error("A name is required.");
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("A valid email is required.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    throw new Error("A valid email is required.");
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
 
   return {
@@ -39,7 +40,9 @@ function validate(input: OnboardInput): OnboardInput {
     teamId,
     redirectTo,
     phoneNumber: input?.phoneNumber ? String(input.phoneNumber).trim() : null,
-    employeeCode: input?.employeeCode ? String(input.employeeCode).trim() : null,
+    employeeCode: input?.employeeCode
+      ? String(input.employeeCode).trim()
+      : null,
     reportingManagerId: input?.reportingManagerId ?? null,
     skipLevelManagerId: input?.skipLevelManagerId ?? null,
     hrContactId: input?.hrContactId ?? null,
@@ -57,7 +60,8 @@ export const onboardUser = createServerFn({ method: "POST" })
     const scope = await loadScope(supabase, userId);
     assertAllowed(scope, data.role, data.teamId);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
     const employeeId = await createPendingAccount(supabaseAdmin, data);
 
     return { ok: true as const, employeeId };

@@ -3,7 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { StatusChip } from "@/components/StatusChip";
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { validateChain } from "@/lib/approval";
-import { chainsQuery, codesQuery, employeesQuery, rolesQuery, teamsQuery } from "@/lib/data";
+import {
+  chainsQuery,
+  codesQuery,
+  employeesQuery,
+  rolesQuery,
+  teamsQuery,
+} from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 
 /** Read-only warnings about approval routes — editing stays with HR / Admin. */
@@ -18,18 +24,32 @@ export function ChainIssues() {
   const employeeById = new Map(employees.map((e) => [e.id, e]));
   const rolesByUser = new Map<string, string[]>();
   for (const row of roleRows) {
-    rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.role]);
+    rolesByUser.set(row.user_id, [
+      ...(rolesByUser.get(row.user_id) ?? []),
+      row.role,
+    ]);
   }
 
   /** Someone who has actually signed in and can therefore act. */
-  const isActiveApprover = (employeeId: string | null | undefined, role: string) => {
+  const isActiveApprover = (
+    employeeId: string | null | undefined,
+    role: string,
+  ) => {
     if (!employeeId) return false;
     const person = employeeById.get(employeeId);
-    if (!person || !person.user_id || !person.active || person.status !== "active") return false;
+    if (
+      !person ||
+      !person.user_id ||
+      !person.active ||
+      person.status !== "active"
+    )
+      return false;
     return (rolesByUser.get(person.user_id) ?? []).includes(role);
   };
 
-  const teamsWithoutLead = teams.filter((t) => !isActiveApprover(t.lead_employee_id, "team_lead"));
+  const teamsWithoutLead = teams.filter(
+    (t) => !isActiveApprover(t.lead_employee_id, "team_lead"),
+  );
   const anyActiveManager = employees.some(
     (e) =>
       e.user_id &&
@@ -43,7 +63,10 @@ export function ChainIssues() {
     const label = codeById.get(chain.code_id)?.short_code ?? "Code";
     const check = validateChain(chain.stages);
     if (!check.ok) {
-      issues.push({ code: label, message: check.message ?? "This route is invalid." });
+      issues.push({
+        code: label,
+        message: check.message ?? "This route is invalid.",
+      });
       continue;
     }
     for (const stage of chain.stages) {
@@ -71,13 +94,21 @@ export function ChainIssues() {
       <ul className="space-y-2 text-sm">
         {issues.map((issue, i) => (
           <li key={i} className="flex items-start gap-2">
-            <StatusChip variant="warning" label={issue.code} className="mt-0.5 shrink-0" />
-            <span className="text-xs text-muted-foreground">{issue.message}</span>
+            <StatusChip
+              variant="warning"
+              label={issue.code}
+              className="mt-0.5 shrink-0"
+            />
+            <span className="text-xs text-muted-foreground">
+              {issue.message}
+            </span>
           </li>
         ))}
       </ul>
       {issues.length === 0 && (
-        <Empty>All approval chains are properly configured with active approvers.</Empty>
+        <Empty>
+          All approval chains are properly configured with active approvers.
+        </Empty>
       )}
     </Panel>
   );

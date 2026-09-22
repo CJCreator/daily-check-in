@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
-import { validateChain, requestsAwaiting, type ChainStage } from "@/lib/approval";
+import {
+  validateChain,
+  requestsAwaiting,
+  type ChainStage,
+} from "@/lib/approval";
 import {
   resolveLeaveRule,
   accrueMonthlyLeaveBalances,
@@ -41,7 +45,13 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
       { user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
     ];
     db.tables.attendance_codes = [
-      { id: "code-cl", code: "CL", label: "Casual Leave", requires_approval: true, is_leave: true },
+      {
+        id: "code-cl",
+        code: "CL",
+        label: "Casual Leave",
+        requires_approval: true,
+        is_leave: true,
+      },
     ];
   });
 
@@ -85,7 +95,9 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
 
       await expect(
         finalizeAndSettleFnfCore(client, "settle-1", TEST_IDS.users.hrAdmin),
-      ).rejects.toThrow("Cannot finalize settlement: clearance checkpoints are still pending");
+      ).rejects.toThrow(
+        "Cannot finalize settlement: clearance checkpoints are still pending",
+      );
     });
 
     it("hard blocks F&F settlement while leave on or before LWD is pending", async () => {
@@ -116,7 +128,9 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
 
       await expect(
         finalizeAndSettleFnfCore(client, "settle-2", TEST_IDS.users.hrAdmin),
-      ).rejects.toThrow("pending leave request(s) exist on or before Last Working Day");
+      ).rejects.toThrow(
+        "pending leave request(s) exist on or before Last Working Day",
+      );
     });
   });
 
@@ -133,7 +147,11 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
       ];
 
       // Non-HR cannot act
-      const awaitingNonHr = requestsAwaiting(requests, [], ["team_lead", "manager"]);
+      const awaitingNonHr = requestsAwaiting(
+        requests,
+        [],
+        ["team_lead", "manager"],
+      );
       expect(awaitingNonHr.length).toBe(0);
 
       // HR Admin can act on the orphan
@@ -168,7 +186,11 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
       ];
 
       // Team with lead gets team-specific rule
-      const teamRule = resolveLeaveRule(rules, "code-cl", TEST_IDS.teams.withLead);
+      const teamRule = resolveLeaveRule(
+        rules,
+        "code-cl",
+        TEST_IDS.teams.withLead,
+      );
       expect(teamRule?.monthly_allowance).toBe(2);
       expect(teamRule?.annual_quota).toBe(24);
 
@@ -245,7 +267,8 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
     });
 
     it("submitLeaveRequestRangeCore enforces requires_balance_check against the ledger", async () => {
-      const { submitLeaveRequestRangeCore } = await import("@/lib/approvals.functions");
+      const { submitLeaveRequestRangeCore } =
+        await import("@/lib/approvals.functions");
 
       // Setup chain
       db.tables.approval_chains = [
@@ -297,15 +320,19 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
           startDate: "2026-06-10",
           endDate: "2026-06-12",
           codeId: "code-cl",
+          note: "Family event",
           context: { supabase: client, userId: TEST_IDS.users.employee },
         }),
-      ).rejects.toThrow("Insufficient leave balance. Requested 3 day(s), but only 2 day(s) available.");
+      ).rejects.toThrow(
+        "Insufficient leave balance. Requested 3 day(s), but only 2 day(s) available.",
+      );
 
       // Requesting 2 days (June 10, 11) succeeds
       const result = await submitLeaveRequestRangeCore({
         startDate: "2026-06-10",
         endDate: "2026-06-11",
         codeId: "code-cl",
+        note: "Family event",
         context: { supabase: client, userId: TEST_IDS.users.employee },
       });
       expect(result.count).toBe(2);

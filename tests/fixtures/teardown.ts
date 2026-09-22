@@ -4,7 +4,9 @@
 
 import { InMemoryTestDatabase, testDatabaseInstance } from "./test-db";
 
-export async function teardownDatabase(db: InMemoryTestDatabase | any = testDatabaseInstance) {
+export async function teardownDatabase(
+  db: InMemoryTestDatabase | any = testDatabaseInstance,
+) {
   if (db instanceof InMemoryTestDatabase) {
     db.reset();
   } else {
@@ -37,7 +39,10 @@ export async function teardownDatabase(db: InMemoryTestDatabase | any = testData
 
     for (const table of tablesInOrder) {
       try {
-        await db.from(table).delete().neq("id", "00000000-0000-0000-0000-000000000000");
+        await db
+          .from(table)
+          .delete()
+          .neq("id", "00000000-0000-0000-0000-000000000000");
       } catch {
         // Ignore table not found or already empty errors
       }

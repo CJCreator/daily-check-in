@@ -30,15 +30,25 @@ interface StatProps extends React.HTMLAttributes<HTMLDivElement> {
 
 const Stat = React.forwardRef<HTMLDivElement, StatProps>(
   ({ className, label, value, hint, icon, ...props }, ref) => (
-    <div ref={ref} className={cn("flex flex-col gap-0.5 min-w-0", className)} {...props}>
+    <div
+      ref={ref}
+      className={cn("flex flex-col gap-0.5 min-w-0", className)}
+      {...props}
+    >
       <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground truncate">
-        {icon && <span className="shrink-0 text-muted-foreground/80">{icon}</span>}
+        {icon && (
+          <span className="shrink-0 text-muted-foreground/80">{icon}</span>
+        )}
         <span className="truncate">{label}</span>
       </div>
       <div className="text-base font-semibold tracking-tight text-foreground tabular-nums truncate">
         {value}
       </div>
-      {hint && <div className="text-[11px] text-muted-foreground/80 truncate">{hint}</div>}
+      {hint && (
+        <div className="text-[11px] text-muted-foreground/80 truncate">
+          {hint}
+        </div>
+      )}
     </div>
   ),
 );

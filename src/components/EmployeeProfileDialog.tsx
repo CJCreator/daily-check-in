@@ -41,17 +41,30 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   employeeId: string | null;
   /** Statutory identifiers, supplied only where HR has loaded them server-side. */
-  statutory?: { pan: string | null; uan: string | null; esi_number: string | null } | undefined;
+  statutory?:
+    | { pan: string | null; uan: string | null; esi_number: string | null }
+    | undefined;
 };
 
-export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutory }: Props) {
+export function EmployeeProfileDialog({
+  open,
+  onOpenChange,
+  employeeId,
+  statutory,
+}: Props) {
   const { data: me } = useQuery(meQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: roleRows = [] } = useQuery(rolesQuery);
 
-  const empById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
-  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const empById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+  const teamById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
 
   const employee: Employee | undefined = useMemo(() => {
     if (!employeeId) return me?.employee ?? undefined;
@@ -60,7 +73,9 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
 
   const assignedRoles: Role[] = useMemo(() => {
     if (!employee?.user_id) return [];
-    return roleRows.filter((r) => r.user_id === employee.user_id).map((r) => r.role);
+    return roleRows
+      .filter((r) => r.user_id === employee.user_id)
+      .map((r) => r.role);
   }, [employee?.user_id, roleRows]);
 
   const resendInvite = useServerFn(resendInvitation);
@@ -81,7 +96,9 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
   const skipLevelManager = employee.skip_level_manager_id
     ? empById.get(employee.skip_level_manager_id)
     : null;
-  const hrContact = employee.hr_contact_id ? empById.get(employee.hr_contact_id) : null;
+  const hrContact = employee.hr_contact_id
+    ? empById.get(employee.hr_contact_id)
+    : null;
   const teamName = employee.team_id ? teamById.get(employee.team_id) : null;
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
@@ -93,7 +110,9 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 pr-4">
-            <DialogTitle className="text-base font-semibold">{employee.name}</DialogTitle>
+            <DialogTitle className="text-base font-semibold">
+              {employee.name}
+            </DialogTitle>
             <div className="flex items-center gap-2">
               <StatusChip
                 status={
@@ -128,7 +147,8 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
           {/* Contact & Basics */}
           <div className="rounded-md border bg-card p-3 space-y-2">
             <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
-              <User className="size-3.5 text-muted-foreground" /> Contact & Account
+              <User className="size-3.5 text-muted-foreground" /> Contact &
+              Account
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-muted-foreground">
               <div className="flex items-center gap-2">
@@ -148,7 +168,9 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
               {employee.first_login_at && (
                 <div className="flex items-center gap-2">
                   <Clock className="size-3 text-muted-foreground shrink-0" />
-                  <span>First login: {employee.first_login_at.slice(0, 10)}</span>
+                  <span>
+                    First login: {employee.first_login_at.slice(0, 10)}
+                  </span>
                 </div>
               )}
             </div>
@@ -157,7 +179,8 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
           {/* Reporting & Organizational Hierarchy */}
           <div className="rounded-md border bg-card p-3 space-y-2.5">
             <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
-              <Building2 className="size-3.5 text-muted-foreground" /> Management Hierarchy
+              <Building2 className="size-3.5 text-muted-foreground" />{" "}
+              Management Hierarchy
             </h4>
             <div className="grid grid-cols-1 gap-2">
               <div className="flex items-center justify-between border-b pb-1.5">
@@ -169,13 +192,19 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
               <div className="flex items-center justify-between border-b pb-1.5">
                 <span className="text-muted-foreground">Reporting Manager</span>
                 <span className="font-medium text-foreground">
-                  {reportingManager ? `${reportingManager.name} (${reportingManager.email})` : "—"}
+                  {reportingManager
+                    ? `${reportingManager.name} (${reportingManager.email})`
+                    : "—"}
                 </span>
               </div>
               <div className="flex items-center justify-between border-b pb-1.5">
-                <span className="text-muted-foreground">Skip-Level Manager</span>
+                <span className="text-muted-foreground">
+                  Skip-Level Manager
+                </span>
                 <span className="font-medium text-foreground">
-                  {skipLevelManager ? `${skipLevelManager.name} (${skipLevelManager.email})` : "—"}
+                  {skipLevelManager
+                    ? `${skipLevelManager.name} (${skipLevelManager.email})`
+                    : "—"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -191,29 +220,38 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
           {(statutory?.pan || statutory?.uan || statutory?.esi_number) && (
             <div className="rounded-md border bg-card p-3 space-y-2">
               <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
-                <IdCard className="size-3.5 text-muted-foreground" /> Statutory Details
+                <IdCard className="size-3.5 text-muted-foreground" /> Statutory
+                Details
               </h4>
               <div className="grid grid-cols-2 gap-2 text-muted-foreground">
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">PAN</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    PAN
+                  </span>
                   <span className="font-mono text-foreground font-medium">
                     {statutory?.pan ?? "—"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">UAN</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    UAN
+                  </span>
                   <span className="font-mono text-foreground font-medium">
                     {statutory?.uan ?? "—"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">ESI Number</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    ESI Number
+                  </span>
                   <span className="font-mono text-foreground font-medium">
                     {statutory?.esi_number ?? "—"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">PF Eligibility</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    PF Eligibility
+                  </span>
                   <span className="text-foreground font-medium">
                     {employee.is_pf_eligible
                       ? employee.pf_capped
@@ -228,7 +266,11 @@ export function EmployeeProfileDialog({ open, onOpenChange, employeeId, statutor
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+          >
             Close
           </Button>
         </DialogFooter>

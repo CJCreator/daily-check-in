@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-function canEditEmployeeAttendance({ roles, myEmployeeId, targetEmployee, teams, managedTeamIds }) {
+function canEditEmployeeAttendance({
+  roles,
+  myEmployeeId,
+  targetEmployee,
+  teams,
+  managedTeamIds,
+}) {
   if (roles.includes("hr_admin")) return true;
   if (!myEmployeeId) return false;
   if (targetEmployee.skip_level_manager_id === myEmployeeId) return true;
@@ -12,7 +18,8 @@ function canEditEmployeeAttendance({ roles, myEmployeeId, targetEmployee, teams,
   }
 
   if (roles.includes("manager") && targetEmployee.team_id && managedTeamIds) {
-    const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+    const set =
+      managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
     if (set.has(targetEmployee.team_id)) return true;
   }
 
@@ -25,7 +32,8 @@ function canEditEmployeeAttendance({ roles, myEmployeeId, targetEmployee, teams,
 function canManageTeam({ roles, teamId, managedTeamIds }) {
   if (roles.includes("hr_admin")) return true;
   if (!teamId || !managedTeamIds) return false;
-  const set = managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
+  const set =
+    managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
   return set.has(teamId);
 }
 
@@ -90,7 +98,11 @@ test("skip-level manager can edit their indirect report", () => {
   const allowed = canEditEmployeeAttendance({
     roles: ["manager"],
     myEmployeeId: "skip-boss",
-    targetEmployee: { id: "emp-30", team_id: "team-b", skip_level_manager_id: "skip-boss" },
+    targetEmployee: {
+      id: "emp-30",
+      team_id: "team-b",
+      skip_level_manager_id: "skip-boss",
+    },
     teams,
     managedTeamIds: [],
   });
@@ -119,28 +131,44 @@ test("hr_admin can assign any team, including clearing it", () => {
 
 test("manager can assign a team they manage", () => {
   assert.equal(
-    canManageTeam({ roles: ["manager"], teamId: "team-a", managedTeamIds: ["team-a"] }),
+    canManageTeam({
+      roles: ["manager"],
+      teamId: "team-a",
+      managedTeamIds: ["team-a"],
+    }),
     true,
   );
 });
 
 test("manager CANNOT assign a team they do not manage", () => {
   assert.equal(
-    canManageTeam({ roles: ["manager"], teamId: "team-b", managedTeamIds: ["team-a"] }),
+    canManageTeam({
+      roles: ["manager"],
+      teamId: "team-b",
+      managedTeamIds: ["team-a"],
+    }),
     false,
   );
 });
 
 test("manager CANNOT clear a team (can_manage_team(NULL) is false)", () => {
   assert.equal(
-    canManageTeam({ roles: ["manager"], teamId: null, managedTeamIds: ["team-a"] }),
+    canManageTeam({
+      roles: ["manager"],
+      teamId: null,
+      managedTeamIds: ["team-a"],
+    }),
     false,
   );
 });
 
 test("team_lead cannot assign teams when not linked to any team", () => {
   assert.equal(
-    canManageTeam({ roles: ["team_lead"], teamId: "team-a", managedTeamIds: [] }),
+    canManageTeam({
+      roles: ["team_lead"],
+      teamId: "team-a",
+      managedTeamIds: [],
+    }),
     false,
   );
 });
@@ -150,7 +178,11 @@ test("the managed-team clause follows manager_teams membership, not the role", (
   // Mirroring that keeps the UI exactly as permissive as the database, so an
   // employee linked to a team via manager_teams is not silently locked out.
   assert.equal(
-    canManageTeam({ roles: ["team_lead"], teamId: "team-a", managedTeamIds: ["team-a"] }),
+    canManageTeam({
+      roles: ["team_lead"],
+      teamId: "team-a",
+      managedTeamIds: ["team-a"],
+    }),
     true,
   );
 });
@@ -160,19 +192,30 @@ test("employee cannot assign teams", () => {
 });
 
 test("manager with no managed teams cannot assign anyone", () => {
-  assert.equal(canManageTeam({ roles: ["manager"], teamId: "team-a", managedTeamIds: [] }), false);
+  assert.equal(
+    canManageTeam({ roles: ["manager"], teamId: "team-a", managedTeamIds: [] }),
+    false,
+  );
 });
 
 test("canManageTeam accepts a Set as well as an array", () => {
   assert.equal(
-    canManageTeam({ roles: ["manager"], teamId: "team-a", managedTeamIds: new Set(["team-a"]) }),
+    canManageTeam({
+      roles: ["manager"],
+      teamId: "team-a",
+      managedTeamIds: new Set(["team-a"]),
+    }),
     true,
   );
 });
 
 test("multi-role manager who is also hr_admin manages every team", () => {
   assert.equal(
-    canManageTeam({ roles: ["manager", "hr_admin"], teamId: "team-b", managedTeamIds: [] }),
+    canManageTeam({
+      roles: ["manager", "hr_admin"],
+      teamId: "team-b",
+      managedTeamIds: [],
+    }),
     true,
   );
 });

@@ -4,7 +4,10 @@
  */
 
 export type PayrollTreatment =
-  "paid_working" | "paid_non_working" | "unpaid_loss_of_pay" | "leave_deduction";
+  | "paid_working"
+  | "paid_non_working"
+  | "unpaid_loss_of_pay"
+  | "leave_deduction";
 
 export type AttendanceCode = {
   id: string;

@@ -17,7 +17,9 @@ import { TEST_IDS } from "./seed";
 import type { TestUserSession } from "./test-db";
 
 function createMockJwt(sub: string, role: string, email: string): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const header = Buffer.from(
+    JSON.stringify({ alg: "HS256", typ: "JWT" }),
+  ).toString("base64url");
   const payload = Buffer.from(
     JSON.stringify({
       sub,
@@ -33,7 +35,12 @@ function createMockJwt(sub: string, role: string, email: string): string {
 }
 
 export const AUTH_FIXTURES: Record<
-  "employee" | "teamLead" | "manager" | "skipLevelManager" | "hrAdmin" | "dualRole",
+  | "employee"
+  | "teamLead"
+  | "manager"
+  | "skipLevelManager"
+  | "hrAdmin"
+  | "dualRole",
   TestUserSession
 > = {
   employee: {
@@ -43,7 +50,11 @@ export const AUTH_FIXTURES: Record<
     name: "Aarav Sharma",
     email: "aarav.employee@company.test",
     teamId: TEST_IDS.teams.withLead,
-    token: createMockJwt(TEST_IDS.users.employee, "employee", "aarav.employee@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.employee,
+      "employee",
+      "aarav.employee@company.test",
+    ),
   },
   teamLead: {
     userId: TEST_IDS.users.teamLead,
@@ -52,7 +63,11 @@ export const AUTH_FIXTURES: Record<
     name: "Priya Patel",
     email: "priya.lead@company.test",
     teamId: TEST_IDS.teams.withLead,
-    token: createMockJwt(TEST_IDS.users.teamLead, "team_lead", "priya.lead@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.teamLead,
+      "team_lead",
+      "priya.lead@company.test",
+    ),
   },
   manager: {
     userId: TEST_IDS.users.manager,
@@ -61,7 +76,11 @@ export const AUTH_FIXTURES: Record<
     name: "Rajesh Iyer",
     email: "rajesh.manager@company.test",
     teamId: TEST_IDS.teams.coveredByManager,
-    token: createMockJwt(TEST_IDS.users.manager, "manager", "rajesh.manager@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.manager,
+      "manager",
+      "rajesh.manager@company.test",
+    ),
   },
   skipLevelManager: {
     userId: TEST_IDS.users.skipLevelManager,
@@ -70,7 +89,11 @@ export const AUTH_FIXTURES: Record<
     name: "Sunita Verma",
     email: "sunita.skip@company.test",
     teamId: TEST_IDS.teams.coveredByManager,
-    token: createMockJwt(TEST_IDS.users.skipLevelManager, "manager", "sunita.skip@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.skipLevelManager,
+      "manager",
+      "sunita.skip@company.test",
+    ),
   },
   hrAdmin: {
     userId: TEST_IDS.users.hrAdmin,
@@ -79,7 +102,11 @@ export const AUTH_FIXTURES: Record<
     name: "Kiran Deshmukh",
     email: "kiran.hr@company.test",
     teamId: null,
-    token: createMockJwt(TEST_IDS.users.hrAdmin, "hr_admin", "kiran.hr@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.hrAdmin,
+      "hr_admin",
+      "kiran.hr@company.test",
+    ),
   },
   dualRole: {
     userId: TEST_IDS.users.dualRole,
@@ -88,7 +115,11 @@ export const AUTH_FIXTURES: Record<
     name: "Vikram Malhotra",
     email: "vikram.dual@company.test",
     teamId: TEST_IDS.teams.withLead,
-    token: createMockJwt(TEST_IDS.users.dualRole, "manager", "vikram.dual@company.test"),
+    token: createMockJwt(
+      TEST_IDS.users.dualRole,
+      "manager",
+      "vikram.dual@company.test",
+    ),
   },
 };
 
@@ -100,4 +131,64 @@ export function getAuthHeaders(session: TestUserSession): HeadersInit {
     Authorization: `Bearer ${session.token}`,
     "Content-Type": "application/json",
   };
+}
+
+/**
+ * Returns an authenticated Supabase client (or InMemoryTestDatabase client)
+ * scoped to the specified user by email (F70).
+ */
+export async function asUser(
+  email: string,
+  dbInstance?: import("./test-db").InMemoryTestDatabase,
+) {
+  if (dbInstance) {
+    const emp = dbInstance.tables.employees.find(
+      (e) => e.email?.toLowerCase() === email.toLowerCase(),
+    );
+    if (!emp) {
+      throw new Error(
+        `asUser: Employee with email ${email} not found in test database`,
+      );
+    }
+    const roleRow = dbInstance.tables.user_roles.find(
+      (r) => r.user_id === emp.user_id,
+    );
+    const session: TestUserSession = {
+      userId: emp.user_id,
+      employeeId: emp.id,
+      role: roleRow?.role ?? "employee",
+      name: emp.name,
+      email: emp.email,
+      teamId: emp.team_id ?? null,
+      token: createMockJwt(emp.user_id, roleRow?.role ?? "employee", emp.email),
+    };
+    return dbInstance.createClient(session);
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const anonKey =
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY;
+
+  if (supabaseUrl && anonKey) {
+    const { createClient } = await import("@supabase/supabase-js");
+    const client = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await client.auth.signInWithPassword({
+      email,
+      password: "KiroDemo@2026!",
+    });
+    if (error) {
+      throw new Error(
+        `asUser: Failed to sign in as ${email}: ${error.message}`,
+      );
+    }
+    return client;
+  }
+
+  throw new Error(
+    "asUser requires either an InMemoryTestDatabase or SUPABASE_URL + ANON_KEY environment variables.",
+  );
 }

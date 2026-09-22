@@ -21,7 +21,13 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { contrastText } from "@/lib/attendance";
 import { validateChain, type ChainStage } from "@/lib/approval";
-import { chainsQuery, codesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
+import {
+  chainsQuery,
+  codesQuery,
+  isHrAdmin,
+  meQuery,
+  teamsQuery,
+} from "@/lib/data";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export const Route = createFileRoute("/_authenticated/chains")({
@@ -30,10 +36,14 @@ export const Route = createFileRoute("/_authenticated/chains")({
       { title: "Approval Chains — Attendance Tracker" },
       {
         name: "description",
-        content: "Set who signs off each leave type, per team, and when a stage auto-advances.",
+        content:
+          "Set who signs off each leave type, per team, and when a stage auto-advances.",
       },
       { property: "og:title", content: "Approval Chains" },
-      { property: "og:description", content: "Sign-off stages for each leave type and team." },
+      {
+        property: "og:description",
+        content: "Sign-off stages for each leave type and team.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -61,13 +71,16 @@ function ChainsPage() {
 
   const approvalCodes = codes.filter((c) => c.requires_approval && !c.archived);
   const teamName = (id: string | null) =>
-    id ? (teams.find((t) => t.id === id)?.name ?? "Unknown team") : "Everyone (default)";
+    id
+      ? (teams.find((t) => t.id === id)?.name ?? "Unknown team")
+      : "Everyone (default)";
   const check = draft ? validateChain(draft.stages) : { ok: true as const };
 
   const save = useMutation({
     mutationFn: async (d: Draft) => {
       const result = validateChain(d.stages);
-      if (!result.ok) throw new Error(result.message ?? "Invalid approval route.");
+      if (!result.ok)
+        throw new Error(result.message ?? "Invalid approval route.");
 
       let chainId = d.chainId;
       if (!chainId) {
@@ -79,7 +92,10 @@ function ChainsPage() {
         if (error) throw error;
         chainId = data.id;
       }
-      const wipe = await supabase.from("approval_chain_stages").delete().eq("chain_id", chainId);
+      const wipe = await supabase
+        .from("approval_chain_stages")
+        .delete()
+        .eq("chain_id", chainId);
       if (wipe.error) throw wipe.error;
 
       const rows = d.stages.map((s, i) => ({
@@ -88,7 +104,9 @@ function ChainsPage() {
         approver_role: s.approver_role,
         timeout_days: s.timeout_days,
       }));
-      const { error } = await supabase.from("approval_chain_stages").insert(rows);
+      const { error } = await supabase
+        .from("approval_chain_stages")
+        .insert(rows);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -101,17 +119,26 @@ function ChainsPage() {
 
   const remove = useMutation({
     mutationFn: async (chainId: string) => {
-      const { error } = await supabase.from("approval_chains").delete().eq("id", chainId);
+      const { error } = await supabase
+        .from("approval_chains")
+        .delete()
+        .eq("id", chainId);
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["chains"] });
-      toast.success("Team route removed — that team falls back to the default.");
+      toast.success(
+        "Team route removed — that team falls back to the default.",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  function openFor(codeId: string, teamId: string | null, chainId: string | null) {
+  function openFor(
+    codeId: string,
+    teamId: string | null,
+    chainId: string | null,
+  ) {
     const existing = chains.find((c) => c.id === chainId);
     setDraft({
       codeId,
@@ -130,7 +157,9 @@ function ChainsPage() {
     if (!draft) return;
     setDraft({
       ...draft,
-      stages: draft.stages.map((s, i) => (i === index ? { ...s, ...change } : s)),
+      stages: draft.stages.map((s, i) =>
+        i === index ? { ...s, ...change } : s,
+      ),
     });
   }
 
@@ -147,9 +176,9 @@ function ChainsPage() {
   return (
     <AppShell title="Approval Chains">
       <p className="mb-4 text-sm text-muted-foreground">
-        Each leave type has a default route for everyone, and you can give a team its own route that
-        replaces it. A team lead's approval signs a request off. Stages with nobody available are
-        skipped automatically.
+        Each leave type has a default route for everyone, and you can give a
+        team its own route that replaces it. A team lead's approval signs a
+        request off. Stages with nobody available are skipped automatically.
       </p>
 
       <div className="space-y-4">
@@ -157,7 +186,9 @@ function ChainsPage() {
           const forCode = chains.filter((c) => c.code_id === code.id);
           const fallback = forCode.find((c) => c.team_id === null) ?? null;
           const overrides = forCode.filter((c) => c.team_id !== null);
-          const unusedTeams = teams.filter((t) => !overrides.some((o) => o.team_id === t.id));
+          const unusedTeams = teams.filter(
+            (t) => !overrides.some((o) => o.team_id === t.id),
+          );
 
           return (
             <div
@@ -166,12 +197,16 @@ function ChainsPage() {
             >
               <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
                 <StatusChip code={code.short_code} status={code.short_code} />
-                <span className="text-sm font-semibold text-foreground">{code.label}</span>
+                <span className="text-sm font-semibold text-foreground">
+                  {code.label}
+                </span>
                 {unusedTeams.length > 0 && (
                   <select
                     className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
                     value=""
-                    onChange={(e) => e.target.value && openFor(code.id, e.target.value, null)}
+                    onChange={(e) =>
+                      e.target.value && openFor(code.id, e.target.value, null)
+                    }
                   >
                     <option value="">Add a team route…</option>
                     {unusedTeams.map((t) => (
@@ -188,7 +223,10 @@ function ChainsPage() {
                   <tbody>
                     {[
                       { chain: fallback, teamId: null as string | null },
-                      ...overrides.map((c) => ({ chain: c, teamId: c.team_id })),
+                      ...overrides.map((c) => ({
+                        chain: c,
+                        teamId: c.team_id,
+                      })),
                     ].map(({ chain, teamId }) => {
                       const stages = chain?.stages ?? [];
                       const valid = validateChain(stages);
@@ -213,21 +251,29 @@ function ChainsPage() {
                                     className="rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
                                   >
                                     {i + 1}. {ROLE_LABEL[s.approver_role]}
-                                    {s.timeout_days ? ` (${s.timeout_days}d timeout)` : ""}
-                                    {i === stages.length - 1 ? " (Final sign-off)" : ""}
+                                    {s.timeout_days
+                                      ? ` (${s.timeout_days}d timeout)`
+                                      : ""}
+                                    {i === stages.length - 1
+                                      ? " (Final sign-off)"
+                                      : ""}
                                   </span>
                                 ))}
                               </div>
                             )}
                             {!valid.ok && stages.length > 0 && (
-                              <div className="mt-1 text-[11px] text-destructive">{valid.message}</div>
+                              <div className="mt-1 text-[11px] text-destructive">
+                                {valid.message}
+                              </div>
                             )}
                           </td>
                           <td className="w-40 px-3 py-2 text-right align-top">
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => openFor(code.id, teamId, chain?.id ?? null)}
+                              onClick={() =>
+                                openFor(code.id, teamId, chain?.id ?? null)
+                              }
                             >
                               {chain ? "Edit" : "Set up"}
                             </Button>
@@ -262,7 +308,9 @@ function ChainsPage() {
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Approval route — {draft ? teamName(draft.teamId) : ""}</DialogTitle>
+            <DialogTitle>
+              Approval route — {draft ? teamName(draft.teamId) : ""}
+            </DialogTitle>
             <DialogDescription>
               Stages run in order. The last stage signs the request off.
             </DialogDescription>
@@ -270,13 +318,20 @@ function ChainsPage() {
           {draft && (
             <div className="space-y-2">
               {draft.stages.map((stage, i) => (
-                <div key={i} className="flex items-end gap-2 rounded-md border p-2">
-                  <div className="w-6 pb-2 text-xs text-muted-foreground">{i + 1}</div>
+                <div
+                  key={i}
+                  className="flex items-end gap-2 rounded-md border p-2"
+                >
+                  <div className="w-6 pb-2 text-xs text-muted-foreground">
+                    {i + 1}
+                  </div>
                   <div className="flex-1 space-y-1">
                     <Label className="text-xs">Approver</Label>
                     <select
                       value={stage.approver_role}
-                      onChange={(e) => patch(i, { approver_role: e.target.value as Role })}
+                      onChange={(e) =>
+                        patch(i, { approver_role: e.target.value as Role })
+                      }
                       className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                     >
                       {STAGE_ROLES.map((r) => (
@@ -294,7 +349,11 @@ function ChainsPage() {
                       value={stage.timeout_days ?? ""}
                       placeholder="never"
                       onChange={(e) =>
-                        patch(i, { timeout_days: e.target.value ? Number(e.target.value) : null })
+                        patch(i, {
+                          timeout_days: e.target.value
+                            ? Number(e.target.value)
+                            : null,
+                        })
                       }
                     />
                   </div>
@@ -304,7 +363,10 @@ function ChainsPage() {
                     className="mb-0.5 size-11 min-h-[44px] min-w-[44px]"
                     aria-label="Remove stage"
                     onClick={() =>
-                      setDraft({ ...draft, stages: draft.stages.filter((_, idx) => idx !== i) })
+                      setDraft({
+                        ...draft,
+                        stages: draft.stages.filter((_, idx) => idx !== i),
+                      })
                     }
                   >
                     <Trash2 className="size-4" />

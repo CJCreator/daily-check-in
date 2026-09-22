@@ -57,7 +57,10 @@ test("Sensitive statutory PII access logging records actor, target, fields, and 
 
   const recents = getRecentPiiAccessLogs(10);
   assert.ok(
-    recents.some((r) => r.actorUserId === "user-hr-123" && r.targetEmployeeId === "emp-456"),
+    recents.some(
+      (r) =>
+        r.actorUserId === "user-hr-123" && r.targetEmployeeId === "emp-456",
+    ),
   );
 });
 
@@ -80,7 +83,11 @@ test("Redirect URL sanitization rejects open redirect and phishing destinations"
 
   // 4. Host header mismatch rejects external phishing domain
   assert.throws(
-    () => sanitizeRedirectUrl("https://evil-phishing.test/set-password", "company.lovable.app"),
+    () =>
+      sanitizeRedirectUrl(
+        "https://evil-phishing.test/set-password",
+        "company.lovable.app",
+      ),
     /host does not match application host/i,
   );
 });
@@ -114,7 +121,10 @@ test("Audit log persistence records audit action with metadata to database table
   assert.equal(insertedRows[0].action, "payroll_override");
   assert.equal(insertedRows[0].entity_type, "payroll_run");
   assert.equal(insertedRows[0].entity_id, "run-2026-09");
-  assert.equal(insertedRows[0].metadata.reason, "Manual blocker bypass for approved exception");
+  assert.equal(
+    insertedRows[0].metadata.reason,
+    "Manual blocker bypass for approved exception",
+  );
   assert.equal(insertedRows[0].ip_address, "192.168.1.50");
 });
 
@@ -135,5 +145,3 @@ test("safeCompareTokens verifies matching tokens and rejects mismatches safely",
   assert.equal(await safeCompareTokens(secret, undefined), false);
   assert.equal(await safeCompareTokens("", ""), false);
 });
-
-

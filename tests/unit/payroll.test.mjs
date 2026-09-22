@@ -75,7 +75,10 @@ function computePayslip(input) {
   };
 
   const summary = summarize(input.approvedCodes);
-  const markedDays = input.approvedCodes.reduce((total, c) => total + weightOf(c), 0);
+  const markedDays = input.approvedCodes.reduce(
+    (total, c) => total + weightOf(c),
+    0,
+  );
   const absentDays = Math.max(0, round2(input.scopedDays - markedDays));
 
   const clAllowance =
@@ -83,7 +86,9 @@ function computePayslip(input) {
       ? input.availableLeaveBalance
       : rule.cl_monthly_allowance;
   const casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
-  const lateLop = Math.floor(summary.late / Math.max(1, rule.late_arrivals_per_lop));
+  const lateLop = Math.floor(
+    summary.late / Math.max(1, rule.late_arrivals_per_lop),
+  );
 
   const lossOfPay = round2(absentDays + casualExcess + lateLop);
   const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
@@ -95,7 +100,8 @@ function computePayslip(input) {
 
   let autoPf = 0;
   if (input.isPfEligible !== false) {
-    const pfWage = input.pfCapped !== false ? Math.min(basicWage, 15000) : basicWage;
+    const pfWage =
+      input.pfCapped !== false ? Math.min(basicWage, 15000) : basicWage;
     autoPf = round2(pfWage * 0.12);
   }
 
@@ -170,7 +176,11 @@ test("Casual leave exceeding allowance docks payable days via LOP", () => {
 
 test("Unmarked absence automatically counts as Loss of Pay", () => {
   // 25 marked days in a 30-day period
-  const codes = [...Array(19).fill("P"), ...Array(4).fill("WO"), ...Array(2).fill("PH")];
+  const codes = [
+    ...Array(19).fill("P"),
+    ...Array(4).fill("WO"),
+    ...Array(2).fill("PH"),
+  ];
   const res = computePayslip({
     approvedCodes: codes,
     scopedDays: 30,

@@ -39,7 +39,10 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
   });
 
   const redirectTo = useMemo(
-    () => (typeof window === "undefined" ? "" : `${window.location.origin}/set-password`),
+    () =>
+      typeof window === "undefined"
+        ? ""
+        : `${window.location.origin}/set-password`,
     [],
   );
 
@@ -47,10 +50,19 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
     setBusy(true);
     try {
       const result = await send({
-        data: { employeeIds: employees.map((e) => e.id), template, subject, body, redirectTo },
+        data: {
+          employeeIds: employees.map((e) => e.id),
+          template,
+          subject,
+          body,
+          redirectTo,
+        },
       });
-      if (result.sent.length) toast.success(`Email sent to ${result.sent.length} people`);
-      result.skipped.slice(0, 4).forEach((s) => toast.error(`${s.name}: ${s.reason}`));
+      if (result.sent.length)
+        toast.success(`Email sent to ${result.sent.length} people`);
+      result.skipped
+        .slice(0, 4)
+        .forEach((s) => toast.error(`${s.name}: ${s.reason}`));
       if (result.sent.length) onOpenChange(false);
     } catch (e) {
       toast.error((e as Error).message);
@@ -64,7 +76,8 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            Notify {employees.length} {employees.length === 1 ? "person" : "people"}
+            Notify {employees.length}{" "}
+            {employees.length === 1 ? "person" : "people"}
           </DialogTitle>
           <DialogDescription>
             Emails only go out when you send them — nothing is automatic.
@@ -86,30 +99,40 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                 </option>
               ))}
             </select>
-            <p className="text-xs text-muted-foreground">{EMAIL_TEMPLATES[template].description}</p>
+            <p className="text-xs text-muted-foreground">
+              {EMAIL_TEMPLATES[template].description}
+            </p>
           </div>
 
           {EMAIL_TEMPLATES[template].freeText && (
             <>
               {savedTemplates.length > 0 && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="saved-template">Load saved template (optional)</Label>
+                  <Label htmlFor="saved-template">
+                    Load saved template (optional)
+                  </Label>
                   <select
                     id="saved-template"
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                     defaultValue=""
                     onChange={(e) => {
-                      const t = savedTemplates.find((x) => x.id === e.target.value);
+                      const t = savedTemplates.find(
+                        (x) => x.id === e.target.value,
+                      );
                       if (t) {
                         setSubject(t.subject);
                         setBody(t.body);
                       }
                     }}
                   >
-                    <option value="">— Select an announcement template —</option>
+                    <option value="">
+                      — Select an announcement template —
+                    </option>
                     {savedTemplates
                       .filter(
-                        (t) => t.template_type === "announcement" || template === "announcement",
+                        (t) =>
+                          t.template_type === "announcement" ||
+                          template === "announcement",
                       )
                       .map((t) => (
                         <option key={t.id} value={t.id}>
@@ -140,8 +163,9 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                 />
               </div>
               <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
-                Free-text emails need a verified sending address for this app before they can go
-                out. Set-up emails for pending accounts work already.
+                Free-text emails need a verified sending address for this app
+                before they can go out. Set-up emails for pending accounts work
+                already.
               </p>
             </>
           )}

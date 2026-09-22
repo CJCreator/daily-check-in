@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, mock } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { createMemoryHistory, createRouter, createRootRoute, RouterProvider } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRouter,
+  createRootRoute,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ts from "typescript";
 import fs from "fs";
@@ -15,14 +20,17 @@ function isHookName(name: string): boolean {
   return /^use[A-Z0-9]/.test(name);
 }
 
-function findHookViolationsInSource(filePath: string, content: string): string[] {
+function findHookViolationsInSource(
+  filePath: string,
+  content: string,
+): string[] {
   const violations: string[] = [];
   const sourceFile = ts.createSourceFile(
     filePath,
     content,
     ts.ScriptTarget.Latest,
     true,
-    filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 
   function checkFunction(node: ts.Node) {
@@ -33,18 +41,26 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
     for (const stmt of body.statements) {
       if (ts.isIfStatement(stmt)) {
         findHooks(stmt.thenStatement, (call, name) => {
-          const { line, character } = sourceFile.getLineAndCharacterOfPosition(call.getStart());
-          violations.push(`[HOOK_IN_IF] ${name} at ${filePath}:${line + 1}:${character + 1}`);
+          const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+            call.getStart(),
+          );
+          violations.push(
+            `[HOOK_IN_IF] ${name} at ${filePath}:${line + 1}:${character + 1}`,
+          );
         });
         if (stmt.elseStatement) {
           findHooks(stmt.elseStatement, (call, name) => {
-            const { line, character } = sourceFile.getLineAndCharacterOfPosition(call.getStart());
-            violations.push(`[HOOK_IN_ELSE] ${name} at ${filePath}:${line + 1}:${character + 1}`);
+            const { line, character } =
+              sourceFile.getLineAndCharacterOfPosition(call.getStart());
+            violations.push(
+              `[HOOK_IN_ELSE] ${name} at ${filePath}:${line + 1}:${character + 1}`,
+            );
           });
         }
         if (
           ts.isReturnStatement(stmt.thenStatement) ||
-          (ts.isBlock(stmt.thenStatement) && stmt.thenStatement.statements.some((s) => ts.isReturnStatement(s)))
+          (ts.isBlock(stmt.thenStatement) &&
+            stmt.thenStatement.statements.some((s) => ts.isReturnStatement(s)))
         ) {
           returned = true;
         }
@@ -52,8 +68,12 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
         returned = true;
       } else if (returned) {
         findHooks(stmt, (call, name) => {
-          const { line, character } = sourceFile.getLineAndCharacterOfPosition(call.getStart());
-          violations.push(`[HOOK_AFTER_RETURN] ${name} at ${filePath}:${line + 1}:${character + 1}`);
+          const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+            call.getStart(),
+          );
+          violations.push(
+            `[HOOK_AFTER_RETURN] ${name} at ${filePath}:${line + 1}:${character + 1}`,
+          );
         });
       } else if (
         ts.isIterationStatement(stmt, false) ||
@@ -61,20 +81,36 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
         ts.isTryStatement(stmt)
       ) {
         findHooks(stmt, (call, name) => {
-          const { line, character } = sourceFile.getLineAndCharacterOfPosition(call.getStart());
-          violations.push(`[HOOK_IN_LOOP_OR_SWITCH] ${name} at ${filePath}:${line + 1}:${character + 1}`);
+          const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+            call.getStart(),
+          );
+          violations.push(
+            `[HOOK_IN_LOOP_OR_SWITCH] ${name} at ${filePath}:${line + 1}:${character + 1}`,
+          );
         });
       } else {
         findConditionalHooksInExpression(stmt, (call, name) => {
-          const { line, character } = sourceFile.getLineAndCharacterOfPosition(call.getStart());
-          violations.push(`[HOOK_IN_CONDITIONAL_EXPR] ${name} at ${filePath}:${line + 1}:${character + 1}`);
+          const { line, character } = sourceFile.getLineAndCharacterOfPosition(
+            call.getStart(),
+          );
+          violations.push(
+            `[HOOK_IN_CONDITIONAL_EXPR] ${name} at ${filePath}:${line + 1}:${character + 1}`,
+          );
         });
       }
     }
   }
 
-  function findConditionalHooksInExpression(node: ts.Node, cb: (call: ts.CallExpression, name: string) => void) {
-    if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node)) return;
+  function findConditionalHooksInExpression(
+    node: ts.Node,
+    cb: (call: ts.CallExpression, name: string) => void,
+  ) {
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node)
+    )
+      return;
     if (ts.isConditionalExpression(node)) {
       findHooks(node.whenTrue, cb);
       findHooks(node.whenFalse, cb);
@@ -88,8 +124,16 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
     ts.forEachChild(node, (c) => findConditionalHooksInExpression(c, cb));
   }
 
-  function findHooks(n: ts.Node, cb: (call: ts.CallExpression, name: string) => void) {
-    if (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n)) return;
+  function findHooks(
+    n: ts.Node,
+    cb: (call: ts.CallExpression, name: string) => void,
+  ) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isFunctionExpression(n) ||
+      ts.isArrowFunction(n)
+    )
+      return;
     if (ts.isCallExpression(n)) {
       const name = n.expression.getText(sourceFile);
       if (isHookName(name)) cb(n, name);
@@ -98,7 +142,11 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
   }
 
   function walk(n: ts.Node) {
-    if (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n)) {
+    if (
+      ts.isFunctionDeclaration(n) ||
+      ts.isFunctionExpression(n) ||
+      ts.isArrowFunction(n)
+    ) {
       checkFunction(n);
     }
     ts.forEachChild(n, walk);
@@ -111,14 +159,20 @@ function findHookViolationsInSource(filePath: string, content: string): string[]
 describe("Regression Tests: React Hook Rules & Error Boundary", () => {
   describe("1. Static AST Hook Order Verification", () => {
     it("ensures AppShell.tsx has zero conditional or post-return hook calls", () => {
-      const appShellPath = path.resolve(process.cwd(), "src/components/AppShell.tsx");
+      const appShellPath = path.resolve(
+        process.cwd(),
+        "src/components/AppShell.tsx",
+      );
       const content = fs.readFileSync(appShellPath, "utf8");
       const violations = findHookViolationsInSource(appShellPath, content);
       expect(violations).toEqual([]);
     });
 
     it("ensures EmployeeProfileDialog.tsx has zero conditional or post-return hook calls", () => {
-      const dialogPath = path.resolve(process.cwd(), "src/components/EmployeeProfileDialog.tsx");
+      const dialogPath = path.resolve(
+        process.cwd(),
+        "src/components/EmployeeProfileDialog.tsx",
+      );
       const content = fs.readFileSync(dialogPath, "utf8");
       const violations = findHookViolationsInSource(dialogPath, content);
       expect(violations).toEqual([]);
@@ -132,7 +186,10 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
           const fullPath = path.join(dir, entry.name);
           if (entry.isDirectory()) {
             results = results.concat(getAllFiles(fullPath));
-          } else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) {
+          } else if (
+            entry.name.endsWith(".tsx") ||
+            entry.name.endsWith(".ts")
+          ) {
             results.push(fullPath);
           }
         }
@@ -163,13 +220,17 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       });
     });
 
-    async function renderAppShellWithContext(props: { title?: string; wide?: boolean; children: React.ReactNode }) {
+    async function renderAppShellWithContext(props: {
+      title?: string;
+      wide?: boolean;
+      children: React.ReactNode;
+    }) {
       const rootRoute = createRootRoute({
         component: () =>
           React.createElement(
             QueryClientProvider,
             { client: queryClient },
-            React.createElement(AppShell, props)
+            React.createElement(AppShell, props),
           ),
       });
 
@@ -197,7 +258,11 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
         { roles: ["employee"], badge: null },
         { roles: ["manager"], badge: "Reporting Manager" },
         { roles: ["hr_admin"], badge: "HR Admin" },
-        { roles: ["employee"], offboarding: "settled_and_archived", badge: "Alumni" },
+        {
+          roles: ["employee"],
+          offboarding: "settled_and_archived",
+          badge: "Alumni",
+        },
       ];
 
       for (const t of rolesToTest) {
@@ -218,7 +283,11 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
         const html = await renderAppShellWithContext({
           title: "Dashboard",
           wide: true,
-          children: React.createElement("div", null, `Content for ${t.badge ?? "Regular"}`),
+          children: React.createElement(
+            "div",
+            null,
+            `Content for ${t.badge ?? "Regular"}`,
+          ),
         });
 
         expect(html).toContain(`Content for ${t.badge ?? "Regular"}`);
@@ -279,7 +348,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
           React.createElement(
             QueryClientProvider,
             { client: queryClient },
-            React.createElement(EmployeeProfileDialog, props)
+            React.createElement(EmployeeProfileDialog, props),
           ),
       });
 
@@ -306,12 +375,20 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       queryClient.setQueryData(["me"], {
         userId: "u-1",
         roles: ["employee"],
-        employee: { id: "emp-1", name: "Myself", active: true, status: "active" },
+        employee: {
+          id: "emp-1",
+          name: "Myself",
+          active: true,
+          status: "active",
+        },
       });
-      queryClient.setQueryData(["employees"], [
-        { id: "emp-1", name: "Myself", active: true, status: "active" },
-        { id: "emp-2", name: "Colleague", active: true, status: "pending" },
-      ]);
+      queryClient.setQueryData(
+        ["employees"],
+        [
+          { id: "emp-1", name: "Myself", active: true, status: "active" },
+          { id: "emp-2", name: "Colleague", active: true, status: "pending" },
+        ],
+      );
 
       // Render 1: employeeId is null (resolves to me?.employee)
       const renderSelf = await renderDialogWithContext({
@@ -340,7 +417,11 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
     it("renders children directly when no error occurs", () => {
       const boundary = new ErrorBoundary({
         boundaryName: "TestBoundary",
-        children: React.createElement("div", { id: "healthy" }, "Healthy Content"),
+        children: React.createElement(
+          "div",
+          { id: "healthy" },
+          "Healthy Content",
+        ),
       });
 
       const rendered = boundary.render();
@@ -359,7 +440,9 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       });
 
       const testError = new Error("Simulated rendering explosion");
-      const testErrorInfo = { componentStack: "\n  at CrashingComponent\n  at div" };
+      const testErrorInfo = {
+        componentStack: "\n  at CrashingComponent\n  at div",
+      };
 
       // 1. static getDerivedStateFromError updates state to error
       const derivedState = ErrorBoundary.getDerivedStateFromError(testError);
@@ -375,7 +458,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       boundary.componentDidCatch(testError, testErrorInfo as any);
       expect(consoleErrorMock).toHaveBeenCalled();
       const loggedCall = consoleErrorMock.mock.calls.find((c) =>
-        String(c[0]).includes("[CustomTestBoundary]")
+        String(c[0]).includes("[CustomTestBoundary]"),
       );
       expect(loggedCall).toBeDefined();
       expect(loggedCall![1].message).toBe("Simulated rendering explosion");
@@ -454,8 +537,16 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
         boundaryName: "CustomFallbackBoundary",
         fallback: ({ error, reset }) =>
           React.createElement("div", { id: "custom-box" }, [
-            React.createElement("p", { key: "msg" }, `Custom: ${error.message}`),
-            React.createElement("button", { key: "btn", onClick: reset }, "Custom Retry"),
+            React.createElement(
+              "p",
+              { key: "msg" },
+              `Custom: ${error.message}`,
+            ),
+            React.createElement(
+              "button",
+              { key: "btn", onClick: reset },
+              "Custom Retry",
+            ),
           ]),
         children: null,
       });

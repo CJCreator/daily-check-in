@@ -99,7 +99,9 @@ function computePayslip(input) {
   const excessCl = Math.max(0, summary.casual_leave - clAllowed);
 
   const lateLop =
-    rule.late_arrivals_per_lop > 0 ? Math.floor(summary.late / rule.late_arrivals_per_lop) : 0;
+    rule.late_arrivals_per_lop > 0
+      ? Math.floor(summary.late / rule.late_arrivals_per_lop)
+      : 0;
 
   const lossOfPayDays = unapprovedOrUnmarked + excessCl + lateLop;
   const payableDays = Math.max(0, scopedDays - lossOfPayDays);
@@ -135,7 +137,11 @@ function computePayslip(input) {
   const deduction_other = round2(input.deductionOther ?? 0);
 
   const total_deductions = round2(
-    deduction_pf + deduction_esi + deduction_pt + deduction_tds + deduction_other,
+    deduction_pf +
+      deduction_esi +
+      deduction_pt +
+      deduction_tds +
+      deduction_other,
   );
   const netPay = Math.max(0, round2(grossPay - total_deductions));
 
@@ -195,12 +201,22 @@ test("Property-Based Invariants: Payroll Calculation Consistency (Design Propert
     );
 
     // Invariant 2: Non-negativity
-    assert.ok(payslip.payableDays >= 0, `Payable days negative for seed ${seed}`);
+    assert.ok(
+      payslip.payableDays >= 0,
+      `Payable days negative for seed ${seed}`,
+    );
     assert.ok(payslip.lossOfPayDays >= 0, `LOP days negative for seed ${seed}`);
 
     // Invariant 3: Net pay arithmetic consistency
-    const expectedNet = Math.max(0, round2(payslip.grossPay - payslip.total_deductions));
-    assert.equal(payslip.netPay, expectedNet, `Net pay arithmetic failed for seed ${seed}`);
+    const expectedNet = Math.max(
+      0,
+      round2(payslip.grossPay - payslip.total_deductions),
+    );
+    assert.equal(
+      payslip.netPay,
+      expectedNet,
+      `Net pay arithmetic failed for seed ${seed}`,
+    );
   }
 });
 
@@ -238,7 +254,8 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
 
     const proratedSalary = round2((baseSalary / 30) * proratedPayableDays);
     const leaveEncashment = round2((basicWage / 30) * (seed % 45));
-    const noticeRecovery = seed % 7 === 0 ? 0 : round2((baseSalary / 30) * (seed % 30));
+    const noticeRecovery =
+      seed % 7 === 0 ? 0 : round2((baseSalary / 30) * (seed % 30));
     const assetRecovery = round2((seed * 739) % 25000);
     const settlementTds = 0; // TDS applied when positive gross settlement
 
@@ -252,7 +269,10 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
     });
 
     // Invariant 1: Non-negativity
-    assert.ok(settlement.netSettlement >= 0, `netSettlement negative for seed ${seed}`);
+    assert.ok(
+      settlement.netSettlement >= 0,
+      `netSettlement negative for seed ${seed}`,
+    );
     assert.ok(
       settlement.recoveryDemandAmount >= 0,
       `recoveryDemandAmount negative for seed ${seed}`,
@@ -266,8 +286,12 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
     );
 
     // Invariant 3: Conservation (netSettlement - recoveryDemandAmount = totalEarnings - totalRecoveries)
-    const expectedDiff = round2(settlement.totalEarnings - settlement.totalRecoveries);
-    const actualDiff = round2(settlement.netSettlement - settlement.recoveryDemandAmount);
+    const expectedDiff = round2(
+      settlement.totalEarnings - settlement.totalRecoveries,
+    );
+    const actualDiff = round2(
+      settlement.netSettlement - settlement.recoveryDemandAmount,
+    );
     assert.equal(
       actualDiff,
       expectedDiff,

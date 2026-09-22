@@ -158,7 +158,10 @@ test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check
         });
 
         // Invariant 1: Non-negativity
-        assert.ok(result.netSettlement >= 0, `netSettlement was negative: ${result.netSettlement}`);
+        assert.ok(
+          result.netSettlement >= 0,
+          `netSettlement was negative: ${result.netSettlement}`,
+        );
         assert.ok(
           result.recoveryDemandAmount >= 0,
           `recoveryDemandAmount was negative: ${result.recoveryDemandAmount}`,
@@ -174,8 +177,12 @@ test("F&F Property 4: Mutual exclusivity and conservation invariants (fast-check
 
         // Invariant 3: Conservation Equation
         // netSettlement - recoveryDemandAmount === round2(totalEarnings - totalRecoveries)
-        const expectedBalance = round2(result.totalEarnings - result.totalRecoveries);
-        const actualBalance = round2(result.netSettlement - result.recoveryDemandAmount);
+        const expectedBalance = round2(
+          result.totalEarnings - result.totalRecoveries,
+        );
+        const actualBalance = round2(
+          result.netSettlement - result.recoveryDemandAmount,
+        );
         assert.equal(
           actualBalance,
           expectedBalance,
@@ -256,4 +263,3 @@ test("F&F: Salary rules sparse inheritance resolves team basic percentage and st
   });
   assert.equal(divisor, 26);
 });
-

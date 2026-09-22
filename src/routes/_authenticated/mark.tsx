@@ -37,7 +37,11 @@ import {
   SUMMARY_COLUMNS,
   type AttendanceEntry,
 } from "@/lib/attendance";
-import { cellStyle, neutralCellClass, type VisibleStatus } from "@/lib/approval";
+import {
+  cellStyle,
+  neutralCellClass,
+  type VisibleStatus,
+} from "@/lib/approval";
 import { submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
 import {
@@ -58,10 +62,14 @@ export const Route = createFileRoute("/_authenticated/mark")({
       { title: "Mark Attendance — Attendance Tracker" },
       {
         name: "description",
-        content: "Mark your daily attendance status and review your month so far.",
+        content:
+          "Mark your daily attendance status and review your month so far.",
       },
       { property: "og:title", content: "Mark Attendance" },
-      { property: "og:description", content: "Mark your daily attendance status for the month." },
+      {
+        property: "og:description",
+        content: "Mark your daily attendance status for the month.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -84,7 +92,8 @@ function MarkPage() {
   const { data: codes = [] } = useQuery(codesQuery);
   const employeeId = me?.employee?.id;
   const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
-  const lastWorkingDay = me?.employee?.last_working_day || me?.employee?.exit_date;
+  const lastWorkingDay =
+    me?.employee?.last_working_day || me?.employee?.exit_date;
   const { data: entries = [] } = useQuery({
     ...monthEntriesQuery(month, employeeId),
     enabled: !!employeeId && !isSettled,
@@ -93,10 +102,19 @@ function MarkPage() {
   const apply = useServerFn(submitLeaveRequest);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const entryByDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries]);
+  const entryByDate = useMemo(
+    () => new Map(entries.map((e) => [e.date, e])),
+    [entries],
+  );
   const activeCodes = codes.filter((c) => !c.archived);
-  const officeCode = useMemo(() => codes.find((c) => c.short_code === "P" && !c.requires_approval), [codes]);
-  const wfhCode = useMemo(() => codes.find((c) => c.short_code === "WFH" && !c.requires_approval), [codes]);
+  const officeCode = useMemo(
+    () => codes.find((c) => c.short_code === "P" && !c.requires_approval),
+    [codes],
+  );
+  const wfhCode = useMemo(
+    () => codes.find((c) => c.short_code === "WFH" && !c.requires_approval),
+    [codes],
+  );
   const today = getTodayInIst();
 
   /** Only approved days count towards the month-to-date totals. */
@@ -118,7 +136,8 @@ function MarkPage() {
 
   const save = useMutation({
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
-      if (!employeeId) throw new Error("No employee record linked to your account");
+      if (!employeeId)
+        throw new Error("No employee record linked to your account");
       if (isSettled) {
         throw new Error(
           "Your account has completed Full & Final settlement. Attendance marking is disabled.",
@@ -219,7 +238,9 @@ function MarkPage() {
       toast.error(e.message);
     },
     onSuccess: (result) => {
-      toast.success(result === "applied" ? "Request sent for approval" : "Attendance saved");
+      toast.success(
+        result === "applied" ? "Request sent for approval" : "Attendance saved",
+      );
     },
     onSettled: () => {
       refresh();
@@ -228,10 +249,13 @@ function MarkPage() {
 
   const clear = useMutation({
     mutationFn: async (date: string) => {
-      if (!employeeId) throw new Error("No employee record linked to your account");
+      if (!employeeId)
+        throw new Error("No employee record linked to your account");
       const entry = entryByDate.get(date);
       if (entry?.leave_request_id) {
-        throw new Error("This day is part of a request — withdraw it from My Requests.");
+        throw new Error(
+          "This day is part of a request — withdraw it from My Requests.",
+        );
       }
       const { error } = await supabase
         .from("attendance_entries")
@@ -291,7 +315,8 @@ function MarkPage() {
   }
 
   const selectedEntry = selectedDay ? entryByDate.get(selectedDay) : undefined;
-  const selectedState = (selectedEntry?.approval_state ?? null) as VisibleStatus | null;
+  const selectedState = (selectedEntry?.approval_state ??
+    null) as VisibleStatus | null;
 
   if (isSettled) {
     return (
@@ -305,9 +330,10 @@ function MarkPage() {
               Tenure Concluded — Attendance Retired
             </h2>
             <p className="text-xs text-muted-foreground">
-              Your employment tenure has concluded and your Full &amp; Final (F&amp;F) settlement is
-              finalized. Daily attendance marking is disabled. Please visit the Alumni Vault on the
-              home page to download your official separation documents and past payslips.
+              Your employment tenure has concluded and your Full &amp; Final
+              (F&amp;F) settlement is finalized. Daily attendance marking is
+              disabled. Please visit the Alumni Vault on the home page to
+              download your official separation documents and past payslips.
             </p>
           </div>
           <div>
@@ -337,7 +363,9 @@ function MarkPage() {
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <span className="min-w-36 text-center text-sm font-medium">{monthLabel(month)}</span>
+          <span className="min-w-36 text-center text-sm font-medium">
+            {monthLabel(month)}
+          </span>
           <Button
             variant="outline"
             size="icon"
@@ -360,7 +388,9 @@ function MarkPage() {
             <Zap className="size-4" />
           </div>
           <div>
-            <div className="text-xs font-bold text-foreground">Today's Quick-Punch ({today})</div>
+            <div className="text-xs font-bold text-foreground">
+              Today's Quick-Punch ({today})
+            </div>
             <div className="text-[11px] text-muted-foreground">
               {myTodayEntry
                 ? `Marked as ${codeById.get(myTodayEntry.code_id)?.label ?? "Present"}`
@@ -374,7 +404,9 @@ function MarkPage() {
             <Button
               size="sm"
               disabled={save.isPending}
-              onClick={() => save.mutate({ date: today, codeId: officeCode.id })}
+              onClick={() =>
+                save.mutate({ date: today, codeId: officeCode.id })
+              }
               className="gap-1 text-xs h-8"
             >
               <Building2 className="size-3.5" /> Mark Office (P)
@@ -398,7 +430,9 @@ function MarkPage() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
           <Paintbrush className="size-3.5 text-primary" />
-          <span className="font-semibold text-foreground">1-Click Fast-Mark Brush:</span>
+          <span className="font-semibold text-foreground">
+            1-Click Fast-Mark Brush:
+          </span>
           <span className="text-[11px] text-muted-foreground hidden sm:inline">
             {brushMode
               ? "Active: Click any date to mark it in 1 tap!"
@@ -452,7 +486,8 @@ function MarkPage() {
 
       {me && !employeeId && (
         <p className="mb-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          Your account isn't linked to an employee record yet. Ask HR to add you.
+          Your account isn't linked to an employee record yet. Ask HR to add
+          you.
         </p>
       )}
 
@@ -470,26 +505,37 @@ function MarkPage() {
             const date = isoDate(day);
             const entry = entryByDate.get(date);
             const code = entry ? codeById.get(entry.code_id) : undefined;
-            const state = (entry?.approval_state ?? null) as VisibleStatus | null;
+            const state = (entry?.approval_state ??
+              null) as VisibleStatus | null;
             const future = date > today;
             return (
               <button
                 key={date}
                 type="button"
-                data-attendance-cell={code && (!state || state === "approved") ? "true" : undefined}
+                data-attendance-cell={
+                  code && (!state || state === "approved") ? "true" : undefined
+                }
                 onClick={() => handleCellClick(date)}
-                style={code ? cellStyle(state, code.color, contrastText) : undefined}
+                style={
+                  code ? cellStyle(state, code.color, contrastText) : undefined
+                }
                 className={cn(
                   "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors",
                   !code && "bg-background hover:bg-muted/50",
                   code && neutralCellClass(state),
                   future && !code && "opacity-50 border-dashed bg-muted/20",
-                  date === today && !code && "border-primary font-semibold ring-1 ring-primary/40",
+                  date === today &&
+                    !code &&
+                    "border-primary font-semibold ring-1 ring-primary/40",
                 )}
               >
-                <span className="text-[11px] font-medium tabular-nums">{day.getDate()}</span>
+                <span className="text-[11px] font-medium tabular-nums">
+                  {day.getDate()}
+                </span>
                 {code && (
-                  <span className="mt-0.5 text-[10px] font-semibold">{code.short_code}</span>
+                  <span className="mt-0.5 text-[10px] font-semibold">
+                    {code.short_code}
+                  </span>
                 )}
               </button>
             );
@@ -499,7 +545,11 @@ function MarkPage() {
 
       <StatRow className="mt-4">
         {SUMMARY_COLUMNS.map((col) => (
-          <Stat key={col.key} label={col.label} value={formatDays(summary[col.key])} />
+          <Stat
+            key={col.key}
+            label={col.label}
+            value={formatDays(summary[col.key])}
+          />
         ))}
       </StatRow>
 
@@ -515,13 +565,19 @@ function MarkPage() {
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
         Days awaiting managerial approval remain neutral outline until approved.{" "}
-        <Link to="/requests" className="underline underline-offset-2 hover:text-foreground">
+        <Link
+          to="/requests"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
           View your requests
         </Link>
         .
       </p>
 
-      <Dialog open={!!selectedDay} onOpenChange={(open) => !open && setSelectedDay(null)}>
+      <Dialog
+        open={!!selectedDay}
+        onOpenChange={(open) => !open && setSelectedDay(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -536,17 +592,20 @@ function MarkPage() {
           </DialogHeader>
           {selectedDay && selectedDay > today && (
             <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-              Direct presence cannot be marked in advance. Only leave types requiring approval are
-              permitted.
+              Direct presence cannot be marked in advance. Only leave types
+              requiring approval are permitted.
             </div>
           )}
           {selectedDay &&
             selectedDay < today &&
-            !roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin") && (
+            !roles.some(
+              (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+            ) && (
               <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
-                <strong>Locked:</strong> Past attendance cannot be marked directly. If you missed
-                marking this day, please contact your Team Lead or Reporting Manager to update it
-                before payroll generation. Unmarked days count as Loss of Pay.
+                <strong>Locked:</strong> Past attendance cannot be marked
+                directly. If you missed marking this day, please contact your
+                Team Lead or Reporting Manager to update it before payroll
+                generation. Unmarked days count as Loss of Pay.
               </div>
             )}
           <div className="grid grid-cols-3 gap-2">
@@ -561,18 +620,27 @@ function MarkPage() {
               const isDisallowedPast = selectedDay
                 ? selectedDay < today && !isApproverOrAdmin
                 : false;
-              const disabled = save.isPending || isDisallowedFuture || isDisallowedPast;
+              const disabled =
+                save.isPending || isDisallowedFuture || isDisallowedPast;
               return (
                 <button
                   key={c.id}
                   type="button"
                   disabled={disabled}
-                  onClick={() => selectedDay && save.mutate({ date: selectedDay, codeId: c.id })}
+                  onClick={() =>
+                    selectedDay &&
+                    save.mutate({ date: selectedDay, codeId: c.id })
+                  }
                   style={{
                     borderColor: c.color,
-                    backgroundColor: active && selectedState === "approved" ? c.color : undefined,
+                    backgroundColor:
+                      active && selectedState === "approved"
+                        ? c.color
+                        : undefined,
                     color:
-                      active && selectedState === "approved" ? contrastText(c.color) : undefined,
+                      active && selectedState === "approved"
+                        ? contrastText(c.color)
+                        : undefined,
                   }}
                   className={cn(
                     "rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent",
@@ -590,7 +658,9 @@ function MarkPage() {
                   <div className="font-semibold">{c.short_code}</div>
                   <div className="text-[10px] opacity-80">{c.label}</div>
                   {isDisallowedFuture && (
-                    <div className="text-[9px] text-destructive">N/A future</div>
+                    <div className="text-[9px] text-destructive">
+                      N/A future
+                    </div>
                   )}
                 </button>
               );

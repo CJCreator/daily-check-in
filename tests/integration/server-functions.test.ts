@@ -13,7 +13,9 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
   const admin = db.createClient(); // service role for admin execution
 
   // Setup existing employees
-  const existingEmails = new Set(db.tables.employees.map((e) => e.email.toLowerCase()));
+  const existingEmails = new Set(
+    db.tables.employees.map((e) => e.email.toLowerCase()),
+  );
   const existingCodes = new Set(
     db.tables.employees.map((e) => (e.employee_code || "").toLowerCase()),
   );
@@ -66,7 +68,8 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
 
     if (!r.name) errors["name"] = "Name is required";
     if (!email) errors["email"] = "Email is required";
-    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors["email"] = "Not a valid email";
+    else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+      errors["email"] = "Not a valid email";
     else if (existingEmails.has(email) || seenEmails.has(email))
       errors["email"] = "Someone already has this email";
 
@@ -87,7 +90,11 @@ test("Server Functions: Bulk onboarding validation, duplicate detection, and par
 
   // Verification
   assert.equal(validationResults[0].valid, true, "Row 1 should be valid");
-  assert.equal(validationResults[1].valid, false, "Row 2 should be invalid (bad email)");
+  assert.equal(
+    validationResults[1].valid,
+    false,
+    "Row 2 should be invalid (bad email)",
+  );
   assert.match(validationResults[1].errors["email"], /not a valid email/i);
   assert.equal(
     validationResults[2].valid,
@@ -170,7 +177,10 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
   });
 
   const blockers = await runBlockers(admin, run);
-  assert.ok(blockers.length > 0, "Unresolved leave request should generate a blocker");
+  assert.ok(
+    blockers.length > 0,
+    "Unresolved leave request should generate a blocker",
+  );
   assert.equal(blockers[0].kind, "pending_leave");
   assert.equal(blockers[0].employee_id, TEST_IDS.employees.employee);
 
@@ -184,7 +194,11 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
   });
 
   const blockersAfterOverride = await runBlockers(admin, run);
-  assert.equal(blockersAfterOverride.length, 0, "Overridden blocker must disappear");
+  assert.equal(
+    blockersAfterOverride.length,
+    0,
+    "Overridden blocker must disappear",
+  );
 
   // 3. Future hires onboarding after period_end are NOT scoped and do NOT block
   const futureEmpId = "emp-future-hire";
@@ -197,8 +211,16 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
     base_salary: null, // Would block if scoped!
   });
 
-  const scoped = await scopeEmployees(admin, run.team_id, run.period_start, run.period_end);
-  assert.ok(!scoped.some((e: any) => e.id === futureEmpId), "Future hire must not be scoped into September run");
+  const scoped = await scopeEmployees(
+    admin,
+    run.team_id,
+    run.period_start,
+    run.period_end,
+  );
+  assert.ok(
+    !scoped.some((e: any) => e.id === futureEmpId),
+    "Future hire must not be scoped into September run",
+  );
 
   // Verify O3: Exclude settled leavers from payroll scoping
   const settledLeaverId = "emp-settled-leaver";
@@ -214,7 +236,12 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
     base_salary: 50000,
   });
 
-  const scopedWithLeaver = await scopeEmployees(admin, run.team_id, run.period_start, run.period_end);
+  const scopedWithLeaver = await scopeEmployees(
+    admin,
+    run.team_id,
+    run.period_start,
+    run.period_end,
+  );
   assert.ok(
     !scopedWithLeaver.some((e: any) => e.id === settledLeaverId),
     "Settled leaver with exit before period must not be scoped into payroll run",
@@ -249,10 +276,19 @@ test("Server Functions: Notification inserts fire for all documented trigger eve
   const admin = db.createClient();
 
   const events = [
-    { type: "approval_waiting", message: "A leave request is waiting for your decision" },
-    { type: "approval_escalated", message: "Request was auto-approved past your stage" },
+    {
+      type: "approval_waiting",
+      message: "A leave request is waiting for your decision",
+    },
+    {
+      type: "approval_escalated",
+      message: "Request was auto-approved past your stage",
+    },
     { type: "request_approved", message: "Your leave request was approved" },
-    { type: "request_stage", message: "Your leave request moved to next stage" },
+    {
+      type: "request_stage",
+      message: "Your leave request moved to next stage",
+    },
     { type: "payroll_ready", message: "Payroll run is ready for review" },
     { type: "payslip_published", message: "Your payslip has been published" },
   ];

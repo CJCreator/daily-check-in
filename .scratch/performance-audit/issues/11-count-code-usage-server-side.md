@@ -10,11 +10,13 @@ Severity: medium
 `codeUsageQuery` (`src/lib/data.ts`) backed the "Usage count" column and the delete guard on the attendance codes admin screen:
 
 ```ts
-const { data, error } = await supabase.from("attendance_entries").select("code_id");
+const { data, error } = await supabase
+  .from("attendance_entries")
+  .select("code_id");
 // then tally rows client-side
 ```
 
-That downloads **every attendance entry ever recorded** — every employee x every day x every year of history — and counts them in the browser to display roughly a dozen numbers. It is the only query in the client layer whose cost scales with the entire `attendance_entries` table rather than with the page's own scope, so it degrades silently as history accumulates (the same org scale that makes the report grid "hundreds of rows" makes this table tens of thousands). It is also the screen where the count must be *exact*, since it gates deletion.
+That downloads **every attendance entry ever recorded** — every employee x every day x every year of history — and counts them in the browser to display roughly a dozen numbers. It is the only query in the client layer whose cost scales with the entire `attendance_entries` table rather than with the page's own scope, so it degrades silently as history accumulates (the same org scale that makes the report grid "hundreds of rows" makes this table tens of thousands). It is also the screen where the count must be _exact_, since it gates deletion.
 
 There was also no index on `attendance_entries(code_id)` (`0000`, `0027` and `0028` cover `date`, `(date, approval_state)`, `(employee_id, date)` and `leave_request_id` only), so a server-side count would have been a sequential scan per code.
 
@@ -35,9 +37,10 @@ Replace the full-table download with bounded, server-side counting, and index th
 Turned `codeUsageQuery` into a factory keyed by the code ids on screen — `codeUsageQuery(codeIds)` — which issues one count-only request per code in parallel:
 
 ```ts
-supabase.from("attendance_entries")
+supabase
+  .from("attendance_entries")
   .select("id", { count: "exact", head: true })
-  .eq("code_id", id)
+  .eq("code_id", id);
 ```
 
 No rows cross the wire; the work is now proportional to the number of codes (~a dozen) rather than to attendance history. `src/routes/_authenticated/codes.tsx` passes `codes.map((c) => c.id)`, and the key `["code-usage", …]` keeps the existing `invalidateQueries({ queryKey: ["code-usage"] })` working as a prefix match. The query is `enabled` only once codes have loaded.

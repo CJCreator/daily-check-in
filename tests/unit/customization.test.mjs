@@ -21,15 +21,18 @@ function toParams(row, fallback = DEFAULT_RULE) {
   if (!row) return { ...fallback };
   return {
     standard_days_per_period:
-      row.standard_days_per_period !== null && row.standard_days_per_period !== undefined
+      row.standard_days_per_period !== null &&
+      row.standard_days_per_period !== undefined
         ? Number(row.standard_days_per_period)
         : fallback.standard_days_per_period,
     cl_monthly_allowance:
-      row.cl_monthly_allowance !== null && row.cl_monthly_allowance !== undefined
+      row.cl_monthly_allowance !== null &&
+      row.cl_monthly_allowance !== undefined
         ? Number(row.cl_monthly_allowance)
         : fallback.cl_monthly_allowance,
     late_arrivals_per_lop:
-      row.late_arrivals_per_lop !== null && row.late_arrivals_per_lop !== undefined
+      row.late_arrivals_per_lop !== null &&
+      row.late_arrivals_per_lop !== undefined
         ? Number(row.late_arrivals_per_lop)
         : fallback.late_arrivals_per_lop,
     basic_percentage:
@@ -45,10 +48,12 @@ function toParams(row, fallback = DEFAULT_RULE) {
         ? Number(row.pt_threshold_gross)
         : fallback.pt_threshold_gross,
     max_cl_carry_forward:
-      row.max_cl_carry_forward !== null && row.max_cl_carry_forward !== undefined
+      row.max_cl_carry_forward !== null &&
+      row.max_cl_carry_forward !== undefined
         ? Number(row.max_cl_carry_forward)
         : fallback.max_cl_carry_forward,
-    week_off_pattern: row.week_off_pattern ?? fallback.week_off_pattern ?? "five_day",
+    week_off_pattern:
+      row.week_off_pattern ?? fallback.week_off_pattern ?? "five_day",
     pf_rate_percentage:
       row.pf_rate_percentage !== null && row.pf_rate_percentage !== undefined
         ? Number(row.pf_rate_percentage)
@@ -112,7 +117,8 @@ function computePayslip(input) {
   if (input.isPfEligible !== false) {
     const pfCeiling = rule.pf_wage_ceiling ?? 15000;
     const pfRate = (rule.pf_rate_percentage ?? 12) / 100;
-    const pfWage = input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
+    const pfWage =
+      input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
     autoPf = round2(pfWage * pfRate);
   }
 
@@ -191,11 +197,31 @@ test("Week-off pattern: alternate_saturday treats 2nd and 4th Saturdays as week-
   // Sept 12 = 2nd Saturday -> Week-Off
   // Sept 19 = 3rd Saturday -> Working
   // Sept 26 = 4th Saturday -> Week-Off
-  assert.equal(isWeekOff("2026-09-05", "alternate_saturday"), false, "1st Sat should be working");
-  assert.equal(isWeekOff("2026-09-12", "alternate_saturday"), true, "2nd Sat should be week-off");
-  assert.equal(isWeekOff("2026-09-19", "alternate_saturday"), false, "3rd Sat should be working");
-  assert.equal(isWeekOff("2026-09-26", "alternate_saturday"), true, "4th Sat should be week-off");
-  assert.equal(isWeekOff("2026-09-13", "alternate_saturday"), true, "Sunday should be week-off");
+  assert.equal(
+    isWeekOff("2026-09-05", "alternate_saturday"),
+    false,
+    "1st Sat should be working",
+  );
+  assert.equal(
+    isWeekOff("2026-09-12", "alternate_saturday"),
+    true,
+    "2nd Sat should be week-off",
+  );
+  assert.equal(
+    isWeekOff("2026-09-19", "alternate_saturday"),
+    false,
+    "3rd Sat should be working",
+  );
+  assert.equal(
+    isWeekOff("2026-09-26", "alternate_saturday"),
+    true,
+    "4th Sat should be week-off",
+  );
+  assert.equal(
+    isWeekOff("2026-09-13", "alternate_saturday"),
+    true,
+    "Sunday should be week-off",
+  );
 });
 
 test("Statutory parameterization: custom PF rate (10%) and custom wage ceiling (₹20,000)", () => {

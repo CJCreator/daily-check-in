@@ -42,7 +42,8 @@ export function NotificationBell() {
 
   const markRead = useMutation({
     mutationFn: (ids: string[]) => markNotificationsRead(ids),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
   function linkFor(item: Notification) {
@@ -55,7 +56,9 @@ export function NotificationBell() {
         ref={triggerRef}
         type="button"
         aria-label={
-          unread.length > 0 ? `Notifications, ${unread.length} unread` : "Notifications"
+          unread.length > 0
+            ? `Notifications, ${unread.length} unread`
+            : "Notifications"
         }
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -78,7 +81,11 @@ export function NotificationBell() {
 
       {open && (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-40"
+            onClick={() => setOpen(false)}
+          />
           <div
             role="dialog"
             aria-label="Notifications"
@@ -109,7 +116,9 @@ export function NotificationBell() {
                       !item.read_at && "bg-muted/40",
                     )}
                   >
-                    <div className={cn(!item.read_at && "font-medium")}>{item.message}</div>
+                    <div className={cn(!item.read_at && "font-medium")}>
+                      {item.message}
+                    </div>
                     <div className="text-[11px] tabular-nums text-muted-foreground">
                       {when(item.created_at)}
                     </div>

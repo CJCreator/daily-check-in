@@ -9,16 +9,19 @@ Blocked by:
 In [`src/lib/bulk-onboarding.functions.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/bulk-onboarding.functions.ts#L280-L337), the `commitEmployeeBatch` function accepts a user-provided `redirectTo` parameter:
 
 ```typescript
-if (!/^https?:\/\//.test(String(input?.redirectTo ?? ""))) throw new Error("Invalid redirect.");
+if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
+  throw new Error("Invalid redirect.");
 ```
 
 This `redirectTo` is passed directly to:
+
 ```typescript
 const employeeId = await createPendingAccount(supabaseAdmin, {
   ...resolved,
   redirectTo: data.redirectTo,
 });
 ```
+
 Which calls Supabase's `auth.admin.inviteUserByEmail(email, { redirectTo })`.
 
 ## Flaw & Impact
@@ -30,17 +33,24 @@ Which calls Supabase's `auth.admin.inviteUserByEmail(email, { redirectTo })`.
 ## Remediation Guidance
 
 Validate `redirectTo` against allowed application domains:
+
 1. Ensure the URL origin matches `process.env.APP_URL` or standard relative paths (`/set-password`):
+
 ```typescript
 function sanitizeRedirectUrl(urlStr: string): string {
-  const allowedOrigin = process.env.APP_URL ? new URL(process.env.APP_URL).origin : null;
+  const allowedOrigin = process.env.APP_URL
+    ? new URL(process.env.APP_URL).origin
+    : null;
   const parsed = new URL(urlStr);
   if (allowedOrigin && parsed.origin !== allowedOrigin) {
-    throw new Error("Redirect URL must belong to the trusted application domain.");
+    throw new Error(
+      "Redirect URL must belong to the trusted application domain.",
+    );
   }
   return parsed.toString();
 }
 ```
+
 2. Fall back to the configured site URL if invalid.
 
 ## Answer
@@ -54,4 +64,3 @@ function sanitizeRedirectUrl(urlStr: string): string {
   - [`src/lib/onboarding.functions.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/onboarding.functions.ts#L29): sanitizes `redirectTo` in `onboardUser`.
 - **Added Unit Tests in [`tests/unit/security.test.mjs`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/tests/unit/security.test.mjs#L62-L86)**:
   - Validates successful set-password redirects and asserts rejection of non-auth paths, javascript protocol, and external phishing host headers.
-

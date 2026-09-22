@@ -15,15 +15,32 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
-import { companyProfileQuery, isSkipLevelOverriderQuery, meQuery, resolveRoleLabel, ROLE_LABEL } from "@/lib/data";
+import {
+  companyProfileQuery,
+  isSkipLevelOverriderQuery,
+  meQuery,
+  resolveRoleLabel,
+  ROLE_LABEL,
+} from "@/lib/data";
 import { getNavForRole, type NavItem } from "@/lib/nav";
-import { HR_ADMIN_IDLE_TIMEOUT_MS, MANAGER_IDLE_TIMEOUT_MS } from "@/lib/security";
+import {
+  HR_ADMIN_IDLE_TIMEOUT_MS,
+  MANAGER_IDLE_TIMEOUT_MS,
+} from "@/lib/security";
 import { getTodayInIst } from "@/lib/timezone";
 import { myWorkSessionQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 
-function NavLink({ to, label, onClick }: { to: any; label: string; onClick?: () => void }) {
+function NavLink({
+  to,
+  label,
+  onClick,
+}: {
+  to: any;
+  label: string;
+  onClick?: () => void;
+}) {
   return (
     <Link
       to={to}
@@ -52,9 +69,11 @@ export function AppShell({
   const queryClient = useQueryClient();
   const roles = me?.roles ?? [];
   const { data: profile } = useQuery(companyProfileQuery);
-  const aliases = (profile?.display_aliases as Record<string, string> | undefined) ?? null;
+  const aliases =
+    (profile?.display_aliases as Record<string, string> | undefined) ?? null;
 
-  const isSettledAlumni = me?.employee?.offboarding_status === "settled_and_archived";
+  const isSettledAlumni =
+    me?.employee?.offboarding_status === "settled_and_archived";
   const primaryRoleBadge = isSettledAlumni
     ? "Alumni"
     : roles.includes("hr_admin")
@@ -69,15 +88,20 @@ export function AppShell({
   );
   const nav = getNavForRole(roles, { skipLevelOverride, isSettledAlumni });
   const isHr = roles.includes("hr_admin");
-  const isManagerOrLead = roles.includes("manager") || roles.includes("team_lead");
+  const isManagerOrLead =
+    roles.includes("manager") || roles.includes("team_lead");
   const timeoutMs = isHr
     ? HR_ADMIN_IDLE_TIMEOUT_MS
     : isManagerOrLead
       ? MANAGER_IDLE_TIMEOUT_MS
       : null;
   const today = getTodayInIst();
-  const { data: mySession = null } = useQuery(myWorkSessionQuery(today, me?.employee?.id));
-  const isClockedIn = Boolean(mySession?.check_in_at && !mySession?.check_out_at);
+  const { data: mySession = null } = useQuery(
+    myWorkSessionQuery(today, me?.employee?.id),
+  );
+  const isClockedIn = Boolean(
+    mySession?.check_in_at && !mySession?.check_out_at,
+  );
 
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -101,13 +125,17 @@ export function AppShell({
     };
 
     const events = ["mousedown", "keydown", "scroll", "touchstart"];
-    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+    events.forEach((evt) =>
+      window.addEventListener(evt, resetTimer, { passive: true }),
+    );
 
     const checkInterval = setInterval(() => {
       if (Date.now() - lastActivityRef.current > timeoutMs) {
         clearInterval(checkInterval);
         const minutes = Math.round(timeoutMs / 60000);
-        toast.error(`Session timed out after ${minutes} minutes of inactivity.`);
+        toast.error(
+          `Session timed out after ${minutes} minutes of inactivity.`,
+        );
         signOutRef.current();
       }
     }, 15000);
@@ -134,7 +162,11 @@ export function AppShell({
               className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
               aria-label="Toggle navigation menu"
             >
-              {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+              {mobileOpen ? (
+                <X className="size-4" />
+              ) : (
+                <Menu className="size-4" />
+              )}
             </button>
             <Link
               to="/home"
@@ -156,7 +188,10 @@ export function AppShell({
                           <ChevronDown className="size-3 opacity-60" />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-44 shadow-xs">
+                      <DropdownMenuContent
+                        align="start"
+                        className="w-44 shadow-xs"
+                      >
                         {item.children.map((sub) => (
                           <DropdownMenuItem key={sub.to} asChild>
                             <Link to={sub.to} className="w-full text-xs">
@@ -168,7 +203,9 @@ export function AppShell({
                     </DropdownMenu>
                   );
                 }
-                return <NavLink key={item.to} to={item.to} label={item.label} />;
+                return (
+                  <NavLink key={item.to} to={item.to} label={item.label} />
+                );
               })}
             </nav>
           </div>
@@ -198,7 +235,8 @@ export function AppShell({
                 {me?.employee?.name ?? me?.email}
               </div>
               <div className="text-[11px] leading-tight text-muted-foreground">
-                {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") || "—"}
+                {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") ||
+                  "—"}
               </div>
             </button>
             <ThemeToggle />
@@ -264,13 +302,18 @@ export function AppShell({
       <main
         id="main-content"
         tabIndex={-1}
-        className={cn("mx-auto px-4 py-6 outline-none", wide ? "max-w-[1600px]" : "max-w-3xl")}
+        className={cn(
+          "mx-auto px-4 py-6 outline-none",
+          wide ? "max-w-[1600px]" : "max-w-3xl",
+        )}
       >
         {(title || actions) && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             {title && (
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight">{title}</h1>
+                <h1 className="text-base font-semibold tracking-tight">
+                  {title}
+                </h1>
                 {primaryRoleBadge && (
                   <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase tracking-wider select-none">
                     [{primaryRoleBadge}]

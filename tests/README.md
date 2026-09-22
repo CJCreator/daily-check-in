@@ -64,15 +64,16 @@ npm test
 
 ### Run Specific Test Tiers
 
-| Tier                    | Command                    | Target Duration  | Description                                                                                       |
-| ----------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- |
-| **Unit Tests**          | `bun run test:unit`        | `< 1 second`     | Mathematical formulas, ledger logic, state machines, and property-based invariant checks          |
-| **Integration Tests**   | `bun run test:integration` | `< 2 seconds`    | Database RLS negative policies, column grants, server functions, and webhook resilience           |
-| **Performance Tests**   | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions       |
-| **Coverage Report**     | `bun run test:coverage`    | `< 1 second`     | Verifies **>90% coverage** on `payroll.ts`, `leave-balance.server.ts`, and `chain-flow.server.ts` |
-| **End-to-End Tests**    | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                     |
-| **Accessibility Tests** | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                          |
-| **Full Suite**          | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                  |
+| Tier                              | Command                    | Target Duration  | Description                                                                                                   |
+| --------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Unit Tests (`unit`)**           | `bun run test:unit`        | `< 1 second`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                 |
+| **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`    | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions   |
+| **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`    | Live Postgres/Supabase instance (when `TEST_DATABASE_URL` is set) verifying migrations & real DB RLS policies |
+| **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                   |
+| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `< 4 seconds`    | Reports coverage across `src/lib/*.ts` and enforces **>=80% line coverage** for core money/approval modules   |
+| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                                 |
+| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                      |
+| **Full Suite**                    | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                              |
 
 ---
 
@@ -81,8 +82,8 @@ npm test
 ### 1. Isolated Test Database (`tests/fixtures/test-db.ts`)
 
 - **Dual Mode**:
-  - Automatically connects to an isolated Supabase test project when `TEST_SUPABASE_URL` and `TEST_SUPABASE_SERVICE_ROLE_KEY` are provided.
-  - When running offline or in lightweight CI runners, uses `InMemoryTestDatabase`, an in-memory SQL and RLS simulation engine that implements:
+  - **Real Database Mode (`real-db`)**: Runs against a real PostgreSQL / Supabase instance when `TEST_DATABASE_URL` is provided, applying all `drizzle/migrations` and executing queries under the authentic PostgreSQL planner with genuine RLS and column privileges.
+  - **Simulated Mode (`simulated`)**: Uses `InMemoryTestDatabase`, an in-memory SQL and RLS simulation engine that implements:
     - Row Level Security (`can_view_employee`, `can_edit_attendance`, `can_override`, `has_role`)
     - Same-day attendance lockout in `Asia/Kolkata`
     - Column-level grant masking (`base_salary`, `pan`, `uan`, `esi_number` stripped for non-privileged actors)

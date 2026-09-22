@@ -23,16 +23,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { contrastText } from "@/lib/attendance";
 import {
+  hasCoverageConflict,
   isSkipLevelOverrider,
   pickChain,
   requestsAwaiting,
   resolveVisibleStatus,
+  type CoverageConflictContext,
 } from "@/lib/approval";
 import {
   batchDecideLeaveRequests,
   decideLeaveRequest,
   overrideLeaveRequest,
-  runApprovalTimeouts,
 } from "@/lib/approvals.functions";
 import {
   chainsQuery,
@@ -51,9 +52,15 @@ export const Route = createFileRoute("/_authenticated/approvals")({
   head: () => ({
     meta: [
       { title: "Approvals — Attendance Tracker" },
-      { name: "description", content: "Review and sign off leave requests waiting at your stage." },
+      {
+        name: "description",
+        content: "Review and sign off leave requests waiting at your stage.",
+      },
       { property: "og:title", content: "Approvals" },
-      { property: "og:description", content: "Leave requests waiting for your decision." },
+      {
+        property: "og:description",
+        content: "Leave requests waiting for your decision.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -80,41 +87,50 @@ function ApprovalsPage() {
   const [batchRejectReason, setBatchRejectReason] = useState("");
   const [batchApproveComment, setBatchApproveComment] = useState("");
   const [approveAllDialogOpen, setApproveAllDialogOpen] = useState(false);
+  const [rejectDialogTarget, setRejectDialogTarget] = useState<{
+    requestId: string;
+    employeeName: string;
+    date: string;
+    isOverride?: boolean;
+  } | null>(null);
+  const [singleRejectReason, setSingleRejectReason] = useState("");
 
-  const sweep = useServerFn(runApprovalTimeouts);
   const decide = useServerFn(decideLeaveRequest);
   const override = useServerFn(overrideLeaveRequest);
   const batchDecide = useServerFn(batchDecideLeaveRequests);
 
-  useEffect(() => {
-    sweep({})
-      .then((res: any) => {
-        if (res?.advanced > 0) {
-          queryClient.invalidateQueries({ queryKey: ["requests"] });
-          queryClient.invalidateQueries({ queryKey: ["entries"] });
-          queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
-        }
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
-  const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
-  const chainById = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
+  const employeeById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+  const nameById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.name])),
+    [employees],
+  );
+  const chainById = useMemo(
+    () => new Map(chains.map((c) => [c.id, c])),
+    [chains],
+  );
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const myEmployeeId = me?.employee?.id;
 
   const managedTeamIds = useMemo(
     () =>
       new Set(
-        managerLinks.filter((l) => l.manager_employee_id === myEmployeeId).map((l) => l.team_id),
+        managerLinks
+          .filter((l) => l.manager_employee_id === myEmployeeId)
+          .map((l) => l.team_id),
       ),
     [managerLinks, myEmployeeId],
   );
   const leadTeamIds = useMemo(
-    () => new Set(teams.filter((t) => t.lead_employee_id === myEmployeeId).map((t) => t.id)),
+    () =>
+      new Set(
+        teams
+          .filter((t) => t.lead_employee_id === myEmployeeId)
+          .map((t) => t.id),
+      ),
     [teams, myEmployeeId],
   );
 
@@ -134,7 +150,10 @@ function ApprovalsPage() {
         active: e.active,
       })),
       rolesByUser,
-      teams: teams.map((t) => ({ id: t.id, lead_employee_id: t.lead_employee_id })),
+      teams: teams.map((t) => ({
+        id: t.id,
+        lead_employee_id: t.lead_employee_id,
+      })),
       managerLinks: managerLinks.map((l) => ({
         manager_employee_id: l.manager_employee_id,
         team_id: l.team_id,
@@ -168,16 +187,28 @@ function ApprovalsPage() {
       if (!targetEmp?.team_id) return false;
 
       if (stage.approver_role === "manager") {
-        return roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
+        return (
+          roles.includes("manager") && managedTeamIds.has(targetEmp.team_id)
+        );
       }
       if (stage.approver_role === "team_lead") {
-        const isLead = roles.includes("team_lead") && leadTeamIds.has(targetEmp.team_id);
-        const isManager = roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
+        const isLead =
+          roles.includes("team_lead") && leadTeamIds.has(targetEmp.team_id);
+        const isManager =
+          roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
         return isLead || isManager;
       }
       return false;
     });
-  }, [requests, chains, roles, myEmployeeId, employeeById, managedTeamIds, leadTeamIds]);
+  }, [
+    requests,
+    chains,
+    roles,
+    myEmployeeId,
+    employeeById,
+    managedTeamIds,
+    leadTeamIds,
+  ]);
 
   const waitingIds = new Set(waiting.map((w) => w.request.id));
   // People who list me as their skip-level manager — I can step in at any stage.
@@ -189,12 +220,47 @@ function ApprovalsPage() {
   );
   const skipIds = new Set(skipLevel.map((r) => r.id));
   const others = requests.filter(
-    (r) => r.status === "pending" && !waitingIds.has(r.id) && !skipIds.has(r.id),
+    (r) =>
+      r.status === "pending" && !waitingIds.has(r.id) && !skipIds.has(r.id),
+  );
+
+  const employeeTeamMap = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.team_id])),
+    [employees],
+  );
+  const pendingRequests = useMemo(
+    () => requests.filter((r) => r.status === "pending"),
+    [requests],
+  );
+  const approvedLeaves = useMemo(
+    () =>
+      requests
+        .filter((r) => r.status === "approved")
+        .map((r) => ({ employee_id: r.employee_id, date: r.date })),
+    [requests],
+  );
+  const coverageContext: CoverageConflictContext = useMemo(
+    () => ({
+      employeeTeamMap,
+      pendingRequests,
+      approvedLeaves,
+    }),
+    [employeeTeamMap, pendingRequests, approvedLeaves],
   );
 
   const act = useMutation({
-    mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
-      decide({ data: { ...input, comment: comment.trim() || null } }),
+    mutationFn: async (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) =>
+      decide({
+        data: {
+          requestId: input.requestId,
+          action: input.action,
+          comment: input.comment ?? (comment.trim() || null),
+        },
+      }),
     onMutate: async (input) => {
       const queryKey = ["requests", "scope"];
       await queryClient.cancelQueries({ queryKey });
@@ -230,8 +296,18 @@ function ApprovalsPage() {
   });
 
   const actOverride = useMutation({
-    mutationFn: async (input: { requestId: string; action: "approve" | "reject" }) =>
-      override({ data: { ...input, comment: comment.trim() || null } }),
+    mutationFn: async (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) =>
+      override({
+        data: {
+          requestId: input.requestId,
+          action: input.action,
+          comment: input.comment ?? (comment.trim() || null),
+        },
+      }),
     onMutate: async (input) => {
       const queryKey = ["requests", "scope"];
       await queryClient.cancelQueries({ queryKey });
@@ -322,12 +398,11 @@ function ApprovalsPage() {
   }
 
   function selectAllRoutine() {
-    const counts = new Map<string, number>();
-    for (const { request } of waiting) {
-      counts.set(request.date, (counts.get(request.date) ?? 0) + 1);
-    }
     const routineIds = waiting
-      .filter(({ request }) => !request.note && (counts.get(request.date) ?? 0) <= 1)
+      .filter(
+        ({ request }) =>
+          !request.note && !hasCoverageConflict(request, coverageContext),
+      )
       .map(({ request }) => request.id);
     setSelectedIds(new Set(routineIds));
   }
@@ -342,13 +417,16 @@ function ApprovalsPage() {
     return <StatusChip code={code.short_code} status={code.short_code} />;
   }
 
-  const selectedList = waiting.filter(({ request }) => selectedIds.has(request.id));
+  const selectedList = waiting.filter(({ request }) =>
+    selectedIds.has(request.id),
+  );
 
   return (
     <AppShell title="Approvals">
       <p className="mb-4 text-xs text-muted-foreground">
-        Leave requests follow the configured chain for the employee's team. If an approver is
-        unavailable, the request escalates after the configured timeout.
+        Leave requests follow the configured chain for the employee's team. If
+        an approver is unavailable, the request escalates after the configured
+        timeout.
       </p>
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -388,13 +466,20 @@ function ApprovalsPage() {
         <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs">
-              <span className="font-semibold text-foreground">Bulk Edit Mode</span>
+              <span className="font-semibold text-foreground">
+                Bulk Edit Mode
+              </span>
               <span className="text-muted-foreground">
                 ({selectedIds.size} of {waiting.length} selected)
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button variant="ghost" size="sm" onClick={selectAll} className="h-7 text-xs px-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={selectAll}
+                className="h-7 text-xs px-2"
+              >
                 Select all
               </Button>
               <Button
@@ -441,11 +526,12 @@ function ApprovalsPage() {
       )}
 
       <div className="space-y-2.5">
-        {waiting.map(({ request, stage }) => {
+        {waiting.map(({ request, stage, isStepIn }) => {
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
           const views = viewsFor(request);
           const isChecked = selectedIds.has(request.id);
+          const hasConflict = hasCoverageConflict(request, coverageContext);
           return (
             <div
               key={request.id}
@@ -465,10 +551,15 @@ function ApprovalsPage() {
                   }
                 : {})}
               className={`rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
-                bulkMode && isChecked ? "border-primary/40 bg-primary/5" : "border-border bg-card"
+                bulkMode && isChecked
+                  ? "border-primary/40 bg-primary/5"
+                  : "border-border bg-card"
               }`}
               onClick={(e) => {
-                if (bulkMode && (e.target as HTMLElement).tagName !== "BUTTON") {
+                if (
+                  bulkMode &&
+                  (e.target as HTMLElement).tagName !== "BUTTON"
+                ) {
                   toggleSelect(request.id);
                 }
               }}
@@ -486,11 +577,27 @@ function ApprovalsPage() {
                 <span className="font-medium text-foreground">
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
-                <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
+                <span className="tabular-nums text-xs text-muted-foreground">
+                  {request.date}
+                </span>
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
+                {isStepIn && (
+                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    Step-in
+                  </span>
+                )}
+                {hasConflict && (
+                  <span
+                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive"
+                    title="Another team member has pending or approved leave on this date"
+                  >
+                    Coverage Conflict
+                  </span>
+                )}
                 <span className="text-xs text-muted-foreground">
-                  Step {stage.stage_order}: {ROLE_LABEL[stage.approver_role]} review
+                  Step {stage.stage_order}: {ROLE_LABEL[stage.approver_role]}{" "}
+                  review
                 </span>
                 {!bulkMode && (
                   <div className="ml-auto flex gap-1.5">
@@ -505,25 +612,41 @@ function ApprovalsPage() {
                       variant="outline"
                       size="sm"
                       disabled={act.isPending}
-                      onClick={() => act.mutate({ requestId: request.id, action: "reject" })}
+                      onClick={() => {
+                        setRejectDialogTarget({
+                          requestId: request.id,
+                          employeeName:
+                            nameById.get(request.employee_id) ?? "Employee",
+                          date: request.date,
+                        });
+                        setSingleRejectReason("");
+                      }}
                     >
                       Reject request
                     </Button>
                     <Button
                       size="sm"
                       disabled={act.isPending}
-                      onClick={() => act.mutate({ requestId: request.id, action: "approve" })}
+                      onClick={() =>
+                        act.mutate({ requestId: request.id, action: "approve" })
+                      }
                     >
                       Approve request
                     </Button>
                   </div>
                 )}
               </div>
-              {request.note && <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>}
+              {request.note && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {request.note}
+                </p>
+              )}
               <div className="mt-2">
                 <StagePanel
                   views={views}
-                  nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                  nameOf={(id) =>
+                    id ? (nameById.get(id) ?? "Someone") : "System"
+                  }
                   compact
                 />
               </div>
@@ -531,11 +654,15 @@ function ApprovalsPage() {
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <StagePanel
                     views={views}
-                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    nameOf={(id) =>
+                      id ? (nameById.get(id) ?? "Someone") : "System"
+                    }
                   />
                   <RequestHistory
                     events={request.events}
-                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    nameOf={(id) =>
+                      id ? (nameById.get(id) ?? "Someone") : "System"
+                    }
                   />
                   <Input
                     value={comment}
@@ -560,17 +687,25 @@ function ApprovalsPage() {
       </div>
 
       {/* Approve All Confirmation Dialog */}
-      <Dialog open={approveAllDialogOpen} onOpenChange={setApproveAllDialogOpen}>
+      <Dialog
+        open={approveAllDialogOpen}
+        onOpenChange={setApproveAllDialogOpen}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Approve {waiting.length} Requests?</DialogTitle>
             <DialogDescription>
-              This will immediately sign off all {waiting.length} pending request{waiting.length !== 1 ? "s" : ""} in your queue.
-              This action cannot be undone.
+              This will immediately sign off all {waiting.length} pending
+              request{waiting.length !== 1 ? "s" : ""} in your queue. This
+              action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" size="sm" onClick={() => setApproveAllDialogOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setApproveAllDialogOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -605,15 +740,23 @@ function ApprovalsPage() {
           <div className="space-y-3 py-2 text-xs">
             <div className="max-h-48 overflow-y-auto divide-y border rounded">
               {selectedList.map(({ request }) => (
-                <div key={request.id} className="flex items-center justify-between p-2">
-                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                <div
+                  key={request.id}
+                  className="flex items-center justify-between p-2"
+                >
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id)}
+                  </span>
                   <span className="text-muted-foreground">{request.date}</span>
                 </div>
               ))}
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="approvals-batch-approve-comment" className="text-xs">
+              <Label
+                htmlFor="approvals-batch-approve-comment"
+                className="text-xs"
+              >
                 Optional Approval Comment
               </Label>
               <Input
@@ -628,7 +771,11 @@ function ApprovalsPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setBatchModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBatchModalOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -649,7 +796,10 @@ function ApprovalsPage() {
       </Dialog>
 
       {/* Bulk Rejection Dialog */}
-      <Dialog open={batchRejectModalOpen} onOpenChange={setBatchRejectModalOpen}>
+      <Dialog
+        open={batchRejectModalOpen}
+        onOpenChange={setBatchRejectModalOpen}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-destructive">
@@ -663,15 +813,23 @@ function ApprovalsPage() {
           <div className="space-y-3 py-2 text-xs">
             <div className="max-h-40 overflow-y-auto divide-y border rounded">
               {selectedList.map(({ request }) => (
-                <div key={request.id} className="flex items-center justify-between p-2">
-                  <span className="font-medium">{nameById.get(request.employee_id)}</span>
+                <div
+                  key={request.id}
+                  className="flex items-center justify-between p-2"
+                >
+                  <span className="font-medium">
+                    {nameById.get(request.employee_id)}
+                  </span>
                   <span className="text-muted-foreground">{request.date}</span>
                 </div>
               ))}
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="approvals-batch-reject-reason" className="text-xs">
+              <Label
+                htmlFor="approvals-batch-reject-reason"
+                className="text-xs"
+              >
                 Reason for Rejection (required)
               </Label>
               <Input
@@ -686,7 +844,11 @@ function ApprovalsPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setBatchRejectModalOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBatchRejectModalOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -713,8 +875,8 @@ function ApprovalsPage() {
             Skip-level team members
           </h2>
           <p className="mb-2 text-xs text-muted-foreground">
-            Team members listing you as their skip-level manager. You can step in to approve or
-            reject at any stage.
+            Team members listing you as their skip-level manager. You can step
+            in to approve or reject at any stage.
           </p>
           <div className="space-y-2.5">
             {skipLevel.map((request) => (
@@ -726,18 +888,32 @@ function ApprovalsPage() {
                   <span className="font-medium text-foreground">
                     {nameById.get(request.employee_id) ?? "Employee"}
                   </span>
-                  <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">
+                    {request.date}
+                  </span>
                   {codeChip(request.code_id)}
-                  <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
+                  <StatusChip
+                    status={resolveVisibleStatus(
+                      request.status,
+                      request.events,
+                    )}
+                  />
                   <StatusChip status="skip_level_override" />
                   <div className="ml-auto flex gap-1.5">
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={actOverride.isPending}
-                      onClick={() =>
-                        actOverride.mutate({ requestId: request.id, action: "reject" })
-                      }
+                      onClick={() => {
+                        setRejectDialogTarget({
+                          requestId: request.id,
+                          employeeName:
+                            nameById.get(request.employee_id) ?? "Employee",
+                          date: request.date,
+                          isOverride: true,
+                        });
+                        setSingleRejectReason("");
+                      }}
                     >
                       Reject request
                     </Button>
@@ -745,7 +921,10 @@ function ApprovalsPage() {
                       size="sm"
                       disabled={actOverride.isPending}
                       onClick={() =>
-                        actOverride.mutate({ requestId: request.id, action: "approve" })
+                        actOverride.mutate({
+                          requestId: request.id,
+                          action: "approve",
+                        })
                       }
                     >
                       Approve request
@@ -753,19 +932,25 @@ function ApprovalsPage() {
                   </div>
                 </div>
                 {request.note && (
-                  <p className="mt-2 text-sm text-muted-foreground">{request.note}</p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {request.note}
+                  </p>
                 )}
                 <div className="mt-2">
                   <StagePanel
                     views={viewsFor(request)}
-                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    nameOf={(id) =>
+                      id ? (nameById.get(id) ?? "Someone") : "System"
+                    }
                     compact
                   />
                 </div>
                 <div className="mt-2">
                   <RequestHistory
                     events={request.events}
-                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    nameOf={(id) =>
+                      id ? (nameById.get(id) ?? "Someone") : "System"
+                    }
                   />
                 </div>
               </div>
@@ -789,14 +974,23 @@ function ApprovalsPage() {
                   <span className="font-medium">
                     {nameById.get(request.employee_id) ?? "Employee"}
                   </span>
-                  <span className="tabular-nums text-xs text-muted-foreground">{request.date}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">
+                    {request.date}
+                  </span>
                   {codeChip(request.code_id)}
-                  <StatusChip status={resolveVisibleStatus(request.status, request.events)} />
+                  <StatusChip
+                    status={resolveVisibleStatus(
+                      request.status,
+                      request.events,
+                    )}
+                  />
                 </div>
                 <div className="mt-2">
                   <StagePanel
                     views={viewsFor(request)}
-                    nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                    nameOf={(id) =>
+                      id ? (nameById.get(id) ?? "Someone") : "System"
+                    }
                     compact
                   />
                 </div>
@@ -805,6 +999,94 @@ function ApprovalsPage() {
           </div>
         </>
       )}
+
+      {/* Single Rejection Dialog */}
+      <Dialog
+        open={Boolean(rejectDialogTarget)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            setRejectDialogTarget(null);
+            setSingleRejectReason("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">
+              Reject Leave Request
+            </DialogTitle>
+            <DialogDescription>
+              Provide a reason for rejecting the request for{" "}
+              <span className="font-semibold text-foreground">
+                {rejectDialogTarget?.employeeName}
+              </span>{" "}
+              on{" "}
+              <span className="font-semibold text-foreground">
+                {rejectDialogTarget?.date}
+              </span>
+              . A reason is required to record the decision.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2">
+            <Label htmlFor="single-reject-reason" className="text-xs">
+              Reason for Rejection (required)
+            </Label>
+            <Input
+              id="single-reject-reason"
+              value={singleRejectReason}
+              maxLength={250}
+              autoFocus
+              onChange={(e) => setSingleRejectReason(e.target.value)}
+              placeholder="E.g., Team coverage conflict / urgent project milestone"
+              className="h-8 text-xs"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRejectDialogTarget(null);
+                setSingleRejectReason("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={
+                !singleRejectReason.trim() ||
+                act.isPending ||
+                actOverride.isPending
+              }
+              onClick={() => {
+                if (!rejectDialogTarget) return;
+                const reason = singleRejectReason.trim();
+                if (rejectDialogTarget.isOverride) {
+                  actOverride.mutate({
+                    requestId: rejectDialogTarget.requestId,
+                    action: "reject",
+                    comment: reason,
+                  });
+                } else {
+                  act.mutate({
+                    requestId: rejectDialogTarget.requestId,
+                    action: "reject",
+                    comment: reason,
+                  });
+                }
+                setRejectDialogTarget(null);
+                setSingleRejectReason("");
+              }}
+            >
+              Confirm Rejection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

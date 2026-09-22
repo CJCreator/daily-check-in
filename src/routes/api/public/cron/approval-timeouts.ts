@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 function bearer(request: Request): string | null {
-  const match = /^Bearer ([^\s,]+)$/.exec(request.headers.get("authorization") ?? "");
+  const match = /^Bearer ([^\s,]+)$/.exec(
+    request.headers.get("authorization") ?? "",
+  );
   return match?.[1] ?? null;
 }
 
@@ -12,7 +14,8 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { supabaseAdmin } =
+          await import("@/integrations/supabase/client.server");
 
         // Either the platform cron secret, or the token held for the database schedule.
         const platformDenied = await authenticateCronRequest(request);
@@ -34,7 +37,8 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
         const { recordCronRun } = await import("@/lib/cron-runs.server");
         const startedAt = new Date().toISOString();
         try {
-          const { sweepApprovalTimeouts } = await import("@/lib/chain-flow.server");
+          const { sweepApprovalTimeouts } =
+            await import("@/lib/chain-flow.server");
           const advanced = await sweepApprovalTimeouts(supabaseAdmin);
           const finishedAt = new Date().toISOString();
 
@@ -49,7 +53,9 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           // Optional dead man's snitch / healthchecks ping
           const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
           if (heartbeatUrl) {
-            fetch(heartbeatUrl).catch((e) => console.error("Heartbeat ping failed:", e));
+            fetch(heartbeatUrl).catch((e) =>
+              console.error("Heartbeat ping failed:", e),
+            );
           }
 
           return Response.json({ ok: true, advanced, startedAt, finishedAt });
@@ -72,7 +78,9 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
               .from("user_roles")
               .select("user_id")
               .eq("role", "hr_admin");
-            const hrUserIds = (hrAdmins ?? []).map((r: any) => r.user_id as string).filter(Boolean);
+            const hrUserIds = (hrAdmins ?? [])
+              .map((r: any) => r.user_id as string)
+              .filter(Boolean);
             if (hrUserIds.length > 0) {
               await notify(
                 supabaseAdmin,

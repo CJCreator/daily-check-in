@@ -5,7 +5,9 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -15,7 +17,10 @@ async function admin(): Promise<AdminClient> {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
-async function assertHrAdmin(supabase: SupabaseClient<Database>, userId: string) {
+async function assertHrAdmin(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+) {
   const { data: roleRows, error } = await supabase
     .from("user_roles")
     .select("role")
@@ -42,9 +47,9 @@ export type CompanyHoliday = {
 export const listCompanyHolidays = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { year?: number }) => {
-    const { year } = parseInput(z.object({ year: z.number().int().min(1970).max(2200).optional() }))(
-      input ?? {},
-    );
+    const { year } = parseInput(
+      z.object({ year: z.number().int().min(1970).max(2200).optional() }),
+    )(input ?? {});
     return { year: year ?? getCurrentYearInIst() };
   })
   .handler(async ({ data }) => {
@@ -67,7 +72,10 @@ export const listCompanyHolidays = createServerFn({ method: "GET" })
     })) as CompanyHoliday[];
   });
 
-export async function assertHolidayNotInLockedPayroll(db: AdminClient, date: string) {
+export async function assertHolidayNotInLockedPayroll(
+  db: AdminClient,
+  date: string,
+) {
   const { data: runs } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end, status")
@@ -124,10 +132,15 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
     };
 
     if (data.id) {
-      const { error } = await db.from("company_holidays").update(payload).eq("id", data.id);
+      const { error } = await db
+        .from("company_holidays")
+        .update(payload)
+        .eq("id", data.id);
       if (error) throw new Error(error.message);
     } else {
-      const { error } = await db.from("company_holidays").upsert(payload, { onConflict: "date" });
+      const { error } = await db
+        .from("company_holidays")
+        .upsert(payload, { onConflict: "date" });
       if (error) throw new Error(error.message);
     }
 
@@ -153,7 +166,10 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
       await assertHolidayNotInLockedPayroll(db, existing.date);
     }
 
-    const { error } = await db.from("company_holidays").delete().eq("id", data.id);
+    const { error } = await db
+      .from("company_holidays")
+      .delete()
+      .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
@@ -175,7 +191,12 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
             { required_error: "No holidays provided for import." },
           )
           .min(1, "No holidays provided for import.")
-          .transform((rows) => rows.map((h) => ({ ...h, year: Number(h.holiday_date.slice(0, 4)) }))),
+          .transform((rows) =>
+            rows.map((h) => ({
+              ...h,
+              year: Number(h.holiday_date.slice(0, 4)),
+            })),
+          ),
       }),
     ),
   )
@@ -195,7 +216,9 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
       year: h.year,
     }));
 
-    const { error } = await db.from("company_holidays").upsert(items, { onConflict: "date" });
+    const { error } = await db
+      .from("company_holidays")
+      .upsert(items, { onConflict: "date" });
 
     if (error) throw new Error(error.message);
     return { ok: true as const, count: data.holidays.length };
@@ -216,7 +239,9 @@ export const claimOptionalHoliday = createServerFn({ method: "POST" })
 
     if (!holiday) throw new Error("Holiday not found.");
     if (!holiday.is_optional) {
-      throw new Error("This holiday is mandatory and cannot be claimed as an optional holiday.");
+      throw new Error(
+        "This holiday is mandatory and cannot be claimed as an optional holiday.",
+      );
     }
 
     const { data: employee } = await db
@@ -251,13 +276,20 @@ export const claimOptionalHoliday = createServerFn({ method: "POST" })
       throw new Error("You have already claimed this optional holiday.");
     }
 
-    const activeClaims = (existingEntries ?? []).filter((e) => e.approval_state !== "rejected");
+    const activeClaims = (existingEntries ?? []).filter(
+      (e) => e.approval_state !== "rejected",
+    );
     if (activeClaims.length >= 2) {
-      throw new Error(`Annual quota of 2 optional holidays reached for ${holiday.year}.`);
+      throw new Error(
+        `Annual quota of 2 optional holidays reached for ${holiday.year}.`,
+      );
     }
 
     // Determine attendance code (PH preferred, or CL, or first code)
-    const { data: codes } = await db.from("attendance_codes").select("*").eq("archived", false);
+    const { data: codes } = await db
+      .from("attendance_codes")
+      .select("*")
+      .eq("archived", false);
     const code =
       (codes ?? []).find((c: any) => c.short_code === "PH") ??
       (codes ?? []).find((c: any) => c.short_code === "CL") ??
@@ -265,7 +297,8 @@ export const claimOptionalHoliday = createServerFn({ method: "POST" })
     if (!code) throw new Error("No attendance code available.");
 
     if (code.requires_approval) {
-      const { submitLeaveRequestRangeCore } = await import("@/lib/approvals.functions");
+      const { submitLeaveRequestRangeCore } =
+        await import("@/lib/approvals.functions");
       const res = await submitLeaveRequestRangeCore({
         startDate: holiday.date,
         endDate: holiday.date,
@@ -311,7 +344,8 @@ export const getMyOptionalHolidayClaims = createServerFn({ method: "GET" })
       .eq("is_optional", true);
 
     const optDates = (optHolidays ?? []).map((h) => h.date as string);
-    if (optDates.length === 0) return { claimedDates: [] as string[], remainingQuota: 2 };
+    if (optDates.length === 0)
+      return { claimedDates: [] as string[], remainingQuota: 2 };
 
     const { data: entries } = await db
       .from("attendance_entries")
@@ -319,7 +353,9 @@ export const getMyOptionalHolidayClaims = createServerFn({ method: "GET" })
       .eq("employee_id", emp.id)
       .in("date", optDates);
 
-    const active = (entries ?? []).filter((e) => e.approval_state !== "rejected");
+    const active = (entries ?? []).filter(
+      (e) => e.approval_state !== "rejected",
+    );
     const claimedDates = active.map((e) => e.date as string);
     const remainingQuota = Math.max(0, 2 - claimedDates.length);
     return { claimedDates, remainingQuota };

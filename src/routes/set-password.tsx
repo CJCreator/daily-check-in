@@ -17,8 +17,14 @@ export const Route = createFileRoute("/set-password")({
         name: "description",
         content: "Choose a password for your attendance account and sign in.",
       },
-      { property: "og:title", content: "Set your password — Attendance Tracker" },
-      { property: "og:description", content: "Choose a password for your attendance account." },
+      {
+        property: "og:title",
+        content: "Set your password — Attendance Tracker",
+      },
+      {
+        property: "og:description",
+        content: "Choose a password for your attendance account.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

@@ -7,7 +7,13 @@ interface EmptyProps extends React.HTMLAttributes<HTMLDivElement> {
   icon?: React.ReactNode;
 }
 
-export function Empty({ children, action, icon, className, ...props }: EmptyProps) {
+export function Empty({
+  children,
+  action,
+  icon,
+  className,
+  ...props
+}: EmptyProps) {
   return (
     <div
       className={cn(

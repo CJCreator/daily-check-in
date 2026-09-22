@@ -7,7 +7,7 @@ Severity: medium
 
 ## Problem
 
-Ticket 01 split each route into its own chunk, which fixed the monolithic bundle — but it also means a click now has to *download* the destination route's chunk before it can render. Nothing preloaded those chunks: `src/router.tsx` passed `defaultPreloadStaleTime: 0` without a `defaultPreload`, and `router-core` has no default for it (`link.js` resolves `userPreload ?? router.options.defaultPreload`, so it is `undefined`/falsy). Every navigation was therefore cold, which is the remaining source of the "click feels slow" symptom after code splitting landed.
+Ticket 01 split each route into its own chunk, which fixed the monolithic bundle — but it also means a click now has to _download_ the destination route's chunk before it can render. Nothing preloaded those chunks: `src/router.tsx` passed `defaultPreloadStaleTime: 0` without a `defaultPreload`, and `router-core` has no default for it (`link.js` resolves `userPreload ?? router.options.defaultPreload`, so it is `undefined`/falsy). Every navigation was therefore cold, which is the remaining source of the "click feels slow" symptom after code splitting landed.
 
 `defaultPreload: "intent"` alone would have been a **regression** before ticket 08: preloading a route runs the full match chain's `beforeLoad`, so hovering a nav link would have re-fired the four Supabase calls from ticket 08 instead of the one click would.
 

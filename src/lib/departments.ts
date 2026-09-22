@@ -18,27 +18,32 @@ export const DEPARTMENT_METADATA: Record<
 > = {
   Engineering: {
     label: "Engineering",
-    badgeColor: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30",
+    badgeColor:
+      "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30",
     description: "Frontend, Backend Infrastructure, DevOps & QA platforms",
   },
   "Product & Design": {
     label: "Product & Design",
-    badgeColor: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/30",
+    badgeColor:
+      "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/30",
     description: "Product Strategy, User Experience, Interface Design",
   },
   "Human Resources": {
     label: "Human Resources",
-    badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
+    badgeColor:
+      "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
     description: "People Operations, Talent Acquisition, Labor Compliance",
   },
   "Executive & Leadership": {
     label: "Executive & Leadership",
-    badgeColor: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30",
+    badgeColor:
+      "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30",
     description: "Executive Management, Strategy & Department Oversight",
   },
   "Operations & Administration": {
     label: "Operations & Administration",
-    badgeColor: "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/30",
+    badgeColor:
+      "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/30",
     description: "Finance, Legal, Facility & Corporate IT",
   },
   General: {
@@ -236,7 +241,10 @@ export function buildDailyHoursDashboard({
 
   const breaksBySession = new Map<string, WorkBreak[]>();
   for (const b of breaks) {
-    breaksBySession.set(b.session_id, [...(breaksBySession.get(b.session_id) ?? []), b]);
+    breaksBySession.set(b.session_id, [
+      ...(breaksBySession.get(b.session_id) ?? []),
+      b,
+    ]);
   }
 
   const activeEmployees = employees
@@ -247,7 +255,9 @@ export function buildDailyHoursDashboard({
     const team = emp.team_id ? (teamById.get(emp.team_id) ?? null) : null;
     const department = getDepartmentForEmployee(emp, team);
     const session = sessionByEmployee.get(emp.id) ?? null;
-    const sessionBreaks = session ? (breaksBySession.get(session.id) ?? []) : [];
+    const sessionBreaks = session
+      ? (breaksBySession.get(session.id) ?? [])
+      : [];
 
     const regularBreaks = sessionBreaks.filter((b) => b.kind === "break");
     const lunchBreaks = sessionBreaks.filter((b) => b.kind === "lunch");
@@ -345,81 +355,162 @@ export function buildDailyHoursDashboard({
     return a.localeCompare(b);
   });
 
-  const departmentRollups: DepartmentRollup[] = sortedDepartments.map((deptName) => {
-    const teamsInDept = deptMap.get(deptName)!;
-    const teamRollups: TeamRollup[] = Array.from(teamsInDept.entries())
-      .map(([teamKey, teamRecords]) => {
-        const team = teamKey === "unassigned" ? null : (teamById.get(teamKey) ?? null);
-        const leadEmp = team?.lead_employee_id
-          ? (employeeById.get(team.lead_employee_id) ?? null)
-          : null;
+  const departmentRollups: DepartmentRollup[] = sortedDepartments.map(
+    (deptName) => {
+      const teamsInDept = deptMap.get(deptName)!;
+      const teamRollups: TeamRollup[] = Array.from(teamsInDept.entries())
+        .map(([teamKey, teamRecords]) => {
+          const team =
+            teamKey === "unassigned" ? null : (teamById.get(teamKey) ?? null);
+          const leadEmp = team?.lead_employee_id
+            ? (employeeById.get(team.lead_employee_id) ?? null)
+            : null;
 
-        const teamWorked = teamRecords.reduce((sum, r) => sum + r.workedMinutes, 0);
-        const teamBreaks = teamRecords.reduce((sum, r) => sum + r.breakMinutes, 0);
-        const teamLunch = teamRecords.reduce((sum, r) => sum + r.lunchMinutes, 0);
-        const checkedIn = teamRecords.filter((r) => r.session !== null).length;
-        const working = teamRecords.filter((r) => r.liveStatus === "working").length;
-        const onBreak = teamRecords.filter((r) => r.liveStatus === "on_break").length;
-        const onLunch = teamRecords.filter((r) => r.liveStatus === "on_lunch").length;
-        const checkedOut = teamRecords.filter((r) => r.liveStatus === "checked_out").length;
-        const notCheckedIn = teamRecords.filter((r) => r.liveStatus === "not_checked_in").length;
+          const teamWorked = teamRecords.reduce(
+            (sum, r) => sum + r.workedMinutes,
+            0,
+          );
+          const teamBreaks = teamRecords.reduce(
+            (sum, r) => sum + r.breakMinutes,
+            0,
+          );
+          const teamLunch = teamRecords.reduce(
+            (sum, r) => sum + r.lunchMinutes,
+            0,
+          );
+          const checkedIn = teamRecords.filter(
+            (r) => r.session !== null,
+          ).length;
+          const working = teamRecords.filter(
+            (r) => r.liveStatus === "working",
+          ).length;
+          const onBreak = teamRecords.filter(
+            (r) => r.liveStatus === "on_break",
+          ).length;
+          const onLunch = teamRecords.filter(
+            (r) => r.liveStatus === "on_lunch",
+          ).length;
+          const checkedOut = teamRecords.filter(
+            (r) => r.liveStatus === "checked_out",
+          ).length;
+          const notCheckedIn = teamRecords.filter(
+            (r) => r.liveStatus === "not_checked_in",
+          ).length;
 
-        return {
-          teamId: team?.id ?? null,
-          teamName: team?.name ?? "Direct / Unassigned",
-          leadEmployee: leadEmp,
-          department: deptName,
-          employees: teamRecords,
-          totalEmployees: teamRecords.length,
-          checkedInCount: checkedIn,
-          workingCount: working,
-          onBreakCount: onBreak,
-          onLunchCount: onLunch,
-          checkedOutCount: checkedOut,
-          notCheckedInCount: notCheckedIn,
-          totalWorkedMinutes: teamWorked,
-          totalBreakMinutes: teamBreaks,
-          totalLunchMinutes: teamLunch,
-        };
-      })
-      .sort((a, b) => a.teamName.localeCompare(b.teamName));
+          return {
+            teamId: team?.id ?? null,
+            teamName: team?.name ?? "Direct / Unassigned",
+            leadEmployee: leadEmp,
+            department: deptName,
+            employees: teamRecords,
+            totalEmployees: teamRecords.length,
+            checkedInCount: checkedIn,
+            workingCount: working,
+            onBreakCount: onBreak,
+            onLunchCount: onLunch,
+            checkedOutCount: checkedOut,
+            notCheckedInCount: notCheckedIn,
+            totalWorkedMinutes: teamWorked,
+            totalBreakMinutes: teamBreaks,
+            totalLunchMinutes: teamLunch,
+          };
+        })
+        .sort((a, b) => a.teamName.localeCompare(b.teamName));
 
-    const deptWorked = teamRollups.reduce((sum, t) => sum + t.totalWorkedMinutes, 0);
-    const deptBreaks = teamRollups.reduce((sum, t) => sum + t.totalBreakMinutes, 0);
-    const deptLunch = teamRollups.reduce((sum, t) => sum + t.totalLunchMinutes, 0);
-    const deptEmployees = teamRollups.reduce((sum, t) => sum + t.totalEmployees, 0);
-    const deptCheckedIn = teamRollups.reduce((sum, t) => sum + t.checkedInCount, 0);
-    const deptWorking = teamRollups.reduce((sum, t) => sum + t.workingCount, 0);
-    const deptOnBreak = teamRollups.reduce((sum, t) => sum + t.onBreakCount, 0);
-    const deptOnLunch = teamRollups.reduce((sum, t) => sum + t.onLunchCount, 0);
-    const deptCheckedOut = teamRollups.reduce((sum, t) => sum + t.checkedOutCount, 0);
-    const deptNotCheckedIn = teamRollups.reduce((sum, t) => sum + t.notCheckedInCount, 0);
+      const deptWorked = teamRollups.reduce(
+        (sum, t) => sum + t.totalWorkedMinutes,
+        0,
+      );
+      const deptBreaks = teamRollups.reduce(
+        (sum, t) => sum + t.totalBreakMinutes,
+        0,
+      );
+      const deptLunch = teamRollups.reduce(
+        (sum, t) => sum + t.totalLunchMinutes,
+        0,
+      );
+      const deptEmployees = teamRollups.reduce(
+        (sum, t) => sum + t.totalEmployees,
+        0,
+      );
+      const deptCheckedIn = teamRollups.reduce(
+        (sum, t) => sum + t.checkedInCount,
+        0,
+      );
+      const deptWorking = teamRollups.reduce(
+        (sum, t) => sum + t.workingCount,
+        0,
+      );
+      const deptOnBreak = teamRollups.reduce(
+        (sum, t) => sum + t.onBreakCount,
+        0,
+      );
+      const deptOnLunch = teamRollups.reduce(
+        (sum, t) => sum + t.onLunchCount,
+        0,
+      );
+      const deptCheckedOut = teamRollups.reduce(
+        (sum, t) => sum + t.checkedOutCount,
+        0,
+      );
+      const deptNotCheckedIn = teamRollups.reduce(
+        (sum, t) => sum + t.notCheckedInCount,
+        0,
+      );
 
-    return {
-      department: deptName,
-      teams: teamRollups,
-      totalEmployees: deptEmployees,
-      checkedInCount: deptCheckedIn,
-      workingCount: deptWorking,
-      onBreakCount: deptOnBreak,
-      onLunchCount: deptOnLunch,
-      checkedOutCount: deptCheckedOut,
-      notCheckedInCount: deptNotCheckedIn,
-      totalWorkedMinutes: deptWorked,
-      totalBreakMinutes: deptBreaks,
-      totalLunchMinutes: deptLunch,
-    };
-  });
+      return {
+        department: deptName,
+        teams: teamRollups,
+        totalEmployees: deptEmployees,
+        checkedInCount: deptCheckedIn,
+        workingCount: deptWorking,
+        onBreakCount: deptOnBreak,
+        onLunchCount: deptOnLunch,
+        checkedOutCount: deptCheckedOut,
+        notCheckedInCount: deptNotCheckedIn,
+        totalWorkedMinutes: deptWorked,
+        totalBreakMinutes: deptBreaks,
+        totalLunchMinutes: deptLunch,
+      };
+    },
+  );
 
-  const grandWorked = departmentRollups.reduce((sum, d) => sum + d.totalWorkedMinutes, 0);
-  const grandBreaks = departmentRollups.reduce((sum, d) => sum + d.totalBreakMinutes, 0);
-  const grandLunch = departmentRollups.reduce((sum, d) => sum + d.totalLunchMinutes, 0);
-  const grandCheckedIn = departmentRollups.reduce((sum, d) => sum + d.checkedInCount, 0);
-  const grandWorking = departmentRollups.reduce((sum, d) => sum + d.workingCount, 0);
-  const grandOnBreak = departmentRollups.reduce((sum, d) => sum + d.onBreakCount, 0);
-  const grandOnLunch = departmentRollups.reduce((sum, d) => sum + d.onLunchCount, 0);
-  const grandCheckedOut = departmentRollups.reduce((sum, d) => sum + d.checkedOutCount, 0);
-  const grandNotCheckedIn = departmentRollups.reduce((sum, d) => sum + d.notCheckedInCount, 0);
+  const grandWorked = departmentRollups.reduce(
+    (sum, d) => sum + d.totalWorkedMinutes,
+    0,
+  );
+  const grandBreaks = departmentRollups.reduce(
+    (sum, d) => sum + d.totalBreakMinutes,
+    0,
+  );
+  const grandLunch = departmentRollups.reduce(
+    (sum, d) => sum + d.totalLunchMinutes,
+    0,
+  );
+  const grandCheckedIn = departmentRollups.reduce(
+    (sum, d) => sum + d.checkedInCount,
+    0,
+  );
+  const grandWorking = departmentRollups.reduce(
+    (sum, d) => sum + d.workingCount,
+    0,
+  );
+  const grandOnBreak = departmentRollups.reduce(
+    (sum, d) => sum + d.onBreakCount,
+    0,
+  );
+  const grandOnLunch = departmentRollups.reduce(
+    (sum, d) => sum + d.onLunchCount,
+    0,
+  );
+  const grandCheckedOut = departmentRollups.reduce(
+    (sum, d) => sum + d.checkedOutCount,
+    0,
+  );
+  const grandNotCheckedIn = departmentRollups.reduce(
+    (sum, d) => sum + d.notCheckedInCount,
+    0,
+  );
 
   return {
     date,

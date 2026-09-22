@@ -32,7 +32,10 @@ import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDays, summarize } from "@/lib/attendance";
-import { punchAttendance, submitLeaveRequestRange } from "@/lib/approvals.functions";
+import {
+  punchAttendance,
+  submitLeaveRequestRange,
+} from "@/lib/approvals.functions";
 import {
   codesQuery,
   dayEntriesQuery,
@@ -82,16 +85,24 @@ export function CockpitHome() {
     enabled: !!employeeId,
   });
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
-  const { data: session = null } = useQuery(myWorkSessionQuery(today, employeeId));
+  const { data: session = null } = useQuery(
+    myWorkSessionQuery(today, employeeId),
+  );
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
 
   const myTodayEntry = todayEntries.find((e) => e.employee_id === employeeId);
-  const { data: breaks = [] } = useQuery(workBreaksQuery(today, session ? [session.id] : []));
+  const { data: breaks = [] } = useQuery(
+    workBreaksQuery(today, session ? [session.id] : []),
+  );
   const openBreak = breaks.find((b) => !b.ended_at) ?? null;
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const officeCode = codes.find((c) => c.short_code === "P" && !c.requires_approval);
-  const wfhCode = codes.find((c) => c.short_code === "WFH" && !c.requires_approval);
+  const officeCode = codes.find(
+    (c) => c.short_code === "P" && !c.requires_approval,
+  );
+  const wfhCode = codes.find(
+    (c) => c.short_code === "WFH" && !c.requires_approval,
+  );
   const leaveCodes = codes.filter((c) => c.requires_approval && !c.archived);
 
   const activeCode = myTodayEntry ? codeById.get(myTodayEntry.code_id) : null;
@@ -99,7 +110,9 @@ export function CockpitHome() {
   const applyRange = useServerFn(submitLeaveRequestRange);
   const punch = useServerFn(punchAttendance);
 
-  const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(null);
+  const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(
+    null,
+  );
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
@@ -139,7 +152,10 @@ export function CockpitHome() {
       if (openBreak) {
         const now = new Date().toISOString();
         const minutes = grossMinutes(openBreak.started_at, now);
-        await supabase.from("work_breaks").update({ ended_at: now, minutes }).eq("id", openBreak.id);
+        await supabase
+          .from("work_breaks")
+          .update({ ended_at: now, minutes })
+          .eq("id", openBreak.id);
         toast.success("Break ended. Resumed shift!");
       } else {
         await supabase.from("work_breaks").insert({
@@ -163,10 +179,14 @@ export function CockpitHome() {
       if (openBreak) {
         const now = new Date().toISOString();
         const minutes = grossMinutes(openBreak.started_at, now);
-        await supabase.from("work_breaks").update({ ended_at: now, minutes }).eq("id", openBreak.id);
+        await supabase
+          .from("work_breaks")
+          .update({ ended_at: now, minutes })
+          .eq("id", openBreak.id);
       }
       const now = new Date().toISOString();
-      const worked = grossMinutes(session.check_in_at, now) - totalBreakMinutes(breaks);
+      const worked =
+        grossMinutes(session.check_in_at, now) - totalBreakMinutes(breaks);
       const { error } = await supabase
         .from("work_sessions")
         .update({
@@ -193,7 +213,10 @@ export function CockpitHome() {
       const code = entry ? codeById.get(entry.code_id) : null;
       list.push({
         date: iso,
-        label: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" }),
+        label: d.toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+        }),
         isToday: iso === today,
         code: code?.short_code,
         color: code?.color,
@@ -208,11 +231,14 @@ export function CockpitHome() {
   const isDone = Boolean(session?.check_out_at);
   const workedMins = session?.check_in_at
     ? isDone
-      ? session.worked_minutes ?? 0
+      ? (session.worked_minutes ?? 0)
       : Math.max(0, grossMinutes(session.check_in_at, new Date()) - totalBreaks)
     : 0;
   const targetMins = 8.5 * 60; // Standard 8h 30m shift
-  const progressPercent = Math.min(100, Math.round((workedMins / targetMins) * 100));
+  const progressPercent = Math.min(
+    100,
+    Math.round((workedMins / targetMins) * 100),
+  );
 
   return (
     <div className="space-y-4">
@@ -221,7 +247,9 @@ export function CockpitHome() {
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span>Operational Hub: Asia/Kolkata (IST)</span>
-          <span className="text-foreground font-medium">• Target Shift: 8h 30m</span>
+          <span className="text-foreground font-medium">
+            • Target Shift: 8h 30m
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <ShiftStatusBadge active={Boolean(session?.check_in_at && !isDone)} />
@@ -248,7 +276,10 @@ export function CockpitHome() {
             <div className="my-5 flex flex-col items-center justify-center">
               <div className="relative flex size-44 items-center justify-center rounded-full border-4 border-muted">
                 {/* SVG Progress Circle */}
-                <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 100 100">
+                <svg
+                  className="absolute inset-0 size-full -rotate-90"
+                  viewBox="0 0 100 100"
+                >
                   <circle
                     cx="50"
                     cy="50"
@@ -306,7 +337,8 @@ export function CockpitHome() {
                     >
                       {openBreak ? (
                         <>
-                          <Play className="size-3.5 fill-current" /> Resume Shift
+                          <Play className="size-3.5 fill-current" /> Resume
+                          Shift
                         </>
                       ) : (
                         <>
@@ -344,7 +376,8 @@ export function CockpitHome() {
           {/* Contextual Recommendation Callout */}
           <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
-              <Sparkles className="size-3.5 text-amber-500" /> Automated Schedule Advice
+              <Sparkles className="size-3.5 text-amber-500" /> Automated
+              Schedule Advice
             </div>
             <p className="text-[11px]">
               {!myTodayEntry
@@ -365,7 +398,9 @@ export function CockpitHome() {
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Rolling 10-Day Attendance Matrix
               </span>
-              <span className="text-[11px] text-muted-foreground">Click any day for instant status</span>
+              <span className="text-[11px] text-muted-foreground">
+                Click any day for instant status
+              </span>
             </div>
 
             {/* Interactive Timeline Rail */}
@@ -383,8 +418,12 @@ export function CockpitHome() {
                     inlineSelectedDay === item.date && "ring-2 ring-foreground",
                   )}
                 >
-                  <span className="text-[9px] text-muted-foreground">{item.label.split(" ")[0]}</span>
-                  <span className="text-xs font-bold tabular-nums">{item.label.split(" ")[1]}</span>
+                  <span className="text-[9px] text-muted-foreground">
+                    {item.label.split(" ")[0]}
+                  </span>
+                  <span className="text-xs font-bold tabular-nums">
+                    {item.label.split(" ")[1]}
+                  </span>
                   <span className="mt-1 text-[10px] font-semibold">
                     {item.code || "—"}
                   </span>
@@ -396,7 +435,9 @@ export function CockpitHome() {
             {inlineSelectedDay && (
               <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs flex items-center justify-between">
                 <div>
-                  <span className="font-semibold text-foreground">Date Selected: {inlineSelectedDay}</span>
+                  <span className="font-semibold text-foreground">
+                    Date Selected: {inlineSelectedDay}
+                  </span>
                   <p className="text-[11px] text-muted-foreground">
                     {inlineSelectedDay === today
                       ? "Today's live attendance record"
@@ -404,7 +445,12 @@ export function CockpitHome() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" asChild className="text-xs h-7">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    asChild
+                    className="text-xs h-7"
+                  >
                     <Link to="/mark">Full Calendar &rarr;</Link>
                   </Button>
                 </div>
@@ -415,21 +461,30 @@ export function CockpitHome() {
           {/* Pending Requests & Month Summary */}
           <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
             <div className="rounded-lg border bg-background p-3">
-              <div className="text-[11px] font-semibold text-muted-foreground">Pending Approvals</div>
+              <div className="text-[11px] font-semibold text-muted-foreground">
+                Pending Approvals
+              </div>
               <div className="mt-1 text-lg font-bold text-foreground">
                 {requests.filter((r) => r.status === "pending").length} active
               </div>
-              <Link to="/requests" className="mt-1 text-[11px] text-primary hover:underline flex items-center gap-1">
+              <Link
+                to="/requests"
+                className="mt-1 text-[11px] text-primary hover:underline flex items-center gap-1"
+              >
                 View workflow history <ArrowUpRight className="size-3" />
               </Link>
             </div>
 
             <div className="rounded-lg border bg-background p-3">
-              <div className="text-[11px] font-semibold text-muted-foreground">Compliance Guardrail</div>
+              <div className="text-[11px] font-semibold text-muted-foreground">
+                Compliance Guardrail
+              </div>
               <div className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                 <CheckCircle2 className="size-4" /> 100% Up to Date
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">Zero un-marked Loss of Pay days</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Zero un-marked Loss of Pay days
+              </p>
             </div>
           </div>
         </div>

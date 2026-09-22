@@ -68,7 +68,10 @@ describe("payroll calculations", () => {
 
   test("respects PF eligibility and capping", () => {
     const pfEligibleResult = computePayslip({ ...input, isPfEligible: true });
-    const pfIneligibleResult = computePayslip({ ...input, isPfEligible: false });
+    const pfIneligibleResult = computePayslip({
+      ...input,
+      isPfEligible: false,
+    });
     expect(pfEligibleResult.deduction_pf).toBeGreaterThan(0);
     expect(pfIneligibleResult.deduction_pf).toBe(0);
   });
@@ -133,7 +136,10 @@ describe("payroll property tests", () => {
   test("payable days never exceed scoped days", () => {
     fc.assert(
       fc.property(
-        fc.array(fc.constantFrom("P", "CL", "WFH", "WO"), { minLength: 1, maxLength: 31 }),
+        fc.array(fc.constantFrom("P", "CL", "WFH", "WO"), {
+          minLength: 1,
+          maxLength: 31,
+        }),
         fc.integer({ min: 1, max: 31 }),
         fc.integer({ min: 10000, max: 100000 }),
         (codes, scopedDays, salary) => {

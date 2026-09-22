@@ -7,13 +7,33 @@ import {
   DEPARTMENT_METADATA,
 } from "../../src/lib/departments";
 import type { Employee, Team } from "../../src/lib/data";
-import { DEFAULT_SHIFT, type WorkBreak, type WorkSession } from "../../src/lib/worktime";
+import {
+  DEFAULT_SHIFT,
+  type WorkBreak,
+  type WorkSession,
+} from "../../src/lib/worktime";
 
 test("Departments: getDepartmentForEmployee correctly maps teams and roles", () => {
-  const feTeam: Team = { id: "team-fe", name: "Frontend Platform", lead_employee_id: "emp-lead" };
-  const beTeam: Team = { id: "team-be", name: "Backend Infrastructure", lead_employee_id: null };
-  const qaTeam: Team = { id: "team-qa", name: "DevOps & QA", lead_employee_id: null };
-  const pdTeam: Team = { id: "team-pd", name: "Product & Design", lead_employee_id: null };
+  const feTeam: Team = {
+    id: "team-fe",
+    name: "Frontend Platform",
+    lead_employee_id: "emp-lead",
+  };
+  const beTeam: Team = {
+    id: "team-be",
+    name: "Backend Infrastructure",
+    lead_employee_id: null,
+  };
+  const qaTeam: Team = {
+    id: "team-qa",
+    name: "DevOps & QA",
+    lead_employee_id: null,
+  };
+  const pdTeam: Team = {
+    id: "team-pd",
+    name: "Product & Design",
+    lead_employee_id: null,
+  };
 
   const devEmp: Employee = {
     id: "e1",
@@ -58,8 +78,16 @@ test("Departments: getDepartmentForEmployee correctly maps teams and roles", () 
 });
 
 test("Departments: buildDailyHoursDashboard groups by department & team and calculates separate breaks & lunch", () => {
-  const feTeam: Team = { id: "t1", name: "Frontend Platform", lead_employee_id: "e1" };
-  const pdTeam: Team = { id: "t2", name: "Product & Design", lead_employee_id: "e3" };
+  const feTeam: Team = {
+    id: "t1",
+    name: "Frontend Platform",
+    lead_employee_id: "e1",
+  };
+  const pdTeam: Team = {
+    id: "t2",
+    name: "Product & Design",
+    lead_employee_id: "e3",
+  };
 
   const e1: Employee = {
     id: "e1",
@@ -188,8 +216,12 @@ test("Departments: buildDailyHoursDashboard groups by department & team and calc
 
   // Departments
   assert.equal(dashboard.departments.length, 2);
-  const engDept = dashboard.departments.find((d) => d.department === "Engineering");
-  const prodDept = dashboard.departments.find((d) => d.department === "Product & Design");
+  const engDept = dashboard.departments.find(
+    (d) => d.department === "Engineering",
+  );
+  const prodDept = dashboard.departments.find(
+    (d) => d.department === "Product & Design",
+  );
 
   assert.ok(engDept, "Engineering department should be present");
   assert.ok(prodDept, "Product & Design department should be present");
@@ -219,7 +251,9 @@ test("Departments: buildDailyHoursDashboard groups by department & team and calc
   assert.equal(e2Record.breakMinutes, 0);
 
   // Check e3 details (not checked in)
-  const e3Record = prodDept.teams[0].employees.find((r) => r.employee.id === "e3");
+  const e3Record = prodDept.teams[0].employees.find(
+    (r) => r.employee.id === "e3",
+  );
   assert.ok(e3Record);
   assert.equal(e3Record.liveStatus, "not_checked_in");
   assert.equal(e3Record.workedMinutes, 0);
@@ -228,7 +262,8 @@ test("Departments: buildDailyHoursDashboard groups by department & team and calc
 });
 
 test("Approvals: batchDecideLeaveRequests validator supports both approve and reject", async () => {
-  const { batchDecideLeaveRequests } = await import("../../src/lib/approvals.functions");
+  const { batchDecideLeaveRequests } =
+    await import("../../src/lib/approvals.functions");
 
   // Test validator through the server function's validator function
   // @ts-expect-error server function internal validator property
@@ -261,6 +296,9 @@ test("Approvals: batchDecideLeaveRequests validator supports both approve and re
     );
 
     // Empty requests
-    assert.throws(() => validator({ requestIds: [], action: "approve" }), /No requests selected/i);
+    assert.throws(
+      () => validator({ requestIds: [], action: "approve" }),
+      /No requests selected/i,
+    );
   }
 });

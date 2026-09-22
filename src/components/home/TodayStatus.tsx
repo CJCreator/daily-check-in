@@ -18,7 +18,13 @@ import {
 } from "@/components/ui/dialog";
 import { categoryOf, contrastText } from "@/lib/attendance";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
-import { codesQuery, dayEntriesQuery, employeesQuery, meQuery, teamsQuery } from "@/lib/data";
+import {
+  codesQuery,
+  dayEntriesQuery,
+  employeesQuery,
+  meQuery,
+  teamsQuery,
+} from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 
 const LEAVE_CATEGORIES = new Set(["casual_leave", "comp_leave", "other"]);
@@ -41,22 +47,30 @@ export function TodayStatus({
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
 
-  const [targetEmployee, setTargetEmployee] = useState<{ id: string; name: string } | null>(null);
+  const [targetEmployee, setTargetEmployee] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [selectedCodeId, setSelectedCodeId] = useState("");
 
   const roles = me?.roles ?? [];
-  const canEditOthers = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
+  const canEditOthers = roles.some(
+    (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+  );
 
   const codeById = new Map(codes.map((c) => [c.id, c]));
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
   const entryByEmployee = new Map(entries.map((e) => [e.employee_id, e]));
 
-  const hasExplicitZeroScope = teamIds !== undefined && teamIds !== null && teamIds.length === 0;
+  const hasExplicitZeroScope =
+    teamIds !== undefined && teamIds !== null && teamIds.length === 0;
 
   const people = employees
     .filter((e) => e.active)
     .filter((e) =>
-      teamIds && teamIds.length > 0 ? e.team_id && teamIds.includes(e.team_id) : true,
+      teamIds && teamIds.length > 0
+        ? e.team_id && teamIds.includes(e.team_id)
+        : true,
     );
 
   const marked = people.filter((p) => entryByEmployee.has(p.id));
@@ -96,15 +110,18 @@ export function TodayStatus({
       <Panel
         title={`${title} — ${today}`}
         action={
-          <Link to="/report" className="text-xs text-muted-foreground hover:text-foreground">
+          <Link
+            to="/report"
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
             Open report
           </Link>
         }
       >
         {hasExplicitZeroScope ? (
           <div className="rounded border border-dashed p-4 text-center text-xs text-muted-foreground">
-            No teams are currently assigned under your coverage. Please contact an Admin to link
-            your team coverage.
+            No teams are currently assigned under your coverage. Please contact
+            an Admin to link your team coverage.
           </div>
         ) : (
           <>
@@ -113,12 +130,16 @@ export function TodayStatus({
                 <strong className="tabular-nums">{marked.length}</strong> marked
               </span>
               <span className="text-muted-foreground">
-                <strong className="tabular-nums text-foreground">{unmarked.length}</strong> not
-                marked
+                <strong className="tabular-nums text-foreground">
+                  {unmarked.length}
+                </strong>{" "}
+                not marked
               </span>
               <span className="text-muted-foreground">
-                <strong className="tabular-nums text-foreground">{onLeave.length}</strong> on
-                approved leave
+                <strong className="tabular-nums text-foreground">
+                  {onLeave.length}
+                </strong>{" "}
+                on approved leave
               </span>
             </div>
 
@@ -127,7 +148,9 @@ export function TodayStatus({
                 <tbody>
                   {people.map((person) => {
                     const entry = entryByEmployee.get(person.id);
-                    const code = entry ? codeById.get(entry.code_id) : undefined;
+                    const code = entry
+                      ? codeById.get(entry.code_id)
+                      : undefined;
                     return (
                       <tr
                         key={person.id}
@@ -135,7 +158,9 @@ export function TodayStatus({
                       >
                         <td className="py-2 pr-3 font-medium">{person.name}</td>
                         <td className="py-2 pr-3 text-muted-foreground">
-                          {person.team_id ? (teamById.get(person.team_id) ?? "—") : "No team"}
+                          {person.team_id
+                            ? (teamById.get(person.team_id) ?? "—")
+                            : "No team"}
                         </td>
                         <td className="py-2 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -143,7 +168,9 @@ export function TodayStatus({
                               <StatusChip
                                 code={code.short_code}
                                 status={
-                                  entry!.approval_state === "approved" ? code.short_code : "applied"
+                                  entry!.approval_state === "approved"
+                                    ? code.short_code
+                                    : "applied"
                                 }
                                 label={
                                   entry!.approval_state === "approved"
@@ -159,10 +186,14 @@ export function TodayStatus({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setTargetEmployee({ id: person.id, name: person.name });
+                                  setTargetEmployee({
+                                    id: person.id,
+                                    name: person.name,
+                                  });
                                   setSelectedCodeId(
                                     entry?.code_id ??
-                                      codes.find((c) => c.short_code === "P")?.id ??
+                                      codes.find((c) => c.short_code === "P")
+                                        ?.id ??
                                       "",
                                   );
                                 }}
@@ -186,7 +217,10 @@ export function TodayStatus({
       </Panel>
 
       {/* Quick Team Attendance Update Modal */}
-      <Dialog open={!!targetEmployee} onOpenChange={(open) => !open && setTargetEmployee(null)}>
+      <Dialog
+        open={!!targetEmployee}
+        onOpenChange={(open) => !open && setTargetEmployee(null)}
+      >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Update Attendance</DialogTitle>
@@ -218,7 +252,11 @@ export function TodayStatus({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setTargetEmployee(null)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setTargetEmployee(null)}
+            >
               Cancel
             </Button>
             <Button

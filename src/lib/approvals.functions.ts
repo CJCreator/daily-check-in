@@ -11,11 +11,24 @@ import {
 import { isoDate } from "@/lib/month";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
-async function admin(): Promise<AdminClient> {
-  const mod = await import("@/integrations/supabase/client.server");
-  return mod.supabaseAdmin;
+async function admin(fallback?: any): Promise<any> {
+  if (
+    !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+    !process.env["SUPABASE_URL"]
+  ) {
+    if (fallback) return fallback;
+  }
+  try {
+    const mod = await import("@/integrations/supabase/client.server");
+    return mod.supabaseAdmin;
+  } catch (err) {
+    if (fallback) return fallback;
+    throw err;
+  }
 }
 
 async function flow() {
@@ -27,7 +40,9 @@ async function myContext(supabase: any, userId: string) {
     supabase.from("user_roles").select("role").eq("user_id", userId),
     supabase
       .from("employees")
-      .select("id, name, team_id, offboarding_status, last_working_day, exit_date")
+      .select(
+        "id, name, team_id, offboarding_status, last_working_day, exit_date",
+      )
       .eq("user_id", userId)
       .maybeSingle(),
   ]);
@@ -64,7 +79,8 @@ export async function submitLeaveRequestRangeCore({
 }: SubmitLeaveRangeParams) {
   const { supabase, userId } = context;
   const { employee } = await myContext(supabase, userId);
-  if (!employee) throw new Error("Your account isn't linked to an employee record.");
+  if (!employee)
+    throw new Error("Your account isn't linked to an employee record.");
 
   if (employee.offboarding_status === "settled_and_archived") {
     throw new Error(
@@ -74,7 +90,9 @@ export async function submitLeaveRequestRangeCore({
 
   const lwd = employee.last_working_day || employee.exit_date;
   if (lwd && endDate > lwd) {
-    throw new Error(`Cannot request leave past your Last Working Day (${lwd}).`);
+    throw new Error(
+      `Cannot request leave past your Last Working Day (${lwd}).`,
+    );
   }
 
   const cur = new Date(startDate);
@@ -86,19 +104,109 @@ export async function submitLeaveRequestRangeCore({
   }
 
   if (dates.length === 0) throw new Error("No dates in range.");
-  if (dates.length > 90) throw new Error("Cannot request more than 90 days of leave at once.");
+  if (dates.length > 90)
+    throw new Error("Cannot request more than 90 days of leave at once.");
 
-  const db = supabase ?? (await admin());
-  const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
-    await flow();
+  // F87: Use admin client for approver lookup, event writes, attendance upsert, notifications
+  const db = await admin(context.supabase);
+  const {
+    loadStages,
+    findActionableStage,
+    recordSkips,
+    activeApproverUserIds,
+  } = await flow();
+
+  // D3 / F37: Filter working days using Week-Off Pattern and Company Holidays
+  const { data: holidays } = await db
+    .from("company_holidays")
+    .select("date")
+    .in("date", dates)
+    .eq("is_optional", false);
+  const holidayDates = new Set((holidays ?? []).map((h: any) => h.date));
+
+  const { data: rules } = await db.from("salary_rules").select("*");
+  const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
+  const snapshot = buildSnapshot(
+    ((rules ?? []) as any[]).map((r) => ({
+      id: r.id,
+      team_id: r.team_id,
+      standard_days_per_period: r.standard_days_per_period,
+      cl_monthly_allowance: r.cl_monthly_allowance,
+      late_arrivals_per_lop: r.late_arrivals_per_lop,
+      basic_percentage: r.basic_percentage,
+      pt_amount: r.pt_amount,
+      pt_threshold_gross: r.pt_threshold_gross,
+      max_cl_carry_forward: r.max_cl_carry_forward,
+      pf_rate_percentage: r.pf_rate_percentage,
+      pf_wage_ceiling: r.pf_wage_ceiling,
+      esi_rate_percentage: r.esi_rate_percentage,
+      esi_wage_ceiling: r.esi_wage_ceiling,
+      week_off_pattern: r.week_off_pattern ?? null,
+      custom_week_off_days: Array.isArray(r.custom_week_off_days)
+        ? r.custom_week_off_days.map((d: unknown) => Number(d))
+        : null,
+    })),
+  );
+  const empRule = ruleFor(snapshot, employee.team_id ?? null);
+  const workingDates = dates.filter(
+    (d) =>
+      !holidayDates.has(d) &&
+      !isWeekOff(d, empRule.week_off_pattern, empRule.custom_week_off_days),
+  );
+
+  if (workingDates.length === 0) {
+    throw new Error("No working days in the selected date range.");
+  }
+
+  // D8 / F97: Past-dated request checks
+  const { getTodayInIst } = await import("@/lib/timezone");
+  const today = getTodayInIst();
+  const pastDates = workingDates.filter((d) => d < today);
+  const isPastDated = pastDates.length > 0;
+
+  if (isPastDated) {
+    if (!note || !note.trim()) {
+      throw new Error(
+        "A reason is required when requesting leave for past dates.",
+      );
+    }
+
+    const minPast = pastDates.reduce((a, b) => (a < b ? a : b));
+    const maxPast = pastDates.reduce((a, b) => (a > b ? a : b));
+
+    const { data: coveredPayslips } = await db
+      .from("payslips")
+      .select("period_start, period_end")
+      .eq("employee_id", employee.id)
+      .lte("period_start", maxPast)
+      .gte("period_end", minPast);
+
+    if (coveredPayslips && coveredPayslips.length > 0) {
+      const conflictingPast = pastDates.filter((d) =>
+        coveredPayslips.some(
+          (p: any) => p.period_start <= d && d <= p.period_end,
+        ),
+      );
+      if (conflictingPast.length > 0) {
+        throw new Error(
+          `Cannot request leave for past date(s) (${conflictingPast.join(", ")}): a payslip has already been generated for this period.`,
+        );
+      }
+    }
+  }
 
   const { data: code } = await db
     .from("attendance_codes")
-    .select("id, requires_approval, archived")
+    .select("id, short_code, requires_approval, archived")
     .eq("id", codeId)
     .maybeSingle();
-  if (!code || code.archived) throw new Error("That status code isn't available.");
-  if (!code.requires_approval) throw new Error("That status code doesn't need approval.");
+  if (!code || code.archived)
+    throw new Error("That status code isn't available.");
+  if (!code.requires_approval)
+    throw new Error("That status code doesn't need approval.");
+
+  const { weightOf } = await import("@/lib/attendance");
+  const codeWeight = weightOf(code.short_code);
 
   // The team's own route for this code wins; otherwise the org-wide one.
   const { data: chainRows } = await db
@@ -106,21 +214,27 @@ export async function submitLeaveRequestRangeCore({
     .select("id, code_id, team_id")
     .eq("code_id", code.id);
   const chain = pickChain(
-    (chainRows ?? []) as { id: string; code_id: string; team_id: string | null }[],
+    (chainRows ?? []) as {
+      id: string;
+      code_id: string;
+      team_id: string | null;
+    }[],
     code.id,
     employee.team_id,
   );
-  if (!chain) throw new Error("No approval route is configured for this status yet.");
+  if (!chain)
+    throw new Error("No approval route is configured for this status yet.");
 
   const stages = await loadStages(db, chain.id);
   const check = validateChain(stages);
-  if (!check.ok) throw new Error(check.message ?? "The approval route is invalid.");
+  if (!check.ok)
+    throw new Error(check.message ?? "The approval route is invalid.");
 
   const { data: active } = await db
     .from("leave_requests")
     .select("id, date")
     .eq("employee_id", employee.id)
-    .in("date", dates)
+    .in("date", workingDates)
     .in("status", ["pending", "approved"]);
   if (active && active.length > 0) {
     const conflicted = active.map((a: any) => a.date).join(", ");
@@ -132,11 +246,14 @@ export async function submitLeaveRequestRangeCore({
     .from("attendance_entries")
     .select("date, approval_state, code_id")
     .eq("employee_id", employee.id)
-    .in("date", dates);
+    .in("date", workingDates);
 
   if (existingEntries && existingEntries.length > 0) {
     const conflicted = existingEntries
-      .filter((e: any) => e.approval_state === "approved" || e.approval_state === "applied")
+      .filter(
+        (e: any) =>
+          e.approval_state === "approved" || e.approval_state === "applied",
+      )
       .map((e: any) => e.date);
     if (conflicted.length > 0) {
       throw new Error(
@@ -150,14 +267,23 @@ export async function submitLeaveRequestRangeCore({
     .from("leave_rules")
     .select("*")
     .eq("code_id", code.id);
-  const { resolveLeaveRule, getOrInitializeLeaveBalance } = await import("@/lib/leave-balance.server");
+  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
+    await import("@/lib/leave-balance.server");
   const rule = resolveLeaveRule(leaveRules ?? [], code.id, employee.team_id);
 
   if (rule?.requires_balance_check) {
-    const years = [...new Set(dates.map((d) => parseInt(d.slice(0, 4), 10)))];
+    const years = [
+      ...new Set(workingDates.map((d) => parseInt(d.slice(0, 4), 10))),
+    ];
     for (const yr of years) {
-      const datesInYr = dates.filter((d) => d.startsWith(String(yr)));
-      const balance = await getOrInitializeLeaveBalance(db, employee.id, yr, code.id);
+      const datesInYr = workingDates.filter((d) => d.startsWith(String(yr)));
+      const requestedWeight = datesInYr.length * codeWeight;
+      const balance = await getOrInitializeLeaveBalance(
+        db,
+        employee.id,
+        yr,
+        code.id,
+      );
       const { data: pendingRequests } = await db
         .from("leave_requests")
         .select("id, date")
@@ -168,17 +294,21 @@ export async function submitLeaveRequestRangeCore({
       const pendingCount = (pendingRequests ?? []).filter((r: any) =>
         r.date.startsWith(String(yr)),
       ).length;
-      const available = balance.closing_balance - pendingCount;
-      if (datesInYr.length > available) {
+      const available = balance.closing_balance - pendingCount * codeWeight;
+      if (requestedWeight > available) {
         throw new Error(
-          `Insufficient leave balance. Requested ${datesInYr.length} day(s), but only ${Math.max(0, available)} day(s) available.`,
+          `Insufficient leave balance. Requested ${requestedWeight} day(s), but only ${Math.max(0, available)} day(s) available.`,
         );
       }
     }
   }
 
   // Skip any leading stage nobody can act on rather than stalling the request.
-  const { stage: first, skipped } = await findActionableStage(
+  const {
+    stage: first,
+    skipped,
+    needsOwnerReview,
+  } = await findActionableStage(
     db,
     stages,
     stages[0]!.stage_order,
@@ -188,11 +318,14 @@ export async function submitLeaveRequestRangeCore({
   const now = new Date().toISOString();
 
   // 1. Batch insert into leave_requests
-  const rowsToInsert = dates.map((date) => ({
+  const effectiveNote = isPastDated
+    ? `[Past-dated] ${note ?? ""}`.trim()
+    : (note ?? null);
+  const rowsToInsert = workingDates.map((date) => ({
     employee_id: employee.id,
     code_id: code.id,
     date,
-    note: note ?? null,
+    note: effectiveNote,
     chain_id: chain.id,
     current_stage: landing.stage_order,
     status: "pending",
@@ -208,115 +341,137 @@ export async function submitLeaveRequestRangeCore({
     throw new Error(insertError?.message || "Failed to create leave requests.");
   }
 
-  // 2. Batch insert submission events
-  const eventsToInsert = insertedRequests.map((req: any) => ({
-    request_id: req.id,
-    stage_order: null,
-    action: "submitted",
-    actor_employee_id: employee.id,
-    comment: note ?? null,
-  }));
-  await db.from("leave_request_events").insert(eventsToInsert);
+  const insertedIds = insertedRequests.map((r: any) => r.id as string);
 
-  // 3. Record skips for all inserted requests
-  for (const req of insertedRequests) {
-    await recordSkips(db, req.id, skipped);
-  }
-
-  // 4. Batch upsert attendance entries
-  const entriesToUpsert = insertedRequests.map((req: any) => ({
-    employee_id: employee.id,
-    date: req.date,
-    code_id: code.id,
-    note: note ?? null,
-    approval_state: "applied",
-    leave_request_id: req.id,
-  }));
-  await db.from("attendance_entries").upsert(entriesToUpsert, {
-    onConflict: "employee_id,date",
-  });
-
-  // 5. Consolidated Notification
-  const { notify } = await import("@/lib/notify.server");
-  const { data: self } = await db
-    .from("employees")
-    .select("name")
-    .eq("id", employee.id)
-    .maybeSingle();
-
-  const dateLabel =
-    dates.length === 1
-      ? dates[0]
-      : `${dates.length} days (${startDate} to ${endDate})`;
-
-  if (!first) {
-    // Every stage was skipped (no active approvers) — route to HR/Admin rather than auto-approving.
-    const adminEvents = insertedRequests.map((req: any) => ({
+  try {
+    // 2. Batch insert submission events
+    const eventsToInsert = insertedRequests.map((req: any) => ({
       request_id: req.id,
       stage_order: null,
-      action: "escalated_to_admin",
-      actor_role: "hr_admin" as const,
-      comment:
-        "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
+      action: "submitted",
+      actor_employee_id: employee.id,
+      comment: effectiveNote,
     }));
-    await db.from("leave_request_events").insert(adminEvents);
+    const { error: eventErr } = await db
+      .from("leave_request_events")
+      .insert(eventsToInsert);
+    if (eventErr) throw eventErr;
 
-    const { data: hrAdmins } = await db
-      .from("user_roles")
-      .select("user_id")
-      .eq("role", "hr_admin");
-    const hrUserIds = (hrAdmins ?? []).map((r: any) => r.user_id as string).filter(Boolean);
-    if (hrUserIds.length > 0) {
-      await notify(
-        db,
-        hrUserIds.map((uid: string) => ({
-          userId: uid,
-          type: "approval_waiting",
-          entityType: "leave_request",
-          entityId: insertedRequests[0]!.id as string,
-          message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} (no approver assigned — escalated to HR/Admin).`,
-        })),
-      );
+    // 3. Record skips for all inserted requests
+    for (const req of insertedRequests) {
+      await recordSkips(db, req.id, skipped);
     }
-    return {
-      ok: true as const,
-      requestIds: insertedRequests.map((r: any) => r.id as string),
-      count: insertedRequests.length,
-    };
-  }
 
-  const approvers = await activeApproverUserIds(db, first, employee.id);
-  if (approvers.length > 0) {
-    await notify(
-      db,
-      approvers.map((uid: string) => ({
-        userId: uid,
-        type: "approval_waiting",
-        entityType: "leave_request",
-        entityId: insertedRequests[0]!.id as string,
-        message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} — waiting for your decision.`,
-      })),
-    );
+    // 4. Batch upsert attendance entries
+    const entriesToUpsert = insertedRequests.map((req: any) => ({
+      employee_id: employee.id,
+      date: req.date,
+      code_id: code.id,
+      note: note ?? null,
+      approval_state: "applied",
+      leave_request_id: req.id,
+    }));
+    const { error: entryErr } = await db
+      .from("attendance_entries")
+      .upsert(entriesToUpsert, {
+        onConflict: "employee_id,date",
+      });
+    if (entryErr) throw entryErr;
+
+    // 5. Consolidated Notification
+    const { notify } = await import("@/lib/notify.server");
+    const { data: self } = await db
+      .from("employees")
+      .select("name")
+      .eq("id", employee.id)
+      .maybeSingle();
+
+    const dateLabel =
+      workingDates.length === 1
+        ? workingDates[0]
+        : `${workingDates.length} days (${startDate} to ${endDate})`;
+
+    if (!first || needsOwnerReview) {
+      const adminEvents = insertedRequests.map((req: any) => ({
+        request_id: req.id,
+        stage_order: null,
+        action: "escalated_to_admin",
+        actor_role: "hr_admin" as const,
+        comment: needsOwnerReview
+          ? "No eligible HR / Admin approver available; escalated for owner review."
+          : "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
+      }));
+      await db.from("leave_request_events").insert(adminEvents);
+
+      const { data: hrAdmins } = await db
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "hr_admin");
+      const hrUserIds = (hrAdmins ?? [])
+        .map((r: any) => r.user_id as string)
+        .filter((uid: string) => uid && uid !== userId);
+      if (hrUserIds.length > 0) {
+        await notify(
+          db,
+          hrUserIds.map((uid: string) => ({
+            userId: uid,
+            type: "approval_waiting",
+            entityType: "leave_request",
+            entityId: insertedRequests[0]!.id as string,
+            message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} (escalated for review).`,
+          })),
+        );
+      }
+    } else {
+      const approvers = await activeApproverUserIds(db, first, employee.id);
+      if (approvers.length > 0) {
+        await notify(
+          db,
+          approvers.map((uid: string) => ({
+            userId: uid,
+            type: "approval_waiting",
+            entityType: "leave_request",
+            entityId: insertedRequests[0]!.id as string,
+            message: `${self?.name ?? "An employee"} applied for leave for ${dateLabel} — waiting for your decision.`,
+          })),
+        );
+      }
+    }
+  } catch (postInsertErr) {
+    // F87: Compensating rollback so no orphan rows are left on failure
+    await db
+      .from("attendance_entries")
+      .delete()
+      .in("leave_request_id", insertedIds);
+    await db
+      .from("leave_request_events")
+      .delete()
+      .in("request_id", insertedIds);
+    await db.from("leave_requests").delete().in("id", insertedIds);
+    throw postInsertErr;
   }
 
   return {
     ok: true as const,
-    requestIds: insertedRequests.map((r: any) => r.id as string),
-    count: insertedRequests.length,
+    requestIds: insertedIds,
+    count: insertedIds.length,
   };
 }
 
 export const submitLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { date: string; codeId: string; note?: string | null }) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.date ?? ""))) throw new Error("Invalid date.");
-    if (!input?.codeId) throw new Error("Pick a status code.");
-    return {
-      date: input.date,
-      codeId: String(input.codeId),
-      note: input.note ? String(input.note).slice(0, 200) : null,
-    };
-  })
+  .validator(
+    (input: { date: string; codeId: string; note?: string | null }) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.date ?? "")))
+        throw new Error("Invalid date.");
+      if (!input?.codeId) throw new Error("Pick a status code.");
+      return {
+        date: input.date,
+        codeId: String(input.codeId),
+        note: input.note ? String(input.note).slice(0, 200) : null,
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     const res = await submitLeaveRequestRangeCore({
       startDate: data.date,
@@ -331,7 +486,12 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
 export const submitLeaveRequestRange = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { startDate: string; endDate: string; codeId: string; note?: string | null }) => {
+    (input: {
+      startDate: string;
+      endDate: string;
+      codeId: string;
+      note?: string | null;
+    }) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.startDate ?? ""))) {
         throw new Error("Invalid start date.");
       }
@@ -393,7 +553,10 @@ async function canActOnStage(
   }
 
   // 3. Team Lead authority on team_lead stage for their assigned team
-  if (approver.roles.includes("team_lead") && stage.approver_role === "team_lead") {
+  if (
+    approver.roles.includes("team_lead") &&
+    stage.approver_role === "team_lead"
+  ) {
     const { data: team } = await db
       .from("teams")
       .select("id")
@@ -413,7 +576,7 @@ function resolveActorRole(approverRoles: Role[], fallbackRole: Role): Role {
   return fallbackRole;
 }
 
-async function processLeaveDecision(
+export async function processLeaveDecision(
   db: AdminClient,
   flowFns: any,
   requestId: string,
@@ -422,8 +585,18 @@ async function processLeaveDecision(
   approverEmployee: { id: string },
   approverRoles: Role[],
 ) {
-  const { loadStages, findActionableStage, recordSkips, syncRequest, activeApproverUserIds } =
-    flowFns;
+  // F90: Require non-empty reason for rejections
+  if (action === "reject" && (!comment || !comment.trim())) {
+    throw new Error("A reason is required to reject a request.");
+  }
+
+  const {
+    loadStages,
+    findActionableStage,
+    recordSkips,
+    syncRequest,
+    activeApproverUserIds,
+  } = flowFns;
 
   const { data: request } = await db
     .from("leave_requests")
@@ -431,7 +604,22 @@ async function processLeaveDecision(
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
-  if (request.status !== "pending") throw new Error("This request is already resolved.");
+  if (request.status !== "pending")
+    throw new Error("This request is already resolved.");
+
+  // F43: Cannot approve or reject your own request
+  if (approverEmployee.id === request.employee_id) {
+    throw new Error("You cannot approve or reject your own request.");
+  }
+
+  const { data: codeRow } = await db
+    .from("attendance_codes")
+    .select("short_code")
+    .eq("id", request.code_id)
+    .maybeSingle();
+  const { weightOf } = await import("@/lib/attendance");
+  const codeWeight = weightOf(codeRow?.short_code ?? "");
+
   let stages: any[] = [];
   let stage: any = null;
   if (request.chain_id) {
@@ -442,6 +630,7 @@ async function processLeaveDecision(
   if (!stage) {
     if (approverRoles.includes("hr_admin")) {
       const targetStatus = action === "approve" ? "approved" : "rejected";
+      // CAS update first
       const { data: casUpdate, error: casErr } = await db
         .from("leave_requests")
         .update({ status: targetStatus })
@@ -450,10 +639,12 @@ async function processLeaveDecision(
         .select("id");
       if (casErr) throw casErr;
       if (!casUpdate || casUpdate.length === 0) {
-        throw new Error("Concurrent modification: this request was already decided by another user.");
+        throw new Error(
+          "Concurrent modification: this request was already decided by another user.",
+        );
       }
 
-      // HR Admin force-resolve fallback
+      // HR Admin force-resolve fallback event inserted ONLY after successful CAS
       await db.from("leave_request_events").insert({
         request_id: request.id,
         stage_order: null,
@@ -463,7 +654,8 @@ async function processLeaveDecision(
         comment: comment || "Force-resolved by HR Admin",
       });
 
-      const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
+      const { notify, notifyRunsReady, employeeUserId } =
+        await import("@/lib/notify.server");
       const ownerUserId = await employeeUserId(db, request.employee_id);
 
       if (action === "reject") {
@@ -474,17 +666,27 @@ async function processLeaveDecision(
             type: "request_rejected",
             entityType: "leave_request",
             entityId: request.id as string,
-            message: `Your leave request for ${request.date} was rejected by HR Admin.`,
+            message: `Your leave request for ${request.date} was rejected by HR Admin: ${comment}`,
           },
         ]);
-        await notifyRunsReady(db, request as { employee_id: string; date: string });
+        await notifyRunsReady(
+          db,
+          request as { employee_id: string; date: string },
+        );
         return { ok: true as const, visible_status: visible };
       }
 
       const visible = await syncRequest(db, request.id, "approved");
       const year = parseInt(request.date.slice(0, 4), 10);
-      const { recordLeaveConsumption } = await import("@/lib/leave-balance.server");
-      await recordLeaveConsumption(db, request.employee_id, year, 1, request.code_id);
+      const { recordLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      await recordLeaveConsumption(
+        db,
+        request.employee_id,
+        year,
+        codeWeight,
+        request.code_id,
+      );
       await notify(db, [
         {
           userId: ownerUserId,
@@ -494,10 +696,14 @@ async function processLeaveDecision(
           message: `Your leave request for ${request.date} was approved by HR Admin.`,
         },
       ]);
-      await notifyRunsReady(db, request as { employee_id: string; date: string });
+      await notifyRunsReady(
+        db,
+        request as { employee_id: string; date: string },
+      );
       return { ok: true as const, visible_status: visible };
     }
-    if (!request.chain_id) throw new Error("This request has no approval route.");
+    if (!request.chain_id)
+      throw new Error("This request has no approval route.");
     throw new Error("This request's approval stage no longer exists.");
   }
 
@@ -511,19 +717,12 @@ async function processLeaveDecision(
 
   const actualActorRole = resolveActorRole(approverRoles, stage.approver_role);
 
-  await db.from("leave_request_events").insert({
-    request_id: request.id,
-    stage_order: stage.stage_order,
-    action: action === "approve" ? "approved" : "rejected",
-    actor_employee_id: approverEmployee.id,
-    actor_role: actualActorRole,
-    comment,
-  });
-
-  const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
+  const { notify, notifyRunsReady, employeeUserId } =
+    await import("@/lib/notify.server");
   const ownerUserId = await employeeUserId(db, request.employee_id);
 
   if (action === "reject") {
+    // F43: Perform CAS update FIRST before writing event
     const { data: casUpdate, error: casErr } = await db
       .from("leave_requests")
       .update({ status: "rejected" })
@@ -538,6 +737,16 @@ async function processLeaveDecision(
       );
     }
 
+    // Insert event only after CAS succeeds
+    await db.from("leave_request_events").insert({
+      request_id: request.id,
+      stage_order: stage.stage_order,
+      action: "rejected",
+      actor_employee_id: approverEmployee.id,
+      actor_role: actualActorRole,
+      comment,
+    });
+
     const visible = await syncRequest(db, request.id, "rejected");
     await notify(db, [
       {
@@ -545,7 +754,7 @@ async function processLeaveDecision(
         type: "request_rejected",
         entityType: "leave_request",
         entityId: request.id as string,
-        message: `Your leave request for ${request.date} was rejected.`,
+        message: `Your leave request for ${request.date} was rejected: ${comment}`,
       },
     ]);
     await notifyRunsReady(db, request as { employee_id: string; date: string });
@@ -561,9 +770,13 @@ async function processLeaveDecision(
   await recordSkips(db, request.id, skipped);
 
   if (next) {
+    // F43: Perform CAS update FIRST before writing event
     const { data: casUpdate, error: casErr } = await db
       .from("leave_requests")
-      .update({ current_stage: next.stage_order, stage_entered_at: new Date().toISOString() })
+      .update({
+        current_stage: next.stage_order,
+        stage_entered_at: new Date().toISOString(),
+      })
       .eq("id", request.id)
       .eq("status", "pending")
       .eq("current_stage", request.current_stage)
@@ -575,6 +788,15 @@ async function processLeaveDecision(
       );
     }
 
+    await db.from("leave_request_events").insert({
+      request_id: request.id,
+      stage_order: stage.stage_order,
+      action: "approved",
+      actor_employee_id: approverEmployee.id,
+      actor_role: actualActorRole,
+      comment,
+    });
+
     const visible = await syncRequest(db, request.id, "pending");
     await notify(db, [
       {
@@ -585,7 +807,11 @@ async function processLeaveDecision(
         message: `Your leave request for ${request.date} passed stage ${stage.stage_order} and is now with the next approver.`,
       },
     ]);
-    const nextApprovers = await activeApproverUserIds(db, next, request.employee_id);
+    const nextApprovers = await activeApproverUserIds(
+      db,
+      next,
+      request.employee_id,
+    );
     await notify(
       db,
       nextApprovers.map((uid: string) => ({
@@ -599,6 +825,7 @@ async function processLeaveDecision(
     return { ok: true as const, visible_status: visible };
   }
 
+  // F43: Final stage approval - perform CAS update FIRST
   const { data: casUpdate, error: casErr } = await db
     .from("leave_requests")
     .update({ status: "approved" })
@@ -613,10 +840,25 @@ async function processLeaveDecision(
     );
   }
 
+  await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: stage.stage_order,
+    action: "approved",
+    actor_employee_id: approverEmployee.id,
+    actor_role: actualActorRole,
+    comment,
+  });
+
   const visible = await syncRequest(db, request.id, "approved");
   const year = parseInt(request.date.slice(0, 4), 10);
   const { recordLeaveConsumption } = await import("@/lib/leave-balance.server");
-  await recordLeaveConsumption(db, request.employee_id, year, 1, request.code_id);
+  await recordLeaveConsumption(
+    db,
+    request.employee_id,
+    year,
+    codeWeight,
+    request.code_id,
+  );
   await notify(db, [
     {
       userId: ownerUserId,
@@ -633,10 +875,20 @@ async function processLeaveDecision(
 export const decideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+    (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
         throw new Error("Invalid action.");
+      if (
+        input.action === "reject" &&
+        (!input.comment || !input.comment.trim())
+      ) {
+        throw new Error("A reason is required to reject a request.");
+      }
       return {
         requestId: String(input.requestId),
         action: input.action,
@@ -647,7 +899,8 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { roles, employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
     const flowFns = await flow();
@@ -665,22 +918,36 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
 export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+    (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
         throw new Error("Invalid action.");
+      if (
+        input.action === "reject" &&
+        (!input.comment || !input.comment.trim())
+      ) {
+        throw new Error("A reason is required to reject a request.");
+      }
       return {
         requestId: String(input.requestId),
         action: input.action,
-        comment: input.comment ? String(input.comment).slice(0, 300) : "Force-resolved by HR Admin",
+        comment: input.comment
+          ? String(input.comment).slice(0, 300)
+          : "Force-resolved by HR Admin",
       };
     },
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { roles, employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
-    if (!roles.includes("hr_admin")) throw new Error("Only HR Admins can force-resolve requests.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
+    if (!roles.includes("hr_admin"))
+      throw new Error("Only HR Admins can force-resolve requests.");
 
     const db = await admin();
     const flowFns = await flow();
@@ -698,12 +965,22 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
 export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { requestIds: string[]; action: "approve" | "reject"; comment?: string | null }) => {
+    (input: {
+      requestIds: string[];
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => {
       if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
         throw new Error("No requests selected.");
       }
       if (input.action !== "approve" && input.action !== "reject") {
         throw new Error("Action must be either 'approve' or 'reject'.");
+      }
+      if (
+        input.action === "reject" &&
+        (!input.comment || !input.comment.trim())
+      ) {
+        throw new Error("A reason is required to reject requests.");
       }
       return {
         requestIds: input.requestIds.map(String),
@@ -715,13 +992,22 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { roles, employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
     const flowFns = await flow();
     const results = await Promise.allSettled(
       data.requestIds.map((requestId) =>
-        processLeaveDecision(db, flowFns, requestId, data.action, data.comment, employee, roles),
+        processLeaveDecision(
+          db,
+          flowFns,
+          requestId,
+          data.action,
+          data.comment,
+          employee,
+          roles,
+        ),
       ),
     );
     const succeeded: string[] = [];
@@ -731,7 +1017,10 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       if (res.status === "fulfilled") {
         succeeded.push(id);
       } else {
-        failed.push({ id, reason: (res.reason as any)?.message ?? String(res.reason) });
+        failed.push({
+          id,
+          reason: (res.reason as any)?.message ?? String(res.reason),
+        });
       }
     });
     return {
@@ -755,18 +1044,38 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
 
     const db = await admin();
     const { syncRequest } = await flow();
     const { data: request } = await db
       .from("leave_requests")
-      .select("id, employee_id, date, status")
+      .select("id, employee_id, date, status, code_id")
       .eq("id", data.requestId)
       .maybeSingle();
-    if (!request || request.employee_id !== employee.id) throw new Error("Request not found.");
-    if (request.status !== "pending")
-      throw new Error("Only a request in progress can be withdrawn.");
+    if (!request || request.employee_id !== employee.id)
+      throw new Error("Request not found.");
+    if (request.status !== "pending" && request.status !== "approved")
+      throw new Error(
+        "Only a request in progress or approved can be withdrawn.",
+      );
+
+    const wasApproved = request.status === "approved";
+
+    // CAS update to withdrawn
+    const { data: casUpdate, error: casErr } = await db
+      .from("leave_requests")
+      .update({ status: "withdrawn" })
+      .eq("id", request.id)
+      .in("status", ["pending", "approved"])
+      .select("id");
+    if (casErr) throw casErr;
+    if (!casUpdate || casUpdate.length === 0) {
+      throw new Error(
+        "Could not withdraw request: it may have already been updated.",
+      );
+    }
 
     await db.from("leave_request_events").insert({
       request_id: request.id,
@@ -774,6 +1083,27 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
       actor_employee_id: employee.id,
     });
     await syncRequest(db, request.id, "withdrawn");
+
+    if (wasApproved) {
+      const year = parseInt(request.date.slice(0, 4), 10);
+      const { data: codeRow } = await db
+        .from("attendance_codes")
+        .select("short_code")
+        .eq("id", request.code_id)
+        .maybeSingle();
+      const { weightOf } = await import("@/lib/attendance");
+      const weight = weightOf(codeRow?.short_code ?? "");
+      const { restoreLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      await restoreLeaveConsumption(
+        db,
+        request.employee_id,
+        year,
+        weight,
+        request.code_id,
+      );
+    }
+
     const { notifyRunsReady } = await import("@/lib/notify.server");
     await notifyRunsReady(db, request as { employee_id: string; date: string });
     return { ok: true as const };
@@ -781,10 +1111,16 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
 
 /* --------------------------------------------------------------- timeout */
 
-/** Manual sweep; the same routine also runs on a daily schedule. */
+/** Manual sweep; restricted to HR / Admin (F42). */
 export const runApprovalTimeouts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { roles } = await myContext(supabase, userId);
+    if (!roles.includes("hr_admin")) {
+      throw new Error("Only HR / Admin can run approval timeouts sweep.");
+    }
+
     const db = await admin();
     const startedAt = new Date().toISOString();
     const { sweepApprovalTimeouts } = await flow();
@@ -813,10 +1149,20 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
 export const overrideLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+    (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
         throw new Error("Invalid action.");
+      if (
+        input.action === "reject" &&
+        (!input.comment || !input.comment.trim())
+      ) {
+        throw new Error("A reason is required to reject a request.");
+      }
       return {
         requestId: String(input.requestId),
         action: input.action,
@@ -827,101 +1173,231 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee, roles } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
 
-    const db = await admin();
-    const { syncRequest } = await flow();
+    const db = await admin(supabase);
+    const flowFns = await flow();
+    return overrideLeaveRequestCore(
+      db,
+      flowFns,
+      data.requestId,
+      data.action,
+      data.comment,
+      employee,
+      roles,
+    );
+  });
 
-    const { data: request } = await db
-      .from("leave_requests")
-      .select("id, employee_id, date, code_id, status")
-      .eq("id", data.requestId)
+export async function overrideLeaveRequestCore(
+  db: any,
+  flowFns: any,
+  requestId: string,
+  action: "approve" | "reject",
+  comment: string | null | undefined,
+  employee: { id: string; name?: string | null },
+  roles: Role[],
+) {
+  const { syncRequest } = flowFns;
+
+  const { data: request } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date, code_id, status")
+    .eq("id", requestId)
+    .maybeSingle();
+  if (!request) throw new Error("Request not found.");
+  if (request.status !== "pending")
+    throw new Error("This request is already resolved.");
+
+  // F43: Cannot override your own request
+  if (employee.id === request.employee_id) {
+    throw new Error("You cannot override your own request.");
+  }
+
+  const { data: target } = await db
+    .from("employees")
+    .select("id, name, team_id, reporting_manager_id, skip_level_manager_id")
+    .eq("id", request.employee_id)
+    .maybeSingle();
+  if (!target || target.skip_level_manager_id !== employee.id) {
+    throw new Error("You are not the skip-level manager for this person.");
+  }
+
+  let leadEmployeeId: string | null = null;
+  if (target.team_id) {
+    const { data: team } = await db
+      .from("teams")
+      .select("lead_employee_id")
+      .eq("id", target.team_id)
       .maybeSingle();
-    if (!request) throw new Error("Request not found.");
-    if (request.status !== "pending") throw new Error("This request is already resolved.");
+    leadEmployeeId = team?.lead_employee_id ?? null;
+  }
 
-    const { data: target } = await db
-      .from("employees")
-      .select("id, name, team_id, reporting_manager_id, skip_level_manager_id")
-      .eq("id", request.employee_id)
+  const approving = action === "approve";
+  const recordedRole: Role = roles.includes("hr_admin")
+    ? "hr_admin"
+    : roles.includes("manager")
+      ? "manager"
+      : "team_lead";
+
+  const targetStatus = approving ? "approved" : "rejected";
+
+  // F43: CAS update FIRST
+  const { data: casUpdate, error: casErr } = await db
+    .from("leave_requests")
+    .update({ status: targetStatus })
+    .eq("id", request.id)
+    .eq("status", "pending")
+    .select("id");
+  if (casErr) throw casErr;
+  if (!casUpdate || casUpdate.length === 0) {
+    throw new Error(
+      "Concurrent modification: this request was already decided or advanced by another user.",
+    );
+  }
+
+  await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: null,
+    action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
+    actor_employee_id: employee.id,
+    actor_role: recordedRole,
+    comment: comment ?? null,
+  });
+
+  const visible = await syncRequest(db, request.id, targetStatus);
+  if (approving) {
+    const year = parseInt(request.date.slice(0, 4), 10);
+    const { data: codeRow } = await db
+      .from("attendance_codes")
+      .select("short_code")
+      .eq("id", request.code_id)
       .maybeSingle();
-    if (!target || target.skip_level_manager_id !== employee.id) {
-      throw new Error("You are not the skip-level manager for this person.");
-    }
+    const { weightOf } = await import("@/lib/attendance");
+    const weight = weightOf(codeRow?.short_code ?? "");
+    const { recordLeaveConsumption } =
+      await import("@/lib/leave-balance.server");
+    await recordLeaveConsumption(
+      db,
+      request.employee_id,
+      year,
+      weight,
+      request.code_id,
+    );
+  }
 
-    let leadEmployeeId: string | null = null;
-    if (target.team_id) {
-      const { data: team } = await db
-        .from("teams")
-        .select("lead_employee_id")
-        .eq("id", target.team_id)
-        .maybeSingle();
-      leadEmployeeId = team?.lead_employee_id ?? null;
-    }
+  const { notify, notifyRunsReady, employeeUserId } =
+    await import("@/lib/notify.server");
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+  const notifications = [
+    {
+      userId: ownerUserId,
+      type: approving ? "request_approved" : "request_rejected",
+      entityType: "leave_request",
+      entityId: request.id as string,
+      message: approving
+        ? `Your leave request for ${request.date} was approved by your skip-level manager.`
+        : `Your leave request for ${request.date} was rejected by your skip-level manager: ${comment}`,
+    },
+  ];
 
-    const approving = data.action === "approve";
-    const recordedRole: Role = roles.includes("hr_admin")
-      ? "hr_admin"
-      : roles.includes("manager")
-        ? "manager"
-        : "team_lead";
+  // Proactively notify Team Lead and Reporting Manager of skip-level override
+  const bypassedEmployeeIds = new Set<string>();
+  if (leadEmployeeId && leadEmployeeId !== employee.id) {
+    bypassedEmployeeIds.add(leadEmployeeId);
+  }
+  if (
+    target.reporting_manager_id &&
+    target.reporting_manager_id !== employee.id
+  ) {
+    bypassedEmployeeIds.add(target.reporting_manager_id);
+  }
 
-    await db.from("leave_request_events").insert({
-      request_id: request.id,
-      stage_order: null,
-      action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
-      actor_employee_id: employee.id,
-      actor_role: recordedRole,
-      comment: data.comment,
-    });
-
-    const visible = await syncRequest(db, request.id, approving ? "approved" : "rejected");
-    if (approving) {
-      const year = parseInt(request.date.slice(0, 4), 10);
-      const { recordLeaveConsumption } = await import("@/lib/leave-balance.server");
-      await recordLeaveConsumption(db, request.employee_id, year, 1, request.code_id);
-    }
-
-    const { notify, notifyRunsReady, employeeUserId } = await import("@/lib/notify.server");
-    const ownerUserId = await employeeUserId(db, request.employee_id);
-    const notifications = [
-      {
-        userId: ownerUserId,
-        type: approving ? "request_approved" : "request_rejected",
+  for (const bypassedId of bypassedEmployeeIds) {
+    const bypassedUserId = await employeeUserId(db, bypassedId);
+    if (bypassedUserId) {
+      notifications.push({
+        userId: bypassedUserId,
+        type: "leave_override_executed",
         entityType: "leave_request",
         entityId: request.id as string,
-        message: approving
-          ? `Your leave request for ${request.date} was approved by your skip-level manager.`
-          : `Your leave request for ${request.date} was rejected by your skip-level manager.`,
-      },
-    ];
-
-    // Proactively notify Team Lead and Reporting Manager of skip-level override
-    const bypassedEmployeeIds = new Set<string>();
-    if (leadEmployeeId && leadEmployeeId !== employee.id) {
-      bypassedEmployeeIds.add(leadEmployeeId);
+        message: `${employee.name ?? "A skip-level manager"} has ${approving ? "approved" : "rejected"} a leave request for ${target.name ?? "a team member"} (${request.date}) via skip-level override.`,
+      });
     }
-    if (target.reporting_manager_id && target.reporting_manager_id !== employee.id) {
-      bypassedEmployeeIds.add(target.reporting_manager_id);
+  }
+
+  await notify(db, notifications);
+  await notifyRunsReady(db, request as { employee_id: string; date: string });
+}
+
+/* --------------------------------------------- getRequestStageDetails (F89/F102) */
+
+export const getRequestStageDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { requestIds: string[] }) => {
+    if (!Array.isArray(input?.requestIds)) return { requestIds: [] };
+    return { requestIds: input.requestIds.map(String) };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee, roles } = await myContext(supabase, userId);
+    if (!employee) throw new Error("Unauthorized");
+
+    const db = await admin();
+    const { data: reqs } = await db
+      .from("leave_requests")
+      .select("id, employee_id, chain_id, current_stage, status, date")
+      .in("id", data.requestIds);
+
+    if (!reqs || reqs.length === 0) return {};
+
+    const { data: allEmps } = await db.from("employees").select("id, name");
+    const nameMap = new Map((allEmps ?? []).map((e: any) => [e.id, e.name]));
+
+    const { data: events } = await db
+      .from("leave_request_events")
+      .select(
+        "id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at",
+      )
+      .in("request_id", data.requestIds)
+      .order("created_at", { ascending: true });
+
+    const { data: hrAdmins } = await db
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "hr_admin");
+    const hrUserIds = new Set((hrAdmins ?? []).map((r: any) => r.user_id));
+    const { data: hrEmps } = await db
+      .from("employees")
+      .select("name, user_id")
+      .in("user_id", Array.from(hrUserIds));
+    const hrNames = (hrEmps ?? []).map((e: any) => e.name);
+
+    const result: Record<string, any> = {};
+    for (const req of reqs) {
+      const isOwner = req.employee_id === employee.id;
+      const isPrivileged = roles.some(
+        (r) => r === "manager" || r === "hr_admin" || r === "team_lead",
+      );
+      if (!isOwner && !isPrivileged) continue;
+
+      const reqEvents = (events ?? [])
+        .filter((e: any) => e.request_id === req.id)
+        .map((e: any) => ({
+          ...e,
+          actor_name: e.actor_employee_id
+            ? (nameMap.get(e.actor_employee_id) ?? null)
+            : null,
+        }));
+
+      result[req.id] = {
+        requestId: req.id,
+        events: reqEvents,
+        hrApprovers: hrNames,
+      };
     }
 
-    for (const bypassedId of bypassedEmployeeIds) {
-      const bypassedUserId = await employeeUserId(db, bypassedId);
-      if (bypassedUserId) {
-        notifications.push({
-          userId: bypassedUserId,
-          type: "leave_override_executed",
-          entityType: "leave_request",
-          entityId: request.id as string,
-          message: `${employee.name ?? "A skip-level manager"} has ${approving ? "approved" : "rejected"} a leave request for ${target.name ?? "a team member"} (${request.date}) via skip-level override.`,
-        });
-      }
-    }
-
-    await notify(db, notifications);
-    await notifyRunsReady(db, request as { employee_id: string; date: string });
-
-    return { ok: true as const, visible_status: visible };
+    return result;
   });
 
 /* ------------------------------------------- attendance report override */
@@ -939,12 +1415,15 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       codeId: string | null;
       leaveRequestId?: string | null;
     }) => {
-      if (!input?.employeeId || !input?.date) throw new Error("Missing employee or date.");
+      if (!input?.employeeId || !input?.date)
+        throw new Error("Missing employee or date.");
       return {
         employeeId: String(input.employeeId),
         date: String(input.date),
         codeId: input.codeId ? String(input.codeId) : null,
-        leaveRequestId: input.leaveRequestId ? String(input.leaveRequestId) : null,
+        leaveRequestId: input.leaveRequestId
+          ? String(input.leaveRequestId)
+          : null,
       };
     },
   )
@@ -952,9 +1431,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { employee, roles } = await myContext(supabase, userId);
     if (!employee) throw new Error("Employee profile required.");
-    const isApprover = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
+    const isApprover = roles.some(
+      (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+    );
     if (!isApprover)
-      throw new Error("Only team leads, managers, or HR can override attendance in reports.");
+      throw new Error(
+        "Only team leads, managers, or HR can override attendance in reports.",
+      );
 
     const db = await admin();
     const { syncRequest } = await flow();
@@ -986,11 +1469,17 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
           .maybeSingle();
         if (team) allowed = true;
       }
-      if (!allowed && employee?.id && targetEmp?.skip_level_manager_id === employee.id) {
+      if (
+        !allowed &&
+        employee?.id &&
+        targetEmp?.skip_level_manager_id === employee.id
+      ) {
         allowed = true;
       }
       if (!allowed) {
-        throw new Error("You do not have permission to edit attendance for this employee.");
+        throw new Error(
+          "You do not have permission to edit attendance for this employee.",
+        );
       }
     }
 
@@ -1009,11 +1498,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         .eq("employee_id", data.employeeId)
         .in(
           "payroll_run_id",
-          lockedRuns.map((r) => r.id),
+          lockedRuns.map((r: any) => r.id),
         )
         .maybeSingle();
       if (lockedSlip) {
-        throw new Error("Cannot edit attendance for a finalized or published payroll period.");
+        throw new Error(
+          "Cannot edit attendance for a finalized or published payroll period.",
+        );
       }
     }
 
@@ -1045,6 +1536,14 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
 
     // If there is an existing leave request attached, close and supersede it
     if (targetLeaveReqId) {
+      const { data: existingLeaveReq } = await db
+        .from("leave_requests")
+        .select("id, status, date, code_id, employee_id")
+        .eq("id", targetLeaveReqId)
+        .maybeSingle();
+
+      const wasApproved = existingLeaveReq?.status === "approved";
+
       const actorRole: Role = roles.includes("hr_admin")
         ? "hr_admin"
         : roles.includes("manager")
@@ -1060,6 +1559,26 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         comment: "Superseded by attendance override",
       });
       await syncRequest(db, targetLeaveReqId, "withdrawn");
+
+      if (wasApproved && existingLeaveReq) {
+        const year = parseInt(existingLeaveReq.date.slice(0, 4), 10);
+        const { data: codeRow } = await db
+          .from("attendance_codes")
+          .select("short_code")
+          .eq("id", existingLeaveReq.code_id)
+          .maybeSingle();
+        const { weightOf } = await import("@/lib/attendance");
+        const weight = weightOf(codeRow?.short_code ?? "");
+        const { restoreLeaveConsumption } =
+          await import("@/lib/leave-balance.server");
+        await restoreLeaveConsumption(
+          db,
+          existingLeaveReq.employee_id,
+          year,
+          weight,
+          existingLeaveReq.code_id,
+        );
+      }
     }
 
     if (data.codeId === null) {
@@ -1081,10 +1600,35 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         { onConflict: "employee_id,date" },
       );
       if (error) throw error;
+
+      // F39: Deduct leave balance if new code requires approval
+      const { data: newCode } = await db
+        .from("attendance_codes")
+        .select("id, short_code, requires_approval")
+        .eq("id", data.codeId)
+        .maybeSingle();
+
+      if (newCode?.requires_approval) {
+        const year = parseInt(data.date.slice(0, 4), 10);
+        const { weightOf } = await import("@/lib/attendance");
+        const weight = weightOf(newCode.short_code);
+        const { recordLeaveConsumption } =
+          await import("@/lib/leave-balance.server");
+        await recordLeaveConsumption(
+          db,
+          data.employeeId,
+          year,
+          weight,
+          newCode.id,
+        );
+      }
     }
 
     const { notifyRunsReady } = await import("@/lib/notify.server");
-    await notifyRunsReady(db, { employee_id: data.employeeId, date: data.date });
+    await notifyRunsReady(db, {
+      employee_id: data.employeeId,
+      date: data.date,
+    });
 
     return { ok: true as const };
   });
@@ -1121,14 +1665,20 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { employee, roles } = await myContext(supabase, userId);
     if (!employee) throw new Error("Employee profile required.");
-    const isApprover = roles.some((r) => r === "team_lead" || r === "manager" || r === "hr_admin");
+    const isApprover = roles.some(
+      (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
+    );
     if (!isApprover)
-      throw new Error("Only team leads, managers, or HR can override attendance in reports.");
+      throw new Error(
+        "Only team leads, managers, or HR can override attendance in reports.",
+      );
 
     const db = await admin();
     const { syncRequest } = await flow();
 
-    const targetEmployeeIds = Array.from(new Set(data.entries.map((e) => e.employeeId)));
+    const targetEmployeeIds = Array.from(
+      new Set(data.entries.map((e) => e.employeeId)),
+    );
 
     // Verify permissions for all target employees
     if (!roles.includes("hr_admin")) {
@@ -1137,25 +1687,35 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         .select("id, team_id, skip_level_manager_id")
         .in("id", targetEmployeeIds);
 
-      const targetEmpMap = new Map((targetEmps ?? []).map((e: any) => [e.id, e]));
+      const targetEmpMap = new Map<string, any>(
+        (targetEmps ?? []).map((e: any) => [e.id, e]),
+      );
 
       const [{ data: managerTeams }, { data: leadTeams }] = await Promise.all([
         roles.includes("manager")
-          ? db.from("manager_teams").select("team_id").eq("manager_employee_id", employee.id)
+          ? db
+              .from("manager_teams")
+              .select("team_id")
+              .eq("manager_employee_id", employee.id)
           : Promise.resolve({ data: [] }),
         roles.includes("team_lead")
           ? db.from("teams").select("id").eq("lead_employee_id", employee.id)
           : Promise.resolve({ data: [] }),
       ]);
 
-      const managedTeamSet = new Set((managerTeams ?? []).map((m: any) => m.team_id));
+      const managedTeamSet = new Set(
+        (managerTeams ?? []).map((m: any) => m.team_id),
+      );
       const leadTeamSet = new Set((leadTeams ?? []).map((t: any) => t.id));
 
       for (const empId of targetEmployeeIds) {
         const targetEmp = targetEmpMap.get(empId);
         let allowed = false;
         if (targetEmp?.team_id) {
-          if (managedTeamSet.has(targetEmp.team_id) || leadTeamSet.has(targetEmp.team_id)) {
+          if (
+            managedTeamSet.has(targetEmp.team_id) ||
+            leadTeamSet.has(targetEmp.team_id)
+          ) {
             allowed = true;
           }
         }
@@ -1213,6 +1773,12 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     // Process superseded leave requests in batch
     const requestsToSupersede = data.entries.filter((e) => e.leaveRequestId);
     if (requestsToSupersede.length > 0) {
+      const supersededIds = requestsToSupersede.map((e) => e.leaveRequestId!);
+      const { data: supersededReqs } = await db
+        .from("leave_requests")
+        .select("id, status, date, code_id, employee_id")
+        .in("id", supersededIds);
+
       const actorRole: Role = roles.includes("hr_admin")
         ? "hr_admin"
         : roles.includes("manager")
@@ -1231,6 +1797,32 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
       for (const e of requestsToSupersede) {
         await syncRequest(db, e.leaveRequestId!, "withdrawn");
+      }
+
+      // F39: Restore leave consumption for any approved requests that were superseded
+      const { restoreLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      const { weightOf } = await import("@/lib/attendance");
+      const { data: codes } = await db
+        .from("attendance_codes")
+        .select("id, short_code");
+      const shortById = new Map<string, string>(
+        (codes ?? []).map((c: any) => [c.id, c.short_code]),
+      );
+
+      for (const req of (supersededReqs ?? []).filter(
+        (r: any) => r.status === "approved",
+      )) {
+        const year = parseInt(req.date.slice(0, 4), 10);
+        const short = shortById.get(req.code_id) ?? "";
+        const weight = weightOf(short);
+        await restoreLeaveConsumption(
+          db,
+          req.employee_id,
+          year,
+          weight,
+          req.code_id,
+        );
       }
     }
 
@@ -1253,17 +1845,35 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         .upsert(toUpsert, { onConflict: "employee_id,date" });
       if (upsertErr) throw upsertErr;
 
-      const { data: codes } = await db.from("attendance_codes").select("id, short_code");
-      const shortById = new Map((codes ?? []).map((c: any) => [c.id, c.short_code]));
-      const { creditCompOffIfEligible } = await import("@/lib/leave-balance.server");
+      const { data: codes } = await db
+        .from("attendance_codes")
+        .select("id, short_code, requires_approval");
+      const codeMap = new Map<string, any>(
+        (codes ?? []).map((c: any) => [c.id, c]),
+      );
+      const { creditCompOffIfEligible, recordLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      const { weightOf } = await import("@/lib/attendance");
+
       for (const entry of toUpsert) {
-        const short = shortById.get(entry.code_id);
-        if (short) {
+        const c = codeMap.get(entry.code_id);
+        if (c?.short_code) {
           await creditCompOffIfEligible(db, {
             employeeId: entry.employee_id,
             date: entry.date,
-            codeShortCode: short,
+            codeShortCode: c.short_code,
           });
+        }
+        if (c?.requires_approval) {
+          const year = parseInt(entry.date.slice(0, 4), 10);
+          const weight = weightOf(c.short_code);
+          await recordLeaveConsumption(
+            db,
+            entry.employee_id,
+            year,
+            weight,
+            c.id,
+          );
         }
       }
     }
@@ -1277,14 +1887,20 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       }
       await Promise.all(
         Array.from(datesByEmp.entries()).map(([empId, dates]) =>
-          db.from("attendance_entries").delete().eq("employee_id", empId).in("date", dates),
+          db
+            .from("attendance_entries")
+            .delete()
+            .eq("employee_id", empId)
+            .in("date", dates),
         ),
       );
     }
 
     // Trigger run notification for affected dates
     const { notifyRunsReady } = await import("@/lib/notify.server");
-    const uniquePairs = Array.from(new Set(data.entries.map((e) => `${e.employeeId}|${e.date}`)));
+    const uniquePairs = Array.from(
+      new Set(data.entries.map((e) => `${e.employeeId}|${e.date}`)),
+    );
     const samples = uniquePairs.slice(0, 5);
     for (const pair of samples) {
       const [empId, d] = pair.split("|");
@@ -1298,15 +1914,19 @@ export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { codeId: string; mode: "office" | "wfh" }) => {
     if (!input?.codeId) throw new Error("Missing attendance code.");
-    if (input.mode !== "office" && input.mode !== "wfh") throw new Error("Invalid punch mode.");
+    if (input.mode !== "office" && input.mode !== "wfh")
+      throw new Error("Invalid punch mode.");
     return { codeId: String(input.codeId), mode: input.mode };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee } = await myContext(supabase, userId);
-    if (!employee) throw new Error("Your account isn't linked to an employee record.");
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
     if (employee.offboarding_status === "settled_and_archived") {
-      throw new Error("Account has completed settlement. Attendance is disabled.");
+      throw new Error(
+        "Account has completed settlement. Attendance is disabled.",
+      );
     }
 
     const { getTodayInIst } = await import("@/lib/timezone");
@@ -1333,14 +1953,16 @@ export const punchAttendance = createServerFn({ method: "POST" })
         )
         .maybeSingle();
       if (lockedSlip) {
-        throw new Error("Cannot punch attendance for a finalized or published payroll period.");
+        throw new Error(
+          "Cannot punch attendance for a finalized or published payroll period.",
+        );
       }
     }
 
     // Check for existing leave request for today
     const { data: activeRequests } = await db
       .from("leave_requests")
-      .select("id, status")
+      .select("id, status, code_id, date")
       .eq("employee_id", employee.id)
       .eq("date", today)
       .in("status", ["pending", "approved"]);
@@ -1352,7 +1974,9 @@ export const punchAttendance = createServerFn({ method: "POST" })
       );
     }
 
-    const approvedReq = activeRequests?.find((r: any) => r.status === "approved");
+    const approvedReq = activeRequests?.find(
+      (r: any) => r.status === "approved",
+    );
     if (approvedReq) {
       await db.from("leave_request_events").insert({
         request_id: approvedReq.id,
@@ -1363,6 +1987,25 @@ export const punchAttendance = createServerFn({ method: "POST" })
         comment: "Superseded by 1-tap attendance punch",
       });
       await syncRequest(db, approvedReq.id, "withdrawn");
+
+      // F39: Restore leave consumption when punch supersedes approved leave
+      const year = parseInt(approvedReq.date.slice(0, 4), 10);
+      const { data: codeRow } = await db
+        .from("attendance_codes")
+        .select("short_code")
+        .eq("id", approvedReq.code_id)
+        .maybeSingle();
+      const { weightOf } = await import("@/lib/attendance");
+      const weight = weightOf(codeRow?.short_code ?? "");
+      const { restoreLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      await restoreLeaveConsumption(
+        db,
+        employee.id,
+        year,
+        weight,
+        approvedReq.code_id,
+      );
     }
 
     // Upsert attendance entry
@@ -1400,7 +2043,8 @@ export const punchAttendance = createServerFn({ method: "POST" })
       .eq("id", data.codeId)
       .maybeSingle();
     if (punchCode?.short_code) {
-      const { creditCompOffIfEligible } = await import("@/lib/leave-balance.server");
+      const { creditCompOffIfEligible } =
+        await import("@/lib/leave-balance.server");
       await creditCompOffIfEligible(db, {
         employeeId: employee.id,
         date: today,
@@ -1413,4 +2057,3 @@ export const punchAttendance = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
-

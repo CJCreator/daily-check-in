@@ -13,7 +13,8 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Attendance Tracker" },
       {
         property: "og:description",
-        content: "Mark daily attendance and review colour-coded monthly reports across teams.",
+        content:
+          "Mark daily attendance and review colour-coded monthly reports across teams.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

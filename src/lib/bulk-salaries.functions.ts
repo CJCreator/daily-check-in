@@ -19,7 +19,8 @@ type ValidateInput = {
 function cleanRows(input: ValidateInput): ValidateInput {
   const rows = Array.isArray(input?.rows) ? input.rows : [];
   if (!rows.length) throw new Error("There are no rows to check.");
-  if (rows.length > 500) throw new Error("Please upload at most 500 rows at a time.");
+  if (rows.length > 500)
+    throw new Error("Please upload at most 500 rows at a time.");
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of SALARY_BULK_SPEC.columns) {
@@ -73,7 +74,10 @@ async function loadPeople(admin: any): Promise<People> {
 type Scope = { all: boolean; teamIds: string[] };
 
 async function salaryScope(supabase: any, userId: string): Promise<Scope> {
-  const { data: isHr } = await supabase.rpc("has_role", { _user_id: userId, _role: "hr_admin" });
+  const { data: isHr } = await supabase.rpc("has_role", {
+    _user_id: userId,
+    _role: "hr_admin",
+  });
   if (isHr) return { all: true, teamIds: [] };
   throw new Error("Only HR / Admin can upload or adjust base salaries.");
 }
@@ -106,8 +110,13 @@ function checkRow(
         errors["email"] = "This email belongs to someone else";
       else person = byEmail;
     }
-    if (person && !person.active) errors["employee_code"] = "This person is no longer active";
-    if (person && !scope.all && !(person.teamId && scope.teamIds.includes(person.teamId)))
+    if (person && !person.active)
+      errors["employee_code"] = "This person is no longer active";
+    if (
+      person &&
+      !scope.all &&
+      !(person.teamId && scope.teamIds.includes(person.teamId))
+    )
       errors["employee_code"] = "This person is not in your team";
     if (person && seen.has(person.id))
       errors["employee_code"] = "This person appears twice in the file";
@@ -117,12 +126,16 @@ function checkRow(
   let baseSalary = 0;
   const raw = (row["base_salary"] ?? "").replace(/[, ]/g, "");
   if (!raw) errors["base_salary"] = "Base salary is required";
-  else if (!/^\d+(\.\d{1,2})?$/.test(raw)) errors["base_salary"] = "Use a number like 60000";
+  else if (!/^\d+(\.\d{1,2})?$/.test(raw))
+    errors["base_salary"] = "Use a number like 60000";
   else if (Number(raw) <= 0) errors["base_salary"] = "Must be more than zero";
   else baseSalary = Number(raw);
 
   if (Object.keys(errors).length || !person) return { errors, resolved: null };
-  return { errors, resolved: { employeeId: person.id, name: person.name, baseSalary } };
+  return {
+    errors,
+    resolved: { employeeId: person.id, name: person.name, baseSalary },
+  };
 }
 
 export const validateSalaryBatch = createServerFn({ method: "POST" })
@@ -132,7 +145,8 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const scope = await salaryScope(supabase, userId);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
     const results: BulkRowResult[] = data.rows.map((row, index) => {
@@ -177,19 +191,21 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
       batchId = created.id as string;
     }
 
-    const { error: rowError } = await supabaseAdmin.from("bulk_upload_rows").insert(
-      results.map((r) => ({
-        batch_id: batchId,
-        row_number: r.row_number,
-        raw_data: r.data,
-        validation_status: r.status,
-        validation_errors: Object.keys(r.errors).length
-          ? Object.entries(r.errors)
-              .map(([field, message]) => `${field}: ${message}`)
-              .join("; ")
-          : null,
-      })),
-    );
+    const { error: rowError } = await supabaseAdmin
+      .from("bulk_upload_rows")
+      .insert(
+        results.map((r) => ({
+          batch_id: batchId,
+          row_number: r.row_number,
+          raw_data: r.data,
+          validation_status: r.status,
+          validation_errors: Object.keys(r.errors).length
+            ? Object.entries(r.errors)
+                .map(([field, message]) => `${field}: ${message}`)
+                .join("; ")
+            : null,
+        })),
+      );
     if (rowError) throw new Error(rowError.message);
 
     return { batchId: batchId!, rows: results };
@@ -203,14 +219,17 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     if (!input?.batchId) throw new Error("Upload a file first.");
     return {
       batchId: String(input.batchId),
-      rowNumbers: Array.isArray(input.rowNumbers) ? input.rowNumbers.map(Number) : [],
+      rowNumbers: Array.isArray(input.rowNumbers)
+        ? input.rowNumbers.map(Number)
+        : [],
     };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const scope = await salaryScope(supabase, userId);
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
 
     const { data: batch } = await supabaseAdmin
       .from("bulk_upload_batches")
@@ -237,7 +256,8 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     // Re-check against the live records right before writing anything.
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
-    const created: { row_number: number; employeeId: string; name: string }[] = [];
+    const created: { row_number: number; employeeId: string; name: string }[] =
+      [];
     const failed: { row_number: number; error: string }[] = [];
 
     const validRows: { row: any; resolved: Resolved }[] = [];
@@ -249,7 +269,10 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         scope,
       );
       if (!resolved) {
-        failed.push({ row_number: row.row_number, error: Object.values(errors).join("; ") });
+        failed.push({
+          row_number: row.row_number,
+          error: Object.values(errors).join("; "),
+        });
       } else {
         validRows.push({ row, resolved });
       }
@@ -266,7 +289,10 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
               .update({ base_salary: resolved.baseSalary })
               .eq("id", resolved.employeeId);
             if (updateError) {
-              failed.push({ row_number: row.row_number, error: updateError.message });
+              failed.push({
+                row_number: row.row_number,
+                error: updateError.message,
+              });
               return;
             }
             await supabaseAdmin
@@ -279,7 +305,10 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
               name: resolved.name,
             });
           } catch (err: any) {
-            failed.push({ row_number: row.row_number, error: err?.message ?? String(err) });
+            failed.push({
+              row_number: row.row_number,
+              error: err?.message ?? String(err),
+            });
           }
         }),
       );
@@ -293,7 +322,10 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
 
     await supabaseAdmin
       .from("bulk_upload_batches")
-      .update({ status: remaining && remaining > 0 ? "partially_committed" : "committed" })
+      .update({
+        status:
+          remaining && remaining > 0 ? "partially_committed" : "committed",
+      })
       .eq("id", data.batchId);
 
     const { recordAuditLog } = await import("@/lib/security");

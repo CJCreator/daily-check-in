@@ -17,9 +17,15 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign in — Attendance Tracker" },
-      { name: "description", content: "Sign in to mark your attendance or review team reports." },
+      {
+        name: "description",
+        content: "Sign in to mark your attendance or review team reports.",
+      },
       { property: "og:title", content: "Sign in — Attendance Tracker" },
-      { property: "og:description", content: "Sign in to mark attendance or review team reports." },
+      {
+        property: "og:description",
+        content: "Sign in to mark attendance or review team reports.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -45,7 +51,10 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
         if (error) throw error;
         navigate({ to: "/mark", replace: true });
       } else {
@@ -66,7 +75,9 @@ function AuthPage() {
         if (data.session) {
           navigate({ to: "/mark", replace: true });
         } else {
-          toast.success("Check your email to confirm your account, then sign in.");
+          toast.success(
+            "Check your email to confirm your account, then sign in.",
+          );
           setMode("signin");
         }
       }
@@ -124,13 +135,19 @@ function AuthPage() {
               type="password"
               required
               minLength={6}
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              autoComplete={
+                mode === "signin" ? "current-password" : "new-password"
+              }
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
           <Button type="submit" className="w-full" disabled={busy}>
-            {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
+            {busy
+              ? "Please wait…"
+              : mode === "signin"
+                ? "Sign in"
+                : "Create account"}
           </Button>
         </form>
 
@@ -146,7 +163,8 @@ function AuthPage() {
           </button>
         ) : (
           <p className="mt-4 text-center text-xs text-muted-foreground">
-            Accounts are created by your administrator. Check your email for an invitation.
+            Accounts are created by your administrator. Check your email for an
+            invitation.
           </p>
         )}
       </div>

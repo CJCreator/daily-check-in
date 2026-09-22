@@ -26,7 +26,10 @@ test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and s
   const basic = 40000;
 
   // Tenure 4 years (< 5 years) without waiver -> ₹0
-  assert.equal(computeGratuity({ basicWage: basic, completedYears: 4, minYears: 5 }), 0);
+  assert.equal(
+    computeGratuity({ basicWage: basic, completedYears: 4, minYears: 5 }),
+    0,
+  );
 
   // Tenure 4 years with explicit HR waiver -> (15 * 40000 * 4) / 26 = 92,307.69
   const waivedGratuity = computeGratuity({

@@ -19,11 +19,19 @@ type RunWriter = {
  * goes unnoticed and the health page under-reports what is running. Never throws: a failed
  * history write must not turn a successful job into a failure.
  */
-export async function recordCronRun(client: unknown, row: RunRow): Promise<boolean> {
+export async function recordCronRun(
+  client: unknown,
+  row: RunRow,
+): Promise<boolean> {
   try {
-    const { error } = await (client as RunWriter).from("cron_job_runs").insert(row);
+    const { error } = await (client as RunWriter)
+      .from("cron_job_runs")
+      .insert(row);
     if (error) {
-      console.error(`cron_job_runs insert failed for ${row.job_name}:`, error.message);
+      console.error(
+        `cron_job_runs insert failed for ${row.job_name}:`,
+        error.message,
+      );
       return false;
     }
     return true;

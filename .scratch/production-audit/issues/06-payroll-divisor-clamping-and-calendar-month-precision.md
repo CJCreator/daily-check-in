@@ -7,11 +7,13 @@ Blocked by:
 ## Context
 
 In [`src/lib/payroll.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/payroll.ts#L233-L236), gross pay is computed as:
+
 ```typescript
 const baseSalary = round2(input.baseSalary || 0);
 const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);
 const gross = round2(perDay * payable);
 ```
+
 Where `rule.standard_days_per_period` defaults to 30.
 
 ## Flaw & Impact
@@ -23,6 +25,7 @@ Where `rule.standard_days_per_period` defaults to 30.
 ## Remediation Guidance
 
 Support both common statutory payroll calculation conventions:
+
 1. **Calendar Days Mode (Default / Recommended)**: When `standard_days_per_period` is set to calendar days (e.g. `scopedDays`), `perDay = baseSalary / scopedDays`. An employee with 0 LOP receives exactly `baseSalary`.
 2. **Fixed 30-Day Divisor Mode with Clamping**: If an organization explicitly configures fixed 30-day divisor:
    - When `lossOfPay === 0`, `gross = baseSalary` (clamp to base salary so 31-day months do not inflate pay).
@@ -37,4 +40,3 @@ Support both common statutory payroll calculation conventions:
 - **Added Unit Test in [`tests/unit/payroll.test.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/tests/unit/payroll.test.ts#L411-L435)**:
   - Validated 31-day month full attendance clamps to base salary (₹30,000 instead of ₹31,000).
   - Validated 1 day absence in 31-day month docks exactly 1 day (₹29,000).
-

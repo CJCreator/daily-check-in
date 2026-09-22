@@ -34,7 +34,10 @@ export const Route = createFileRoute("/_authenticated/salary-rules")({
           "Set the org-wide pay rule, statutory rates, week-off schedules, and per-team overrides.",
       },
       { property: "og:title", content: "Salary Rules" },
-      { property: "og:description", content: "Org-wide pay rule and per-team overrides." },
+      {
+        property: "og:description",
+        content: "Org-wide pay rule and per-team overrides.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -65,7 +68,10 @@ function RuleFields({
             step="0.5"
             value={value.standard_days_per_period}
             onChange={(e) =>
-              onChange({ ...value, standard_days_per_period: Number(e.target.value) })
+              onChange({
+                ...value,
+                standard_days_per_period: Number(e.target.value),
+              })
             }
           />
         </div>
@@ -77,7 +83,12 @@ function RuleFields({
             min={0}
             step="0.5"
             value={value.cl_monthly_allowance}
-            onChange={(e) => onChange({ ...value, cl_monthly_allowance: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                cl_monthly_allowance: Number(e.target.value),
+              })
+            }
           />
         </div>
         <div className="space-y-1.5">
@@ -88,7 +99,12 @@ function RuleFields({
             min={1}
             step="1"
             value={value.late_arrivals_per_lop}
-            onChange={(e) => onChange({ ...value, late_arrivals_per_lop: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                late_arrivals_per_lop: Number(e.target.value),
+              })
+            }
           />
         </div>
         <div className="space-y-1.5">
@@ -100,7 +116,9 @@ function RuleFields({
             max={100}
             step="1"
             value={value.basic_percentage}
-            onChange={(e) => onChange({ ...value, basic_percentage: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({ ...value, basic_percentage: Number(e.target.value) })
+            }
           />
         </div>
         <div className="space-y-1.5">
@@ -111,43 +129,62 @@ function RuleFields({
             min={0}
             step="10"
             value={value.pt_amount}
-            onChange={(e) => onChange({ ...value, pt_amount: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({ ...value, pt_amount: Number(e.target.value) })
+            }
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-pt-thresh`}>PT Gross Threshold (₹)</Label>
+          <Label htmlFor={`${idPrefix}-pt-thresh`}>
+            PT Gross Threshold (₹)
+          </Label>
           <Input
             id={`${idPrefix}-pt-thresh`}
             type="number"
             min={0}
             step="500"
             value={value.pt_threshold_gross}
-            onChange={(e) => onChange({ ...value, pt_threshold_gross: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({ ...value, pt_threshold_gross: Number(e.target.value) })
+            }
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-carry`}>Max CL Carry Forward (days)</Label>
+          <Label htmlFor={`${idPrefix}-carry`}>
+            Max CL Carry Forward (days)
+          </Label>
           <Input
             id={`${idPrefix}-carry`}
             type="number"
             min={0}
             step="1"
             value={value.max_cl_carry_forward}
-            onChange={(e) => onChange({ ...value, max_cl_carry_forward: Number(e.target.value) })}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                max_cl_carry_forward: Number(e.target.value),
+              })
+            }
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor={`${idPrefix}-weekoff`}>Week-Off Schedule</Label>
           <Select
             value={value.week_off_pattern}
-            onValueChange={(val) => onChange({ ...value, week_off_pattern: val as WeekOffPattern })}
+            onValueChange={(val) =>
+              onChange({ ...value, week_off_pattern: val as WeekOffPattern })
+            }
           >
             <SelectTrigger id={`${idPrefix}-weekoff`} className="h-9">
               <SelectValue placeholder="Select week-off pattern" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="five_day">5-Day Week (Saturday & Sunday off)</SelectItem>
-              <SelectItem value="six_day">6-Day Week (Sunday only off)</SelectItem>
+              <SelectItem value="five_day">
+                5-Day Week (Saturday & Sunday off)
+              </SelectItem>
+              <SelectItem value="six_day">
+                6-Day Week (Sunday only off)
+              </SelectItem>
               <SelectItem value="alternate_saturday">
                 Alternate Saturdays (2nd & 4th Sat + all Sundays)
               </SelectItem>
@@ -171,7 +208,12 @@ function RuleFields({
                 max={30}
                 step="0.1"
                 value={value.pf_rate_percentage}
-                onChange={(e) => onChange({ ...value, pf_rate_percentage: Number(e.target.value) })}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    pf_rate_percentage: Number(e.target.value),
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
@@ -182,7 +224,12 @@ function RuleFields({
                 min={0}
                 step="500"
                 value={value.pf_wage_ceiling}
-                onChange={(e) => onChange({ ...value, pf_wage_ceiling: Number(e.target.value) })}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    pf_wage_ceiling: Number(e.target.value),
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
@@ -195,19 +242,29 @@ function RuleFields({
                 step="0.05"
                 value={value.esi_rate_percentage}
                 onChange={(e) =>
-                  onChange({ ...value, esi_rate_percentage: Number(e.target.value) })
+                  onChange({
+                    ...value,
+                    esi_rate_percentage: Number(e.target.value),
+                  })
                 }
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}-esi-thresh`}>ESI Gross Threshold (₹)</Label>
+              <Label htmlFor={`${idPrefix}-esi-thresh`}>
+                ESI Gross Threshold (₹)
+              </Label>
               <Input
                 id={`${idPrefix}-esi-thresh`}
                 type="number"
                 min={0}
                 step="500"
                 value={value.esi_wage_ceiling}
-                onChange={(e) => onChange({ ...value, esi_wage_ceiling: Number(e.target.value) })}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    esi_wage_ceiling: Number(e.target.value),
+                  })
+                }
               />
             </div>
           </div>
@@ -228,7 +285,8 @@ function SalaryRulesPage() {
   const isHr = isHrAdmin(me?.roles ?? []);
   const orgRule = rules.find((r) => r.team_id === null);
   const teamRules = rules.filter((r) => r.team_id !== null);
-  const teamName = (id: string | null) => teams.find((t) => t.id === id)?.name ?? "Unknown team";
+  const teamName = (id: string | null) =>
+    teams.find((t) => t.id === id)?.name ?? "Unknown team";
 
   const resolvedOrgRule = toParams(orgRule, DEFAULT_RULE);
   const keyOf = (rule: SalaryRule) => rule.id;
@@ -236,7 +294,13 @@ function SalaryRulesPage() {
     drafts[keyOf(rule)] ?? toParams(rule, resolvedOrgRule);
 
   const save = useMutation({
-    mutationFn: async ({ rule, value }: { rule: SalaryRule; value: RuleParams }) => {
+    mutationFn: async ({
+      rule,
+      value,
+    }: {
+      rule: SalaryRule;
+      value: RuleParams;
+    }) => {
       if (value.standard_days_per_period <= 0)
         throw new Error("Standard days must be greater than zero.");
       if (value.cl_monthly_allowance < 0)
@@ -265,12 +329,17 @@ function SalaryRulesPage() {
           : {}),
       };
 
-      const { error } = await supabase.from("salary_rules").update(payload).eq("id", rule.id);
+      const { error } = await supabase
+        .from("salary_rules")
+        .update(payload)
+        .eq("id", rule.id);
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
-      toast.success("Salary rule saved. It applies to payroll runs created from now on.");
+      toast.success(
+        "Salary rule saved. It applies to payroll runs created from now on.",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -302,7 +371,10 @@ function SalaryRulesPage() {
 
   const removeOverride = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("salary_rules").delete().eq("id", id);
+      const { error } = await supabase
+        .from("salary_rules")
+        .delete()
+        .eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -315,12 +387,16 @@ function SalaryRulesPage() {
   if (!isHr) {
     return (
       <AppShell title="Salary Rules">
-        <p className="text-sm text-muted-foreground">Only HR / Admin can configure salary rules.</p>
+        <p className="text-sm text-muted-foreground">
+          Only HR / Admin can configure salary rules.
+        </p>
       </AppShell>
     );
   }
 
-  const teamsWithoutOverride = teams.filter((t) => !teamRules.some((r) => r.team_id === t.id));
+  const teamsWithoutOverride = teams.filter(
+    (t) => !teamRules.some((r) => r.team_id === t.id),
+  );
 
   return (
     <AppShell title="Salary Rules">
@@ -328,17 +404,21 @@ function SalaryRulesPage() {
         <div className="rounded-md border bg-card p-4 space-y-4">
           <div className="flex items-center justify-between border-b pb-3">
             <div>
-              <h3 className="font-semibold text-foreground">Organisation Default Rule</h3>
+              <h3 className="font-semibold text-foreground">
+                Organisation Default Rule
+              </h3>
               <p className="text-xs text-muted-foreground">
-                Baseline pay parameters and statutory rates applied to all teams lacking an
-                override.
+                Baseline pay parameters and statutory rates applied to all teams
+                lacking an override.
               </p>
             </div>
             {orgRule && (
               <Button
                 size="sm"
                 disabled={save.isPending}
-                onClick={() => save.mutate({ rule: orgRule, value: valueOf(orgRule) })}
+                onClick={() =>
+                  save.mutate({ rule: orgRule, value: valueOf(orgRule) })
+                }
               >
                 Save Org Default
               </Button>
@@ -348,11 +428,15 @@ function SalaryRulesPage() {
             <RuleFields
               idPrefix="org"
               value={valueOf(orgRule)}
-              onChange={(next) => setDrafts((d) => ({ ...d, [keyOf(orgRule)]: next }))}
+              onChange={(next) =>
+                setDrafts((d) => ({ ...d, [keyOf(orgRule)]: next }))
+              }
               isOrg={true}
             />
           ) : (
-            <p className="text-xs text-muted-foreground">No organisation default rule found.</p>
+            <p className="text-xs text-muted-foreground">
+              No organisation default rule found.
+            </p>
           )}
         </div>
 
@@ -361,8 +445,8 @@ function SalaryRulesPage() {
             <div>
               <h3 className="font-semibold text-foreground">Team Overrides</h3>
               <p className="text-xs text-muted-foreground">
-                Custom parameters for specific teams. Statutory PF and ESI rates remain locked to
-                the organisation standard.
+                Custom parameters for specific teams. Statutory PF and ESI rates
+                remain locked to the organisation standard.
               </p>
             </div>
             {teamsWithoutOverride.length > 0 && (
@@ -392,18 +476,24 @@ function SalaryRulesPage() {
 
           {teamRules.length === 0 ? (
             <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
-              No team overrides configured. All teams currently inherit the organisation default
-              rule.
+              No team overrides configured. All teams currently inherit the
+              organisation default rule.
             </div>
           ) : (
             <div className="space-y-4">
               {teamRules.map((rule) => (
-                <div key={rule.id} className="rounded-md border bg-card p-4 space-y-4">
+                <div
+                  key={rule.id}
+                  className="rounded-md border bg-card p-4 space-y-4"
+                >
                   <div className="flex items-center justify-between border-b pb-3">
                     <div>
-                      <h4 className="font-semibold text-foreground">{teamName(rule.team_id)}</h4>
+                      <h4 className="font-semibold text-foreground">
+                        {teamName(rule.team_id)}
+                      </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Overrides the organisation default for members of this team.
+                        Overrides the organisation default for members of this
+                        team.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -418,7 +508,9 @@ function SalaryRulesPage() {
                       <Button
                         size="sm"
                         disabled={save.isPending}
-                        onClick={() => save.mutate({ rule, value: valueOf(rule) })}
+                        onClick={() =>
+                          save.mutate({ rule, value: valueOf(rule) })
+                        }
                       >
                         Save Team Rule
                       </Button>
@@ -427,7 +519,9 @@ function SalaryRulesPage() {
                   <RuleFields
                     idPrefix={`team-${rule.id}`}
                     value={valueOf(rule)}
-                    onChange={(next) => setDrafts((d) => ({ ...d, [keyOf(rule)]: next }))}
+                    onChange={(next) =>
+                      setDrafts((d) => ({ ...d, [keyOf(rule)]: next }))
+                    }
                     isOrg={false}
                   />
                 </div>

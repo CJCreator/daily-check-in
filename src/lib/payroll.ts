@@ -22,7 +22,8 @@
 
 import { summarize, weightOf, type Summary } from "@/lib/attendance";
 
-export type WeekOffPattern = "five_day" | "six_day" | "alternate_saturday" | "custom";
+export type WeekOffPattern =
+  "five_day" | "six_day" | "alternate_saturday" | "custom";
 
 export type RuleParams = {
   standard_days_per_period: number;
@@ -91,17 +92,34 @@ export function toParams(
     standard_days_per_period: Number(
       rule?.standard_days_per_period ?? fallback.standard_days_per_period,
     ),
-    cl_monthly_allowance: Number(rule?.cl_monthly_allowance ?? fallback.cl_monthly_allowance),
-    late_arrivals_per_lop: Number(rule?.late_arrivals_per_lop ?? fallback.late_arrivals_per_lop),
-    basic_percentage: Number(rule?.basic_percentage ?? fallback.basic_percentage),
+    cl_monthly_allowance: Number(
+      rule?.cl_monthly_allowance ?? fallback.cl_monthly_allowance,
+    ),
+    late_arrivals_per_lop: Number(
+      rule?.late_arrivals_per_lop ?? fallback.late_arrivals_per_lop,
+    ),
+    basic_percentage: Number(
+      rule?.basic_percentage ?? fallback.basic_percentage,
+    ),
     pt_amount: Number(rule?.pt_amount ?? fallback.pt_amount),
-    pt_threshold_gross: Number(rule?.pt_threshold_gross ?? fallback.pt_threshold_gross),
-    max_cl_carry_forward: Number(rule?.max_cl_carry_forward ?? fallback.max_cl_carry_forward),
-    pf_rate_percentage: Number(rule?.pf_rate_percentage ?? fallback.pf_rate_percentage),
+    pt_threshold_gross: Number(
+      rule?.pt_threshold_gross ?? fallback.pt_threshold_gross,
+    ),
+    max_cl_carry_forward: Number(
+      rule?.max_cl_carry_forward ?? fallback.max_cl_carry_forward,
+    ),
+    pf_rate_percentage: Number(
+      rule?.pf_rate_percentage ?? fallback.pf_rate_percentage,
+    ),
     pf_wage_ceiling: Number(rule?.pf_wage_ceiling ?? fallback.pf_wage_ceiling),
-    esi_rate_percentage: Number(rule?.esi_rate_percentage ?? fallback.esi_rate_percentage),
-    esi_wage_ceiling: Number(rule?.esi_wage_ceiling ?? fallback.esi_wage_ceiling),
-    week_off_pattern: (rule?.week_off_pattern ?? fallback.week_off_pattern) as WeekOffPattern,
+    esi_rate_percentage: Number(
+      rule?.esi_rate_percentage ?? fallback.esi_rate_percentage,
+    ),
+    esi_wage_ceiling: Number(
+      rule?.esi_wage_ceiling ?? fallback.esi_wage_ceiling,
+    ),
+    week_off_pattern: (rule?.week_off_pattern ??
+      fallback.week_off_pattern) as WeekOffPattern,
     custom_week_off_days: Array.isArray(rule?.custom_week_off_days)
       ? rule.custom_week_off_days
       : fallback.custom_week_off_days,
@@ -159,7 +177,8 @@ export function ruleFor(
   teamId: string | null,
 ): RuleParams {
   if (!snapshot) return DEFAULT_RULE;
-  if (teamId && snapshot.teams?.[teamId]) return toParams(snapshot.teams[teamId], snapshot.org);
+  if (teamId && snapshot.teams?.[teamId])
+    return toParams(snapshot.teams[teamId], snapshot.org);
   return toParams(snapshot.org, DEFAULT_RULE);
 }
 
@@ -216,7 +235,10 @@ export function computePayslip(input: {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes);
 
-  const markedDays = input.approvedCodes.reduce((total, code) => total + weightOf(code), 0);
+  const markedDays = input.approvedCodes.reduce(
+    (total, code) => total + weightOf(code),
+    0,
+  );
   const absentDays = Math.max(0, round2(input.scopedDays - markedDays));
 
   // Use cumulative leave balance if available, otherwise monthly rule allowance
@@ -225,7 +247,9 @@ export function computePayslip(input: {
       ? input.availableLeaveBalance
       : rule.cl_monthly_allowance;
   const casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
-  const lateLop = Math.floor(summary.late / Math.max(1, rule.late_arrivals_per_lop));
+  const lateLop = Math.floor(
+    summary.late / Math.max(1, rule.late_arrivals_per_lop),
+  );
 
   const lossOfPay = round2(absentDays + casualExcess + lateLop);
   const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
@@ -248,14 +272,19 @@ export function computePayslip(input: {
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
   if (input.isPfEligible !== false) {
-    const pfCeiling = rule.pf_wage_ceiling > 0 ? rule.pf_wage_ceiling : Infinity;
-    const pfWage = input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
+    const pfCeiling =
+      rule.pf_wage_ceiling > 0 ? rule.pf_wage_ceiling : Infinity;
+    const pfWage =
+      input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
     autoPf = round2((pfWage * (rule.pf_rate_percentage ?? 12.0)) / 100);
   }
 
   // 2. Statutory ESI (Parameterized % of Gross Pay if Gross <= threshold)
   let autoEsi = 0;
-  if (input.isEsiEligible !== false && gross <= (rule.esi_wage_ceiling ?? 21000)) {
+  if (
+    input.isEsiEligible !== false &&
+    gross <= (rule.esi_wage_ceiling ?? 21000)
+  ) {
     autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
   }
 
@@ -269,14 +298,26 @@ export function computePayslip(input: {
   const autoTds = round2(input.monthlyTds ?? 0);
 
   // Apply explicit overrides or fallback to legacy deductions
-  const pf = input.manualDeductions?.pf !== undefined ? round2(input.manualDeductions.pf) : autoPf;
+  const pf =
+    input.manualDeductions?.pf !== undefined
+      ? round2(input.manualDeductions.pf)
+      : autoPf;
   const esi =
-    input.manualDeductions?.esi !== undefined ? round2(input.manualDeductions.esi) : autoEsi;
-  const pt = input.manualDeductions?.pt !== undefined ? round2(input.manualDeductions.pt) : autoPt;
+    input.manualDeductions?.esi !== undefined
+      ? round2(input.manualDeductions.esi)
+      : autoEsi;
+  const pt =
+    input.manualDeductions?.pt !== undefined
+      ? round2(input.manualDeductions.pt)
+      : autoPt;
   const tds =
-    input.manualDeductions?.tds !== undefined ? round2(input.manualDeductions.tds) : autoTds;
+    input.manualDeductions?.tds !== undefined
+      ? round2(input.manualDeductions.tds)
+      : autoTds;
   let other =
-    input.manualDeductions?.other !== undefined ? round2(input.manualDeductions.other) : 0;
+    input.manualDeductions?.other !== undefined
+      ? round2(input.manualDeductions.other)
+      : 0;
 
   if (input.deductions !== undefined && input.manualDeductions === undefined) {
     // If only legacy flat deductions number was passed, allocate remainder to other
@@ -340,7 +381,10 @@ export type PayrollRun = {
   published_at: string | null;
 };
 
-export const PAYSLIP_DAY_COLUMNS: { key: keyof PayslipBreakdown; label: string }[] = [
+export const PAYSLIP_DAY_COLUMNS: {
+  key: keyof PayslipBreakdown;
+  label: string;
+}[] = [
   { key: "present_days", label: "Present" },
   { key: "paid_holidays", label: "Paid Holiday" },
   { key: "week_offs", label: "Week Off" },

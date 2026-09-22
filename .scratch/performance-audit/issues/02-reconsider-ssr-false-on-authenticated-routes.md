@@ -7,7 +7,7 @@ Severity: high
 
 ## Problem
 
-`src/routes/_authenticated/route.tsx:7` sets `export const Route = createFileRoute("/_authenticated")({ ssr: false, ... })`. This disables server-side rendering for the *entire* authenticated section of the app — every screen a logged-in user sees (home, report, mark, work-hours, employees, payroll, etc.).
+`src/routes/_authenticated/route.tsx:7` sets `export const Route = createFileRoute("/_authenticated")({ ssr: false, ... })`. This disables server-side rendering for the _entire_ authenticated section of the app — every screen a logged-in user sees (home, report, mark, work-hours, employees, payroll, etc.).
 
 Combined with the lack of code splitting (ticket 01), this means every authenticated page is fully client-rendered from a single JS bundle: the user sees a blank page/spinner until JS downloads, parses, hydrates, and the `beforeLoad` hook (lines 9-27 of the same file, which does 2-3 Supabase auth + role + skip-level checks) resolves. This is a concrete, repo-wide explanation for "loads slowly, everywhere."
 
@@ -27,5 +27,5 @@ Determine why `ssr: false` was set (check git blame / related ADRs in `docs/adr/
 
 ## Resolution
 
-Identified the root blocking reason for `ssr: false`: Supabase auth session tokens are stored in browser `localStorage` (and brokered via postMessage in the Lovable iframe editor zone), rather than in HTTP-only cookies sent in server request headers. During SSR, the server runtime does not have access to client `localStorage`, causing `supabase.auth.getUser()` in `beforeLoad` to always return null on the server, incorrectly redirecting valid users to `/auth`. 
+Identified the root blocking reason for `ssr: false`: Supabase auth session tokens are stored in browser `localStorage` (and brokered via postMessage in the Lovable iframe editor zone), rather than in HTTP-only cookies sent in server request headers. During SSR, the server runtime does not have access to client `localStorage`, causing `supabase.auth.getUser()` in `beforeLoad` to always return null on the server, incorrectly redirecting valid users to `/auth`.
 Documented this explanation with an inline comment above `ssr: false` in `src/routes/_authenticated/route.tsx`, and implemented `pendingComponent: AuthenticatedPendingSkeleton` on the authenticated layout route. This paints a responsive, accessible AppShell header and card skeleton immediately on first load while client-side auth validation resolves, preventing blank white screen delays.

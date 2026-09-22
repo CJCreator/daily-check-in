@@ -15,7 +15,11 @@ export function StagePanel({
   compact?: boolean;
 }) {
   if (views.length === 0) {
-    return <p className="text-xs text-muted-foreground">No approval chain configured.</p>;
+    return (
+      <p className="text-xs text-muted-foreground">
+        No approval chain configured.
+      </p>
+    );
   }
 
   return (
@@ -33,10 +37,13 @@ export function StagePanel({
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">
-                Step {view.stage.stage_order}: {ROLE_LABEL[view.stage.approver_role]} review
+                Step {view.stage.stage_order}:{" "}
+                {ROLE_LABEL[view.stage.approver_role]} review
               </span>
               <span className="text-muted-foreground">
-                {view.approvers.length > 0 ? view.approvers.join(", ") : "No approver available"}
+                {view.approvers.length > 0
+                  ? view.approvers.join(", ")
+                  : "No approver available"}
               </span>
               {view.state === "current" && (
                 <StatusChip
@@ -49,8 +56,16 @@ export function StagePanel({
               view.events.map((event) => (
                 <div key={event.id} className="mt-1 text-muted-foreground">
                   {EVENT_ACTION_LABEL[event.action] ?? event.action}
-                  {event.actor_employee_id ? ` by ${nameOf(event.actor_employee_id)}` : ""} —{" "}
-                  {new Date(event.created_at).toLocaleString()}
+                  {event.actor_employee_id
+                    ? ` by ${nameOf(event.actor_employee_id)}${
+                        event.actor_role
+                          ? ` (${ROLE_LABEL[event.actor_role] ?? event.actor_role})`
+                          : ""
+                      }`
+                    : event.action === "auto_approved"
+                      ? " by System (timeout)"
+                      : ""}{" "}
+                  — {new Date(event.created_at).toLocaleString()}
                   {event.comment ? ` — ${event.comment}` : ""}
                 </div>
               ))}

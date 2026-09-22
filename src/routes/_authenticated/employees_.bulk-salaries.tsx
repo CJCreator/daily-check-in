@@ -7,10 +7,15 @@ import { AppShell } from "@/components/AppShell";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
 import { Button } from "@/components/ui/button";
 import { SALARY_BULK_SPEC, SALARY_TEMPLATE_NOTES } from "@/lib/bulk-salaries";
-import { commitSalaryBatch, validateSalaryBatch } from "@/lib/bulk-salaries.functions";
+import {
+  commitSalaryBatch,
+  validateSalaryBatch,
+} from "@/lib/bulk-salaries.functions";
 import { isHrAdmin, meQuery } from "@/lib/data";
 
-export const Route = createFileRoute("/_authenticated/employees_/bulk-salaries")({
+export const Route = createFileRoute(
+  "/_authenticated/employees_/bulk-salaries",
+)({
   head: () => ({
     meta: [
       { title: "Bulk salary update — Attendance Tracker" },
@@ -20,7 +25,10 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-salaries")
           "Update base salary for many employees at once from an Excel template, with a validated review first.",
       },
       { property: "og:title", content: "Bulk salary update" },
-      { property: "og:description", content: "Update base salary for many employees at once." },
+      {
+        property: "og:description",
+        content: "Update base salary for many employees at once.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -62,10 +70,10 @@ function BulkSalariesPage() {
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Download the template, fill in each person's Employee ID or email and their new base salary,
-        then upload it. Nothing changes until you review the rows and choose to apply them — rows
-        with problems can be fixed here and re-checked. New amounts only affect payroll runs created
-        afterwards.
+        Download the template, fill in each person's Employee ID or email and
+        their new base salary, then upload it. Nothing changes until you review
+        the rows and choose to apply them — rows with problems can be fixed here
+        and re-checked. New amounts only affect payroll runs created afterwards.
       </p>
 
       <BulkUploadFlow
@@ -74,7 +82,9 @@ function BulkSalariesPage() {
         onValidate={(args) => validate({ data: args })}
         onCommit={(args) => commit({ data: args })}
         commitLabel={(n) => `Update ${n} ${n === 1 ? "salary" : "salaries"}`}
-        committedLabel={(n) => `${n} ${n === 1 ? "salary" : "salaries"} updated`}
+        committedLabel={(n) =>
+          `${n} ${n === 1 ? "salary" : "salaries"} updated`
+        }
         onCommitted={(updated) => {
           if (!updated.length) return;
           queryClient.invalidateQueries({ queryKey: ["employees"] });

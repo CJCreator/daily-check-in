@@ -38,6 +38,7 @@ All Batch 2 work items implemented, verified, and passing:
    - Updated `calculatePayrollRun` in `src/lib/payroll.functions.ts` to query `leave_balances` and supply `availableLeaveBalance` to `computePayslip`, making excess CL LOP balance-aware.
 
 **Verification**:
+
 - `tests/unit/batch2-policies-leave-engine.test.ts` (9/9 pass)
 - Full test suite `bun test tests/unit tests/integration tests/perf` (114/114 pass)
 - Type check `bunx tsc --noEmit` clean (0 errors)

@@ -4,7 +4,9 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
 
-type AdminClient = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
 
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -14,7 +16,10 @@ async function admin(): Promise<AdminClient> {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
-async function assertHrAdmin(supabase: SupabaseClient<Database>, userId: string) {
+async function assertHrAdmin(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+) {
   const { data: roleRows, error } = await supabase
     .from("user_roles")
     .select("role")
@@ -27,7 +32,10 @@ async function assertHrAdmin(supabase: SupabaseClient<Database>, userId: string)
 }
 
 async function countActiveHrAdmins(db: AdminClient): Promise<number> {
-  const { data: hrRoles } = await db.from("user_roles").select("user_id").eq("role", "hr_admin");
+  const { data: hrRoles } = await db
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "hr_admin");
 
   const hrUserIds = Array.from(
     new Set(((hrRoles ?? []) as { user_id: string }[]).map((r) => r.user_id)),
@@ -72,7 +80,8 @@ export const saveEmployee = createServerFn({ method: "POST" })
         .trim()
         .toLowerCase();
       if (!name || name.length > 100) throw new Error("A name is required.");
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("A valid email is required.");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+        throw new Error("A valid email is required.");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
         throw new Error("Valid join date required.");
 
@@ -82,8 +91,12 @@ export const saveEmployee = createServerFn({ method: "POST" })
         email,
         team_id: input.team_id ? String(input.team_id) : null,
         join_date: input.join_date,
-        phone_number: input.phone_number ? String(input.phone_number).trim() : null,
-        employee_code: input.employee_code ? String(input.employee_code).trim() : null,
+        phone_number: input.phone_number
+          ? String(input.phone_number).trim()
+          : null,
+        employee_code: input.employee_code
+          ? String(input.employee_code).trim()
+          : null,
         reporting_manager_id: input.reporting_manager_id
           ? String(input.reporting_manager_id)
           : null,
@@ -126,7 +139,10 @@ export const saveEmployee = createServerFn({ method: "POST" })
     };
 
     if (data.id) {
-      const { error } = await db.from("employees").update(payload).eq("id", data.id);
+      const { error } = await db
+        .from("employees")
+        .update(payload)
+        .eq("id", data.id);
       if (error) throw new Error(error.message);
     } else {
       const { error } = await db.from("employees").insert(payload);
@@ -175,7 +191,10 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
       }
     }
 
-    const { error: delError } = await db.from("user_roles").delete().eq("user_id", data.userId);
+    const { error: delError } = await db
+      .from("user_roles")
+      .delete()
+      .eq("user_id", data.userId);
     if (delError) throw new Error(delError.message);
 
     const { error: insError } = await db
@@ -200,7 +219,12 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
 export const offboardEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    parseInput(z.object({ employeeId: fields.id("Employee ID"), exitDate: fields.isoDate("Exit date") })),
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        exitDate: fields.isoDate("Exit date"),
+      }),
+    ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
@@ -324,7 +348,10 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       action: "read_statutory_identifiers",
       entityType: "employee",
       entityId: null,
-      metadata: { fields: ["pan", "uan", "esi_number", "monthly_tds"], count: (data ?? []).length },
+      metadata: {
+        fields: ["pan", "uan", "esi_number", "monthly_tds"],
+        count: (data ?? []).length,
+      },
     });
 
     return (data ?? []) as {
@@ -344,7 +371,10 @@ export const resendInvitation = createServerFn({ method: "POST" })
     parseInput(
       z.object({
         employeeId: fields.id("Employee ID"),
-        redirectTo: z.string().optional().transform((v) => (v ? v : undefined)),
+        redirectTo: z
+          .string()
+          .optional()
+          .transform((v) => (v ? v : undefined)),
       }),
     ),
   )
@@ -387,7 +417,9 @@ export const resendInvitation = createServerFn({ method: "POST" })
         .eq("manager_employee_id", myEmp?.id ?? "");
       const managedIds = (mgrTeams ?? []).map((t: any) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
-        throw new Error("You can only resend invitations for employees in teams you manage.");
+        throw new Error(
+          "You can only resend invitations for employees in teams you manage.",
+        );
       }
     }
 

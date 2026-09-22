@@ -24,12 +24,17 @@ import { Label } from "@/components/ui/label";
 import { contrastText } from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
 import {
-  runApprovalTimeouts,
   submitLeaveRequestRange,
   withdrawLeaveRequest,
 } from "@/lib/approvals.functions";
-import { codesQuery, employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
+import {
+  codesQuery,
+  employeesQuery,
+  meQuery,
+  myRequestsQuery,
+} from "@/lib/data";
 import { isoDate } from "@/lib/month";
+import { getStageSummary } from "@/lib/stage-view";
 
 export const Route = createFileRoute("/_authenticated/requests")({
   head: () => ({
@@ -37,10 +42,14 @@ export const Route = createFileRoute("/_authenticated/requests")({
       { title: "My Requests — Attendance Tracker" },
       {
         name: "description",
-        content: "Track the leave requests you have applied for and their sign-off history.",
+        content:
+          "Track the leave requests you have applied for and their sign-off history.",
       },
       { property: "og:title", content: "My Requests" },
-      { property: "og:description", content: "Your leave requests and their approval history." },
+      {
+        property: "og:description",
+        content: "Your leave requests and their approval history.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -68,22 +77,14 @@ function RequestsPage() {
   const [selectedCodeId, setSelectedCodeId] = useState<string>("");
   const [leaveNote, setLeaveNote] = useState("");
 
-  const sweep = useServerFn(runApprovalTimeouts);
   const withdraw = useServerFn(withdrawLeaveRequest);
   const applyRange = useServerFn(submitLeaveRequestRange);
 
-  useEffect(() => {
-    sweep({})
-      .then(() => {
-        queryClient.invalidateQueries({ queryKey: ["requests"] });
-        queryClient.invalidateQueries({ queryKey: ["entries"] });
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const nameById = useMemo(() => new Map(employees.map((e) => [e.id, e.name])), [employees]);
+  const nameById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.name])),
+    [employees],
+  );
   const leaveCodes = useMemo(
     () => codes.filter((c) => c.requires_approval && !c.archived),
     [codes],
@@ -101,9 +102,11 @@ function RequestsPage() {
 
   const submitLeave = useMutation({
     mutationFn: async () => {
-      if (!employeeId) throw new Error("No employee record linked to your account");
+      if (!employeeId)
+        throw new Error("No employee record linked to your account");
       if (!selectedCodeId) throw new Error("Please select a leave code");
-      if (startDate > endDate) throw new Error("Start date cannot be after end date");
+      if (startDate > endDate)
+        throw new Error("Start date cannot be after end date");
 
       await applyRange({
         data: {
@@ -124,29 +127,9 @@ function RequestsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  function getStageSummary(events: RequestEvent[], status: string): string {
-    if (status === "withdrawn") return "Withdrawn by you";
-    if (status === "rejected") {
-      const rejectEvent = events.find((e) => e.action === "rejected");
-      return rejectEvent?.comment ? `Rejected: ${rejectEvent.comment}` : "Rejected";
-    }
-    if (status === "approved") {
-      const lastEvent = events.filter((e) => e.action === "approved").at(-1);
-      return lastEvent?.actor_employee_id
-        ? `Approved by ${nameById.get(lastEvent.actor_employee_id) ?? "manager"}`
-        : "Approved";
-    }
-    // Pending status
-    const approvalEvents = events.filter((e) => e.action === "approved");
-    if (approvalEvents.length > 0) {
-      const lastApprover = approvalEvents.at(-1);
-      return `Signed off by ${nameById.get(lastApprover?.actor_employee_id ?? "") ?? "Lead"} • Awaiting next stage`;
-    }
-    return "Waiting for first sign-off";
-  }
-
   const handleQuickPreset = async (type: "tomorrow" | "friday" | "monday") => {
-    const clCode = leaveCodes.find((c) => c.short_code === "CL") || leaveCodes[0];
+    const clCode =
+      leaveCodes.find((c) => c.short_code === "CL") || leaveCodes[0];
     if (!clCode) {
       toast.error("Casual leave code not configured");
       return;
@@ -178,7 +161,8 @@ function RequestsPage() {
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
 
-      const createdId = result?.id || (Array.isArray(result) ? result[0]?.id : null);
+      const createdId =
+        result?.id || (Array.isArray(result) ? result[0]?.id : null);
       if (createdId) {
         toast.success(`1-Click Leave request submitted for ${iso}! 🎉`, {
           action: {
@@ -220,7 +204,9 @@ function RequestsPage() {
               Automated 1-Click Leave Presets
             </span>
           </div>
-          <span className="text-[11px] text-muted-foreground">Zero-modal submission • 1 tap apply</span>
+          <span className="text-[11px] text-muted-foreground">
+            Zero-modal submission • 1 tap apply
+          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -230,8 +216,12 @@ function RequestsPage() {
             className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
-              <div className="text-xs font-semibold text-foreground">Tomorrow Off</div>
-              <div className="text-[10px] text-muted-foreground">1-Day Casual Leave</div>
+              <div className="text-xs font-semibold text-foreground">
+                Tomorrow Off
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                1-Day Casual Leave
+              </div>
             </div>
             <Zap className="size-3.5 text-primary" />
           </button>
@@ -242,8 +232,12 @@ function RequestsPage() {
             className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
-              <div className="text-xs font-semibold text-foreground">This Friday Off</div>
-              <div className="text-[10px] text-muted-foreground">Extend your upcoming weekend</div>
+              <div className="text-xs font-semibold text-foreground">
+                This Friday Off
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                Extend your upcoming weekend
+              </div>
             </div>
             <Zap className="size-3.5 text-primary" />
           </button>
@@ -254,8 +248,12 @@ function RequestsPage() {
             className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
-              <div className="text-xs font-semibold text-foreground">Next Monday Off</div>
-              <div className="text-[10px] text-muted-foreground">Long weekend recharge</div>
+              <div className="text-xs font-semibold text-foreground">
+                Next Monday Off
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                Long weekend recharge
+              </div>
             </div>
             <Zap className="size-3.5 text-primary" />
           </button>
@@ -266,35 +264,63 @@ function RequestsPage() {
         <table className="w-full text-xs">
           <thead className="bg-muted/60">
             <tr>
-              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">Date</th>
-              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">Leave type</th>
+              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                Date
+              </th>
+              <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                Leave type
+              </th>
               <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
                 Status &amp; Stage
               </th>
-              <th className="px-3.5 py-2.5 text-right font-medium text-foreground">Actions</th>
+              <th className="px-3.5 py-2.5 text-right font-medium text-foreground">
+                Actions
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {requests.map((request) => {
               const code = codeById.get(request.code_id);
-              const visible = resolveVisibleStatus(request.status, request.events);
-              const stageSummary = getStageSummary(request.events, request.status);
+              const visible = resolveVisibleStatus(
+                request.status,
+                request.events,
+              );
+              const stageSummary = getStageSummary(
+                request.events,
+                request.status,
+                {
+                  nameOf: (id) =>
+                    id ? (nameById.get(id) ?? "Someone") : "System",
+                },
+              );
 
               return (
-                <tr key={request.id} className="hover:bg-muted/30 transition-colors">
+                <tr
+                  key={request.id}
+                  className="hover:bg-muted/30 transition-colors"
+                >
                   <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
                     {request.date}
                   </td>
                   <td className="px-3.5 py-3">
                     <div className="flex items-center gap-2">
-                      {code && <StatusChip code={code.short_code} status={code.short_code} />}
-                      <span className="text-muted-foreground">{code?.label}</span>
+                      {code && (
+                        <StatusChip
+                          code={code.short_code}
+                          status={code.short_code}
+                        />
+                      )}
+                      <span className="text-muted-foreground">
+                        {code?.label}
+                      </span>
                     </div>
                   </td>
                   <td className="px-3.5 py-3">
                     <div className="space-y-1">
                       <StatusChip status={visible} />
-                      <div className="text-[11px] text-muted-foreground">{stageSummary}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {stageSummary}
+                      </div>
                     </div>
                   </td>
                   <td className="px-3.5 py-3 text-right">
@@ -332,9 +358,12 @@ function RequestsPage() {
             })}
             {requests.length === 0 && (
               <tr>
-                <td className="px-3.5 py-8 text-center text-xs text-muted-foreground" colSpan={4}>
-                  No leave requests submitted yet. Use the "Apply for Leave" button above to request
-                  planned time off.
+                <td
+                  className="px-3.5 py-8 text-center text-xs text-muted-foreground"
+                  colSpan={4}
+                >
+                  No leave requests submitted yet. Use the "Apply for Leave"
+                  button above to request planned time off.
                 </td>
               </tr>
             )}
@@ -343,7 +372,10 @@ function RequestsPage() {
       </DataTableFrame>
 
       {/* Audit History Modal */}
-      <Dialog open={!!activeHistory} onOpenChange={(open) => !open && setActiveHistory(null)}>
+      <Dialog
+        open={!!activeHistory}
+        onOpenChange={(open) => !open && setActiveHistory(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Sign-off History — {activeHistory?.date}</DialogTitle>
@@ -355,12 +387,18 @@ function RequestsPage() {
             {activeHistory && (
               <RequestHistory
                 events={activeHistory.events}
-                nameOf={(id) => (id ? (nameById.get(id) ?? "Someone") : "System")}
+                nameOf={(id) =>
+                  id ? (nameById.get(id) ?? "Someone") : "System"
+                }
               />
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setActiveHistory(null)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveHistory(null)}
+            >
               Close
             </Button>
           </DialogFooter>
@@ -376,7 +414,8 @@ function RequestsPage() {
               Apply for Leave
             </DialogTitle>
             <DialogDescription>
-              Submit an attendance exception or leave request for managerial approval.
+              Submit an attendance exception or leave request for managerial
+              approval.
             </DialogDescription>
           </DialogHeader>
 
@@ -450,7 +489,11 @@ function RequestsPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setApplyOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setApplyOpen(false)}
+            >
               Cancel
             </Button>
             <Button

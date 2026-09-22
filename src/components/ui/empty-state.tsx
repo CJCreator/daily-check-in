@@ -10,10 +10,23 @@ interface EmptyStateProps {
   className?: string;
 }
 
-export function EmptyState({ icon: Icon, heading, subtext, action, className }: EmptyStateProps) {
+export function EmptyState({
+  icon: Icon,
+  heading,
+  subtext,
+  action,
+  className,
+}: EmptyStateProps) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-3 py-16 text-center", className)}>
-      {Icon && <Icon className="size-8 text-muted-foreground/50" aria-hidden="true" />}
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-3 py-16 text-center",
+        className,
+      )}
+    >
+      {Icon && (
+        <Icon className="size-8 text-muted-foreground/50" aria-hidden="true" />
+      )}
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{heading}</p>
         {subtext && <p className="text-xs text-muted-foreground">{subtext}</p>}

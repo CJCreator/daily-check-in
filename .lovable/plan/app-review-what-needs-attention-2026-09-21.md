@@ -7,6 +7,7 @@ genuinely fixed, a few are not.
 ## Already verified in this pass
 
 **Fixed since the last review**
+
 - Final settlement no longer double-pays the exit month — it now checks for an existing closed
   payslip covering the last working day and pays zero for that month if one exists.
 - Final settlement now reads your configured pay split and day divisor instead of fixed numbers.
@@ -14,6 +15,7 @@ genuinely fixed, a few are not.
   people drop out.
 
 **Still open — confirmed live**
+
 - The hourly log-in / log-out reminder job has been failing every single hour with a "page not
   found" response. Reminders and automatic log-out have never actually run for anyone.
 - The nightly approval sweep does succeed, but has recorded nothing in the job history since

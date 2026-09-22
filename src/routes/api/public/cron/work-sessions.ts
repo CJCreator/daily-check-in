@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 function bearer(request: Request): string | null {
-  const match = /^Bearer ([^\s,]+)$/.exec(request.headers.get("authorization") ?? "");
+  const match = /^Bearer ([^\s,]+)$/.exec(
+    request.headers.get("authorization") ?? "",
+  );
   return match?.[1] ?? null;
 }
 
@@ -12,7 +14,8 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { supabaseAdmin } =
+          await import("@/integrations/supabase/client.server");
 
         const platformDenied = await authenticateCronRequest(request);
         if (platformDenied) {
@@ -41,12 +44,19 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
             job_name: "work_sessions",
             status: "success",
             items_processed:
-              summary.checkinReminders + summary.checkoutReminders + summary.autoCheckouts,
+              summary.checkinReminders +
+              summary.checkoutReminders +
+              summary.autoCheckouts,
             started_at: startedAt,
             completed_at: completedAt,
           });
 
-          return Response.json({ ok: true, ...summary, startedAt, completedAt });
+          return Response.json({
+            ok: true,
+            ...summary,
+            startedAt,
+            completedAt,
+          });
         } catch (err: any) {
           const errorMsg = String(err?.message ?? err);
           await recordCronRun(supabaseAdmin, {
