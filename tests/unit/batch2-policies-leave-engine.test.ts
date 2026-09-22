@@ -227,7 +227,7 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
       ];
 
       // Accruing 1.5 should be capped at annual_quota = 10 for emp 1, and credit emp 2
-      const res = await accrueMonthlyLeaveBalances(client, 2026);
+      const res = await accrueMonthlyLeaveBalances(client, 2026, 6);
       expect(res.processed).toBe(2);
 
       const updated = db.tables.leave_balances.find((b) => b.id === "lb-1");

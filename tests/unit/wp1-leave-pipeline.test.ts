@@ -300,21 +300,32 @@ test("WP1 / F39: restoreLeaveConsumption restores balance and clamps to 0", asyn
   const client = db.createClient();
 
   const empId = "emp-restore-clean";
+  const codeId = TEST_IDS.codes.requiresApproval;
   // Initialize balance with used_days = 2
-  await getOrInitializeLeaveBalance(client, empId, 2026);
-  await recordLeaveConsumption(client, empId, 2026, 2);
+  await getOrInitializeLeaveBalance(client, empId, 2026, codeId);
+  await recordLeaveConsumption(client, empId, 2026, 2, codeId);
 
-  const before = await getOrInitializeLeaveBalance(client, empId, 2026);
+  const before = await getOrInitializeLeaveBalance(client, empId, 2026, codeId);
   assert.equal(before.used_days, 2);
 
   // Restore 1.5 days (fractional weight supported)
-  await restoreLeaveConsumption(client, empId, 2026, 1.5);
-  const afterPartial = await getOrInitializeLeaveBalance(client, empId, 2026);
+  await restoreLeaveConsumption(client, empId, 2026, 1.5, codeId);
+  const afterPartial = await getOrInitializeLeaveBalance(
+    client,
+    empId,
+    2026,
+    codeId,
+  );
   assert.equal(afterPartial.used_days, 0.5);
 
   // Restore 2 days (exceeds remaining used_days: 0.5 -> clamps to 0)
-  await restoreLeaveConsumption(client, empId, 2026, 2);
-  const afterClamp = await getOrInitializeLeaveBalance(client, empId, 2026);
+  await restoreLeaveConsumption(client, empId, 2026, 2, codeId);
+  const afterClamp = await getOrInitializeLeaveBalance(
+    client,
+    empId,
+    2026,
+    codeId,
+  );
   assert.equal(afterClamp.used_days, 0);
 });
 

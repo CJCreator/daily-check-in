@@ -57,6 +57,23 @@ export class InMemoryTestDatabase {
     notifications: [],
     company_profile: [],
     cron_job_runs: [],
+    // F15/F16/F29 (migration 0039 + comp-off credit table)
+    leave_accrual_log: [],
+    app_config: [],
+    comp_off_credits: [],
+  };
+
+  /**
+   * F29: a minimal simulation of a real Postgres UNIQUE constraint, so an
+   * in-memory-only unit test can prove "two concurrent inserts, one
+   * survives" the same way real DB tests do (error.code === "23505").
+   * Keyed by table name -> array of column-name tuples that together must
+   * be unique.
+   */
+  public uniqueConstraints: Record<string, string[][]> = {
+    comp_off_credits: [["employee_id", "date"]],
+    leave_accrual_log: [["employee_id", "code_id", "year", "month"]],
+    leave_balances: [["employee_id", "code_id", "year"]],
   };
 
   public storageBuckets: Record<string, Map<string, any>> = {
@@ -490,6 +507,23 @@ export class MockTableQuery {
           updated_at: new Date().toISOString(),
           ...item,
         };
+
+        const constraints = this.db.uniqueConstraints[this.tableName];
+        if (constraints) {
+          const table = this.db.tables[this.tableName] || [];
+          for (const cols of constraints) {
+            const clashes = table.some((existing) =>
+              cols.every((c) => existing[c] === row[c]),
+            );
+            if (clashes) {
+              const err: any = new Error(
+                `duplicate key value violates unique constraint on ${this.tableName}(${cols.join(",")})`,
+              );
+              err.code = "23505";
+              return { data: null, error: err };
+            }
+          }
+        }
 
         if (!this.isServiceRole) {
           const userId = this.session?.userId;

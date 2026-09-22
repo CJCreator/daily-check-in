@@ -44,18 +44,22 @@ describe("Batch 3: Mediums and Features", () => {
         short_code: "P",
         label: "Present",
         requires_approval: false,
+        payroll_treatment: "paid_working",
       },
       {
         id: "code-ccl",
         short_code: "CCL",
         label: "Comp-off",
         requires_approval: true,
+        payroll_treatment: "leave_deduction",
+        is_comp_off_credit_target: true,
       },
       {
         id: "code-ph",
         short_code: "PH",
         label: "Paid Holiday",
         requires_approval: false,
+        payroll_treatment: "paid_non_working",
       },
     ];
 

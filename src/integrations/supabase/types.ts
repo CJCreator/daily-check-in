@@ -95,6 +95,9 @@ export type Database = {
           created_at: string;
           day_weight: number | null;
           id: string;
+          // F29 (migration 0040): explicit HR-configured comp-off credit
+          // destination, replacing "first of CCL/CO the query returns".
+          is_comp_off_credit_target: boolean;
           label: string;
           payroll_treatment: string;
           requires_approval: boolean;
@@ -108,6 +111,7 @@ export type Database = {
           created_at?: string;
           day_weight?: number | null;
           id?: string;
+          is_comp_off_credit_target?: boolean;
           label: string;
           payroll_treatment?: string;
           requires_approval?: boolean;
@@ -121,6 +125,7 @@ export type Database = {
           created_at?: string;
           day_weight?: number | null;
           id?: string;
+          is_comp_off_credit_target?: boolean;
           label?: string;
           payroll_treatment?: string;
           requires_approval?: boolean;
@@ -129,6 +134,45 @@ export type Database = {
           sort_order?: number;
         };
         Relationships: [];
+      };
+      comp_off_credits: {
+        Row: {
+          code_id: string;
+          created_at: string;
+          date: string;
+          employee_id: string;
+          id: string;
+        };
+        Insert: {
+          code_id: string;
+          created_at?: string;
+          date: string;
+          employee_id: string;
+          id?: string;
+        };
+        Update: {
+          code_id?: string;
+          created_at?: string;
+          date?: string;
+          employee_id?: string;
+          id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "comp_off_credits_code_id_fkey";
+            columns: ["code_id"];
+            isOneToOne: false;
+            referencedRelation: "attendance_codes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "comp_off_credits_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       attendance_entries: {
         Row: {
@@ -815,7 +859,9 @@ export type Database = {
         Row: {
           accrued_days: number;
           carried_forward_days: number;
-          code_id: string | null;
+          // F15/D7 (migration 0039): balances are keyed
+          // (employee_id, code_id, year) — code_id is required.
+          code_id: string;
           created_at: string;
           employee_id: string;
           id: string;
@@ -826,7 +872,7 @@ export type Database = {
         Insert: {
           accrued_days?: number;
           carried_forward_days?: number;
-          code_id?: string | null;
+          code_id: string;
           created_at?: string;
           employee_id: string;
           id?: string;
@@ -837,7 +883,7 @@ export type Database = {
         Update: {
           accrued_days?: number;
           carried_forward_days?: number;
-          code_id?: string | null;
+          code_id?: string;
           created_at?: string;
           employee_id?: string;
           id?: string;
@@ -861,6 +907,74 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      // F16 (migration 0039): records which (employee, code, year, month)
+      // accrual slots have already been credited, so a retried/duplicate
+      // cron run can't double-credit.
+      leave_accrual_log: {
+        Row: {
+          amount: number;
+          code_id: string;
+          created_at: string;
+          employee_id: string;
+          id: string;
+          month: number;
+          year: number;
+        };
+        Insert: {
+          amount: number;
+          code_id: string;
+          created_at?: string;
+          employee_id: string;
+          id?: string;
+          month: number;
+          year: number;
+        };
+        Update: {
+          amount?: number;
+          code_id?: string;
+          created_at?: string;
+          employee_id?: string;
+          id?: string;
+          month?: number;
+          year?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "leave_accrual_log_code_id_fkey";
+            columns: ["code_id"];
+            isOneToOne: false;
+            referencedRelation: "attendance_codes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "leave_accrual_log_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // F16 (migration 0039): app_base_url used by the scheduled pg_cron
+      // -> pg_net HTTP calls to reach the deployed app.
+      app_config: {
+        Row: {
+          key: string;
+          updated_at: string;
+          value: string;
+        };
+        Insert: {
+          key: string;
+          updated_at?: string;
+          value: string;
+        };
+        Update: {
+          key?: string;
+          updated_at?: string;
+          value?: string;
+        };
+        Relationships: [];
       };
       leave_request_events: {
         Row: {

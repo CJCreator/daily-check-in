@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
+
+// F15 (decision D7): getOrInitializeLeaveBalance/recordLeaveConsumption now
+// require a codeId — balances are keyed (employee_id, code_id, year).
+const CL_CODE_ID = TEST_IDS.codes.requiresApproval;
 import {
   getOrInitializeLeaveBalance,
   recordLeaveConsumption,
@@ -17,19 +21,25 @@ test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurren
   const client = db.createClient();
 
   // Initialize balance with 0 used days
-  await getOrInitializeLeaveBalance(client, "emp-concurrency-1", 2026);
+  await getOrInitializeLeaveBalance(
+    client,
+    "emp-concurrency-1",
+    2026,
+    CL_CODE_ID,
+  );
 
   // Run 5 sequential or concurrent increments
   await Promise.all([
-    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1),
-    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1),
-    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1),
+    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1, CL_CODE_ID),
+    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1, CL_CODE_ID),
+    recordLeaveConsumption(client, "emp-concurrency-1", 2026, 1, CL_CODE_ID),
   ]);
 
   const updated = await getOrInitializeLeaveBalance(
     client,
     "emp-concurrency-1",
     2026,
+    CL_CODE_ID,
   );
   assert.equal(
     updated.used_days,
@@ -45,7 +55,12 @@ test("Batch 1 High Fix 1: sweepApprovalTimeouts increments used_days in leave ba
 
   const empId = TEST_IDS.employees.employee;
   // Get initial leave balance used_days
-  const initial = await getOrInitializeLeaveBalance(client, empId, 2026);
+  const initial = await getOrInitializeLeaveBalance(
+    client,
+    empId,
+    2026,
+    CL_CODE_ID,
+  );
   const initialUsed = initial.used_days;
 
   // Add a pending request past timeout that terminates in approval
@@ -70,7 +85,12 @@ test("Batch 1 High Fix 1: sweepApprovalTimeouts increments used_days in leave ba
   );
   assert.equal(req?.status, "approved");
 
-  const balance = await getOrInitializeLeaveBalance(client, empId, 2026);
+  const balance = await getOrInitializeLeaveBalance(
+    client,
+    empId,
+    2026,
+    CL_CODE_ID,
+  );
   assert.equal(
     balance.used_days,
     initialUsed + 1,

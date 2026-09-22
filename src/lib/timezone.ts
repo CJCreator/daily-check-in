@@ -45,3 +45,17 @@ export function getCurrentYearInIst(): number {
 export function isFutureDateInIst(dateStr: string): boolean {
   return dateStr > getTodayInIst();
 }
+
+/**
+ * F16: Returns the current month (1-12) in Asia/Kolkata. Used alongside
+ * `getCurrentYearInIst` so the monthly accrual sweep credits the month IST
+ * considers current, not the server's UTC month (a run in the last ~5.5
+ * hours of a UTC month is still the *next* month in IST).
+ */
+export function getCurrentMonthInIst(): number {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: OPERATIONAL_TIMEZONE,
+    month: "numeric",
+  });
+  return Number(formatter.format(new Date()));
+}

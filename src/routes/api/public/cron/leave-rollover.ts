@@ -43,7 +43,9 @@ export const Route = createFileRoute("/api/public/cron/leave-rollover")({
         try {
           const { rolloverAnnualBalances } =
             await import("@/lib/leave-balance.server");
-          const currentYear = new Date().getFullYear();
+          // F16: IST, not server UTC (ADR-0009).
+          const { getCurrentYearInIst } = await import("@/lib/timezone");
+          const currentYear = getCurrentYearInIst();
           const fromYear = currentYear - 1;
           const toYear = currentYear;
 

@@ -293,6 +293,9 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
     employee_id: TEST_IDS.employees.employee,
     date: "2026-09-01",
     chain_id: TEST_IDS.chains.orgDefault,
+    // F15: recordLeaveConsumption (called on terminal auto-approval) now
+    // requires a codeId — balances are keyed (employee_id, code_id, year).
+    code_id: TEST_IDS.codes.requiresApproval,
     current_stage: 1,
     stage_entered_at: tenDaysAgo,
     status: "pending",

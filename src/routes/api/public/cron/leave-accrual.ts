@@ -42,11 +42,18 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
         try {
           const { accrueMonthlyLeaveBalances } =
             await import("@/lib/leave-balance.server");
-          const currentYear = new Date().getFullYear();
+          // F16: derive year/month from IST, not server UTC — a run in the
+          // last ~5.5 hours of a UTC month is already the next month in
+          // IST (ADR-0009 requires IST for date-boundary decisions).
+          const { getCurrentYearInIst, getCurrentMonthInIst } =
+            await import("@/lib/timezone");
+          const currentYear = getCurrentYearInIst();
+          const currentMonth = getCurrentMonthInIst();
 
           const result = await accrueMonthlyLeaveBalances(
             supabaseAdmin,
             currentYear,
+            currentMonth,
           );
           const completedAt = new Date().toISOString();
 
@@ -69,7 +76,9 @@ export const Route = createFileRoute("/api/public/cron/leave-accrual")({
           return Response.json({
             ok: true,
             processed: result.processed,
+            skipped: result.skipped,
             year: currentYear,
+            month: currentMonth,
             startedAt,
             completedAt,
           });
