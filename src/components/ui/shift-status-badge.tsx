@@ -20,7 +20,7 @@ export function ShiftStatusBadge({ active, className }: ShiftStatusBadgeProps) {
       <span
         className={cn(
           "size-1.5 rounded-full",
-          active ? "bg-emerald-500 animate-pulse" : "bg-amber-500",
+          active ? "bg-emerald-500 motion-safe:animate-pulse" : "bg-amber-500",
         )}
         aria-hidden="true"
       />

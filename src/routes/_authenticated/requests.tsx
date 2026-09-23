@@ -189,7 +189,7 @@ function RequestsPage() {
             setSelectedCodeId(leaveCodes[0]?.id ?? "");
             setApplyOpen(true);
           }}
-          className="gap-1.5"
+          className="gap-1.5 min-h-[44px] sm:min-h-0"
         >
           <Plus className="size-4" /> Apply Custom Range
         </Button>
@@ -219,7 +219,7 @@ function RequestsPage() {
               <div className="text-xs font-semibold text-foreground">
                 Tomorrow Off
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-[11px] text-muted-foreground">
                 1-Day Casual Leave
               </div>
             </div>
@@ -235,7 +235,7 @@ function RequestsPage() {
               <div className="text-xs font-semibold text-foreground">
                 This Friday Off
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-[11px] text-muted-foreground">
                 Extend your upcoming weekend
               </div>
             </div>
@@ -251,7 +251,7 @@ function RequestsPage() {
               <div className="text-xs font-semibold text-foreground">
                 Next Monday Off
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-[11px] text-muted-foreground">
                 Long weekend recharge
               </div>
             </div>
@@ -328,7 +328,7 @@ function RequestsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 text-xs gap-1"
+                        className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs gap-1"
                         onClick={() =>
                           setActiveHistory({
                             id: request.id,
@@ -344,7 +344,7 @@ function RequestsPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-7 text-xs"
+                          className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
                           disabled={cancel.isPending}
                           onClick={() => cancel.mutate(request.id)}
                         >
@@ -463,7 +463,7 @@ function RequestsPage() {
                   >
                     <span>{code.label}</span>
                     <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                      className="rounded px-1.5 py-0.5 text-[11px] font-bold"
                       style={{ backgroundColor: code.color, color: "#fff" }}
                     >
                       {code.short_code}

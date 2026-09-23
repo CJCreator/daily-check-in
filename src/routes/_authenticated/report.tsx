@@ -28,6 +28,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -86,6 +93,10 @@ type ReportCellProps = {
   canEditCell: boolean;
   bulkMode: boolean;
   isSelected: boolean;
+  rowIndex: number;
+  colIndex: number;
+  isFocused: boolean;
+  onFocusCell: (row: number, col: number) => void;
   onToggleKey: (key: string) => void;
   onOpenCell: (cell: {
     employeeId: string;
@@ -105,6 +116,10 @@ const ReportCell = memo(function ReportCell({
   canEditCell,
   bulkMode,
   isSelected,
+  rowIndex,
+  colIndex,
+  isFocused,
+  onFocusCell,
   onToggleKey,
   onOpenCell,
 }: ReportCellProps) {
@@ -118,9 +133,12 @@ const ReportCell = memo(function ReportCell({
   const key = `${employee.id}|${date}`;
 
   return (
-    <td className="border-r border-border p-0">
+    <td className="border-r border-border p-0" role="gridcell">
       <button
+        id={`report-cell-${rowIndex}-${colIndex}`}
         type="button"
+        tabIndex={isFocused ? 0 : -1}
+        onFocus={() => onFocusCell(rowIndex, colIndex)}
         aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
         aria-pressed={bulkMode ? isSelected : undefined}
         data-attendance-cell={
@@ -153,7 +171,7 @@ const ReportCell = memo(function ReportCell({
         }}
         style={code ? cellStyle(state, code.color, contrastText) : undefined}
         className={cn(
-          "relative flex h-7 w-8 items-center justify-center text-[10px] font-semibold tabular-nums transition-opacity",
+          "relative flex h-7 w-8 items-center justify-center text-[11px] font-semibold tabular-nums transition-opacity",
           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
           code && neutralCellClass(state),
           !code && future && "bg-muted/30",
@@ -224,6 +242,11 @@ function ReportPage() {
     done: number;
     total: number;
   } | null>(null);
+  const [drawerEmployee, setDrawerEmployee] = useState<Employee | null>(null);
+  const [focusedCell, setFocusedCell] = useState<{ row: number; col: number }>({
+    row: 0,
+    col: 0,
+  });
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
@@ -570,6 +593,53 @@ function ReportPage() {
     [],
   );
 
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTableElement>) => {
+      if (rows.length === 0 || days.length === 0) return;
+      let nextRow = focusedCell.row;
+      let nextCol = focusedCell.col;
+      let handled = true;
+
+      switch (e.key) {
+        case "ArrowRight":
+          nextCol = Math.min(days.length - 1, focusedCell.col + 1);
+          break;
+        case "ArrowLeft":
+          nextCol = Math.max(0, focusedCell.col - 1);
+          break;
+        case "ArrowDown":
+          nextRow = Math.min(rows.length - 1, focusedCell.row + 1);
+          break;
+        case "ArrowUp":
+          nextRow = Math.max(0, focusedCell.row - 1);
+          break;
+        case "Home":
+          nextCol = 0;
+          break;
+        case "End":
+          nextCol = days.length - 1;
+          break;
+        case "PageUp":
+          nextRow = 0;
+          break;
+        case "PageDown":
+          nextRow = rows.length - 1;
+          break;
+        default:
+          handled = false;
+          break;
+      }
+
+      if (handled) {
+        e.preventDefault();
+        setFocusedCell({ row: nextRow, col: nextCol });
+        const el = document.getElementById(`report-cell-${nextRow}-${nextCol}`);
+        el?.focus();
+      }
+    },
+    [rows.length, days.length, focusedCell],
+  );
+
   const selectRow = useCallback(
     (employee: (typeof employees)[number]) => {
       const keys = days
@@ -759,12 +829,19 @@ function ReportPage() {
           <span className="text-foreground font-medium">
             {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
           </span>
-          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Matrix
           </span>
         </div>
       </div>
+
+      <a
+        href="#report-totals"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:shadow-lg"
+      >
+        Skip to monthly summary totals
+      </a>
 
       <div
         tabIndex={0}
@@ -772,10 +849,22 @@ function ReportPage() {
         aria-label="Monthly attendance report"
         className="max-h-[72vh] overflow-auto rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
-        <table className="w-max border-collapse text-xs">
+        <table
+          role="grid"
+          aria-label="Monthly attendance matrix"
+          onKeyDown={handleGridKeyDown}
+          className="w-max border-collapse text-xs"
+        >
+          <caption className="sr-only">
+            Monthly attendance report matrix for {monthLabel(month)}
+          </caption>
           <thead>
-            <tr className="bg-muted">
-              <th className="sticky left-0 top-0 z-30 min-w-48 border-r border-b border-border bg-muted px-3 py-2 text-left font-medium text-foreground">
+            <tr role="row" className="bg-muted">
+              <th
+                scope="col"
+                role="columnheader"
+                className="sticky left-0 top-0 z-30 w-28 sm:w-auto min-w-[110px] sm:min-w-48 max-w-[120px] sm:max-w-none border-r border-b border-border bg-muted px-2 sm:px-3 py-2 text-left font-medium text-foreground truncate"
+              >
                 Employee
               </th>
               {days.map((d) => {
@@ -783,6 +872,8 @@ function ReportPage() {
                 return (
                   <th
                     key={date}
+                    scope="col"
+                    role="columnheader"
                     className={cn(
                       "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
                       [0, 6].includes(d.getDay()) && "text-muted-foreground",
@@ -803,9 +894,12 @@ function ReportPage() {
                   </th>
                 );
               })}
-              {SUMMARY_COLUMNS.map((c) => (
+              {SUMMARY_COLUMNS.map((c, i) => (
                 <th
                   key={c.key}
+                  id={i === 0 ? "report-totals" : undefined}
+                  scope="col"
+                  role="columnheader"
                   className="sticky top-0 z-20 min-w-20 border-r border-b border-border bg-muted px-2 py-2 text-center text-[11px] font-semibold text-foreground"
                 >
                   {c.label}
@@ -814,36 +908,46 @@ function ReportPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ employee, byDate, summary }) => (
+            {rows.map(({ employee, byDate, summary }, rowIdx) => (
               <tr
                 key={employee.id}
+                role="row"
                 className="border-t border-border hover:bg-muted/30 transition-colors"
               >
-                <td className="sticky left-0 z-10 border-r border-border bg-card px-3 py-1.5">
-                  <div className="flex items-center gap-2">
+                <th
+                  scope="row"
+                  role="rowheader"
+                  className="sticky left-0 z-10 border-r border-border bg-card px-2 sm:px-3 py-1.5 w-28 sm:w-auto min-w-[110px] sm:min-w-48 max-w-[120px] sm:max-w-none truncate font-normal text-left"
+                >
+                  <div className="flex items-center gap-1.5">
                     {bulkMode && (
                       <button
                         type="button"
                         title="Select every editable day in this row"
                         onClick={() => selectRow(employee)}
-                        className="rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent"
+                        className="rounded border border-border px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-accent shrink-0"
                       >
                         Row
                       </button>
                     )}
-                    <div>
-                      <div className="font-medium text-foreground">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerEmployee(employee)}
+                      className="text-left group hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded truncate block w-full cursor-pointer"
+                      title={`Open monthly view for ${employee.name}`}
+                    >
+                      <div className="font-medium text-foreground truncate">
                         {employee.name}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground truncate">
                         {employee.team_id
                           ? teamById.get(employee.team_id)
                           : "No team"}
                       </div>
-                    </div>
+                    </button>
                   </div>
-                </td>
-                {days.map((d) => {
+                </th>
+                {days.map((d, colIdx) => {
                   const date = isoDate(d);
                   const cellValue = byDate.get(date);
                   const code = cellValue
@@ -864,6 +968,12 @@ function ReportPage() {
                       canEditCell={canEditCell}
                       bulkMode={bulkMode}
                       isSelected={isSelected}
+                      rowIndex={rowIdx}
+                      colIndex={colIdx}
+                      isFocused={
+                        focusedCell.row === rowIdx && focusedCell.col === colIdx
+                      }
+                      onFocusCell={(r, c) => setFocusedCell({ row: r, col: c })}
                       onToggleKey={handleToggleKey}
                       onOpenCell={handleOpenCell}
                     />
@@ -872,6 +982,7 @@ function ReportPage() {
                 {SUMMARY_COLUMNS.map((c) => (
                   <td
                     key={c.key}
+                    role="gridcell"
                     className={cn(
                       "border-r bg-muted/15 px-2 py-1.5 text-center tabular-nums text-xs text-foreground",
                       c.key === "payable" && "font-semibold text-primary",
@@ -957,7 +1068,7 @@ function ReportPage() {
                 className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
               >
                 <span className="font-semibold">{c.short_code}</span>
-                <span className="ml-1.5 text-[10px] text-muted-foreground">
+                <span className="ml-1.5 text-[11px] text-muted-foreground">
                   {c.label}
                 </span>
               </button>
@@ -1069,7 +1180,7 @@ function ReportPage() {
                     className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
                   >
                     <div className="font-semibold">{c.short_code}</div>
-                    <div className="text-[10px] text-muted-foreground">
+                    <div className="text-[11px] text-muted-foreground">
                       {c.label}
                     </div>
                   </button>
@@ -1096,6 +1207,106 @@ function ReportPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Sheet
+        open={!!drawerEmployee}
+        onOpenChange={(open) => {
+          if (!open) setDrawerEmployee(null);
+        }}
+      >
+        <SheetContent
+          side="bottom"
+          className="max-h-[85vh] overflow-y-auto sm:max-w-md sm:max-h-full sm:inset-y-0 sm:right-0 sm:left-auto sm:w-full"
+        >
+          <SheetHeader className="pb-3 border-b">
+            <SheetTitle>{drawerEmployee?.name}</SheetTitle>
+            <SheetDescription>
+              {drawerEmployee?.team_id
+                ? teamById.get(drawerEmployee.team_id)
+                : "No team"}{" "}
+              • Attendance for {monthLabel(month)}
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="py-4 space-y-2">
+            {days.map((d) => {
+              if (!drawerEmployee) return null;
+              const date = isoDate(d);
+              const cellValue = grid.get(drawerEmployee.id)?.get(date);
+              const code = cellValue
+                ? codeById.get(cellValue.codeId)
+                : undefined;
+              const locked = isLocked(drawerEmployee.id, date);
+              const canEditCell = canEdit(drawerEmployee.id, date);
+              const future = date > today;
+              const state = cellValue?.state ?? null;
+              const weekday = d.toLocaleDateString("en-IN", {
+                weekday: "short",
+              });
+
+              return (
+                <button
+                  key={date}
+                  type="button"
+                  disabled={!canEditCell}
+                  onClick={() => {
+                    if (!canEditCell) return;
+                    handleOpenCell({
+                      employeeId: drawerEmployee.id,
+                      date,
+                      name: drawerEmployee.name,
+                      leaveRequestId: cellValue?.leaveRequestId ?? null,
+                    });
+                  }}
+                  className={cn(
+                    "flex w-full min-h-[44px] min-w-[44px] items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors",
+                    canEditCell
+                      ? "hover:bg-muted cursor-pointer"
+                      : "opacity-80 cursor-default bg-muted/20",
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 font-medium tabular-nums text-foreground text-left">
+                      {d.getDate()} ({weekday})
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {date}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {code ? (
+                      <span
+                        style={cellStyle(state, code.color, contrastText)}
+                        className={cn(
+                          "inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded px-2 text-xs font-semibold tabular-nums",
+                          neutralCellClass(state),
+                        )}
+                      >
+                        {code.short_code} — {code.label}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {future ? "Future" : "Not marked"}
+                      </span>
+                    )}
+                    {locked && (
+                      <span className="text-[11px] text-muted-foreground">
+                        🔒 Locked
+                      </span>
+                    )}
+                    {canEditCell && (
+                      <span className="text-xs text-primary font-medium">
+                        Edit
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </SheetContent>
+      </Sheet>
     </AppShell>
   );
 }

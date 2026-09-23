@@ -326,6 +326,7 @@ function CodesPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="min-h-[44px] sm:min-h-0 sm:h-8"
                         onClick={() =>
                           setDraft({
                             ...code,
@@ -340,6 +341,7 @@ function CodesPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="min-h-[44px] sm:min-h-0 sm:h-8"
                         onClick={() => toggleArchive.mutate(code)}
                       >
                         {code.archived ? "Restore" : "Archive"}
@@ -347,6 +349,7 @@ function CodesPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        className="min-h-[44px] sm:min-h-0 sm:h-8"
                         disabled={used > 0}
                         title={used > 0 ? "In use — archive instead" : "Delete"}
                         onClick={() => remove.mutate(code)}

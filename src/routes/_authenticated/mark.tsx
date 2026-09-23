@@ -311,6 +311,47 @@ function MarkPage() {
   const days = daysInMonth(month);
   const firstWeekday = (monthStart(month).getDay() + 6) % 7; // Monday-first
 
+  const [focusedDayIndex, setFocusedDayIndex] = useState(() => {
+    const todayIndex = days.findIndex((d) => isoDate(d) === today);
+    return todayIndex >= 0 ? todayIndex : 0;
+  });
+
+  const handleCalendarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (days.length === 0) return;
+    let nextIndex = focusedDayIndex;
+    let handled = true;
+
+    switch (e.key) {
+      case "ArrowRight":
+        nextIndex = Math.min(days.length - 1, focusedDayIndex + 1);
+        break;
+      case "ArrowLeft":
+        nextIndex = Math.max(0, focusedDayIndex - 1);
+        break;
+      case "ArrowDown":
+        nextIndex = Math.min(days.length - 1, focusedDayIndex + 7);
+        break;
+      case "ArrowUp":
+        nextIndex = Math.max(0, focusedDayIndex - 7);
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = days.length - 1;
+        break;
+      default:
+        handled = false;
+        break;
+    }
+
+    if (handled) {
+      e.preventDefault();
+      setFocusedDayIndex(nextIndex);
+      document.getElementById(`mark-day-${nextIndex}`)?.focus();
+    }
+  };
+
   function openDay(date: string) {
     setSelectedDay(date);
     setNote(entryByDate.get(date)?.note ?? "");
@@ -421,7 +462,7 @@ function MarkPage() {
               onClick={() =>
                 save.mutate({ date: today, codeId: officeCode.id })
               }
-              className="gap-1 text-xs h-8"
+              className="gap-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
             >
               <Building2 className="size-3.5" /> Mark Office (P)
             </Button>
@@ -432,7 +473,7 @@ function MarkPage() {
               variant="outline"
               disabled={save.isPending}
               onClick={() => save.mutate({ date: today, codeId: wfhCode.id })}
-              className="gap-1 text-xs h-8"
+              className="gap-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
             >
               <Briefcase className="size-3.5" /> Remote (WFH)
             </Button>
@@ -461,6 +502,7 @@ function MarkPage() {
               <button
                 key={c.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setBrushMode(isSelected ? null : c.id)}
                 className={cn(
                   "rounded-md border px-2 py-1 text-[11px] font-medium transition-all cursor-pointer",
@@ -475,6 +517,7 @@ function MarkPage() {
           })}
           <button
             type="button"
+            aria-pressed={brushMode === "clear"}
             onClick={() => setBrushMode(brushMode === "clear" ? null : "clear")}
             className={cn(
               "rounded-md border px-2 py-1 text-[11px] font-medium transition-all flex items-center gap-1 cursor-pointer",
@@ -490,7 +533,7 @@ function MarkPage() {
               size="sm"
               variant="ghost"
               onClick={() => setBrushMode(null)}
-              className="h-6 px-1.5 text-[10px] text-muted-foreground"
+              className="h-6 px-1.5 text-[11px] text-muted-foreground"
             >
               Turn Off
             </Button>
@@ -505,53 +548,96 @@ function MarkPage() {
         </p>
       )}
 
-      <div className="rounded-md border bg-card p-3">
-        <div className="grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-medium text-muted-foreground">
+      <div
+        role="grid"
+        aria-label={`Attendance calendar for ${monthLabel(month)}`}
+        onKeyDown={handleCalendarKeyDown}
+        className="rounded-md border bg-card p-3"
+      >
+        <div
+          role="row"
+          className="grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-medium text-muted-foreground"
+        >
           {WEEKDAYS.map((d) => (
-            <div key={d}>{d}</div>
+            <div key={d} role="columnheader">
+              {d}
+            </div>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1">
+        <div role="row" className="grid grid-cols-7 gap-1">
           {Array.from({ length: firstWeekday }).map((_, i) => (
-            <div key={`pad-${i}`} />
+            <div key={`pad-${i}`} role="gridcell" aria-hidden="true" />
           ))}
-          {days.map((day) => {
+          {days.map((day, idx) => {
             const date = isoDate(day);
             const entry = entryByDate.get(date);
             const code = entry ? codeById.get(entry.code_id) : undefined;
             const state = (entry?.approval_state ??
               null) as VisibleStatus | null;
             const future = date > today;
+            const isToday = date === today;
+            const weekdayName = day.toLocaleDateString("en-US", {
+              weekday: "long",
+            });
+            const monthName = day.toLocaleDateString("en-US", {
+              month: "long",
+            });
+            const yearStr = day.getFullYear();
+
+            const statusDescription = code
+              ? `${code.label}, ${state === "approved" ? "approved" : "waiting for approval"}`
+              : isToday
+                ? "Today, not marked"
+                : future
+                  ? "Future date"
+                  : "Not marked";
+
+            const accessibleLabel = `${weekdayName} ${day.getDate()} ${monthName} ${yearStr}, ${statusDescription}`;
+
             return (
-              <button
-                key={date}
-                type="button"
-                data-attendance-cell={
-                  code && (!state || state === "approved") ? "true" : undefined
-                }
-                onClick={() => handleCellClick(date)}
-                style={
-                  code ? cellStyle(state, code.color, contrastText) : undefined
-                }
-                className={cn(
-                  "flex aspect-square min-h-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors",
-                  !code && "bg-background hover:bg-muted/50",
-                  code && neutralCellClass(state),
-                  future && !code && "opacity-50 border-dashed bg-muted/20",
-                  date === today &&
-                    !code &&
-                    "border-primary font-semibold ring-1 ring-primary/40",
-                )}
-              >
-                <span className="text-[11px] font-medium tabular-nums">
-                  {day.getDate()}
-                </span>
-                {code && (
-                  <span className="mt-0.5 text-[10px] font-semibold">
-                    {code.short_code}
+              <div key={date} role="gridcell" className="p-0">
+                <button
+                  id={`mark-day-${idx}`}
+                  type="button"
+                  tabIndex={focusedDayIndex === idx ? 0 : -1}
+                  onFocus={() => setFocusedDayIndex(idx)}
+                  aria-label={accessibleLabel}
+                  aria-current={isToday ? "date" : undefined}
+                  data-attendance-cell={
+                    code && (!state || state === "approved")
+                      ? "true"
+                      : undefined
+                  }
+                  onClick={() => handleCellClick(date)}
+                  style={
+                    code
+                      ? cellStyle(state, code.color, contrastText)
+                      : undefined
+                  }
+                  className={cn(
+                    "flex aspect-square w-full min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
+                    !code && "bg-background hover:bg-muted/50",
+                    code && neutralCellClass(state),
+                    future && !code && "opacity-50 border-dashed bg-muted/20",
+                    isToday &&
+                      !code &&
+                      "border-primary font-semibold ring-1 ring-primary/40",
+                  )}
+                >
+                  <span className="text-[11px] font-medium tabular-nums">
+                    {day.getDate()}
                   </span>
-                )}
-              </button>
+                  {code ? (
+                    <span className="mt-0.5 text-[11px] font-semibold">
+                      {code.short_code}
+                    </span>
+                  ) : !future ? (
+                    <span className="mt-0.5 text-xs font-bold text-muted-foreground/40 leading-none select-none">
+                      ·
+                    </span>
+                  ) : null}
+                </button>
+              </div>
             );
           })}
         </div>
@@ -561,7 +647,7 @@ function MarkPage() {
         {SUMMARY_COLUMNS.map((col) => (
           <Stat
             key={col.key}
-            label={col.label}
+            label={col.key === "payable" ? "Recorded Days" : col.label}
             value={formatDays(summary[col.key])}
           />
         ))}
@@ -604,102 +690,113 @@ function MarkPage() {
                 : "Pick a status for this day."}
             </DialogDescription>
           </DialogHeader>
-          {selectedDay && selectedDay > today && (
-            <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-              Direct presence cannot be marked in advance. Only leave types
-              requiring approval are permitted.
+          {selectedDay && selectedDay < today ? (
+            <div className="space-y-3">
+              <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
+                <strong>Locked:</strong> Past attendance cannot be marked or
+                modified directly. If you missed marking this day, please
+                contact your Team Lead or Reporting Manager to update it before
+                payroll generation. Unmarked days count as Loss of Pay.
+              </div>
+              <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground flex items-center justify-between">
+                <span>Need an attendance correction?</span>
+                <span className="font-semibold text-foreground">
+                  Ask your team lead
+                </span>
+              </div>
+              {selectedEntry && (
+                <div className="text-xs text-muted-foreground pt-1">
+                  Recorded status:{" "}
+                  <strong className="text-foreground">
+                    {activeCodes.find((c) => c.id === selectedEntry.code_id)
+                      ?.label ?? "Marked"}
+                  </strong>
+                </div>
+              )}
             </div>
-          )}
-          {/* F26: past attendance is locked for everyone marking their own
-              day here, including approvers — self-correction of a past day
-              goes through another approver via Report, not this screen. */}
-          {selectedDay && selectedDay < today && (
-            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive-text">
-              <strong>Locked:</strong> Past attendance cannot be marked
-              directly. If you missed marking this day, please contact your Team
-              Lead or Reporting Manager to update it before payroll generation.
-              Unmarked days count as Loss of Pay.
-            </div>
-          )}
-          <div className="grid grid-cols-3 gap-2">
-            {activeCodes.map((c) => {
-              const active = selectedEntry?.code_id === c.id;
-              const isDisallowedFuture = selectedDay
-                ? selectedDay > today && !c.requires_approval
-                : false;
-              const isDisallowedPast = selectedDay
-                ? selectedDay < today
-                : false;
-              const disabled =
-                save.isPending || isDisallowedFuture || isDisallowedPast;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() =>
-                    selectedDay &&
-                    save.mutate({ date: selectedDay, codeId: c.id })
-                  }
-                  style={{
-                    borderColor: c.color,
-                    backgroundColor:
-                      active && selectedState === "approved"
-                        ? c.color
-                        : undefined,
-                    color:
-                      active && selectedState === "approved"
-                        ? contrastText(c.color)
-                        : undefined,
-                  }}
-                  className={cn(
-                    "rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent",
-                    (isDisallowedFuture || isDisallowedPast) &&
-                      "opacity-30 cursor-not-allowed hover:bg-transparent",
-                  )}
-                  title={
-                    isDisallowedFuture
-                      ? "Presence cannot be marked for future dates"
-                      : isDisallowedPast
-                        ? "Past attendance is locked. Contact your manager."
-                        : undefined
-                  }
-                >
-                  <div className="font-semibold">{c.short_code}</div>
-                  <div className="text-[10px] opacity-80">{c.label}</div>
-                  {isDisallowedFuture && (
-                    <div className="text-[9px] text-destructive-text">
-                      N/A future
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="note">Note (optional)</Label>
-            <Input
-              id="note"
-              value={note}
-              maxLength={200}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Short note"
-            />
-          </div>
-          {selectedEntry?.leave_request_id ? (
-            <Link to="/requests" className="text-xs underline">
-              Manage this request in My Requests
-            </Link>
           ) : (
-            selectedEntry && (
-              <Button
-                variant="outline"
-                onClick={() => selectedDay && clear.mutate(selectedDay)}
-                disabled={clear.isPending}
-              >
-                Clear entry
-              </Button>
-            )
+            <>
+              {selectedDay && selectedDay > today && (
+                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
+                  Direct presence cannot be marked in advance. Only leave types
+                  requiring approval are permitted.
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                {activeCodes.map((c) => {
+                  const active = selectedEntry?.code_id === c.id;
+                  const isDisallowedFuture = selectedDay
+                    ? selectedDay > today && !c.requires_approval
+                    : false;
+                  const disabled = save.isPending || isDisallowedFuture;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        selectedDay &&
+                        save.mutate({ date: selectedDay, codeId: c.id })
+                      }
+                      style={{
+                        borderColor: c.color,
+                        backgroundColor:
+                          active && selectedState === "approved"
+                            ? c.color
+                            : undefined,
+                        color:
+                          active && selectedState === "approved"
+                            ? contrastText(c.color)
+                            : undefined,
+                      }}
+                      className={cn(
+                        "rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent",
+                        isDisallowedFuture &&
+                          "opacity-30 cursor-not-allowed hover:bg-transparent",
+                      )}
+                      title={
+                        isDisallowedFuture
+                          ? "Presence cannot be marked for future dates"
+                          : undefined
+                      }
+                    >
+                      <div className="font-semibold">{c.short_code}</div>
+                      <div className="text-[11px] opacity-80">{c.label}</div>
+                      {isDisallowedFuture && (
+                        <div className="text-[11px] text-destructive-text">
+                          N/A future
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="note">Note (optional)</Label>
+                <Input
+                  id="note"
+                  value={note}
+                  maxLength={200}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Short note"
+                />
+              </div>
+              {selectedEntry?.leave_request_id ? (
+                <Link to="/requests" className="text-xs underline">
+                  Manage this request in My Requests
+                </Link>
+              ) : (
+                selectedEntry && (
+                  <Button
+                    variant="outline"
+                    onClick={() => selectedDay && clear.mutate(selectedDay)}
+                    disabled={clear.isPending}
+                  >
+                    Clear entry
+                  </Button>
+                )
+              )}
+            </>
           )}
         </DialogContent>
       </Dialog>

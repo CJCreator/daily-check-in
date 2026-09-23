@@ -266,7 +266,12 @@ function SystemHealthPage() {
               <div className="border-b px-4 py-2.5 text-xs font-semibold">
                 Execution Log (Recent 50 Runs)
               </div>
-              <div className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Execution Log (Recent 50 Runs)"
+                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
+              >
                 <table className="w-full text-xs">
                   <thead className="border-b bg-muted/30 text-muted-foreground">
                     <tr>
@@ -375,7 +380,12 @@ function SystemHealthPage() {
             </div>
 
             <div className="overflow-hidden rounded-md border bg-card">
-              <div className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={`Leave balances for ${filteredBalances.length} employee(s) in ${selectedYear}`}
+                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
+              >
                 <table className="w-full text-xs">
                   <thead className="border-b bg-muted/30 text-muted-foreground">
                     <tr>

@@ -64,6 +64,7 @@ export async function checkInWorkSessionCore(
   },
   mode: "office" | "wfh" = "office",
   today = getTodayInIst(),
+  checkInAt = new Date().toISOString(),
 ) {
   if (
     employee.offboarding_status === "settled_and_archived" ||
@@ -115,7 +116,7 @@ export async function checkInWorkSessionCore(
     }
   }
 
-  const nowIso = new Date().toISOString();
+  const nowIso = checkInAt;
   const { data: session, error } = await db
     .from("work_sessions")
     .insert({

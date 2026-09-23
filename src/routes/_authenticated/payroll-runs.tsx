@@ -251,7 +251,7 @@ function PayrollRunsPage() {
           <span>• Asia/Kolkata (IST)</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Compliant Pipeline
           </span>

@@ -209,12 +209,14 @@ describe("WP6 / F47 & F61: Work Sessions, Breaks, and Sweep Hardening", () => {
       startWorkBreakCore(client, emp, "break", null, date),
     ).rejects.toThrow("Log in before starting a break.");
 
-    // 2. Check in
+    // 2. Check in at 09:00
+    const checkInTime = "2026-09-23T09:00:00.000Z";
     const checkInRes = await checkInWorkSessionCore(
       client,
       emp,
       "office",
       date,
+      checkInTime,
     );
     expect(checkInRes.ok).toBe(true);
 

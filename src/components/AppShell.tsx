@@ -238,7 +238,7 @@ export function AppShell({
               to="/home"
               className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
             >
-              <span className="flex size-5 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground select-none">
+              <span className="flex size-5 items-center justify-center rounded bg-primary text-[11px] font-bold text-primary-foreground select-none">
                 AP
               </span>
               <span className="hidden whitespace-nowrap sm:inline">
@@ -390,7 +390,7 @@ export function AppShell({
                   {title}
                 </h1>
                 {primaryRoleBadge && (
-                  <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase tracking-wider select-none">
+                  <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider select-none">
                     [{primaryRoleBadge}]
                   </span>
                 )}

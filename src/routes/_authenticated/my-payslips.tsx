@@ -95,9 +95,10 @@ function MyPayslipsPage() {
             <span>• Currency: INR (₹)</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-              Tax Compliant
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {latest
+                ? `Latest period: ${monthLabel(latest.period_start.slice(0, 7))}`
+                : "No payslips published"}
             </span>
           </div>
         </div>

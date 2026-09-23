@@ -298,7 +298,7 @@ export function HrWorkHoursDashboard() {
           <span className="text-foreground font-medium">
             Standard Shift: 8h 30m
           </span>
-          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Telemetry
           </span>
@@ -1120,7 +1120,7 @@ export function HrWorkHoursDashboard() {
                                   {isLunch ? "Lunch Break" : "Rest Break"}
                                 </span>
                                 {isOngoing && (
-                                  <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 py-0.2 text-[11px] font-semibold animate-pulse">
+                                  <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 py-0.2 text-[11px] font-semibold motion-safe:animate-pulse">
                                     IN PROGRESS
                                   </span>
                                 )}

@@ -361,9 +361,9 @@ function OrganizationSettingsPage() {
           <TabsContent value="profile" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Legal &amp; Statutory Identity
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Authoritative company credentials printed at the top of every
                   generated payslip PDF letterhead.
@@ -449,9 +449,9 @@ function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Registered Office Address
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Printed in the letterhead header block.
                 </p>
@@ -536,9 +536,9 @@ function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Signatory &amp; Branding
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Signatory details appearing at the bottom of payslips.
                 </p>
@@ -581,9 +581,9 @@ function OrganizationSettingsPage() {
           <TabsContent value="payslip" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Payslip Document Parameters
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Customizable labels and footnote disclaimers on employee
                   payslips.
@@ -650,9 +650,9 @@ function OrganizationSettingsPage() {
               </div>
 
               <div className="border-t pt-4 space-y-3">
-                <h4 className="text-xs font-semibold text-foreground">
+                <h3 className="text-xs font-semibold text-foreground">
                   Line-Item Visibility Toggles
-                </h4>
+                </h3>
                 <div className="flex items-center justify-between rounded-md border p-3">
                   <div>
                     <Label
@@ -737,9 +737,9 @@ function OrganizationSettingsPage() {
             {/* Live Letterhead Preview */}
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-3">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Live Letterhead Preview
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Authoritative typographic preview of how your company
                   letterhead renders on generated PDF payslips.
@@ -805,9 +805,9 @@ function OrganizationSettingsPage() {
           <TabsContent value="aliases" className="space-y-6">
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Role &amp; Team Terminology
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Customize the display labels for roles and organizational
                   units across UI cards and tables.
@@ -892,9 +892,9 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">
+                  <h2 className="text-sm font-semibold text-foreground">
                     Notification Templates
-                  </h3>
+                  </h2>
                   <p className="text-xs text-muted-foreground">
                     Reusable announcement and welcome email templates for
                     employee communications.
@@ -950,7 +950,7 @@ function OrganizationSettingsPage() {
                         >
                           <td className="px-3 py-2 font-medium">{t.title}</td>
                           <td className="px-3 py-2 text-xs">
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[10px]">
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
                               {t.template_type}
                             </span>
                           </td>
@@ -991,9 +991,9 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">
+                  <h2 className="text-sm font-semibold text-foreground">
                     Leave Rules &amp; Allowances
-                  </h3>
+                  </h2>
                   <p className="text-xs text-muted-foreground">
                     Define monthly accruals, annual limits, carry-forward caps,
                     and policy thresholds for each leave code.
@@ -1113,9 +1113,9 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">
+                  <h2 className="text-sm font-semibold text-foreground">
                     Leave Encashment Policy
-                  </h3>
+                  </h2>
                   <p className="text-xs text-muted-foreground">
                     Determines how accrued, unavailed leaves are valued at
                     employee separation.
@@ -1198,9 +1198,9 @@ function OrganizationSettingsPage() {
 
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h2 className="text-sm font-semibold text-foreground">
                   Notice Period &amp; Gratuity Standards
-                </h3>
+                </h2>
                 <p className="text-xs text-muted-foreground">
                   Statutory gratuity thresholds under Payment of Gratuity Act
                   1972 and separation notice defaults.
@@ -1317,9 +1317,9 @@ function OrganizationSettingsPage() {
             <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">
+                  <h2 className="text-sm font-semibold text-foreground">
                     Departmental Clearance Catalog
-                  </h3>
+                  </h2>
                   <p className="text-xs text-muted-foreground">
                     Checkpoints automatically scaffolded when an employee enters
                     separation clearance.
@@ -1380,7 +1380,7 @@ function OrganizationSettingsPage() {
                         >
                           <td className="px-3 py-2 font-medium">{c.title}</td>
                           <td className="px-3 py-2 text-xs">
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[10px]">
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
                               {c.department}
                             </span>
                           </td>

@@ -61,30 +61,30 @@ function AuthenticatedPendingSkeleton() {
     >
       <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between border-b bg-background/95 px-4 backdrop-blur">
         <div className="flex items-center gap-3">
-          <div className="h-6 w-28 animate-pulse rounded bg-muted" />
+          <div className="h-6 w-28 motion-safe:animate-pulse rounded bg-muted" />
           <div className="hidden md:flex items-center gap-2">
-            <div className="h-4 w-12 animate-pulse rounded bg-muted" />
-            <div className="h-4 w-20 animate-pulse rounded bg-muted" />
-            <div className="h-4 w-16 animate-pulse rounded bg-muted" />
+            <div className="h-4 w-12 motion-safe:animate-pulse rounded bg-muted" />
+            <div className="h-4 w-20 motion-safe:animate-pulse rounded bg-muted" />
+            <div className="h-4 w-16 motion-safe:animate-pulse rounded bg-muted" />
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="h-7 w-7 animate-pulse rounded-full bg-muted" />
-          <div className="h-7 w-16 animate-pulse rounded bg-muted" />
+          <div className="h-7 w-7 motion-safe:animate-pulse rounded-full bg-muted" />
+          <div className="h-7 w-16 motion-safe:animate-pulse rounded bg-muted" />
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div className="h-7 w-48 animate-pulse rounded bg-muted" />
-          <div className="h-8 w-24 animate-pulse rounded bg-muted" />
+          <div className="h-7 w-48 motion-safe:animate-pulse rounded bg-muted" />
+          <div className="h-8 w-24 motion-safe:animate-pulse rounded bg-muted" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="h-20 animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 animate-pulse rounded-lg border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
         </div>
-        <div className="h-64 animate-pulse rounded-lg border bg-card/40" />
+        <div className="h-64 motion-safe:animate-pulse rounded-lg border bg-card/40" />
       </main>
     </div>
   );

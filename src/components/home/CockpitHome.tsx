@@ -30,17 +30,26 @@ import { toast } from "sonner";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
-import { formatDays, summarize } from "@/lib/attendance";
+import {
+  countUnmarkedPastWorkingDays,
+  formatDays,
+  formatRollingDayCode,
+  summarize,
+} from "@/lib/attendance";
+import { requestsAwaiting } from "@/lib/approval";
 import {
   punchAttendance,
   submitLeaveRequestRange,
 } from "@/lib/approvals.functions";
 import {
+  chainsQuery,
   codesQuery,
   dayEntriesQuery,
+  employeesQuery,
   meQuery,
   monthEntriesQuery,
   myRequestsQuery,
+  scopedRequestsQuery,
 } from "@/lib/data";
 import { currentMonthKey, isoDate } from "@/lib/month";
 import { getTodayInIst } from "@/lib/timezone";
@@ -94,6 +103,38 @@ export function CockpitHome() {
     myWorkSessionQuery(today, employeeId),
   );
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
+
+  const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
+  const isApprover = roles.some((r: string) =>
+    ["hr_admin", "manager", "team_lead"].includes(r),
+  );
+  const { data: scopedRequests = [] } = useQuery({
+    ...scopedRequestsQuery,
+    enabled: isApprover,
+  });
+  const { data: chains = [] } = useQuery({
+    ...chainsQuery,
+    enabled: isApprover,
+  });
+  const { data: allEmployees = [] } = useQuery({
+    ...employeesQuery,
+    enabled: isApprover,
+  });
+
+  const waitingCount = useMemo(() => {
+    if (!isApprover) return 0;
+    return requestsAwaiting(scopedRequests, chains, roles, employeeId).length;
+  }, [isApprover, scopedRequests, chains, roles, employeeId]);
+
+  const unmarkedPastWorkingDays = useMemo(
+    () =>
+      countUnmarkedPastWorkingDays(
+        month,
+        monthEntries.map((e) => e.date),
+        today,
+      ),
+    [month, monthEntries, today],
+  );
 
   const myTodayEntry = todayEntries.find((e) => e.employee_id === employeeId);
   const { data: breaks = [] } = useQuery(
@@ -191,6 +232,7 @@ export function CockpitHome() {
       const iso = isoDate(d);
       const entry = monthEntries.find((e) => e.date === iso);
       const code = entry ? codeById.get(entry.code_id) : null;
+      const displayCode = formatRollingDayCode(d, iso, today, code?.short_code);
       list.push({
         date: iso,
         label: d.toLocaleDateString("en-IN", {
@@ -198,7 +240,7 @@ export function CockpitHome() {
           day: "numeric",
         }),
         isToday: iso === today,
-        code: code?.short_code,
+        code: displayCode,
         color: code?.color,
         state: entry?.approval_state,
       });
@@ -293,7 +335,7 @@ export function CockpitHome() {
                   <span className="text-[11px] font-medium text-muted-foreground">
                     {progressPercent}% of shift target
                   </span>
-                  <span className="mt-1 text-[10px] text-muted-foreground font-mono">
+                  <span className="mt-1 text-[11px] text-muted-foreground font-mono">
                     Breaks: {totalBreaks}m
                   </span>
                 </div>
@@ -305,14 +347,14 @@ export function CockpitHome() {
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   onClick={() => handlePunch("office")}
-                  className="gap-1.5 font-semibold text-xs h-9"
+                  className="gap-1.5 font-semibold text-xs min-h-[44px] sm:min-h-0 sm:h-9"
                 >
                   <Building2 className="size-3.5" /> Check In: Office
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => handlePunch("wfh")}
-                  className="gap-1.5 font-medium text-xs h-9"
+                  className="gap-1.5 font-medium text-xs min-h-[44px] sm:min-h-0 sm:h-9"
                 >
                   <Briefcase className="size-3.5" /> Remote (WFH)
                 </Button>
@@ -325,7 +367,7 @@ export function CockpitHome() {
                       variant={openBreak ? "default" : "outline"}
                       size="sm"
                       onClick={() => toggleBreak(openBreak?.kind || "break")}
-                      className="gap-1.5 text-xs flex-1"
+                      className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
                     >
                       {openBreak ? (
                         <>
@@ -343,7 +385,7 @@ export function CockpitHome() {
                       size="sm"
                       disabled={!!openBreak}
                       onClick={() => toggleBreak("lunch")}
-                      className="gap-1.5 text-xs flex-1"
+                      className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
                     >
                       <Utensils className="size-3.5" /> Lunch
                     </Button>
@@ -351,7 +393,7 @@ export function CockpitHome() {
                       variant="destructive"
                       size="sm"
                       onClick={handleCheckOut}
-                      className="gap-1.5 text-xs"
+                      className="gap-1.5 text-xs min-h-[44px] sm:min-h-0"
                     >
                       <LogOut className="size-3.5" /> End Day
                     </Button>
@@ -403,20 +445,20 @@ export function CockpitHome() {
                   type="button"
                   onClick={() => setInlineSelectedDay(item.date)}
                   className={cn(
-                    "flex flex-col items-center justify-center rounded-lg border p-2 text-center transition-all",
+                    "flex flex-col items-center justify-center rounded-lg border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
                     item.isToday
                       ? "border-primary bg-primary/10 ring-2 ring-primary/40 font-bold"
                       : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
                     inlineSelectedDay === item.date && "ring-2 ring-foreground",
                   )}
                 >
-                  <span className="text-[9px] text-muted-foreground">
+                  <span className="text-[11px] text-muted-foreground">
                     {item.label.split(" ")[0]}
                   </span>
                   <span className="text-xs font-bold tabular-nums">
                     {item.label.split(" ")[1]}
                   </span>
-                  <span className="mt-1 text-[10px] font-semibold">
+                  <span className="mt-1 text-[11px] font-semibold">
                     {item.code || "—"}
                   </span>
                 </button>
@@ -454,29 +496,56 @@ export function CockpitHome() {
           <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
             <div className="rounded-lg border bg-background p-3">
               <div className="text-[11px] font-semibold text-muted-foreground">
-                Pending Approvals
+                My Open Requests
               </div>
               <div className="mt-1 text-lg font-bold text-foreground">
                 {requests.filter((r) => r.status === "pending").length} active
               </div>
-              <Link
-                to="/requests"
-                className="mt-1 text-[11px] text-primary hover:underline flex items-center gap-1"
-              >
-                View workflow history <ArrowUpRight className="size-3" />
-              </Link>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                <Link
+                  to="/requests"
+                  className="text-primary hover:underline flex items-center gap-1"
+                >
+                  View workflow history <ArrowUpRight className="size-3" />
+                </Link>
+                {waitingCount > 0 && (
+                  <Link
+                    to="/approvals"
+                    className="font-medium text-amber-800 dark:text-amber-400 hover:underline"
+                  >
+                    {waitingCount} waiting for you
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div className="rounded-lg border bg-background p-3">
               <div className="text-[11px] font-semibold text-muted-foreground">
                 Compliance Guardrail
               </div>
-              <div className="mt-1 text-lg font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
-                <CheckCircle2 className="size-4" /> 100% Up to Date
-              </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Zero un-marked Loss of Pay days
-              </p>
+              {unmarkedPastWorkingDays === 0 ? (
+                <>
+                  <div className="mt-1 text-lg font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="size-4" /> 100% Up to Date
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Zero un-marked Loss of Pay days
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="mt-1 text-lg font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
+                    <AlertTriangle className="size-4" />{" "}
+                    {unmarkedPastWorkingDays} Unmarked Day
+                    {unmarkedPastWorkingDays === 1 ? "" : "s"}
+                  </div>
+                  <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300/90">
+                    {unmarkedPastWorkingDays} past working day
+                    {unmarkedPastWorkingDays === 1 ? "" : "s"} missing
+                    attendance. Contact lead.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>

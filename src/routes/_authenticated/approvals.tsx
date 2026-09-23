@@ -618,13 +618,13 @@ function ApprovalsPage() {
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 {isStepIn && (
-                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
                     Step-in
                   </span>
                 )}
                 {hasConflict && (
                   <span
-                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive-text"
+                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
                     title="Another team member has pending or approved leave on this date"
                   >
                     Coverage Conflict
@@ -632,7 +632,7 @@ function ApprovalsPage() {
                 )}
                 {advisory && (
                   <span
-                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400"
+                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400"
                     title="Advisory only — this does not block your decision"
                   >
                     {advisory}

@@ -261,7 +261,7 @@ export function EmployeeProfileDialog({
               </h4>
               <div className="grid grid-cols-2 gap-2 text-muted-foreground">
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">
+                  <span className="text-[11px] text-muted-foreground block">
                     PAN
                   </span>
                   <span className="font-mono text-foreground font-medium">
@@ -269,7 +269,7 @@ export function EmployeeProfileDialog({
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">
+                  <span className="text-[11px] text-muted-foreground block">
                     UAN
                   </span>
                   <span className="font-mono text-foreground font-medium">
@@ -277,7 +277,7 @@ export function EmployeeProfileDialog({
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">
+                  <span className="text-[11px] text-muted-foreground block">
                     ESI Number
                   </span>
                   <span className="font-mono text-foreground font-medium">
@@ -285,7 +285,7 @@ export function EmployeeProfileDialog({
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block">
+                  <span className="text-[11px] text-muted-foreground block">
                     PF Eligibility
                   </span>
                   <span className="text-foreground font-medium">

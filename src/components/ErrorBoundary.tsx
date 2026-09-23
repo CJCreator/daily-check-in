@@ -254,7 +254,7 @@ export class ErrorBoundary extends Component<
                     <span className="font-semibold text-muted-foreground">
                       Stack Trace:
                     </span>
-                    <pre className="mt-1 whitespace-pre-wrap text-[10px] leading-tight text-muted-foreground">
+                    <pre className="mt-1 whitespace-pre-wrap text-[11px] leading-tight text-muted-foreground">
                       {error.stack}
                     </pre>
                   </div>
@@ -264,7 +264,7 @@ export class ErrorBoundary extends Component<
                     <span className="font-semibold text-muted-foreground">
                       Component Stack:
                     </span>
-                    <pre className="mt-1 whitespace-pre-wrap text-[10px] leading-tight text-muted-foreground">
+                    <pre className="mt-1 whitespace-pre-wrap text-[11px] leading-tight text-muted-foreground">
                       {errorInfo.componentStack}
                     </pre>
                   </div>

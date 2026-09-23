@@ -440,7 +440,7 @@ function EmployeesPage() {
             {employees.length} Active Member{employees.length === 1 ? "" : "s"}{" "}
             across {teams.length} Teams
           </span>
-          <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Active Roster
           </span>
@@ -452,18 +452,22 @@ function EmployeesPage() {
           <thead className="bg-muted/60 text-xs">
             <tr>
               <th className="px-3 py-2 text-left font-medium">
-                <input
-                  type="checkbox"
-                  aria-label="Select everyone"
-                  checked={
-                    selected.length > 0 && selected.length === employees.length
-                  }
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked ? employees.map((x) => x.id) : [],
-                    )
-                  }
-                />
+                <div className="flex items-center justify-center min-h-[24px] min-w-[24px]">
+                  <input
+                    type="checkbox"
+                    className="size-4 cursor-pointer rounded border-border"
+                    aria-label="Select everyone"
+                    checked={
+                      selected.length > 0 &&
+                      selected.length === employees.length
+                    }
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked ? employees.map((x) => x.id) : [],
+                      )
+                    }
+                  />
+                </div>
               </th>
               <th className="px-3 py-2 text-left font-medium">Name</th>
               <th className="px-3 py-2 text-left font-medium">Email</th>
@@ -508,18 +512,21 @@ function EmployeesPage() {
                     className="border-t hover:bg-muted/30 transition-colors"
                   >
                     <td className="px-3 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${employee.name}`}
-                        checked={selected.includes(employee.id)}
-                        onChange={(e) =>
-                          setSelected(
-                            e.target.checked
-                              ? [...selected, employee.id]
-                              : selected.filter((x) => x !== employee.id),
-                          )
-                        }
-                      />
+                      <div className="flex items-center justify-center min-h-[24px] min-w-[24px]">
+                        <input
+                          type="checkbox"
+                          className="size-4 cursor-pointer rounded border-border"
+                          aria-label={`Select ${employee.name}`}
+                          checked={selected.includes(employee.id)}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked
+                                ? [...selected, employee.id]
+                                : selected.filter((x) => x !== employee.id),
+                            )
+                          }
+                        />
+                      </div>
                     </td>
                     <td className="px-3 py-2 font-medium">
                       <button
@@ -589,7 +596,7 @@ function EmployeesPage() {
                               return (
                                 <label
                                   key={r}
-                                  className="flex items-center gap-1.5 text-xs"
+                                  className="flex items-center gap-1.5 text-xs min-h-[24px] cursor-pointer"
                                   title={
                                     soleAdmin
                                       ? "Sole HR Admin — assign another HR Admin first"
@@ -600,6 +607,7 @@ function EmployeesPage() {
                                 >
                                   <input
                                     type="checkbox"
+                                    className="size-4 cursor-pointer rounded border-border"
                                     aria-label={`${ROLE_LABEL[r]} for ${employee.name}`}
                                     checked={checked}
                                     disabled={disabled}

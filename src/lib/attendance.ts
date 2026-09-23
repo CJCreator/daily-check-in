@@ -1,3 +1,5 @@
+import { daysInMonth, isoDate } from "./month";
+
 /**
  * Single source of truth for attendance categories, day weights and the
  * payable-days formula. Change the rules here and every screen follows.
@@ -196,4 +198,45 @@ export function contrastText(hex: string): string {
   const b = parseInt(clean.slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.62 ? "#111827" : "#ffffff";
+}
+
+/**
+ * F84: Derived count of unmarked past working days (Mon-Fri) in the given month before today.
+ */
+export function countUnmarkedPastWorkingDays(
+  month: string,
+  entryDates: Set<string> | string[],
+  today: string,
+): number {
+  const datesSet = entryDates instanceof Set ? entryDates : new Set(entryDates);
+  const days = daysInMonth(month);
+  let count = 0;
+  for (const d of days) {
+    const iso = isoDate(d);
+    if (iso >= today) break;
+    const dayOfWeek = d.getDay();
+    if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+      if (!datesSet.has(iso)) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * F84: Format short display code for rolling timeline item.
+ * Renders "WO" for weekends and "·" for unmarked past working days.
+ */
+export function formatRollingDayCode(
+  date: Date,
+  iso: string,
+  today: string,
+  codeShort?: string | null,
+): string {
+  if (codeShort) return codeShort;
+  const dayOfWeek = date.getDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) return "WO";
+  if (iso < today) return "·";
+  return "—";
 }

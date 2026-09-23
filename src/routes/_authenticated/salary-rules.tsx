@@ -245,9 +245,9 @@ function RuleFields({
 
       {isOrg && (
         <div className="border-t pt-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Statutory Rates & Thresholds (Org-Wide Only)
-          </h4>
+          </h3>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor={`${idPrefix}-pf-rate`}>PF Rate (%)</Label>
@@ -442,9 +442,9 @@ function SalaryRulesPage() {
         <div className="rounded-md border bg-card p-4 space-y-4">
           <div className="flex items-center justify-between border-b pb-3">
             <div>
-              <h3 className="font-semibold text-foreground">
+              <h2 className="font-semibold text-foreground">
                 Organisation Default Rule
-              </h3>
+              </h2>
               <p className="text-xs text-muted-foreground">
                 Baseline pay parameters and statutory rates applied to all teams
                 lacking an override.
@@ -481,7 +481,7 @@ function SalaryRulesPage() {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="font-semibold text-foreground">Team Overrides</h3>
+              <h2 className="font-semibold text-foreground">Team Overrides</h2>
               <p className="text-xs text-muted-foreground">
                 Custom parameters for specific teams. Statutory PF and ESI rates
                 remain locked to the organisation standard.
@@ -538,9 +538,9 @@ function SalaryRulesPage() {
                 >
                   <div className="flex items-center justify-between border-b pb-3">
                     <div>
-                      <h4 className="font-semibold text-foreground">
+                      <h3 className="font-semibold text-foreground">
                         {teamName(rule.team_id)}
-                      </h4>
+                      </h3>
                       <p className="text-[11px] text-muted-foreground">
                         Overrides the organisation default for members of this
                         team.
@@ -550,6 +550,7 @@ function SalaryRulesPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        aria-label={`Remove override for ${teamName(rule.team_id)}`}
                         disabled={removeOverride.isPending}
                         onClick={() => removeOverride.mutate(rule.id)}
                       >
@@ -557,6 +558,7 @@ function SalaryRulesPage() {
                       </Button>
                       <Button
                         size="sm"
+                        aria-label={`Save salary rule for ${teamName(rule.team_id)}`}
                         disabled={save.isPending}
                         onClick={() =>
                           save.mutate({ rule, value: valueOf(rule) })
