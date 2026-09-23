@@ -18,7 +18,14 @@ import {
   type FnfSettings,
   type FnfSettlement,
 } from "@/lib/fnf";
-import { buildSnapshot, ruleFor } from "@/lib/payroll";
+import {
+  buildCodeTreatmentsSnapshot,
+  buildSnapshot,
+  computePayslip,
+  ruleFor,
+} from "@/lib/payroll";
+import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
+import { monthStart, monthEnd, isoDate } from "@/lib/month";
 import { buildPdf, type PdfLine } from "@/lib/pdf.server";
 
 type AdminClient = Awaited<
@@ -42,7 +49,19 @@ async function requireHr(context: any) {
     throw new Error("Only HR / Admin can perform this action.");
 }
 
-async function verifyHrOrSelf(context: any, employeeId: string) {
+/**
+ * F56: an employee could generate their F&F statement, relieving/experience
+ * certificate and no-dues certificate at any offboarding stage (even in
+ * notice period, before anything is final) and forever after the D9 access
+ * window. Only HR should ever see a draft; a non-HR caller may only pull
+ * these once their own settlement is `settled` and their alumni access
+ * window is still active.
+ */
+async function verifyHrOrSelf(
+  context: any,
+  employeeId: string,
+  settlement: { status: string },
+) {
   const { userId } = context;
   const db = await admin();
   const { data: roleRows } = await db
@@ -55,12 +74,30 @@ async function verifyHrOrSelf(context: any, employeeId: string) {
   if (isHr) return;
   const { data: emp } = await db
     .from("employees")
-    .select("id")
+    .select("id, offboarding_status, last_working_day, exit_date")
     .eq("user_id", userId)
     .maybeSingle();
   if (!emp || emp.id !== employeeId) {
     throw new Error(
       "You are not authorized to access this separation document.",
+    );
+  }
+  if (settlement.status !== "settled") {
+    throw new Error(
+      "Your separation documents are not available until your Full & Final settlement is finalized.",
+    );
+  }
+  const { data: fnfSettings } = await db
+    .from("fnf_settings")
+    .select("alumni_portal_days")
+    .eq("id", 1)
+    .maybeSingle();
+  const allowedDays =
+    fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
+  const lwd = emp.last_working_day || emp.exit_date;
+  if (!isAlumniAccessActive(lwd, allowedDays)) {
+    throw new Error(
+      "Your access window for separation documents has expired.",
     );
   }
 }
@@ -472,22 +509,23 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
 
 // ---------------------- SETTLEMENT CALCULATION ----------------------
 
-export const calculateFnfDraft = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input: { settlement_id: string }) => {
-    if (!input.settlement_id) throw new Error("Settlement ID is required.");
-    return { settlement_id: String(input.settlement_id) };
-  })
-  .handler(async ({ data, context }) => {
-    await requireHr(context);
-    const db = await admin();
-
-    const { data: settlement, error: setErr } = await db
-      .from("fnf_settlements")
-      .select("*")
-      .eq("id", data.settlement_id)
-      .single();
-    if (setErr) throw new Error(setErr.message);
+/**
+ * F46: factored out of calculateFnfDraft's handler so finalizeAndSettleFnfCore
+ * can recompute-and-compare against the stored draft using the *same* `db`
+ * it was given (an in-memory test double in unit tests, the real admin
+ * client in production) instead of each caller reaching for its own
+ * ambient/module-level client.
+ */
+export async function calculateFnfDraftCore(
+  db: AdminClient,
+  settlementId: string,
+) {
+  const { data: settlement, error: setErr } = await db
+    .from("fnf_settlements")
+    .select("*")
+    .eq("id", settlementId)
+    .single();
+  if (setErr) throw new Error(setErr.message);
 
     const { data: employee, error: empErr } = await db
       .from("employees")
@@ -508,10 +546,17 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       .select("*")
       .eq("settlement_id", settlement.id);
 
+    // F38: summing every leave_balances row for the employee double-counted
+    // a day carried into the next year (once in that year's closing balance,
+    // once as the next year's carried-forward) and included lapsed years.
+    // A day is only ever "current" in the calendar year of the exit date —
+    // use only that year's row per code (F15's composite key).
+    const exitYear = Number(settlement.last_working_day.slice(0, 4));
     const { data: leaveBal } = await db
       .from("leave_balances")
       .select("accrued_days, used_days, carried_forward_days")
-      .eq("employee_id", employee.id);
+      .eq("employee_id", employee.id)
+      .eq("year", exitYear);
 
     const totalLeaveBalance = (leaveBal ?? []).reduce(
       (sum, b) =>
@@ -598,14 +643,79 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     }
 
     const exitMonthAlreadyPaid = Boolean(lockedSlip);
-    const exitMonthDay = lwdDate.getUTCDate();
-    const proratedPayableDays = exitMonthAlreadyPaid
-      ? 0
-      : Math.min(standardDays, exitMonthDay);
-    const perDaySalary = baseSalary / standardDays;
-    const proratedSalary = exitMonthAlreadyPaid
-      ? 0
-      : round2(perDaySalary * proratedPayableDays);
+
+    // F25/D1: the exit month's pay used to be a flat
+    // min(standardDays, day-of-LWD)/standardDays fraction of base, with no
+    // regard for Loss of Pay or unpaid leave in that stretch — unlike every
+    // other month, which goes through computePayslip. Feed it the same
+    // attendance and code-treatment inputs calculatePayrollRun uses so the
+    // exit month is priced identically to a normal payroll month.
+    let proratedPayableDays = 0;
+    let proratedSalary = 0;
+    if (!exitMonthAlreadyPaid) {
+      const monthKey = settlement.last_working_day.slice(0, 7);
+      const exitMonthStart = isoDate(monthStart(monthKey));
+      const exitMonthEndFull = isoDate(monthEnd(monthKey));
+      const scopeStart =
+        employee.join_date > exitMonthStart
+          ? employee.join_date
+          : exitMonthStart;
+      const scopedDays = Math.max(
+        0,
+        Math.round(
+          (Date.parse(`${settlement.last_working_day}T00:00:00Z`) -
+            Date.parse(`${scopeStart}T00:00:00Z`)) /
+            86_400_000,
+        ) + 1,
+      );
+      const fullPeriod =
+        scopeStart === exitMonthStart &&
+        settlement.last_working_day === exitMonthEndFull;
+
+      const { data: exitMonthCodes } = await db
+        .from("attendance_codes")
+        .select("id, short_code, payroll_treatment, day_weight");
+      const codeTreatmentMap: CodeTreatmentMap = {};
+      for (const c of buildCodeTreatmentsSnapshot(
+        (exitMonthCodes ?? []) as any[],
+      )) {
+        codeTreatmentMap[c.shortCode] = {
+          treatment: c.treatment as PayrollTreatment,
+          ...(c.weight != null ? { weight: c.weight } : {}),
+        };
+      }
+      const shortById = new Map(
+        ((exitMonthCodes ?? []) as any[]).map((c) => [
+          c.id as string,
+          c.short_code as string,
+        ]),
+      );
+
+      const { data: exitMonthEntries } = await db
+        .from("attendance_entries")
+        .select("code_id, approval_state")
+        .eq("employee_id", employee.id)
+        .gte("date", scopeStart)
+        .lte("date", settlement.last_working_day);
+      const approvedCodes = (exitMonthEntries ?? [])
+        .filter((e: any) => e.approval_state === "approved")
+        .map((e: any) => shortById.get(e.code_id))
+        .filter((c): c is string => Boolean(c));
+
+      const exitMonthSlip = computePayslip({
+        approvedCodes,
+        scopedDays,
+        baseSalary,
+        rule: employeeRule,
+        isPfEligible: employee.is_pf_eligible,
+        pfCapped: employee.pf_capped,
+        isEsiEligible: employee.is_esi_eligible,
+        codeTreatmentMap,
+        fullPeriod,
+      });
+      proratedPayableDays = exitMonthSlip.payable_days;
+      proratedSalary = exitMonthSlip.gross_pay;
+    }
 
     // 4. Leave encashment
     const encashmentWageBasis =
@@ -667,6 +777,18 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       total_recoveries: totals.totalRecoveries,
       clearances: clearances ?? [],
     };
+}
+
+export const calculateFnfDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { settlement_id: string }) => {
+    if (!input.settlement_id) throw new Error("Settlement ID is required.");
+    return { settlement_id: String(input.settlement_id) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+    return calculateFnfDraftCore(db, data.settlement_id);
   });
 
 export const saveFnfDraft = createServerFn({ method: "POST" })
@@ -701,9 +823,7 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     const db = await admin();
 
     // 1. Recalculate with updated flags
-    const calculated = await calculateFnfDraft({
-      data: { settlement_id: data.settlement_id },
-    });
+    const calculated = await calculateFnfDraftCore(db, data.settlement_id);
 
     // 2. Persist updated draft
     const { error: updErr } = await db
@@ -773,7 +893,7 @@ export async function finalizeAndSettleFnfCore(
 
   const { data: employee } = await db
     .from("employees")
-    .select("id, offboarding_status")
+    .select("id, offboarding_status, user_id")
     .eq("id", settlement.employee_id)
     .single();
 
@@ -852,6 +972,18 @@ export async function finalizeAndSettleFnfCore(
     }
   }
 
+  // F46: editing a clearance's recovery_amount updated asset_recovery_amount
+  // but not the drafted net, and finalize never recomputed — so the settled
+  // net could be stale relative to the clearances actually on file.
+  // Recompute from current inputs and refuse if it disagrees with the draft
+  // (force an explicit re-draft rather than silently paying a stale figure).
+  const recomputed = await calculateFnfDraftCore(db, settlement.id);
+  if (round2(recomputed.net_settlement) !== round2(settlement.net_settlement)) {
+    throw new Error(
+      `This settlement's net (${settlement.net_settlement}) no longer matches what current inputs compute (${recomputed.net_settlement}) — a clearance or attendance change since the draft was saved. Re-draft the settlement before finalizing.`,
+    );
+  }
+
   const settledAt = new Date().toISOString();
 
   // 1. Lock settlement
@@ -874,6 +1006,15 @@ export async function finalizeAndSettleFnfCore(
       exit_date: settlement.last_working_day,
     })
     .eq("id", settlement.employee_id);
+
+  // F57/F94: `has_role()` (migration 0042) now denies this person's roles
+  // the instant the row above lands, but Supabase Auth still issues fresh
+  // sign-ins unless the auth user is explicitly banned.
+  if (employee?.user_id) {
+    await db.auth.admin.updateUserById(employee.user_id, {
+      ban_duration: "876000h",
+    });
+  }
 
   // 3. Auto-cancel pending leave requests after LWD
   const { data: pendingRequests } = await db
@@ -945,7 +1086,7 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
       .eq("id", data.settlement_id)
       .single();
     if (!settlement) throw new Error("Settlement not found");
-    await verifyHrOrSelf(context, settlement.employee_id);
+    await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
     const { data: employee } = await db
       .from("employees")
@@ -1141,7 +1282,7 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       .eq("id", data.settlement_id)
       .single();
     if (!settlement) throw new Error("Settlement not found");
-    await verifyHrOrSelf(context, settlement.employee_id);
+    await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
     const { data: employee } = await db
       .from("employees")
@@ -1273,7 +1414,7 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       .eq("id", data.settlement_id)
       .single();
     if (!settlement) throw new Error("Settlement not found");
-    await verifyHrOrSelf(context, settlement.employee_id);
+    await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
     const { data: employee } = await db
       .from("employees")

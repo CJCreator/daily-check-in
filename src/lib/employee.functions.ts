@@ -588,6 +588,25 @@ export const offboardEmployee = createServerFn({ method: "POST" })
       .eq("id", data.employeeId);
     if (empError) throw new Error(empError.message);
 
+    // F57/F94: the dialog promises sessions and passwords are immediately
+    // terminated. `has_role()` (migration 0042) now treats this employee as
+    // having no roles the instant `active=false` lands above, but that
+    // doesn't stop them signing back in — Supabase Auth never consults
+    // `employees`. Ban the auth user outright so a fresh sign-in is refused.
+    // Best-effort: a ban failure shouldn't undo the offboarding state above,
+    // but it does surface to the caller so HR knows to re-run it.
+    if (targetEmployee.user_id) {
+      const { error: banError } = await db.auth.admin.updateUserById(
+        targetEmployee.user_id,
+        { ban_duration: "876000h" },
+      );
+      if (banError) {
+        throw new Error(
+          `Employee marked inactive, but sign-in could not be revoked: ${banError.message}`,
+        );
+      }
+    }
+
     const { syncRequest } = await import("@/lib/chain-flow.server");
 
     // Clean up leave requests:

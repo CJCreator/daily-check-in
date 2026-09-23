@@ -81,6 +81,9 @@ export class InMemoryTestDatabase {
     exports: new Map(),
   };
 
+  /** F57/F94: user ids banned via auth.admin.updateUserById's ban_duration. */
+  public bannedUserIds?: Set<string>;
+
   private listeners: (() => void)[] = [];
 
   constructor() {
@@ -242,6 +245,19 @@ export class InMemoryTestDatabase {
             : null,
           error: session ? null : new Error("Not authenticated"),
         }),
+        admin: {
+          // F57/F94: offboarding bans the auth user via the admin API.
+          // Recorded on the test database so a test can assert it happened.
+          updateUserById: async (userId: string, attrs: Record<string, any>) => {
+            db.bannedUserIds ??= new Set<string>();
+            if (attrs?.ban_duration) db.bannedUserIds.add(userId);
+            return { data: { user: { id: userId } }, error: null };
+          },
+          inviteUserByEmail: async (email: string) => ({
+            data: { user: { id: `invited-${email}`, email } },
+            error: null,
+          }),
+        },
       },
       storage: {
         from: (bucket: string) => ({
