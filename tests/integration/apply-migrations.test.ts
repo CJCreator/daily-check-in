@@ -93,6 +93,42 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
     // blanket lockdown that would break every other write path.
     expect(regrantedColumns.length).toBeGreaterThan(0);
   });
+
+  // WP5 F57/F94/F95/F21: offboarding used to leave every role check and
+  // work-session/payslip RLS policy blind to employees.active/offboarding_status.
+  it("closes the offboarding-lifecycle access holes (F57/F94/F95/F21)", () => {
+    const file0042 = migrationFiles.find((f) => f.startsWith("0042_"));
+    expect(file0042).toBeDefined();
+    const sql = readFileSync(join(migrationsDir, file0042!), "utf8");
+
+    // F57/F94: has_role() must deny an inactive/archived employee's roles.
+    expect(sql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.has_role/i,
+    );
+    expect(sql).toMatch(/offboarding_status = 'settled_and_archived'/);
+    expect(sql).toMatch(/e\.active = false/);
+
+    // F95: work_sessions/work_breaks writes must be gated by an
+    // active/on-or-before-LWD check, not just ownership/management.
+    expect(sql).toMatch(/can_edit_work_session/);
+    expect(sql).toMatch(/can_edit_work_break/);
+    expect(sql).toMatch(
+      /ON public\.work_sessions FOR INSERT[\s\S]*?can_edit_work_session/i,
+    );
+    expect(sql).toMatch(
+      /ON public\.work_breaks FOR INSERT[\s\S]*?can_edit_work_break/i,
+    );
+
+    // F21/D9: payslip access (table RLS and the storage helper) must both
+    // consult the alumni access window, not just getMyFnfSettlement.
+    expect(sql).toMatch(/alumni_access_active/);
+    expect(sql).toMatch(
+      /payslips readable by hr or owner when published[\s\S]*?alumni_access_active/i,
+    );
+    expect(sql).toMatch(
+      /can_access_payslip_file[\s\S]*?alumni_access_active/i,
+    );
+  });
 });
 
 const testDbUrl =

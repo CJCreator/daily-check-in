@@ -168,11 +168,27 @@ export function canReachPath(
   // Related auxiliary / deep-link routes reachable when parent section is accessible
   if (reachable.has("/employees")) {
     reachable.add("/employees/bulk-upload");
-    reachable.add("/employees/offboarding");
+    // D4: managers may still onboard employees/leads into teams they manage,
+    // but only HR/Admin may offboard (F54) — don't grant it just because
+    // /employees is reachable via the manager's "People & Teams" nav item.
     reachable.add("/onboard");
+    if (roles.includes("hr_admin")) {
+      reachable.add("/employees/offboarding");
+    }
   }
   if (reachable.has("/payroll-runs")) {
     reachable.add("/employees/bulk-salaries");
+  }
+
+  // F54: HR-only, even though it nests under the manager-reachable
+  // "/employees" base path — deny before the generic prefix match below
+  // would otherwise wave through any "/employees/*" path.
+  if (
+    !roles.includes("hr_admin") &&
+    (cleanPath === "/employees/offboarding" ||
+      cleanPath.startsWith("/employees/offboarding/"))
+  ) {
+    return false;
   }
 
   if (reachable.has(cleanPath)) return true;

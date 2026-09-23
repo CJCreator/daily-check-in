@@ -76,15 +76,22 @@ describe("Batch 4: LOWs and Cleanup", () => {
       expect(canReachPath(["team_lead"], "/payroll-runs")).toBe(false);
     });
 
-    it("unblocks employee directory and management actions for manager", () => {
+    it("unblocks employee directory and onboarding for manager, but NOT offboarding (F54, HR-only)", () => {
       expect(canReachPath(["manager"], "/employees")).toBe(true);
       expect(canReachPath(["manager"], "/employees/bulk-upload")).toBe(true);
-      expect(canReachPath(["manager"], "/employees/offboarding")).toBe(true);
+      expect(canReachPath(["manager"], "/employees/offboarding")).toBe(false);
       expect(canReachPath(["manager"], "/onboard")).toBe(true);
       expect(canReachPath(["manager"], "/payroll-runs")).toBe(false);
     });
 
+    it("F54: team_lead cannot reach offboarding either", () => {
+      expect(canReachPath(["team_lead"], "/employees/offboarding")).toBe(
+        false,
+      );
+    });
+
     it("unblocks full HR workspaces for hr_admin", () => {
+      expect(canReachPath(["hr_admin"], "/employees/offboarding")).toBe(true);
       expect(canReachPath(["hr_admin"], "/payroll-runs")).toBe(true);
       expect(canReachPath(["hr_admin"], "/employees/bulk-salaries")).toBe(true);
       expect(canReachPath(["hr_admin"], "/chains")).toBe(true);

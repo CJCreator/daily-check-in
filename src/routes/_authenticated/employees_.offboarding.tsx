@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -18,7 +18,7 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -90,9 +90,19 @@ function formatMoney(amount: number): string {
 
 function OffboardingPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { data: me } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);
   const { data: teams = [] } = useQuery(teamsQuery);
+
+  // F54: only HR/Admin may reach the offboarding & F&F pipeline. A manager
+  // can land here via a stale link (the People section is reachable to
+  // them for team management) — redirect instead of showing a dead page.
+  useEffect(() => {
+    if (me && !isHr) {
+      navigate({ to: "/home", replace: true });
+    }
+  }, [me, isHr, navigate]);
 
   // Server functions
   const fetchOffboarding = useServerFn(listOffboardingEmployees);
@@ -276,13 +286,8 @@ function OffboardingPage() {
   };
 
   if (!isHr) {
-    return (
-      <AppShell title="Employee Offboarding">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can access the offboarding and settlement pipeline.
-        </p>
-      </AppShell>
-    );
+    // Rendered only for the instant before the redirect effect above fires.
+    return null;
   }
 
   const teamName = (id: string | null) =>
