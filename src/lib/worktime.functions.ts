@@ -327,7 +327,7 @@ export async function checkOutWorkSessionCore(
 export const checkInWorkSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { mode?: "office" | "wfh" }) => {
-    const mode = input?.mode === "wfh" ? "wfh" : "office";
+    const mode: "office" | "wfh" = input?.mode === "wfh" ? "wfh" : "office";
     return { mode };
   })
   .handler(async ({ data, context }) => {

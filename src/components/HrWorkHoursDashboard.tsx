@@ -299,7 +299,7 @@ export function HrWorkHoursDashboard() {
             Standard Shift: 8h 30m
           </span>
           <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Telemetry
           </span>
         </div>
@@ -322,6 +322,7 @@ export function HrWorkHoursDashboard() {
               </Button>
               <Input
                 type="date"
+                aria-label="Dashboard date"
                 value={date}
                 max={getTodayInIst()}
                 onChange={(e) => setDate(e.target.value)}
@@ -467,7 +468,7 @@ export function HrWorkHoursDashboard() {
           <div className="rounded-lg border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Checked In</span>
-              <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 className="size-4 text-emerald-800 dark:text-emerald-400" />
             </div>
             <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
               {dashboard.checkedInCount}
@@ -482,7 +483,7 @@ export function HrWorkHoursDashboard() {
                 %)
               </span>
             </div>
-            <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+            <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
               {dashboard.workingCount} currently working
             </p>
           </div>
@@ -501,12 +502,12 @@ export function HrWorkHoursDashboard() {
           <div className="rounded-lg border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Total Breaks</span>
-              <Coffee className="size-4 text-amber-600 dark:text-amber-400" />
+              <Coffee className="size-4 text-amber-800 dark:text-amber-400" />
             </div>
             <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
               {formatMinutes(dashboard.totalBreakMinutes)}
             </div>
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-amber-800 dark:text-amber-400">
               {dashboard.onBreakCount} on break now
             </p>
           </div>
@@ -792,7 +793,7 @@ export function HrWorkHoursDashboard() {
                     </div>
                     <div className="h-6 w-px bg-border hidden sm:block" />
                     <div className="text-right">
-                      <div className="font-semibold text-amber-700 dark:text-amber-400">
+                      <div className="font-semibold text-amber-800 dark:text-amber-400">
                         {formatMinutes(dept.totalBreakMinutes)}
                       </div>
                       <div className="text-[11px] text-muted-foreground">
@@ -853,7 +854,7 @@ export function HrWorkHoursDashboard() {
                                 {formatMinutes(team.totalWorkedMinutes)} worked
                               </span>
                               <span>·</span>
-                              <span className="text-amber-700 dark:text-amber-400">
+                              <span className="text-amber-800 dark:text-amber-400">
                                 {formatMinutes(team.totalBreakMinutes)} break
                               </span>
                               <span>·</span>
@@ -941,7 +942,7 @@ export function HrWorkHoursDashboard() {
                         {formatMinutes(team.totalWorkedMinutes)} worked
                       </span>
                       <span>·</span>
-                      <span className="text-amber-700 dark:text-amber-400">
+                      <span className="text-amber-800 dark:text-amber-400">
                         {formatMinutes(team.totalBreakMinutes)} break
                       </span>
                       <span>·</span>
@@ -1031,7 +1032,7 @@ export function HrWorkHoursDashboard() {
                   <div className="text-[11px] text-amber-800 dark:text-amber-400 uppercase font-medium">
                     Breaks
                   </div>
-                  <div className="text-xs font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                  <div className="text-xs font-bold text-amber-800 dark:text-amber-300 mt-0.5">
                     {formatMinutes(selectedTimelineEmp.breakMinutes)}
                   </div>
                 </div>
@@ -1104,7 +1105,7 @@ export function HrWorkHoursDashboard() {
                               className={`p-1 rounded ${
                                 isLunch
                                   ? "bg-purple-500/10 text-purple-700 dark:text-purple-400"
-                                  : "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                                  : "bg-amber-500/10 text-amber-800 dark:text-amber-400"
                               }`}
                             >
                               {isLunch ? (
@@ -1250,7 +1251,7 @@ function EmployeeTable({
                       )}
                     </div>
                   ) : s ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="text-emerald-800 dark:text-emerald-400 font-medium">
                       active
                     </span>
                   ) : (
@@ -1275,7 +1276,7 @@ function EmployeeTable({
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                   {rec.breakMinutes > 0 ? (
                     <div>
-                      <span className="font-medium text-amber-700 dark:text-amber-400">
+                      <span className="font-medium text-amber-800 dark:text-amber-400">
                         {formatMinutes(rec.breakMinutes)}
                       </span>
                       <span className="ml-1 text-[11px] text-muted-foreground">
@@ -1315,6 +1316,7 @@ function EmployeeTable({
                 {isHr && (
                   <td className="px-3 py-2">
                     <EmployeeShiftEditor
+                      employeeName={rec.employee.name}
                       start={rec.employee.shift_start_time ?? ""}
                       end={rec.employee.shift_end_time ?? ""}
                       onSave={(start, end) =>
@@ -1358,10 +1360,12 @@ function StatusPill({ status }: { status: LiveAttendanceStatus }) {
 }
 
 function EmployeeShiftEditor({
+  employeeName,
   start,
   end,
   onSave,
 }: {
+  employeeName: string;
   start: string;
   end: string;
   onSave: (start: string, end: string) => void;
@@ -1377,14 +1381,14 @@ function EmployeeShiftEditor({
       <Input
         type="time"
         className="h-6 w-24 text-[11px] p-1"
-        aria-label="Custom shift start time"
+        aria-label={`Custom shift start time for ${employeeName}`}
         value={s}
         onChange={(ev) => setS(ev.target.value)}
       />
       <Input
         type="time"
         className="h-6 w-24 text-[11px] p-1"
-        aria-label="Custom shift end time"
+        aria-label={`Custom shift end time for ${employeeName}`}
         value={e}
         onChange={(ev) => setE(ev.target.value)}
       />
@@ -1393,7 +1397,7 @@ function EmployeeShiftEditor({
         variant="ghost"
         disabled={!dirty}
         className="h-6 px-1.5 text-[11px]"
-        aria-label="Save custom shift times"
+        aria-label={`Save custom shift times for ${employeeName}`}
         onClick={() => onSave(s, e)}
       >
         Save

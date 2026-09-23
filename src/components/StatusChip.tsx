@@ -33,7 +33,7 @@ export const INTENT_STYLES: Record<StatusIntent, string> = {
   success:
     "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200 dark:border-emerald-500/40",
   danger:
-    "bg-destructive/10 border-destructive/30 text-destructive dark:border-destructive/40",
+    "bg-destructive/10 border-destructive/30 text-destructive-text dark:border-destructive/40",
 };
 
 /**

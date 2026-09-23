@@ -357,7 +357,7 @@ export function CockpitHome() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2 text-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                     ✓ Day Concluded ({formatMinutes(workedMins)} logged)
                   </div>
                 )}
@@ -471,7 +471,7 @@ export function CockpitHome() {
               <div className="text-[11px] font-semibold text-muted-foreground">
                 Compliance Guardrail
               </div>
-              <div className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+              <div className="mt-1 text-lg font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
                 <CheckCircle2 className="size-4" /> 100% Up to Date
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">

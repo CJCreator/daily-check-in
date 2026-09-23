@@ -106,6 +106,28 @@ export function AppShell({
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const navToggleRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+
+  // F77: the mobile/sub-1400px drawer needs Escape-to-close (returning focus
+  // to the toggle) and focus moved to its first link on open, matching the
+  // Sheet/Dialog primitives used elsewhere in the app.
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const firstLink =
+      drawerRef.current?.querySelector<HTMLElement>("a, button");
+    firstLink?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        navToggleRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   async function signOut() {
     await queryClient.cancelQueries();
@@ -199,9 +221,12 @@ export function AppShell({
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <button
+              ref={navToggleRef}
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[1400px]:hidden"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav-drawer"
             >
               {mobileOpen ? (
                 <X className="size-4" />
@@ -216,15 +241,17 @@ export function AppShell({
               <span className="flex size-5 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground select-none">
                 AP
               </span>
-              <span>Attendance &amp; Payroll</span>
+              <span className="hidden whitespace-nowrap sm:inline">
+                Attendance &amp; Payroll
+              </span>
             </Link>
-            <nav className="hidden lg:flex items-center gap-0.5">
+            <nav className="hidden min-[1400px]:flex items-center gap-0.5">
               {nav.map((item) => {
                 if (item.children && item.children.length > 0) {
                   return (
                     <DropdownMenu key={item.label}>
                       <DropdownMenuTrigger asChild>
-                        <button className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer">
+                        <button className="flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer">
                           <span>{item.label}</span>
                           <ChevronDown className="size-3 opacity-60" />
                         </button>
@@ -251,7 +278,7 @@ export function AppShell({
             </nav>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {me?.employee && (
               <Link
                 to="/home"
@@ -260,7 +287,7 @@ export function AppShell({
                     ? "Shift is actively running — click to view cockpit"
                     : "Not clocked in today — click to check in"
                 }
-                className="hidden sm:inline-flex hover:opacity-90 transition-opacity"
+                className="hidden min-[360px]:inline-flex hover:opacity-90 transition-opacity"
               >
                 <ShiftStatusBadge active={isClockedIn} />
               </Link>
@@ -270,12 +297,12 @@ export function AppShell({
               type="button"
               onClick={() => setProfileOpen(true)}
               title="View your profile"
-              className="hidden text-right sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
+              className="hidden max-w-[9rem] text-right sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
             >
-              <div className="text-xs font-medium leading-tight underline decoration-dotted underline-offset-2">
+              <div className="truncate text-xs font-medium leading-tight underline decoration-dotted underline-offset-2">
                 {me?.employee?.name ?? me?.email}
               </div>
-              <div className="text-[11px] leading-tight text-muted-foreground">
+              <div className="truncate text-[11px] leading-tight text-muted-foreground">
                 {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") ||
                   "—"}
               </div>
@@ -286,16 +313,23 @@ export function AppShell({
               onClick={signOut}
               aria-label="Sign out"
               title="Sign out"
-              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <LogOut className="size-4" />
             </button>
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
+        {/* Mobile / sub-1400px Navigation Drawer */}
         {mobileOpen && (
-          <div className="border-t border-border bg-card px-4 py-3 lg:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out">
+          <div
+            id="mobile-nav-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            ref={drawerRef}
+            className="border-t border-border bg-card px-4 py-3 min-[1400px]:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out"
+          >
             <nav className="flex flex-col gap-1">
               {nav.map((item) => {
                 if (item.children && item.children.length > 0) {

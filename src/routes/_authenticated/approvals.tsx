@@ -473,7 +473,7 @@ function ApprovalsPage() {
               size="sm"
               disabled={batchAct.isPending}
               onClick={() => setApproveAllDialogOpen(true)}
-              className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium cursor-pointer"
+              className="h-7 text-xs gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium cursor-pointer"
             >
               <CheckCheck className="size-3.5" />
               Approve All ({waiting.length})
@@ -618,13 +618,13 @@ function ApprovalsPage() {
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
                 {isStepIn && (
-                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
                     Step-in
                   </span>
                 )}
                 {hasConflict && (
                   <span
-                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive"
+                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive-text"
                     title="Another team member has pending or approved leave on this date"
                   >
                     Coverage Conflict
@@ -632,7 +632,7 @@ function ApprovalsPage() {
                 )}
                 {advisory && (
                   <span
-                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400"
                     title="Advisory only — this does not block your decision"
                   >
                     {advisory}
@@ -754,7 +754,7 @@ function ApprovalsPage() {
             <Button
               size="sm"
               disabled={batchAct.isPending}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white"
               onClick={() => {
                 batchAct.mutate({
                   requestIds: waiting.map((w) => w.request.id),
@@ -845,7 +845,7 @@ function ApprovalsPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Reject {selectedIds.size} Requests
             </DialogTitle>
             <DialogDescription>
@@ -1055,7 +1055,7 @@ function ApprovalsPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Reject Leave Request
             </DialogTitle>
             <DialogDescription>

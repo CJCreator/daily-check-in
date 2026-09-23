@@ -227,7 +227,7 @@ export function BulkUploadFlow({
                     >
                       {column.label}
                       {column.required && (
-                        <span className="text-destructive"> *</span>
+                        <span className="text-destructive-text"> *</span>
                       )}
                     </th>
                   ))}
@@ -270,11 +270,12 @@ export function BulkUploadFlow({
                               title={error ?? undefined}
                               className={cn(
                                 "h-8 w-full min-w-28 bg-transparent px-2.5 outline-none focus:bg-accent/40 font-mono text-xs",
-                                error && "bg-destructive/10 text-destructive",
+                                error &&
+                                  "bg-destructive/10 text-destructive-text",
                               )}
                             />
                             {error && (
-                              <div className="px-2.5 pb-1 text-[11px] text-destructive">
+                              <div className="px-2.5 pb-1 text-[11px] text-destructive-text">
                                 {error}
                               </div>
                             )}

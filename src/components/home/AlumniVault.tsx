@@ -93,7 +93,7 @@ export function AlumniVault() {
     <div className="space-y-6 pb-12">
       <div className="rounded-lg border bg-card p-5">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <ShieldCheck className="size-4 text-emerald-600" />
+          <ShieldCheck className="size-4 text-emerald-800" />
           Alumni Vault
         </div>
         <p className="mt-1 text-xs text-muted-foreground">

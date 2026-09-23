@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 interface DataTableFrameProps {
   className?: string;
   children: React.ReactNode;
+  label?: string;
 }
 
 /**
@@ -12,9 +13,24 @@ interface DataTableFrameProps {
  *
  * Applied to: employees, offboarding, requests, codes, holidays, chains,
  * onboard, settings/organization, my-payslips (9 pages per redesign audit).
+ *
+ * F72/F83: the scroll region itself needs to be a keyboard-focusable
+ * `region` (axe `scrollable-region-focusable`) — a mouse-only scrollbar
+ * leaves keyboard users unable to reach clipped columns.
  */
-export function DataTableFrame({ children, className }: DataTableFrameProps) {
+export function DataTableFrame({
+  children,
+  className,
+  label = "Table data, scroll horizontally for more columns",
+}: DataTableFrameProps) {
   return (
-    <div className={cn("w-full overflow-x-auto", className)}>{children}</div>
+    <div
+      className={cn("w-full overflow-x-auto", className)}
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+    >
+      {children}
+    </div>
   );
 }

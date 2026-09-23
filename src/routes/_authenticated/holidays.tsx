@@ -393,7 +393,7 @@ function HolidaysPage() {
                       <div className="flex items-center justify-end gap-1.5">
                         {holiday.is_optional &&
                           (isClaimed ? (
-                            <span className="text-xs text-emerald-600 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
+                            <span className="text-xs text-emerald-800 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
                               Claimed
                             </span>
                           ) : (
@@ -435,7 +435,7 @@ function HolidaysPage() {
                               variant="ghost"
                               size="sm"
                               aria-label={`Delete holiday: ${holiday.name}`}
-                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                               onClick={() => deleteMutation.mutate(holiday.id)}
                               disabled={deleteMutation.isPending}
                             >

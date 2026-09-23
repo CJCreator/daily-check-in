@@ -263,7 +263,7 @@ function ChainsPage() {
                               </div>
                             )}
                             {!valid.ok && stages.length > 0 && (
-                              <div className="mt-1 text-[11px] text-destructive">
+                              <div className="mt-1 text-[11px] text-destructive-text">
                                 {valid.message}
                               </div>
                             )}
@@ -395,7 +395,7 @@ function ChainsPage() {
                 <Plus className="mr-1.5 size-4" /> Add stage
               </Button>
               {!check.ok && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
                   {check.message}
                 </p>
               )}

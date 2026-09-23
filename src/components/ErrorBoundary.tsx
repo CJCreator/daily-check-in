@@ -150,7 +150,7 @@ export class ErrorBoundary extends Component<
         data-testid="error-boundary-fallback"
         className="my-6 mx-auto flex w-full max-w-2xl flex-col items-center justify-center rounded-xl border border-destructive/30 bg-card p-6 shadow-sm sm:p-8 text-foreground"
       >
-        <div className="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive mb-4">
+        <div className="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive-text mb-4">
           <AlertTriangle className="size-6" />
         </div>
 
@@ -220,7 +220,7 @@ export class ErrorBoundary extends Component<
               )}
               Technical Diagnostic Details
             </span>
-            <span className="text-[11px] font-mono text-destructive/80 truncate max-w-[200px]">
+            <span className="text-[11px] font-mono text-destructive-text/80 truncate max-w-[200px]">
               {error.name}: {error.message}
             </span>
           </button>
@@ -244,7 +244,7 @@ export class ErrorBoundary extends Component<
 
               <div className="overflow-x-auto rounded-md bg-muted/60 p-3 font-mono text-[11px] text-foreground space-y-2 border border-border">
                 <div>
-                  <span className="font-semibold text-destructive">
+                  <span className="font-semibold text-destructive-text">
                     Error:{" "}
                   </span>
                   <span>{error.message}</span>

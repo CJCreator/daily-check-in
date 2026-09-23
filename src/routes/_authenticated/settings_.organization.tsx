@@ -1431,7 +1431,7 @@ function OrganizationSettingsPage() {
         {/* Global Compliance & Financial Standard Banner */}
         <div className="rounded-md border border-border/80 bg-muted/40 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
-            <Shield className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Shield className="size-4 text-emerald-800 dark:text-emerald-400 shrink-0" />
             <span>
               <strong>Fixed Domestic Currency:</strong> Indian Rupee (INR ₹) •{" "}
               <strong>Operational Timezone:</strong> Asia/Kolkata (IST)

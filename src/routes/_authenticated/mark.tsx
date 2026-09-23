@@ -336,7 +336,7 @@ function MarkPage() {
     return (
       <AppShell title="Mark Attendance">
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
-          <div className="inline-flex items-center justify-center size-12 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 mx-auto text-xl">
+          <div className="inline-flex items-center justify-center size-12 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-400 mx-auto text-xl">
             🏛️
           </div>
           <div className="space-y-1">
@@ -614,7 +614,7 @@ function MarkPage() {
               day here, including approvers — self-correction of a past day
               goes through another approver via Report, not this screen. */}
           {selectedDay && selectedDay < today && (
-            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive-text">
               <strong>Locked:</strong> Past attendance cannot be marked
               directly. If you missed marking this day, please contact your Team
               Lead or Reporting Manager to update it before payroll generation.
@@ -668,7 +668,7 @@ function MarkPage() {
                   <div className="font-semibold">{c.short_code}</div>
                   <div className="text-[10px] opacity-80">{c.label}</div>
                   {isDisallowedFuture && (
-                    <div className="text-[9px] text-destructive">
+                    <div className="text-[9px] text-destructive-text">
                       N/A future
                     </div>
                   )}

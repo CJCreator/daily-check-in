@@ -375,7 +375,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 )}
 
                 {isStepIn && (
-                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
                     Step-in
                   </span>
                 )}
@@ -401,7 +401,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
 
                 {advisory && (
                   <span
-                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400"
                     title="Advisory only — this does not block your decision"
                   >
                     {advisory}
@@ -547,7 +547,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Reject {selectedIds.size} Requests
             </DialogTitle>
             <DialogDescription>
@@ -619,7 +619,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Reject Leave Request
             </DialogTitle>
             <DialogDescription>

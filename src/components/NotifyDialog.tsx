@@ -162,7 +162,7 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                   className="w-full rounded-md border bg-background p-2 text-sm"
                 />
               </div>
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-400">
                 Free-text emails need a verified sending address for this app
                 before they can go out. Set-up emails for pending accounts work
                 already.

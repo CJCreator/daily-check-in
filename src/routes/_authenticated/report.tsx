@@ -760,7 +760,7 @@ function ReportPage() {
             {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
           </span>
           <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Matrix
           </span>
         </div>
@@ -1007,7 +1007,7 @@ function ReportPage() {
 
           {cell?.leaveRequestId && pendingOverrideCode !== null ? (
             <div className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2 text-xs">
-              <p className="font-medium text-destructive">
+              <p className="font-medium text-destructive-text">
                 Confirm override: Replace leave request with{" "}
                 {pendingOverrideCode === "CLEAR"
                   ? "clearing this date"

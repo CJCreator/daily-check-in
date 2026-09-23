@@ -40,6 +40,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -70,11 +71,17 @@
   --secondary: oklch(0.95 0.006 250);
   --secondary-foreground: oklch(0.22 0.03 260);
   --muted: oklch(0.95 0.006 250);
-  --muted-foreground: oklch(0.52 0.03 255);
+  /* F80: 0.52 measured ~3.5:1 against the near-white background/card, below
+     AA's 4.5:1 for normal text; darkened to restore contrast. */
+  --muted-foreground: oklch(0.46 0.03 255);
   --accent: oklch(0.95 0.006 250);
   --accent-foreground: oklch(0.22 0.03 260);
   --destructive: oklch(0.57 0.22 27);
   --destructive-foreground: oklch(1 0 0);
+  /* F80: a darker ink for red *text* on light tint backgrounds (StatusChip's
+     danger intent, inline warnings) — kept separate from --destructive so the
+     solid destructive button's white-on-red contrast is untouched. */
+  --destructive-text: oklch(0.46 0.21 27);
   --border: oklch(0.91 0.01 250);
   --input: oklch(0.91 0.01 250);
   --ring: oklch(0.33 0.12 255);
@@ -108,6 +115,10 @@
   --accent-foreground: oklch(0.96 0.005 250);
   --destructive: oklch(0.52 0.22 25);
   --destructive-foreground: oklch(1 0 0);
+  /* F80: lighter red ink for text on dark surfaces — #c90019-equivalent text
+     measured ~3.0:1 on dark cards; this raises it above 4.5:1 without
+     touching the solid destructive button's background. */
+  --destructive-text: oklch(0.74 0.17 25);
   --border: oklch(0.26 0.02 260);
   --input: oklch(0.26 0.02 260);
   --ring: oklch(0.62 0.19 250);

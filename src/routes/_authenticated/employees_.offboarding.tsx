@@ -538,7 +538,7 @@ function OffboardingPage() {
                               {formatMoney(Number(s.recovery_demand_amount))}
                             </span>
                           ) : (
-                            <span className="text-emerald-600 font-semibold">
+                            <span className="text-emerald-800 font-semibold">
                               {formatMoney(Number(s.net_settlement))}
                             </span>
                           )
@@ -795,7 +795,7 @@ function OffboardingPage() {
                     Prorated Monthly Salary (
                     {activeCalculation.prorated_payable_days} Days)
                     {activeCalculation.exit_month_already_paid && (
-                      <span className="text-[11px] text-amber-600 dark:text-amber-400 ml-1">
+                      <span className="text-[11px] text-amber-800 dark:text-amber-400 ml-1">
                         (Settled in regular payroll)
                       </span>
                     )}
@@ -909,7 +909,7 @@ function OffboardingPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="flex justify-between text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  <div className="flex justify-between text-lg font-bold text-emerald-800 dark:text-emerald-400">
                     <span>Net Disbursement Payable:</span>
                     <span className="tabular-nums">
                       {formatMoney(activeCalculation.net_settlement)}
@@ -971,7 +971,7 @@ function OffboardingPage() {
             <Button
               onClick={() => finalizeMutation.mutate()}
               disabled={finalizeMutation.isPending}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white"
             >
               Finalize &amp; Settle
             </Button>

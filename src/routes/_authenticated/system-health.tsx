@@ -223,14 +223,14 @@ function SystemHealthPage() {
                   {latestCron?.status === "success" ? (
                     <>
                       <CheckCircle className="size-4 text-emerald-500" />
-                      <span className="text-emerald-600 dark:text-emerald-400">
+                      <span className="text-emerald-800 dark:text-emerald-400">
                         Success
                       </span>
                     </>
                   ) : latestCron?.status === "failure" ? (
                     <>
-                      <AlertTriangle className="size-4 text-destructive" />
-                      <span className="text-destructive">Failed</span>
+                      <AlertTriangle className="size-4 text-destructive-text" />
+                      <span className="text-destructive-text">Failed</span>
                     </>
                   ) : (
                     <>
@@ -441,7 +441,7 @@ function SystemHealthPage() {
                             <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
                               {b.used_days}
                             </td>
-                            <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                            <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
                               {closing.toFixed(1)}
                             </td>
                             <td className="px-3 py-2 text-muted-foreground">
@@ -558,7 +558,7 @@ function SystemHealthPage() {
 
               <div className="rounded border bg-muted/30 p-2.5 text-right font-medium">
                 Closing Balance:{" "}
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                <span className="font-bold text-emerald-800 dark:text-emerald-400">
                   {(
                     editBalance.carriedForwardDays +
                     editBalance.accruedDays -

@@ -441,7 +441,7 @@ function EmployeesPage() {
             across {teams.length} Teams
           </span>
           <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Active Roster
           </span>
         </div>
@@ -700,7 +700,7 @@ function EmployeesPage() {
                                 ? "Cannot offboard the only active HR Admin."
                                 : undefined
                             }
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text disabled:opacity-40"
                             onClick={() =>
                               setOffboardDraft({
                                 id: employee.id,
@@ -1121,7 +1121,7 @@ function EmployeesPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Offboard Employee
             </DialogTitle>
             <DialogDescription>
@@ -1177,7 +1177,7 @@ function EmployeesPage() {
               </div>
 
               {isSoleActiveAdmin(offboardDraft.id) && (
-                <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive font-medium">
+                <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive-text font-medium">
                   Zero-Admin Safeguard: This employee is the sole active HR
                   Admin. At least one active HR Admin is required to manage the
                   organization. You must appoint or activate another HR Admin

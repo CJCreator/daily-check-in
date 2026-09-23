@@ -252,7 +252,7 @@ function PayrollRunsPage() {
         </div>
         <div className="flex items-center gap-2">
           <span className="inline-block size-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Compliant Pipeline
           </span>
         </div>
@@ -656,7 +656,7 @@ function PayrollRunsPage() {
       <Dialog open={publishModalOpen} onOpenChange={setPublishModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive">
+            <DialogTitle className="text-destructive-text">
               Confirm Payroll Publication
             </DialogTitle>
             <DialogDescription>
@@ -687,7 +687,7 @@ function PayrollRunsPage() {
               </div>
             </div>
 
-            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-destructive">
+            <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-destructive-text">
               <strong>Irrevocable Legal Lock:</strong> Once published, payslips
               become visible to employees and database triggers permanently
               abort any update or deletion. Future corrections must be processed

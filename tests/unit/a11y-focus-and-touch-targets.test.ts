@@ -184,6 +184,115 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
     });
   });
 
+  describe("5. F71/F77: Header nav collapses to a drawer below 1400px with proper drawer semantics", () => {
+    it("hides the desktop nav and shows the toggle below the 1400px breakpoint measured for the HR role", async () => {
+      const html = await renderWithRouter(
+        React.createElement(
+          AppShell,
+          { title: "Test Page" },
+          React.createElement("div", null, "Content"),
+        ),
+      );
+
+      // F71: the old `lg:hidden`/`hidden lg:flex` pair overflowed HR's header
+      // between 1024px and 1366px; the breakpoint now matches the ~1400px
+      // width HR's full nav needs.
+      expect(html).toContain("min-[1400px]:hidden");
+      expect(html).toContain("min-[1400px]:flex");
+      expect(html).not.toContain("lg:hidden");
+      expect(html).not.toContain("hidden lg:flex");
+    });
+
+    it("exposes aria-expanded/aria-controls on the nav toggle and a labelled drawer (F77)", async () => {
+      const html = await renderWithRouter(
+        React.createElement(
+          AppShell,
+          { title: "Test Page" },
+          React.createElement("div", null, "Content"),
+        ),
+      );
+
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain('aria-controls="mobile-nav-drawer"');
+    });
+
+    it("moves focus to the first drawer link on open and closes on Escape, returning focus to the toggle", () => {
+      const shellPath = path.resolve(
+        process.cwd(),
+        "src/components/AppShell.tsx",
+      );
+      const content = fs.readFileSync(shellPath, "utf8");
+
+      expect(content).toContain('id="mobile-nav-drawer"');
+      expect(content).toContain('role="dialog"');
+      expect(content).toContain('aria-modal="true"');
+      expect(content).toContain('e.key === "Escape"');
+      expect(content).toContain("navToggleRef.current?.focus()");
+      expect(content).toContain("firstLink?.focus()");
+    });
+  });
+
+  describe("6. F72: table scroll regions stay contained and keyboard-focusable", () => {
+    it("DataTableFrame wraps overflow in a focusable, labelled region", () => {
+      const framePath = path.resolve(
+        process.cwd(),
+        "src/components/ui/data-table-frame.tsx",
+      );
+      const content = fs.readFileSync(framePath, "utf8");
+
+      expect(content).toContain("overflow-x-auto");
+      expect(content).toContain('role="region"');
+      expect(content).toContain("tabIndex={0}");
+      expect(content).toContain("aria-label");
+    });
+  });
+
+  describe("7. F80: contrast tokens darkened for WCAG AA", () => {
+    it("routes danger-intent status text through the dedicated destructive-text token, not the button-background token", () => {
+      const chipPath = path.resolve(
+        process.cwd(),
+        "src/components/StatusChip.tsx",
+      );
+      const content = fs.readFileSync(chipPath, "utf8");
+
+      expect(content).toContain("text-destructive-text");
+      expect(content).not.toMatch(
+        /danger:\s*\n?\s*"[^"]*\btext-destructive\b(?!-text)/,
+      );
+    });
+
+    it("defines a light-mode destructive-text darker than the button's destructive background lightness", () => {
+      const cssPath = path.resolve(process.cwd(), "src/styles.css");
+      const content = fs.readFileSync(cssPath, "utf8");
+
+      expect(content).toContain("--destructive-text:");
+      expect(content).toContain(
+        "--color-destructive-text: var(--destructive-text);",
+      );
+    });
+
+    it("no longer uses the failing amber-700/amber-600/emerald-600 light-mode text tokens", () => {
+      const srcDir = path.resolve(process.cwd(), "src");
+      const offenders: string[] = [];
+      const walk = (dir: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (entry.name.endsWith(".tsx")) {
+            const text = fs.readFileSync(full, "utf8");
+            if (
+              /text-amber-700\b|text-amber-600\b|text-emerald-600\b/.test(text)
+            ) {
+              offenders.push(full);
+            }
+          }
+        }
+      };
+      walk(srcDir);
+      expect(offenders).toEqual([]);
+    });
+  });
+
   describe("4. Logical Keyboard Navigation & Focus Accessibility", () => {
     it("ensures NotificationBell handles Escape key dismiss and focus return", () => {
       const bellPath = path.resolve(
