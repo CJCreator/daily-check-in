@@ -107,6 +107,7 @@ function EmployeesPage() {
   } | null>(null);
   const [offboardConsent, setOffboardConsent] = useState(false);
   const [teamName, setTeamName] = useState("");
+  const [teamDepartment, setTeamDepartment] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(
@@ -306,17 +307,46 @@ function EmployeesPage() {
   });
 
   const addTeam = useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async ({
+      name,
+      department,
+    }: {
+      name: string;
+      department?: string | null;
+    }) => {
       if (!name.trim()) throw new Error("Team name is required");
-      const { error } = await supabase
-        .from("teams")
-        .insert({ name: name.trim() });
+      const { error } = await supabase.from("teams").insert({
+        name: name.trim(),
+        department: department?.trim() || null,
+      });
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       setTeamName("");
+      setTeamDepartment("");
       toast.success("Team added");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const updateTeamDepartment = useMutation({
+    mutationFn: async ({
+      teamId,
+      department,
+    }: {
+      teamId: string;
+      department: string | null;
+    }) => {
+      const { error } = await supabase
+        .from("teams")
+        .update({ department: department?.trim() || null })
+        .eq("id", teamId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      toast.success("Team department updated");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -699,6 +729,7 @@ function EmployeesPage() {
           <thead className="bg-muted/60 text-xs">
             <tr>
               <th className="px-3 py-2 text-left font-medium">Team</th>
+              <th className="px-3 py-2 text-left font-medium">Department</th>
               <th className="px-3 py-2 text-left font-medium">Lead</th>
             </tr>
           </thead>
@@ -706,6 +737,31 @@ function EmployeesPage() {
             {teams.map((team) => (
               <tr key={team.id} className="border-t">
                 <td className="px-3 py-2 font-medium">{team.name}</td>
+                <td className="px-3 py-2">
+                  <select
+                    aria-label={`Department for ${team.name}`}
+                    value={team.department ?? ""}
+                    onChange={(e) =>
+                      updateTeamDepartment.mutate({
+                        teamId: team.id,
+                        department: e.target.value || null,
+                      })
+                    }
+                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                  >
+                    <option value="">Unassigned</option>
+                    <option value="Engineering">Engineering</option>
+                    <option value="Product & Design">Product & Design</option>
+                    <option value="Human Resources">Human Resources</option>
+                    <option value="Executive & Leadership">
+                      Executive & Leadership
+                    </option>
+                    <option value="Operations & Administration">
+                      Operations & Administration
+                    </option>
+                    <option value="General">General</option>
+                  </select>
+                </td>
                 <td className="px-3 py-2">
                   <select
                     aria-label={`Team lead for ${team.name}`}
@@ -731,7 +787,7 @@ function EmployeesPage() {
           </tbody>
         </table>
       </div>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <Input
           value={teamName}
           onChange={(e) => setTeamName(e.target.value)}
@@ -739,7 +795,28 @@ function EmployeesPage() {
           className="h-9 w-56"
           maxLength={60}
         />
-        <Button variant="outline" onClick={() => addTeam.mutate(teamName)}>
+        <select
+          aria-label="Department for new team"
+          value={teamDepartment}
+          onChange={(e) => setTeamDepartment(e.target.value)}
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+        >
+          <option value="">Select department (optional)</option>
+          <option value="Engineering">Engineering</option>
+          <option value="Product & Design">Product & Design</option>
+          <option value="Human Resources">Human Resources</option>
+          <option value="Executive & Leadership">Executive & Leadership</option>
+          <option value="Operations & Administration">
+            Operations & Administration
+          </option>
+          <option value="General">General</option>
+        </select>
+        <Button
+          variant="outline"
+          onClick={() =>
+            addTeam.mutate({ name: teamName, department: teamDepartment })
+          }
+        >
           Add team
         </Button>
       </div>

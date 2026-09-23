@@ -1,4 +1,5 @@
 import type { Employee, Team } from "@/lib/data";
+import { isWeekOff } from "@/lib/payroll";
 import {
   cappedWorkedMinutes,
   formatMinutes,
@@ -49,102 +50,51 @@ export const DEPARTMENT_METADATA: Record<
   General: {
     label: "General",
     badgeColor: "bg-muted text-muted-foreground border-border",
-    description: "Unassigned or Cross-functional Personnel",
+    description: "General Cross-functional Personnel",
+  },
+  Unassigned: {
+    label: "Unassigned",
+    badgeColor: "bg-muted text-muted-foreground border-border",
+    description: "Unassigned Department",
   },
 };
 
 /**
- * Infer or look up the department for an employee and their assigned team.
+ * Return the department for an employee and their assigned team.
+ * Uses the explicit department column on team or employee, defaulting to "Unassigned".
+ * No substring heuristics or demo names (F48).
  */
 export function getDepartmentForEmployee(
   employee: Employee | null | undefined,
   team: Team | null | undefined,
 ): string {
-  // 1. Explicit database property if exists on team or employee
-  if (team && (team as any).department) {
-    return String((team as any).department);
-  }
-  if (employee && (employee as any).department) {
-    return String((employee as any).department);
-  }
-
-  const teamName = team?.name?.toLowerCase() ?? "";
-
-  // 2. Known team names and patterns
   if (
-    teamName.includes("frontend") ||
-    teamName.includes("backend") ||
-    teamName.includes("devops") ||
-    teamName.includes("qa") ||
-    teamName.includes("infra") ||
-    teamName.includes("engineer") ||
-    teamName.includes("platform") ||
-    teamName.includes("tech")
+    team?.department &&
+    typeof team.department === "string" &&
+    team.department.trim()
   ) {
-    return "Engineering";
+    return team.department.trim();
   }
-
   if (
-    teamName.includes("product") ||
-    teamName.includes("design") ||
-    teamName.includes("ux") ||
-    teamName.includes("ui")
+    employee &&
+    (employee as any).department &&
+    typeof (employee as any).department === "string" &&
+    (employee as any).department.trim()
   ) {
-    return "Product & Design";
+    return (employee as any).department.trim();
   }
-
-  if (
-    teamName.includes("hr") ||
-    teamName.includes("people") ||
-    teamName.includes("culture") ||
-    teamName.includes("talent") ||
-    teamName.includes("recruit")
-  ) {
-    return "Human Resources";
-  }
-
-  if (
-    teamName.includes("finance") ||
-    teamName.includes("account") ||
-    teamName.includes("admin") ||
-    teamName.includes("ops") ||
-    teamName.includes("operations")
-  ) {
-    return "Operations & Administration";
-  }
-
-  // 3. Employee roles/designations when team is unassigned
-  if (!team) {
-    const email = employee?.email?.toLowerCase() ?? "";
-    const name = employee?.name?.toLowerCase() ?? "";
-
-    if (
-      email.includes("hr") ||
-      email.includes("kavita") ||
-      name.includes("kavita") ||
-      name.includes("people")
-    ) {
-      return "Human Resources";
-    }
-
-    if (
-      email.includes("singhania") ||
-      email.includes("vikram") ||
-      name.includes("vikram") ||
-      name.includes("vp") ||
-      name.includes("director")
-    ) {
-      return "Executive & Leadership";
-    }
-
-    return "General";
-  }
-
-  return team?.name ?? "General";
+  return "Unassigned";
 }
 
 export type LiveAttendanceStatus =
-  "working" | "on_break" | "on_lunch" | "checked_out" | "not_checked_in";
+  | "working"
+  | "on_break"
+  | "on_lunch"
+  | "checked_out"
+  | "not_checked_in"
+  | "on_leave"
+  | "week_off"
+  | "holiday";
 
 export interface EmployeeDayRecord {
   employee: Employee;
@@ -178,6 +128,9 @@ export interface TeamRollup {
   onLunchCount: number;
   checkedOutCount: number;
   notCheckedInCount: number;
+  onLeaveCount: number;
+  weekOffCount: number;
+  holidayCount: number;
   totalWorkedMinutes: number;
   totalBreakMinutes: number;
   totalLunchMinutes: number;
@@ -193,6 +146,9 @@ export interface DepartmentRollup {
   onLunchCount: number;
   checkedOutCount: number;
   notCheckedInCount: number;
+  onLeaveCount: number;
+  weekOffCount: number;
+  holidayCount: number;
   totalWorkedMinutes: number;
   totalBreakMinutes: number;
   totalLunchMinutes: number;
@@ -209,14 +165,38 @@ export interface OrgDailyDashboard {
   onLunchCount: number;
   checkedOutCount: number;
   notCheckedInCount: number;
+  onLeaveCount: number;
+  weekOffCount: number;
+  holidayCount: number;
   totalWorkedMinutes: number;
   totalBreakMinutes: number;
   totalLunchMinutes: number;
 }
 
+export interface BuildDailyHoursDashboardParams {
+  date: string;
+  employees: Employee[];
+  teams: Team[];
+  sessions: WorkSession[];
+  breaks: WorkBreak[];
+  settings: ShiftSettings;
+  leaveRequests?: {
+    employee_id: string;
+    date?: string;
+    status: string;
+    start_date?: string;
+    end_date?: string;
+  }[];
+  companyHolidays?: { date: string }[];
+  salaryRules?: any[];
+  now?: Date;
+}
+
 /**
  * Build a structured, grouped hierarchy of employees by Department and Team for a specific day,
  * including break and lunch itemization, active live states, and rollups.
+ * F48: excludes not-yet-joined and exited employees, and classifies approved leave,
+ * week-offs, and company holidays so they do not falsely inflate "not checked in".
  */
 export function buildDailyHoursDashboard({
   date,
@@ -225,16 +205,11 @@ export function buildDailyHoursDashboard({
   sessions,
   breaks,
   settings,
+  leaveRequests = [],
+  companyHolidays = [],
+  salaryRules = [],
   now = new Date(),
-}: {
-  date: string;
-  employees: Employee[];
-  teams: Team[];
-  sessions: WorkSession[];
-  breaks: WorkBreak[];
-  settings: ShiftSettings;
-  now?: Date;
-}): OrgDailyDashboard {
+}: BuildDailyHoursDashboardParams): OrgDailyDashboard {
   const teamById = new Map(teams.map((t) => [t.id, t]));
   const employeeById = new Map(employees.map((e) => [e.id, e]));
   const sessionByEmployee = new Map(sessions.map((s) => [s.employee_id, s]));
@@ -247,9 +222,40 @@ export function buildDailyHoursDashboard({
     ]);
   }
 
+  // F48: filter to employees active on this specific date
   const activeEmployees = employees
-    .filter((e) => e.active && e.offboarding_status !== "settled_and_archived")
+    .filter((e) => {
+      if (!e.active || e.offboarding_status === "settled_and_archived") {
+        return false;
+      }
+      if (e.join_date && e.join_date > date) {
+        return false;
+      }
+      if (e.exit_date && e.exit_date < date) {
+        return false;
+      }
+      if (e.last_working_day && e.last_working_day < date) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  // Approved leave set on `date`
+  const approvedLeaveEmployees = new Set(
+    (leaveRequests ?? [])
+      .filter((r) => {
+        if (r.status !== "approved") return false;
+        if (r.date) return r.date === date;
+        if (r.start_date && r.end_date) {
+          return date >= r.start_date && date <= r.end_date;
+        }
+        return false;
+      })
+      .map((r) => r.employee_id),
+  );
+
+  const isHoliday = (companyHolidays ?? []).some((h) => h.date === date);
 
   const records: EmployeeDayRecord[] = activeEmployees.map((emp) => {
     const team = emp.team_id ? (teamById.get(emp.team_id) ?? null) : null;
@@ -295,6 +301,28 @@ export function buildDailyHoursDashboard({
         liveStatus = ongoingBreak.kind === "lunch" ? "on_lunch" : "on_break";
       } else {
         liveStatus = "working";
+      }
+    } else {
+      if (approvedLeaveEmployees.has(emp.id)) {
+        liveStatus = "on_leave";
+      } else if (isHoliday) {
+        liveStatus = "holiday";
+      } else {
+        const empRule =
+          salaryRules?.find((r: any) => r.team_id === emp.team_id) ??
+          salaryRules?.find((r: any) => !r.team_id);
+        if (
+          empRule &&
+          isWeekOff(
+            date,
+            empRule.week_off_pattern,
+            empRule.custom_week_off_days,
+          )
+        ) {
+          liveStatus = "week_off";
+        } else {
+          liveStatus = "not_checked_in";
+        }
       }
     }
 
@@ -344,6 +372,7 @@ export function buildDailyHoursDashboard({
     "Executive & Leadership",
     "Operations & Administration",
     "General",
+    "Unassigned",
   ];
 
   const sortedDepartments = Array.from(deptMap.keys()).sort((a, b) => {
@@ -396,6 +425,15 @@ export function buildDailyHoursDashboard({
           const notCheckedIn = teamRecords.filter(
             (r) => r.liveStatus === "not_checked_in",
           ).length;
+          const onLeave = teamRecords.filter(
+            (r) => r.liveStatus === "on_leave",
+          ).length;
+          const weekOff = teamRecords.filter(
+            (r) => r.liveStatus === "week_off",
+          ).length;
+          const holiday = teamRecords.filter(
+            (r) => r.liveStatus === "holiday",
+          ).length;
 
           return {
             teamId: team?.id ?? null,
@@ -410,6 +448,9 @@ export function buildDailyHoursDashboard({
             onLunchCount: onLunch,
             checkedOutCount: checkedOut,
             notCheckedInCount: notCheckedIn,
+            onLeaveCount: onLeave,
+            weekOffCount: weekOff,
+            holidayCount: holiday,
             totalWorkedMinutes: teamWorked,
             totalBreakMinutes: teamBreaks,
             totalLunchMinutes: teamLunch,
@@ -457,6 +498,18 @@ export function buildDailyHoursDashboard({
         (sum, t) => sum + t.notCheckedInCount,
         0,
       );
+      const deptOnLeave = teamRollups.reduce(
+        (sum, t) => sum + t.onLeaveCount,
+        0,
+      );
+      const deptWeekOff = teamRollups.reduce(
+        (sum, t) => sum + t.weekOffCount,
+        0,
+      );
+      const deptHoliday = teamRollups.reduce(
+        (sum, t) => sum + t.holidayCount,
+        0,
+      );
 
       return {
         department: deptName,
@@ -468,6 +521,9 @@ export function buildDailyHoursDashboard({
         onLunchCount: deptOnLunch,
         checkedOutCount: deptCheckedOut,
         notCheckedInCount: deptNotCheckedIn,
+        onLeaveCount: deptOnLeave,
+        weekOffCount: deptWeekOff,
+        holidayCount: deptHoliday,
         totalWorkedMinutes: deptWorked,
         totalBreakMinutes: deptBreaks,
         totalLunchMinutes: deptLunch,
@@ -511,6 +567,18 @@ export function buildDailyHoursDashboard({
     (sum, d) => sum + d.notCheckedInCount,
     0,
   );
+  const grandOnLeave = departmentRollups.reduce(
+    (sum, d) => sum + d.onLeaveCount,
+    0,
+  );
+  const grandWeekOff = departmentRollups.reduce(
+    (sum, d) => sum + d.weekOffCount,
+    0,
+  );
+  const grandHoliday = departmentRollups.reduce(
+    (sum, d) => sum + d.holidayCount,
+    0,
+  );
 
   return {
     date,
@@ -523,6 +591,9 @@ export function buildDailyHoursDashboard({
     onLunchCount: grandOnLunch,
     checkedOutCount: grandCheckedOut,
     notCheckedInCount: grandNotCheckedIn,
+    onLeaveCount: grandOnLeave,
+    weekOffCount: grandWeekOff,
+    holidayCount: grandHoliday,
     totalWorkedMinutes: grandWorked,
     totalBreakMinutes: grandBreaks,
     totalLunchMinutes: grandLunch,

@@ -58,7 +58,15 @@ import {
   type LiveAttendanceStatus,
   type TeamRollup,
 } from "@/lib/departments";
-import { employeesQuery, meQuery, teamsQuery, type Employee } from "@/lib/data";
+import {
+  employeesQuery,
+  holidaysQuery,
+  meQuery,
+  salaryRulesQuery,
+  scopedRequestsQuery,
+  teamsQuery,
+  type Employee,
+} from "@/lib/data";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   DEFAULT_SHIFT,
@@ -99,6 +107,9 @@ export function HrWorkHoursDashboard() {
       sessions.map((s) => s.id),
     ),
   );
+  const { data: holidays = [] } = useQuery(holidaysQuery);
+  const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
+  const { data: leaveRequests = [] } = useQuery(scopedRequestsQuery(date));
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const isManager = me?.roles.includes("manager") ?? false;
@@ -118,8 +129,21 @@ export function HrWorkHoursDashboard() {
       sessions,
       breaks,
       settings,
+      companyHolidays: holidays,
+      salaryRules,
+      leaveRequests,
     });
-  }, [date, employees, teams, sessions, breaks, settings]);
+  }, [
+    date,
+    employees,
+    teams,
+    sessions,
+    breaks,
+    settings,
+    holidays,
+    salaryRules,
+    leaveRequests,
+  ]);
 
   const saveSettings = useMutation({
     mutationFn: async () => {

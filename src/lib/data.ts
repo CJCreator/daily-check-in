@@ -56,6 +56,7 @@ export type Team = {
   id: string;
   name: string;
   lead_employee_id: string | null;
+  department?: string | null;
 };
 
 export type Me = {
