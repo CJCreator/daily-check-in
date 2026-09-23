@@ -120,9 +120,47 @@ export function AppShell({
   useEffect(() => {
     if (!timeoutMs) return;
 
-    const resetTimer = () => {
+    // F32: the idle timer used to be per-tab, so an idle second tab would
+    // sign the whole session out while the user was active in another.
+    // Broadcast local activity to every tab sharing this origin (and read
+    // it back) so any tab's activity resets every tab's timer.
+    const ACTIVITY_KEY = "app:last-activity-at";
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel("app-idle-activity")
+        : null;
+
+    const recordActivity = (broadcast: boolean) => {
       lastActivityRef.current = Date.now();
+      if (!broadcast) return;
+      try {
+        window.localStorage.setItem(
+          ACTIVITY_KEY,
+          String(lastActivityRef.current),
+        );
+      } catch {
+        // localStorage unavailable (private mode, quota) — BroadcastChannel still works
+      }
+      channel?.postMessage(lastActivityRef.current);
     };
+
+    const resetTimer = () => recordActivity(true);
+
+    const onChannelMessage = (e: MessageEvent<number>) => {
+      if (typeof e.data === "number" && e.data > lastActivityRef.current) {
+        lastActivityRef.current = e.data;
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== ACTIVITY_KEY || !e.newValue) return;
+      const ts = Number(e.newValue);
+      if (Number.isFinite(ts) && ts > lastActivityRef.current) {
+        lastActivityRef.current = ts;
+      }
+    };
+
+    channel?.addEventListener("message", onChannelMessage);
+    window.addEventListener("storage", onStorage);
 
     const events = ["mousedown", "keydown", "scroll", "touchstart"];
     events.forEach((evt) =>
@@ -142,6 +180,9 @@ export function AppShell({
 
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+      channel?.removeEventListener("message", onChannelMessage);
+      channel?.close();
+      window.removeEventListener("storage", onStorage);
       clearInterval(checkInterval);
     };
   }, [timeoutMs]);

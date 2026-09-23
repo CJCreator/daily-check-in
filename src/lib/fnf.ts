@@ -102,24 +102,37 @@ export function round2(v: number): number {
 }
 
 /**
- * Calculates continuous tenure years per the Payment of Gratuity Act 1972 convention.
- * Continuous service exceeding 6 months (> 180 days) in the final year is rounded up to a full year.
+ * F32 (Decision D11): Gratuity tenure calculation.
+ *
+ * Returns both the raw completed years (used for eligibility, never rounded
+ * up — 4 years 7 months is 4.something, not 5) and the rounded years (used
+ * for the amount calculation, where the Gratuity Act rounds up a remainder
+ * of > 6 months / 180 days to the next full year).
+ *
+ * Use `completedYears` to check eligibility (>= minYears).
+ * Use `roundedYears` to compute the monetary amount.
  */
 export function computeCompletedYears(
   joinDateStr: string,
   lwdStr: string,
-): number {
+): { completedYears: number; roundedYears: number } {
   const join = new Date(joinDateStr + "T00:00:00Z");
   const lwd = new Date(lwdStr + "T00:00:00Z");
   const diffTime = lwd.getTime() - join.getTime();
-  if (diffTime <= 0) return 0;
+  if (diffTime <= 0) return { completedYears: 0, roundedYears: 0 };
 
   const totalDays = diffTime / (1000 * 60 * 60 * 24);
   const fullYears = Math.floor(totalDays / 365.25);
   const remainingDays = totalDays % 365.25;
 
-  return remainingDays > 180 ? fullYears + 1 : fullYears;
+  // completedYears: exact tenure (fractional, never rounded up) — for eligibility
+  const completedYears = totalDays / 365.25;
+  // roundedYears: rounded per the Gratuity Act convention — for amount
+  const roundedYears = remainingDays > 180 ? fullYears + 1 : fullYears;
+
+  return { completedYears, roundedYears };
 }
+
 
 /**
  * Calculates statutory gratuity.
@@ -128,6 +141,7 @@ export function computeCompletedYears(
 export function computeGratuity({
   basicWage,
   completedYears,
+  roundedYears,
   minYears = 5.0,
   statutoryCap = 2000000,
   daysMultiplier = 15,
@@ -135,7 +149,10 @@ export function computeGratuity({
   forceWaiveTenure = false,
 }: {
   basicWage: number;
+  /** F32/D11: exact, unrounded tenure — decides eligibility (>= minYears). */
   completedYears: number;
+  /** F32/D11: Gratuity Act-rounded tenure — used for the amount only. */
+  roundedYears: number;
   minYears?: number;
   statutoryCap?: number;
   daysMultiplier?: number;
@@ -146,7 +163,7 @@ export function computeGratuity({
     return 0;
   }
   const raw =
-    (daysMultiplier * basicWage * completedYears) / Math.max(1, monthDivisor);
+    (daysMultiplier * basicWage * roundedYears) / Math.max(1, monthDivisor);
   return Math.min(statutoryCap, round2(raw));
 }
 

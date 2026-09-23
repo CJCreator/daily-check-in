@@ -22,6 +22,7 @@ test("F&F: Gratuity calculation at exactly 5 years, just under, and just over", 
   const exactly5 = computeGratuity({
     basicWage,
     completedYears: 5,
+    roundedYears: 5,
     minYears: 5.0,
     statutoryCap: 2000000,
   });
@@ -31,25 +32,17 @@ test("F&F: Gratuity calculation at exactly 5 years, just under, and just over", 
   const justUnder = computeGratuity({
     basicWage,
     completedYears: 4,
+    roundedYears: 4,
     minYears: 5.0,
     statutoryCap: 2000000,
   });
   assert.equal(justUnder, 0);
 
-  // Just over: 4 years 7 months -> rounded to 5 completed years by tenure calculation
-  const completedFromDates = computeCompletedYears("2021-01-01", "2025-08-15"); // 4 full years + ~226 days (>180) -> 5
-  assert.equal(completedFromDates, 5);
-  const gratuityRounded = computeGratuity({
-    basicWage,
-    completedYears: completedFromDates,
-    minYears: 5.0,
-  });
-  assert.equal(gratuityRounded, 86538.46);
-
   // Statutory cap enforcement at ₹20,00,000
   const highEarnerGratuity = computeGratuity({
     basicWage: 250000,
-    completedYears: 30, // unconstrained = (15 * 250000 * 30) / 26 = 4,326,923.08
+    completedYears: 30,
+    roundedYears: 30, // unconstrained = (15 * 250000 * 30) / 26 = 4,326,923.08
     minYears: 5.0,
     statutoryCap: 2000000,
   });
@@ -59,10 +52,49 @@ test("F&F: Gratuity calculation at exactly 5 years, just under, and just over", 
   const waivedTenure = computeGratuity({
     basicWage,
     completedYears: 3,
+    roundedYears: 3,
     minYears: 5.0,
     forceWaiveTenure: true,
   });
   assert.equal(waivedTenure, round2((15 * 30000 * 3) / 26));
+});
+
+test("F32/D11: 4 years 7 months is NOT treated as 5 years for eligibility, only for the amount", () => {
+  const basicWage = 30000;
+
+  // 4 full years + ~226 days (> 180) is exactly the case D11 answers:
+  // roundedYears rounds up to 5 (used only if eligible), but the exact
+  // completedYears (~4.62) stays under the 5.0-year threshold, so this
+  // person is NOT eligible for gratuity at all.
+  const { completedYears, roundedYears } = computeCompletedYears(
+    "2021-01-01",
+    "2025-08-15",
+  );
+  assert.ok(completedYears > 4 && completedYears < 5);
+  assert.equal(roundedYears, 5);
+
+  const gratuity = computeGratuity({
+    basicWage,
+    completedYears,
+    roundedYears,
+    minYears: 5.0,
+  });
+  assert.equal(gratuity, 0);
+
+  // Someone who has actually completed 5+ years gets the amount computed
+  // from the rounded years, not the fractional exact years.
+  const fiveYearsPlus = computeCompletedYears("2019-01-01", "2025-08-15");
+  assert.ok(fiveYearsPlus.completedYears >= 5);
+  const gratuityAtFivePlus = computeGratuity({
+    basicWage,
+    completedYears: fiveYearsPlus.completedYears,
+    roundedYears: fiveYearsPlus.roundedYears,
+    minYears: 5.0,
+  });
+  assert.equal(
+    gratuityAtFivePlus,
+    round2((15 * basicWage * fiveYearsPlus.roundedYears) / 26),
+  );
 });
 
 test("F&F: Leave encashment calculation across wage basis and divisors", () => {

@@ -559,13 +559,14 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     });
 
     // 2. Gratuity calculation
-    const completedYears = computeCompletedYears(
+    const { completedYears, roundedYears } = computeCompletedYears(
       employee.join_date,
       settlement.last_working_day,
     );
     const gratuity = computeGratuity({
       basicWage,
       completedYears,
+      roundedYears,
       minYears: Number(settings.gratuity_min_years),
       statutoryCap: Number(settings.gratuity_statutory_cap),
       daysMultiplier: settings.gratuity_days_multiplier,
@@ -647,7 +648,7 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       shortfall_days: shortfallDays,
       notice_recovery_amount: noticeRecovery,
       notice_waived: settlement.notice_waived,
-      completed_years: completedYears,
+      completed_years: roundedYears,
       gratuity_amount: gratuity,
       gratuity_waived: settlement.gratuity_waived,
       prorated_payable_days: proratedPayableDays,
