@@ -208,9 +208,18 @@ function checkRow(
 }
 
 function toIsoDate(value: string): string | null {
-  const date = new Date(value);
+  const trimmed = value.trim();
+  // Already ISO — no parsing/timezone round-trip needed.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
+  // F67: a non-ISO string (e.g. "05/01/2024") is parsed as local time by
+  // `new Date()`; reading it back with .toISOString() (UTC) can shift the
+  // date by one day depending on server timezone. Use the local calendar
+  // fields the parser assigned instead.
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
 }
 
 async function runValidation(

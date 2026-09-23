@@ -205,9 +205,19 @@ function HolidaysPage() {
 
           if (!nameVal || !dateVal) continue;
 
+          // F67: a spreadsheet library hands back Date objects at local
+          // midnight for the calendar date it read. Reading those back with
+          // .toISOString() (UTC) can shift the date by one day depending on
+          // the browser's local timezone. Use the local calendar fields
+          // instead so the imported date matches what's in the file.
+          const formatLocalDate = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+              d.getDate(),
+            ).padStart(2, "0")}`;
+
           let formattedDate = "";
           if (dateVal instanceof Date) {
-            formattedDate = dateVal.toISOString().slice(0, 10);
+            formattedDate = formatLocalDate(dateVal);
           } else if (typeof dateVal === "string") {
             const trimmed = dateVal.trim();
             if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -215,7 +225,7 @@ function HolidaysPage() {
             } else {
               const d = new Date(trimmed);
               if (!isNaN(d.getTime())) {
-                formattedDate = d.toISOString().slice(0, 10);
+                formattedDate = formatLocalDate(d);
               }
             }
           }
@@ -452,6 +462,7 @@ function HolidaysPage() {
                             <Button
                               variant="outline"
                               size="sm"
+                              aria-label={`Edit holiday: ${holiday.name}`}
                               onClick={() =>
                                 setDraft({
                                   id: holiday.id,
@@ -466,11 +477,12 @@ function HolidaysPage() {
                             <Button
                               variant="ghost"
                               size="sm"
+                              aria-label={`Delete holiday: ${holiday.name}`}
                               className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                               onClick={() => deleteMutation.mutate(holiday.id)}
                               disabled={deleteMutation.isPending}
                             >
-                              <Trash2 className="size-4" />
+                              <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
                           </>
                         )}

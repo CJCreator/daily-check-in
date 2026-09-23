@@ -59,7 +59,7 @@ import {
   type TeamRollup,
 } from "@/lib/departments";
 import { employeesQuery, meQuery, teamsQuery, type Employee } from "@/lib/data";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   DEFAULT_SHIFT,
   formatMinutes,
@@ -183,9 +183,8 @@ export function HrWorkHoursDashboard() {
   }
 
   function stepDate(days: number) {
-    const d = new Date(date);
-    d.setDate(d.getDate() + days);
-    const iso = d.toISOString().slice(0, 10);
+    // F67: use IST-safe addDaysIso instead of d.toISOString().slice(0, 10)
+    const iso = addDaysIso(date, days);
     const today = getTodayInIst();
     if (iso <= today) {
       setDate(iso);
@@ -535,31 +534,37 @@ export function HrWorkHoursDashboard() {
             </div>
             <div className="flex flex-wrap items-end gap-3 pt-1">
               <div>
-                <Label className="text-xs">Standard Start</Label>
+                <Label className="text-xs" htmlFor="org-shift-start">Standard Start</Label>
                 <Input
+                  id="org-shift-start"
                   type="time"
                   className="h-8 w-32 text-xs"
+                  aria-label="Organisation standard shift start time"
                   value={shortTime(orgStart ?? settings.start_time)}
                   onChange={(e) => setOrgStart(e.target.value)}
                 />
               </div>
               <div>
-                <Label className="text-xs">Standard End</Label>
+                <Label className="text-xs" htmlFor="org-shift-end">Standard End</Label>
                 <Input
+                  id="org-shift-end"
                   type="time"
                   className="h-8 w-32 text-xs"
+                  aria-label="Organisation standard shift end time"
                   value={shortTime(orgEnd ?? settings.end_time)}
                   onChange={(e) => setOrgEnd(e.target.value)}
                 />
               </div>
               <div>
-                <Label className="text-xs">Daily Cap (Hours)</Label>
+                <Label className="text-xs" htmlFor="org-shift-cap">Daily Cap (Hours)</Label>
                 <Input
+                  id="org-shift-cap"
                   type="number"
                   step="0.5"
                   min="1"
                   max="24"
                   className="h-8 w-32 text-xs"
+                  aria-label="Organisation daily hours cap"
                   value={maxHours ?? String(settings.max_daily_hours)}
                   onChange={(e) => setMaxHours(e.target.value)}
                 />
@@ -721,7 +726,7 @@ export function HrWorkHoursDashboard() {
                           {dept.department}
                         </span>
                         <span
-                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeColor}`}
+                          className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeColor}`}
                         >
                           {dept.totalEmployees} Members
                         </span>
@@ -738,7 +743,7 @@ export function HrWorkHoursDashboard() {
                       <div className="font-semibold text-foreground">
                         {dept.checkedInCount} / {dept.totalEmployees} Logged in
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground">
                         {dept.workingCount} active now
                       </div>
                     </div>
@@ -747,7 +752,7 @@ export function HrWorkHoursDashboard() {
                       <div className="font-semibold text-foreground">
                         {formatMinutes(dept.totalWorkedMinutes)}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground">
                         Daily hours worked
                       </div>
                     </div>
@@ -756,7 +761,7 @@ export function HrWorkHoursDashboard() {
                       <div className="font-semibold text-amber-700 dark:text-amber-400">
                         {formatMinutes(dept.totalBreakMinutes)}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground">
                         Breaks
                       </div>
                     </div>
@@ -765,7 +770,7 @@ export function HrWorkHoursDashboard() {
                       <div className="font-semibold text-purple-700 dark:text-purple-400">
                         {formatMinutes(dept.totalLunchMinutes)}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground">
                         Lunch
                       </div>
                     </div>
@@ -803,7 +808,7 @@ export function HrWorkHoursDashboard() {
                                   (Lead: {team.leadEmployee.name})
                                 </span>
                               )}
-                              <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">
+                              <span className="rounded-full bg-muted px-1.5 py-0.2 text-[11px] text-muted-foreground">
                                 {team.employees.length}
                               </span>
                             </div>
@@ -881,7 +886,7 @@ export function HrWorkHoursDashboard() {
                           <span className="text-sm font-semibold text-foreground">
                             {team.teamName}
                           </span>
-                          <span className="rounded border border-border/80 px-1.5 py-0.2 text-[10px] text-muted-foreground">
+                          <span className="rounded border border-border/80 px-1.5 py-0.2 text-[11px] text-muted-foreground">
                             {team.department}
                           </span>
                         </div>
@@ -973,7 +978,7 @@ export function HrWorkHoursDashboard() {
               {/* Daily Summary Cards */}
               <div className="grid grid-cols-4 gap-2 text-center">
                 <div className="rounded border bg-muted/20 p-2">
-                  <div className="text-[10px] text-muted-foreground uppercase font-medium">
+                  <div className="text-[11px] text-muted-foreground uppercase font-medium">
                     Gross Time
                   </div>
                   <div className="text-xs font-bold mt-0.5">
@@ -981,7 +986,7 @@ export function HrWorkHoursDashboard() {
                   </div>
                 </div>
                 <div className="rounded border bg-muted/20 p-2">
-                  <div className="text-[10px] text-muted-foreground uppercase font-medium">
+                  <div className="text-[11px] text-muted-foreground uppercase font-medium">
                     Net Worked
                   </div>
                   <div className="text-xs font-bold text-primary mt-0.5">
@@ -989,7 +994,7 @@ export function HrWorkHoursDashboard() {
                   </div>
                 </div>
                 <div className="rounded border bg-amber-500/10 border-amber-500/30 p-2">
-                  <div className="text-[10px] text-amber-800 dark:text-amber-400 uppercase font-medium">
+                  <div className="text-[11px] text-amber-800 dark:text-amber-400 uppercase font-medium">
                     Breaks
                   </div>
                   <div className="text-xs font-bold text-amber-700 dark:text-amber-300 mt-0.5">
@@ -997,7 +1002,7 @@ export function HrWorkHoursDashboard() {
                   </div>
                 </div>
                 <div className="rounded border bg-purple-500/10 border-purple-500/30 p-2">
-                  <div className="text-[10px] text-purple-800 dark:text-purple-400 uppercase font-medium">
+                  <div className="text-[11px] text-purple-800 dark:text-purple-400 uppercase font-medium">
                     Lunch
                   </div>
                   <div className="text-xs font-bold text-purple-700 dark:text-purple-300 mt-0.5">
@@ -1080,7 +1085,7 @@ export function HrWorkHoursDashboard() {
                                   {isLunch ? "Lunch Break" : "Rest Break"}
                                 </span>
                                 {isOngoing && (
-                                  <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 py-0.2 text-[9px] font-semibold animate-pulse">
+                                  <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 py-0.2 text-[11px] font-semibold animate-pulse">
                                     IN PROGRESS
                                   </span>
                                 )}
@@ -1168,7 +1173,7 @@ function EmployeeTable({
                   <div className="flex items-center gap-1.5">
                     <span>{rec.employee.name}</span>
                     {rec.employee.employee_code && (
-                      <span className="text-[10px] text-muted-foreground font-mono">
+                      <span className="text-[11px] text-muted-foreground font-mono">
                         [{rec.employee.employee_code}]
                       </span>
                     )}
@@ -1178,7 +1183,7 @@ function EmployeeTable({
                 {showTeamCol && (
                   <td className="px-3 py-2 text-muted-foreground">
                     <div>{rec.team?.name ?? "Direct / Unassigned"}</div>
-                    <div className="text-[10px]">{rec.department}</div>
+                    <div className="text-[11px]">{rec.department}</div>
                   </td>
                 )}
 
@@ -1205,7 +1210,7 @@ function EmployeeTable({
                     <div className="flex items-center gap-1">
                       <span>{istClock(s.check_out_at)}</span>
                       {s.auto_checked_out && (
-                        <span className="rounded border px-1 text-[9px] text-muted-foreground">
+                        <span className="rounded border px-1 text-[11px] text-muted-foreground">
                           auto
                         </span>
                       )}
@@ -1226,7 +1231,7 @@ function EmployeeTable({
                   </div>
                   {rec.grossMinutes > 0 &&
                     rec.grossMinutes !== rec.workedMinutes && (
-                      <div className="text-[10px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground">
                         {formatMinutes(rec.grossMinutes)} gross
                       </div>
                     )}
@@ -1239,7 +1244,7 @@ function EmployeeTable({
                       <span className="font-medium text-amber-700 dark:text-amber-400">
                         {formatMinutes(rec.breakMinutes)}
                       </span>
-                      <span className="ml-1 text-[10px] text-muted-foreground">
+                      <span className="ml-1 text-[11px] text-muted-foreground">
                         ({rec.regularBreaks.length})
                       </span>
                     </div>
@@ -1335,12 +1340,14 @@ function EmployeeShiftEditor({
       <Input
         type="time"
         className="h-6 w-24 text-[11px] p-1"
+        aria-label="Custom shift start time"
         value={s}
         onChange={(ev) => setS(ev.target.value)}
       />
       <Input
         type="time"
         className="h-6 w-24 text-[11px] p-1"
+        aria-label="Custom shift end time"
         value={e}
         onChange={(ev) => setE(ev.target.value)}
       />
@@ -1349,6 +1356,7 @@ function EmployeeShiftEditor({
         variant="ghost"
         disabled={!dirty}
         className="h-6 px-1.5 text-[11px]"
+        aria-label="Save custom shift times"
         onClick={() => onSave(s, e)}
       >
         Save

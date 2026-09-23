@@ -204,6 +204,7 @@ function ChainsPage() {
                   <select
                     className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
                     value=""
+                    aria-label={`Add a team-specific approval route for ${code.label}`}
                     onChange={(e) =>
                       e.target.value && openFor(code.id, e.target.value, null)
                     }
@@ -329,6 +330,7 @@ function ChainsPage() {
                     <Label className="text-xs">Approver</Label>
                     <select
                       value={stage.approver_role}
+                      aria-label={`Stage ${i + 1} approver role`}
                       onChange={(e) =>
                         patch(i, { approver_role: e.target.value as Role })
                       }

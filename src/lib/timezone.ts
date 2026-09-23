@@ -59,3 +59,19 @@ export function getCurrentMonthInIst(): number {
   });
   return Number(formatter.format(new Date()));
 }
+
+/**
+ * F67: Add `days` to a YYYY-MM-DD string without UTC parsing drift.
+ * Treats the input as a date in Asia/Kolkata, increments it by the given
+ * number of days and returns YYYY-MM-DD. Works correctly under any TZ env.
+ */
+export function addDaysIso(dateStr: string, days: number): string {
+  // Parse the year/month/day parts directly — avoids midnight UTC ambiguity.
+  const parts = dateStr.split("-").map(Number);
+  const y = parts[0] ?? 0;
+  const m = parts[1] ?? 1;
+  const d = parts[2] ?? 1;
+  // Build a Date at noon IST (UTC+5:30 = UTC+19800s) to safely clear DST issues.
+  const utcMs = Date.UTC(y, m - 1, d, 12, 0, 0) + days * 86_400_000;
+  return formatDateInIst(new Date(utcMs));
+}

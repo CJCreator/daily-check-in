@@ -489,8 +489,15 @@ function SalaryRulesPage() {
             </div>
             {teamsWithoutOverride.length > 0 && (
               <div className="flex items-center gap-2">
-                <Select value={newTeamId} onValueChange={setNewTeamId}>
-                  <SelectTrigger className="w-[180px] h-8 text-xs">
+                <Select
+                  value={newTeamId}
+                  onValueChange={setNewTeamId}
+                  aria-label="Select team to add salary rule override"
+                >
+                  <SelectTrigger
+                    className="w-[180px] h-8 text-xs"
+                    aria-label="Select team to add salary rule override"
+                  >
                     <SelectValue placeholder="Add team override..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -503,6 +510,7 @@ function SalaryRulesPage() {
                 </Select>
                 <Button
                   size="sm"
+                  aria-label={newTeamId ? `Add salary rule override for ${teamsWithoutOverride.find((t) => t.id === newTeamId)?.name ?? "selected team"}` : "Add salary rule override for selected team"}
                   disabled={!newTeamId || addOverride.isPending}
                   onClick={() => addOverride.mutate(newTeamId)}
                 >

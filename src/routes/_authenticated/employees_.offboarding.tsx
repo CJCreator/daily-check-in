@@ -44,6 +44,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   calculateFnfDraft,
   finalizeAndSettleFnf,
@@ -126,10 +127,10 @@ function OffboardingPage() {
     exit_reason: string;
   }>({
     employee_id: "",
-    resignation_date: new Date().toISOString().slice(0, 10),
-    last_working_day: new Date(Date.now() + 60 * 86400000)
-      .toISOString()
-      .slice(0, 10),
+    // F67: derive "today" and "+60 days" in IST, not server/browser-local UTC
+    // (was off by one before 05:30 IST).
+    resignation_date: getTodayInIst(),
+    last_working_day: addDaysIso(getTodayInIst(), 60),
     notice_period_days: 60,
     exit_reason: "",
   });
