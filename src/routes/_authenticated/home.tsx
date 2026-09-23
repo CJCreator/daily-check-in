@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
 import { ApprovalInbox } from "@/components/home/ApprovalInbox";
 import { TodayStatus } from "@/components/home/TodayStatus";
@@ -41,12 +42,24 @@ const TITLE: Record<string, string> = {
 
 function HomePage() {
   const { data: me } = useQuery(meQuery);
+  const isSettledAlumni =
+    me?.employee?.offboarding_status === "settled_and_archived";
   const kind = getHomeTitleForRole(me?.roles ?? []);
   const isManagementRole =
     kind === "hr_admin" || kind === "manager" || kind === "team_lead";
   const [activePersona, setActivePersona] = useState<
     "all" | "personal" | "management"
   >("all");
+
+  // F55: a settled alumnus gets the vault instead of the work cockpit —
+  // no check-in controls, no approvals, no persona switcher.
+  if (isSettledAlumni) {
+    return (
+      <AppShell wide={true} title="Alumni Vault">
+        <AlumniVault />
+      </AppShell>
+    );
+  }
 
   const personaSwitcher = isManagementRole ? (
     <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
