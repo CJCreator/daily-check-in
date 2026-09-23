@@ -11,15 +11,18 @@ import {
   computeFnfSettlement,
 } from "../../src/lib/fnf.ts";
 
-test("Completed years calculation: honors statutory rounding for > 6 months in final year", () => {
+test("Completed years calculation: honors statutory rounding for > 6 months in final year (F32/D11: roundedYears only, never eligibility)", () => {
   // Join: 2020-01-01, Exit: 2025-01-01 (exact 5.0 years) -> 5 years
-  assert.equal(computeCompletedYears("2020-01-01", "2025-01-01"), 5);
+  assert.equal(computeCompletedYears("2020-01-01", "2025-01-01").roundedYears, 5);
 
   // Join: 2020-01-01, Exit: 2024-04-01 (4 years, 3 months -> <180 days) -> 4 years
-  assert.equal(computeCompletedYears("2020-01-01", "2024-04-01"), 4);
+  assert.equal(computeCompletedYears("2020-01-01", "2024-04-01").roundedYears, 4);
 
-  // Join: 2020-01-01, Exit: 2024-09-01 (4 years, 8 months -> >180 days) -> rounds up to 5 years!
-  assert.equal(computeCompletedYears("2020-01-01", "2024-09-01"), 5);
+  // Join: 2020-01-01, Exit: 2024-09-01 (4 years, 8 months -> >180 days) -> rounds up to 5 years,
+  // but D11 says that rounding is for the amount only: the exact completedYears stays < 5.
+  const r = computeCompletedYears("2020-01-01", "2024-09-01");
+  assert.equal(r.roundedYears, 5);
+  assert.ok(r.completedYears > 4 && r.completedYears < 5);
 });
 
 test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and statutory cap", () => {
@@ -27,7 +30,12 @@ test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and s
 
   // Tenure 4 years (< 5 years) without waiver -> ₹0
   assert.equal(
-    computeGratuity({ basicWage: basic, completedYears: 4, minYears: 5 }),
+    computeGratuity({
+      basicWage: basic,
+      completedYears: 4,
+      roundedYears: 4,
+      minYears: 5,
+    }),
     0,
   );
 
@@ -35,6 +43,7 @@ test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and s
   const waivedGratuity = computeGratuity({
     basicWage: basic,
     completedYears: 4,
+    roundedYears: 4,
     minYears: 5,
     forceWaiveTenure: true,
   });
@@ -44,6 +53,7 @@ test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and s
   const standardGratuity = computeGratuity({
     basicWage: basic,
     completedYears: 6,
+    roundedYears: 6,
     minYears: 5,
   });
   assert.equal(standardGratuity, 138461.54);
@@ -52,6 +62,7 @@ test("Statutory gratuity: enforces 5-year tenure threshold, 15/26 formula, and s
   const cappedGratuity = computeGratuity({
     basicWage: 500000,
     completedYears: 30,
+    roundedYears: 30,
     minYears: 5,
     statutoryCap: 2000000,
   });

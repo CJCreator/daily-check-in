@@ -231,6 +231,7 @@ test("Property-Based Invariants: F&F Settlement Mutual Exclusivity & Conservatio
     const gratuity = computeGratuity({
       basicWage,
       completedYears,
+      roundedYears: completedYears,
       minYears: 5,
       statutoryCap: 2000000,
       forceWaiveTenure: waiveGratuityTenure,

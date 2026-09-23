@@ -28,6 +28,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { meQuery } from "@/lib/data";
+import {
+  parseHolidayImportRow,
+  type ParsedHolidayRow,
+} from "@/lib/holidays-import";
 import { getCurrentYearInIst } from "@/lib/timezone";
 import {
   listCompanyHolidays,
@@ -173,72 +177,25 @@ function HolidaysPage() {
           toast.error("Could not read sheet content");
           return;
         }
-        const rawJson =
-          XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet);
+        // F20: without raw/dateNF, a date cell comes back as a JS Date at
+        // 23:59:50 the previous day in IST (2026-01-26 imports as
+        // 2026-01-25). Matches bulk-upload.ts's parser, which already gets
+        // this right: dateNF formats the cell's own calendar date as a
+        // string, with no timezone conversion at all.
+        const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+          worksheet,
+          { raw: false, dateNF: "yyyy-mm-dd" },
+        );
 
         if (rawJson.length === 0) {
           toast.error("Spreadsheet has no data rows");
           return;
         }
 
-        const parsed: Array<{
-          holiday_date: string;
-          name: string;
-          is_optional: boolean;
-        }> = [];
-
+        const parsed: ParsedHolidayRow[] = [];
         for (const row of rawJson) {
-          // Flexible key mapping
-          const dateVal = (row["Date"] ??
-            row["date"] ??
-            row["Holiday Date"] ??
-            row["holiday_date"]) as string | Date | undefined;
-          const nameVal = (row["Name"] ??
-            row["name"] ??
-            row["Holiday Name"] ??
-            row["holiday_name"] ??
-            row["Title"]) as string | undefined;
-          const optVal = (row["Optional"] ??
-            row["optional"] ??
-            row["Is Optional"] ??
-            row["is_optional"]) as string | boolean | undefined;
-
-          if (!nameVal || !dateVal) continue;
-
-          // F67: a spreadsheet library hands back Date objects at local
-          // midnight for the calendar date it read. Reading those back with
-          // .toISOString() (UTC) can shift the date by one day depending on
-          // the browser's local timezone. Use the local calendar fields
-          // instead so the imported date matches what's in the file.
-          const formatLocalDate = (d: Date) =>
-            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-              d.getDate(),
-            ).padStart(2, "0")}`;
-
-          let formattedDate = "";
-          if (dateVal instanceof Date) {
-            formattedDate = formatLocalDate(dateVal);
-          } else if (typeof dateVal === "string") {
-            const trimmed = dateVal.trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-              formattedDate = trimmed;
-            } else {
-              const d = new Date(trimmed);
-              if (!isNaN(d.getTime())) {
-                formattedDate = formatLocalDate(d);
-              }
-            }
-          }
-
-          if (formattedDate) {
-            parsed.push({
-              holiday_date: formattedDate,
-              name: String(nameVal).trim(),
-              is_optional:
-                String(optVal).toLowerCase() === "true" ||
-                String(optVal).toLowerCase() === "yes",
-            });
-          }
+          const holiday = parseHolidayImportRow(row);
+          if (holiday) parsed.push(holiday);
         }
 
         if (parsed.length === 0) {
