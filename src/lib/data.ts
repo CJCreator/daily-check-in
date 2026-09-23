@@ -297,6 +297,31 @@ export function codeUsageQuery(codeIds: string[]) {
 
 /* ----------------------------------------------------- approval workflow */
 
+/**
+ * F59: only the fields an approver's advisory chip needs (never the
+ * accrual/quota fields `listLeaveRules` gates HR-only per F66). The
+ * `leave_rules` RLS policy already allows any signed-in user to read the
+ * whole table, so this is a narrower client-side projection of that same
+ * read, not a privilege change.
+ */
+export type PolicyWarningThresholdRule = {
+  code_id: string;
+  team_id: string | null;
+  policy_warning_threshold: number | null;
+};
+
+export const policyWarningThresholdsQuery = queryOptions({
+  queryKey: ["policy-warning-thresholds"],
+  queryFn: async (): Promise<PolicyWarningThresholdRule[]> => {
+    const { data, error } = await supabase
+      .from("leave_rules")
+      .select("code_id, team_id, policy_warning_threshold")
+      .not("policy_warning_threshold", "is", null);
+    if (error) throw error;
+    return (data ?? []) as PolicyWarningThresholdRule[];
+  },
+});
+
 export type ChainWithStages = {
   id: string;
   code_id: string;

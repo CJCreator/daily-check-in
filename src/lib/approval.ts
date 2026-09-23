@@ -289,3 +289,81 @@ export function pickChain<
   const scoped = teamId ? forCode.find((c) => c.team_id === teamId) : undefined;
   return scoped ?? forCode.find((c) => c.team_id === null) ?? null;
 }
+
+/* --------------------------------------------- F59 policy-warning advisory */
+
+function ordinal(n: number): string {
+  const rem100 = n % 100;
+  if (rem100 >= 11 && rem100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+/**
+ * F59: `leave_rules.policy_warning_threshold` was collected and stored but
+ * nothing ever read it, although the glossary documents WFH/On-Duty
+ * thresholds alerting approvers. Counts the employee's approved-or-pending
+ * requests for this code in the request's calendar month (including the
+ * request itself) and, once that count exceeds the configured threshold,
+ * returns an advisory string for the approver — never a block.
+ */
+export function countMonthlyCodeRequests<
+  T extends { employee_id: string; code_id: string; date: string; status: string },
+>(
+  requests: T[],
+  employeeId: string,
+  codeId: string,
+  monthKey: string, // "YYYY-MM"
+): number {
+  return requests.filter(
+    (r) =>
+      r.employee_id === employeeId &&
+      r.code_id === codeId &&
+      r.date.startsWith(monthKey) &&
+      (r.status === "approved" || r.status === "pending"),
+  ).length;
+}
+
+/**
+ * Returns an advisory string like "3rd WFH day this month (limit 2)" once
+ * the count exceeds the threshold, or null when there's nothing to warn
+ * about (no threshold configured, or the count is still at or under it).
+ * Never returns anything that should block a decision — this is advisory
+ * only, per F59's resolution.
+ */
+export function policyWarningAdvisory(params: {
+  codeLabel: string;
+  monthlyCount: number;
+  threshold: number | null | undefined;
+}): string | null {
+  const { codeLabel, monthlyCount, threshold } = params;
+  if (threshold == null || threshold <= 0) return null;
+  if (monthlyCount <= threshold) return null;
+  return `${ordinal(monthlyCount)} ${codeLabel} day this month (limit ${threshold})`;
+}
+
+/**
+ * F59 pure helper: given just `{ threshold, currentCount }` (no label),
+ * returns an ordinal advisory string like "3rd day this month (limit 2)"
+ * once currentCount exceeds threshold, otherwise null.
+ *
+ * Use `policyWarningAdvisory` when a code label is available; use this in
+ * unit tests and contexts where label is not needed.
+ */
+export function computeLeaveThresholdWarning(params: {
+  threshold: number | null;
+  currentCount: number;
+}): string | null {
+  const { threshold, currentCount } = params;
+  if (threshold == null || threshold <= 0) return null;
+  if (currentCount <= threshold) return null;
+  return `${ordinal(currentCount)} day this month (limit ${threshold})`;
+}

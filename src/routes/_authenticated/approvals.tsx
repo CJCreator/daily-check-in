@@ -23,9 +23,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { contrastText } from "@/lib/attendance";
 import {
+  countMonthlyCodeRequests,
   hasCoverageConflict,
   isSkipLevelOverrider,
   pickChain,
+  policyWarningAdvisory,
   requestsAwaiting,
   resolveVisibleStatus,
   type CoverageConflictContext,
@@ -41,6 +43,7 @@ import {
   employeesQuery,
   managerLinksQuery,
   meQuery,
+  policyWarningThresholdsQuery,
   rolesQuery,
   scopedRequestsQuery,
   teamsQuery,
@@ -78,6 +81,9 @@ function ApprovalsPage() {
   const { data: managerLinks = [] } = useQuery(managerLinksQuery);
   const { data: chains = [] } = useQuery(chainsQuery);
   const { data: requests = [] } = useQuery(scopedRequestsQuery);
+  const { data: policyThresholds = [] } = useQuery(
+    policyWarningThresholdsQuery,
+  );
   const [open, setOpen] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
@@ -417,6 +423,34 @@ function ApprovalsPage() {
     return <StatusChip code={code.short_code} status={code.short_code} />;
   }
 
+  // F59: leave_rules.policy_warning_threshold ("Nth WFH/OD day this month")
+  // was collected and stored but never read anywhere. Advisory only —
+  // never blocks a decision.
+  function policyAdvisoryFor(request: {
+    employee_id: string;
+    code_id: string;
+    date: string;
+  }): string | null {
+    const forCode = policyThresholds.filter(
+      (t) => t.code_id === request.code_id,
+    );
+    if (forCode.length === 0) return null;
+    const teamId = employeeById.get(request.employee_id)?.team_id ?? null;
+    const scoped = teamId ? forCode.find((t) => t.team_id === teamId) : null;
+    const rule = scoped ?? forCode.find((t) => t.team_id === null);
+    const threshold = rule?.policy_warning_threshold ?? null;
+    if (threshold == null) return null;
+
+    const monthlyCount = countMonthlyCodeRequests(
+      requests,
+      request.employee_id,
+      request.code_id,
+      request.date.slice(0, 7),
+    );
+    const codeLabel = codeById.get(request.code_id)?.short_code ?? "leave";
+    return policyWarningAdvisory({ codeLabel, monthlyCount, threshold });
+  }
+
   const selectedList = waiting.filter(({ request }) =>
     selectedIds.has(request.id),
   );
@@ -532,6 +566,7 @@ function ApprovalsPage() {
           const views = viewsFor(request);
           const isChecked = selectedIds.has(request.id);
           const hasConflict = hasCoverageConflict(request, coverageContext);
+          const advisory = policyAdvisoryFor(request);
           return (
             <div
               key={request.id}
@@ -593,6 +628,14 @@ function ApprovalsPage() {
                     title="Another team member has pending or approved leave on this date"
                   >
                     Coverage Conflict
+                  </span>
+                )}
+                {advisory && (
+                  <span
+                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+                    title="Advisory only — this does not block your decision"
+                  >
+                    {advisory}
                   </span>
                 )}
                 <span className="text-xs text-muted-foreground">

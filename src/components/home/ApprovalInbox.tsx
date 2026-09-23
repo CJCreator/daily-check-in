@@ -25,11 +25,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  countMonthlyCodeRequests,
   hasCoverageConflict,
   isFinalizingRole,
+  policyWarningAdvisory,
   requestsAwaiting,
   type CoverageConflictContext,
 } from "@/lib/approval";
+
 import {
   batchDecideLeaveRequests,
   decideLeaveRequest,
@@ -39,8 +42,10 @@ import {
   codesQuery,
   employeesQuery,
   meQuery,
+  policyWarningThresholdsQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
+
 import { ROLE_LABEL } from "@/lib/roles";
 
 /** Pending requests waiting on this viewer, actionable inline with bulk edit mode. */
@@ -51,6 +56,8 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   const { data: chains = [] } = useQuery(chainsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: policyThresholds = [] } = useQuery(policyWarningThresholdsQuery);
+
 
   const decide = useServerFn(decideLeaveRequest);
   const batchDecide = useServerFn(batchDecideLeaveRequests);
@@ -100,6 +107,39 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
     }),
     [employeeTeamMap, pendingRequests, approvedLeaves],
   );
+
+  const employeeById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+
+  // F59: advisory chip — counts approved+pending requests for the same code
+  // in the same month and surfaces a warning when the threshold is exceeded.
+  // Advisory only; never blocks a decision.
+  function policyAdvisoryFor(request: {
+    employee_id: string;
+    code_id: string;
+    date: string;
+  }): string | null {
+    const forCode = policyThresholds.filter(
+      (t) => t.code_id === request.code_id,
+    );
+    if (forCode.length === 0) return null;
+    const teamId = employeeById.get(request.employee_id)?.team_id ?? null;
+    const scoped = teamId ? forCode.find((t) => t.team_id === teamId) : null;
+    const rule = scoped ?? forCode.find((t) => t.team_id === null);
+    const threshold = rule?.policy_warning_threshold ?? null;
+    if (threshold == null) return null;
+
+    const monthlyCount = countMonthlyCodeRequests(
+      requests,
+      request.employee_id,
+      request.code_id,
+      request.date.slice(0, 7),
+    );
+    const codeLabel = codeById.get(request.code_id)?.short_code ?? "leave";
+    return policyWarningAdvisory({ codeLabel, monthlyCount, threshold });
+  }
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -280,6 +320,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
             const hasConflict = hasCoverageConflict(request, coverageContext);
             const code = codeById.get(request.code_id);
             const isChecked = selectedIds.has(request.id);
+            const advisory = policyAdvisoryFor(request);
 
             return (
               <li
@@ -354,6 +395,15 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                   >
                     <FileText className="size-3" />
                     Note
+                  </span>
+                )}
+
+                {advisory && (
+                  <span
+                    className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+                    title="Advisory only — this does not block your decision"
+                  >
+                    {advisory}
                   </span>
                 )}
 
