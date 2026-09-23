@@ -30,7 +30,6 @@ import { toast } from "sonner";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
-import { supabase } from "@/integrations/supabase/client";
 import { formatDays, summarize } from "@/lib/attendance";
 import {
   punchAttendance,
@@ -51,6 +50,7 @@ import {
   effectiveShift,
   formatMinutes,
   grossMinutes,
+  istInstant,
   shiftSettingsQuery,
   shortTime,
   totalBreakMinutes,
@@ -58,6 +58,11 @@ import {
   myWorkSessionQuery,
   type BreakKind,
 } from "@/lib/worktime";
+import {
+  checkOutWorkSession,
+  endWorkBreak,
+  startWorkBreak,
+} from "@/lib/worktime.functions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -109,6 +114,9 @@ export function CockpitHome() {
   const shift = effectiveShift(employee, settings);
   const applyRange = useServerFn(submitLeaveRequestRange);
   const punch = useServerFn(punchAttendance);
+  const startBreak = useServerFn(startWorkBreak);
+  const endBreak = useServerFn(endWorkBreak);
+  const checkOut = useServerFn(checkOutWorkSession);
 
   const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(
     null,
@@ -150,25 +158,15 @@ export function CockpitHome() {
     if (!session || !employeeId) return;
     try {
       if (openBreak) {
-        const now = new Date().toISOString();
-        const minutes = grossMinutes(openBreak.started_at, now);
-        await supabase
-          .from("work_breaks")
-          .update({ ended_at: now, minutes })
-          .eq("id", openBreak.id);
+        await endBreak();
         toast.success("Break ended. Resumed shift!");
       } else {
-        await supabase.from("work_breaks").insert({
-          session_id: session.id,
-          employee_id: employeeId,
-          kind,
-          started_at: new Date().toISOString(),
-        });
+        await startBreak({ data: { kind } });
         toast.success(`${BREAK_LABEL[kind]} started. Take your time!`);
       }
       refresh();
     } catch (err: any) {
-      toast.error(err.message);
+      toast.error(err.message || "Failed to update break");
     }
   };
 
@@ -176,25 +174,7 @@ export function CockpitHome() {
   const handleCheckOut = async () => {
     if (!session) return;
     try {
-      if (openBreak) {
-        const now = new Date().toISOString();
-        const minutes = grossMinutes(openBreak.started_at, now);
-        await supabase
-          .from("work_breaks")
-          .update({ ended_at: now, minutes })
-          .eq("id", openBreak.id);
-      }
-      const now = new Date().toISOString();
-      const worked =
-        grossMinutes(session.check_in_at, now) - totalBreakMinutes(breaks);
-      const { error } = await supabase
-        .from("work_sessions")
-        .update({
-          check_out_at: now,
-          worked_minutes: Math.max(0, worked),
-        })
-        .eq("id", session.id);
-      if (error) throw error;
+      await checkOut();
       refresh();
       toast.success("Day completed! Great job today. 🌅");
     } catch (err: any) {
@@ -234,7 +214,19 @@ export function CockpitHome() {
       ? (session.worked_minutes ?? 0)
       : Math.max(0, grossMinutes(session.check_in_at, new Date()) - totalBreaks)
     : 0;
-  const targetMins = 8.5 * 60; // Standard 8h 30m shift
+  const targetMins = useMemo(() => {
+    const startDt = istInstant(today, shift.start);
+    let endDt = istInstant(today, shift.end);
+    if (endDt.getTime() <= startDt.getTime()) {
+      endDt = new Date(endDt.getTime() + 24 * 60 * 60 * 1000);
+    }
+    return Math.max(1, grossMinutes(startDt, endDt));
+  }, [shift, today]);
+
+  const targetHours = Math.floor(targetMins / 60);
+  const targetMinsRem = targetMins % 60;
+  const targetLabel = `${targetHours}h${targetMinsRem > 0 ? ` ${targetMinsRem}m` : ""}`;
+
   const progressPercent = Math.min(
     100,
     Math.round((workedMins / targetMins) * 100),
@@ -248,7 +240,7 @@ export function CockpitHome() {
           <Activity className="size-3.5 text-primary" />
           <span>Operational Hub: Asia/Kolkata (IST)</span>
           <span className="text-foreground font-medium">
-            • Target Shift: 8h 30m
+            • Target Shift: {targetLabel}
           </span>
         </div>
         <div className="flex items-center gap-1.5">

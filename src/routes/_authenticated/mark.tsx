@@ -42,7 +42,7 @@ import {
   neutralCellClass,
   type VisibleStatus,
 } from "@/lib/approval";
-import { submitLeaveRequest } from "@/lib/approvals.functions";
+import { punchAttendance, submitLeaveRequest } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
 import {
   currentMonthKey,
@@ -100,6 +100,7 @@ function MarkPage() {
   });
 
   const apply = useServerFn(submitLeaveRequest);
+  const punch = useServerFn(punchAttendance);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(
@@ -139,6 +140,8 @@ function MarkPage() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
     queryClient.invalidateQueries({ queryKey: ["requests"] });
+    queryClient.invalidateQueries({ queryKey: ["work-sessions"] });
+    queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
   };
 
   const save = useMutation({
@@ -198,18 +201,8 @@ function MarkPage() {
           "This attendance code can only be set by your manager or HR.",
         );
       }
-      const { error } = await supabase.from("attendance_entries").upsert(
-        {
-          employee_id: employeeId,
-          date,
-          code_id: codeId,
-          note: note.trim() || null,
-          approval_state: "approved",
-          leave_request_id: null,
-        },
-        { onConflict: "employee_id,date" },
-      );
-      if (error) throw error;
+      const mode = code?.short_code === "WFH" ? "wfh" : "office";
+      await punch({ data: { codeId, mode } });
       return "approved" as const;
     },
     onMutate: async ({ date, codeId }) => {

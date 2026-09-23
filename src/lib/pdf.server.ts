@@ -46,13 +46,13 @@ export function extractPdfText(pdfBytes: Uint8Array): string {
   const text = new TextDecoder("latin1").decode(pdfBytes);
   const streamMatch = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(text);
   if (!streamMatch) return "";
-  const streamContent = streamMatch[1];
+  const streamContent = streamMatch[1] ?? "";
 
   const extractedLines: string[] = [];
   const hexRegex = /<([0-9a-fA-F]+)>\s*Tj/g;
   let match: RegExpExecArray | null;
   while ((match = hexRegex.exec(streamContent)) !== null) {
-    const hex = match[1];
+    const hex = match[1] ?? "";
     let decoded = "";
     for (let i = 0; i < hex.length; i += 4) {
       const code = parseInt(hex.substring(i, i + 4), 16);
@@ -63,7 +63,8 @@ export function extractPdfText(pdfBytes: Uint8Array): string {
 
   const literalRegex = /\(([^)]*)\)\s*Tj/g;
   while ((match = literalRegex.exec(streamContent)) !== null) {
-    extractedLines.push(match[1].replace(/\\([()\\])/g, "$1"));
+    const lit = match[1];
+    if (lit) extractedLines.push(lit.replace(/\\([()\\])/g, "$1"));
   }
 
   return extractedLines.join("\n");
@@ -71,11 +72,13 @@ export function extractPdfText(pdfBytes: Uint8Array): string {
 
 interface BuildContentResult {
   contentString: string;
-  image?: {
-    bytes: Uint8Array;
-    width: number;
-    height: number;
-  };
+  image?:
+    | {
+        bytes: Uint8Array;
+        width: number;
+        height: number;
+      }
+    | undefined;
 }
 
 function buildContent(lines: PdfLine[]): BuildContentResult {

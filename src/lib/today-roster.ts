@@ -4,19 +4,19 @@ import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
 export interface AttendanceCodeRef {
   id: string;
   short_code: string;
-  payroll_treatment?: string | null;
+  payroll_treatment?: string | null | undefined;
 }
 
 export interface AttendanceEntryRef {
   employee_id: string;
   code_id: string;
-  approval_state?: string | null;
+  approval_state?: string | null | undefined;
 }
 
 export interface SalaryRuleRef {
   team_id: string | null;
-  week_off_pattern?: WeekOffPattern | null;
-  custom_week_off_days?: number[] | null;
+  week_off_pattern?: WeekOffPattern | string | null | undefined;
+  custom_week_off_days?: number[] | null | undefined;
 }
 
 export interface HolidayRef {
@@ -47,16 +47,16 @@ export interface FilterTodayRosterOptions {
   today: string;
   entries: AttendanceEntryRef[];
   codes: AttendanceCodeRef[];
-  salaryRules?: SalaryRuleRef[];
-  holidays?: HolidayRef[];
-  teamIds?: string[] | null;
+  salaryRules?: SalaryRuleRef[] | undefined;
+  holidays?: HolidayRef[] | undefined;
+  teamIds?: string[] | null | undefined;
 }
 
 export interface TodayPersonStatus {
   employee: Employee;
   kind: "marked" | "unmarked" | "week_off" | "holiday";
-  entry?: AttendanceEntryRef;
-  code?: AttendanceCodeRef;
+  entry?: AttendanceEntryRef | undefined;
+  code?: AttendanceCodeRef | undefined;
   isOnLeave: boolean;
 }
 
@@ -140,7 +140,7 @@ export function filterTodayRoster({
     const empRule =
       salaryRules.find((r) => r.team_id === emp.team_id) ??
       salaryRules.find((r) => !r.team_id);
-    const pattern = empRule?.week_off_pattern ?? "five_day";
+    const pattern = (empRule?.week_off_pattern ?? "five_day") as WeekOffPattern;
     const customDays = empRule?.custom_week_off_days ?? [0, 6];
     const isEmpWeekOff = isWeekOff(today, pattern, customDays);
 

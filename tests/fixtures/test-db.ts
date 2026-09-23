@@ -22,7 +22,8 @@ export interface TestUserSession {
 
 export interface QueryFilter {
   field: string;
-  op: "eq" | "neq" | "in" | "gte" | "lte" | "gt" | "lt" | "is";
+  op:
+    "eq" | "neq" | "in" | "gte" | "lte" | "gt" | "lt" | "is" | "like" | "ilike";
   val: any;
 }
 
@@ -357,6 +358,16 @@ export class MockTableQuery {
     return this;
   }
 
+  like(field: string, val: string) {
+    this.filters.push({ field, op: "like", val });
+    return this;
+  }
+
+  ilike(field: string, val: string) {
+    this.filters.push({ field, op: "ilike", val });
+    return this;
+  }
+
   or(clause: string) {
     this.orClause = clause;
     return this;
@@ -478,7 +489,19 @@ export class MockTableQuery {
       if (f.op === "lte" && !(val <= f.val)) return false;
       if (f.op === "gt" && !(val > f.val)) return false;
       if (f.op === "lt" && !(val < f.val)) return false;
-      if (f.op === "is" && val !== f.val) return false;
+      if (f.op === "is" && (val ?? null) !== (f.val ?? null)) return false;
+      if (f.op === "like" || f.op === "ilike") {
+        const str = String(val ?? "");
+        const regexStr =
+          "^" +
+          String(f.val)
+            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replace(/%/g, ".*")
+            .replace(/_/g, ".") +
+          "$";
+        const regex = new RegExp(regexStr, f.op === "ilike" ? "i" : "");
+        if (!regex.test(str)) return false;
+      }
     }
 
     if (this.orClause) {

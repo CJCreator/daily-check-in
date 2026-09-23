@@ -315,7 +315,7 @@ function EmployeesPage() {
       department?: string | null;
     }) => {
       if (!name.trim()) throw new Error("Team name is required");
-      const { error } = await supabase.from("teams").insert({
+      const { error } = await (supabase.from("teams") as any).insert({
         name: name.trim(),
         department: department?.trim() || null,
       });
@@ -338,8 +338,7 @@ function EmployeesPage() {
       teamId: string;
       department: string | null;
     }) => {
-      const { error } = await supabase
-        .from("teams")
+      const { error } = await (supabase.from("teams") as any)
         .update({ department: department?.trim() || null })
         .eq("id", teamId);
       if (error) throw error;

@@ -1,0 +1,395 @@
+import { createServerFn } from "@tanstack/react-start";
+
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Role } from "@/lib/roles";
+import { getTodayInIst } from "@/lib/timezone";
+import {
+  cappedWorkedMinutes,
+  DEFAULT_SHIFT,
+  grossMinutes,
+  totalBreakMinutes,
+  type BreakKind,
+} from "@/lib/worktime";
+
+async function admin(fallback?: any): Promise<any> {
+  if (
+    !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+    !process.env["SUPABASE_URL"]
+  ) {
+    if (fallback) return fallback;
+  }
+  try {
+    const mod = await import("@/integrations/supabase/client.server");
+    return mod.supabaseAdmin;
+  } catch (err) {
+    if (fallback) return fallback;
+    throw err;
+  }
+}
+
+async function myContext(supabase: any, userId: string) {
+  const [{ data: roleRows }, { data: employee }] = await Promise.all([
+    supabase.from("user_roles").select("role").eq("user_id", userId),
+    supabase
+      .from("employees")
+      .select(
+        "id, name, team_id, offboarding_status, last_working_day, exit_date, active",
+      )
+      .eq("user_id", userId)
+      .maybeSingle(),
+  ]);
+  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+  return {
+    roles,
+    employee: employee as {
+      id: string;
+      name: string | null;
+      team_id: string | null;
+      offboarding_status: string | null;
+      last_working_day: string | null;
+      exit_date: string | null;
+      active: boolean;
+    } | null,
+  };
+}
+
+export async function checkInWorkSessionCore(
+  db: any,
+  employee: {
+    id: string;
+    offboarding_status?: string | null;
+    active?: boolean;
+    last_working_day?: string | null;
+    exit_date?: string | null;
+  },
+  mode: "office" | "wfh" = "office",
+  today = getTodayInIst(),
+) {
+  if (
+    employee.offboarding_status === "settled_and_archived" ||
+    employee.active === false
+  ) {
+    throw new Error(
+      "Account is inactive or has concluded settlement. Work clock is disabled.",
+    );
+  }
+
+  if (
+    (employee.last_working_day && today > employee.last_working_day) ||
+    (employee.exit_date && today > employee.exit_date)
+  ) {
+    throw new Error("Cannot check in after your last working day.");
+  }
+
+  const { data: existingSession } = await db
+    .from("work_sessions")
+    .select("id, check_in_at, check_out_at")
+    .eq("employee_id", employee.id)
+    .eq("date", today)
+    .maybeSingle();
+
+  if (existingSession) {
+    return { ok: true as const, session: existingSession };
+  }
+
+  const { data: existingEntry } = await db
+    .from("attendance_entries")
+    .select("id, code_id")
+    .eq("employee_id", employee.id)
+    .eq("date", today)
+    .maybeSingle();
+
+  if (!existingEntry) {
+    const targetShortCode = mode === "wfh" ? "WFH" : "P";
+    const { data: code } = await db
+      .from("attendance_codes")
+      .select("id")
+      .eq("short_code", targetShortCode)
+      .eq("self_punchable", true)
+      .eq("archived", false)
+      .maybeSingle();
+
+    if (code) {
+      const { punchAttendance } = await import("@/lib/approvals.functions");
+      return await punchAttendance({ data: { codeId: code.id, mode } });
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: session, error } = await db
+    .from("work_sessions")
+    .insert({
+      employee_id: employee.id,
+      date: today,
+      check_in_at: nowIso,
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return { ok: true as const, session };
+}
+
+export async function startWorkBreakCore(
+  db: any,
+  employee: {
+    id: string;
+    offboarding_status?: string | null;
+    active?: boolean;
+  },
+  kind: BreakKind,
+  note?: string | null,
+  today = getTodayInIst(),
+  nowIso = new Date().toISOString(),
+) {
+  if (kind !== "break" && kind !== "lunch") {
+    throw new Error("Invalid break kind.");
+  }
+  if (
+    employee.offboarding_status === "settled_and_archived" ||
+    employee.active === false
+  ) {
+    throw new Error(
+      "Account is inactive or has concluded settlement. Work clock is disabled.",
+    );
+  }
+
+  const { data: session } = await db
+    .from("work_sessions")
+    .select("id, check_in_at, check_out_at")
+    .eq("employee_id", employee.id)
+    .eq("date", today)
+    .maybeSingle();
+
+  if (!session) {
+    throw new Error("Log in before starting a break.");
+  }
+  if (session.check_out_at) {
+    throw new Error("Your day is already closed.");
+  }
+
+  const { data: openBreak } = await db
+    .from("work_breaks")
+    .select("id")
+    .eq("session_id", session.id)
+    .is("ended_at", null)
+    .maybeSingle();
+
+  if (openBreak) {
+    throw new Error("A break is already running.");
+  }
+
+  const { data: inserted, error } = await db
+    .from("work_breaks")
+    .insert({
+      session_id: session.id,
+      employee_id: employee.id,
+      kind,
+      started_at: nowIso,
+      ended_at: null,
+      note: note ? String(note).slice(0, 500) : null,
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return { ok: true as const, break: inserted };
+}
+
+export async function endWorkBreakCore(
+  db: any,
+  employee: { id: string },
+  today = getTodayInIst(),
+  nowIso = new Date().toISOString(),
+) {
+  const { data: session } = await db
+    .from("work_sessions")
+    .select("id, check_in_at, check_out_at")
+    .eq("employee_id", employee.id)
+    .eq("date", today)
+    .maybeSingle();
+
+  if (!session) {
+    throw new Error("No session found for today.");
+  }
+  if (session.check_out_at) {
+    throw new Error("Your day is already closed.");
+  }
+
+  const { data: openBreak } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id)
+    .is("ended_at", null)
+    .maybeSingle();
+
+  if (!openBreak) {
+    throw new Error("No break is running.");
+  }
+
+  const minutes = grossMinutes(openBreak.started_at, nowIso);
+  const { error: updateErr } = await db
+    .from("work_breaks")
+    .update({ ended_at: nowIso, minutes })
+    .eq("id", openBreak.id);
+
+  if (updateErr) throw updateErr;
+
+  const { data: allBreaks } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id);
+
+  const total = totalBreakMinutes(allBreaks ?? []);
+  await db
+    .from("work_sessions")
+    .update({ break_minutes: total })
+    .eq("id", session.id);
+
+  return { ok: true as const, minutes, breakTotal: total };
+}
+
+export async function checkOutWorkSessionCore(
+  db: any,
+  employee: { id: string },
+  today = getTodayInIst(),
+  nowIso = new Date().toISOString(),
+) {
+  const { data: session } = await db
+    .from("work_sessions")
+    .select("*")
+    .eq("employee_id", employee.id)
+    .eq("date", today)
+    .maybeSingle();
+
+  if (!session) {
+    throw new Error("You have not logged in today.");
+  }
+  if (session.check_out_at) {
+    throw new Error("Your day is already closed.");
+  }
+
+  const { data: openBreak } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id)
+    .is("ended_at", null)
+    .maybeSingle();
+
+  if (openBreak) {
+    const breakMins = grossMinutes(openBreak.started_at, nowIso);
+    await db
+      .from("work_breaks")
+      .update({ ended_at: nowIso, minutes: breakMins })
+      .eq("id", openBreak.id);
+  }
+
+  const { data: allBreaks } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id);
+
+  const breakTotal = totalBreakMinutes(allBreaks ?? [], nowIso);
+
+  const { data: settingsRow } = await db
+    .from("work_shift_settings")
+    .select("max_daily_hours")
+    .eq("id", 1)
+    .maybeSingle();
+
+  const maxHours = Number(
+    settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours,
+  );
+
+  const worked = cappedWorkedMinutes(
+    session.check_in_at,
+    nowIso,
+    maxHours,
+    breakTotal,
+  );
+
+  const { error: sessionErr } = await db
+    .from("work_sessions")
+    .update({
+      check_out_at: nowIso,
+      break_minutes: breakTotal,
+      worked_minutes: Math.max(0, worked),
+      auto_checked_out: false,
+    })
+    .eq("id", session.id);
+
+  if (sessionErr) throw sessionErr;
+
+  return { ok: true as const, workedMinutes: Math.max(0, worked), breakTotal };
+}
+
+/** Check-in / Start Shift from work clock or mark screen */
+export const checkInWorkSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input?: { mode?: "office" | "wfh" }) => {
+    const mode = input?.mode === "wfh" ? "wfh" : "office";
+    return { mode };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) {
+      throw new Error("Your account isn't linked to an employee record.");
+    }
+
+    const db = await admin(supabase);
+    return await checkInWorkSessionCore(db, employee, data.mode);
+  });
+
+/** Start a break or lunch */
+export const startWorkBreak = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { kind: BreakKind; note?: string | null }) => {
+    if (input.kind !== "break" && input.kind !== "lunch") {
+      throw new Error("Invalid break kind.");
+    }
+    return {
+      kind: input.kind,
+      note: input.note ? String(input.note).slice(0, 500) : null,
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) {
+      throw new Error("Your account isn't linked to an employee record.");
+    }
+
+    const db = await admin(supabase);
+    return await startWorkBreakCore(db, employee, data.kind, data.note);
+  });
+
+/** End an active break or lunch */
+export const endWorkBreak = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((_input?: unknown) => ({}))
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) {
+      throw new Error("Your account isn't linked to an employee record.");
+    }
+
+    const db = await admin(supabase);
+    return await endWorkBreakCore(db, employee);
+  });
+
+/** Check out and close day's work session */
+export const checkOutWorkSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((_input?: unknown) => ({}))
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) {
+      throw new Error("Your account isn't linked to an employee record.");
+    }
+
+    const db = await admin(supabase);
+    return await checkOutWorkSessionCore(db, employee);
+  });

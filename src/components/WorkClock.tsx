@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Coffee, LogIn, LogOut, Timer, UtensilsCrossed } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
 import { meQuery } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import {
@@ -22,6 +22,12 @@ import {
   workBreaksQuery,
   type BreakKind,
 } from "@/lib/worktime";
+import {
+  checkInWorkSession,
+  checkOutWorkSession,
+  endWorkBreak,
+  startWorkBreak,
+} from "@/lib/worktime.functions";
 
 /** Daily login / logout clock with break and lunch tracking. */
 export function WorkClock() {
@@ -44,6 +50,11 @@ export function WorkClock() {
   );
   const openBreak = breaks.find((b) => !b.ended_at) ?? null;
 
+  const serverCheckIn = useServerFn(checkInWorkSession);
+  const serverStartBreak = useServerFn(startWorkBreak);
+  const serverEndBreak = useServerFn(endWorkBreak);
+  const serverCheckOut = useServerFn(checkOutWorkSession);
+
   // Keep the running timer fresh while checked in or on a break.
   const hasActiveSession = Boolean(
     session?.check_in_at && !session?.check_out_at,
@@ -57,18 +68,12 @@ export function WorkClock() {
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["work-sessions"] });
     queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
+    queryClient.invalidateQueries({ queryKey: ["entries"] });
   }
 
   const checkIn = useMutation({
     mutationFn: async () => {
-      if (!employeeId)
-        throw new Error("No employee record linked to your account.");
-      const { error } = await supabase.from("work_sessions").insert({
-        employee_id: employeeId,
-        date: today,
-        check_in_at: new Date().toISOString(),
-      });
-      if (error) throw error;
+      await serverCheckIn({ data: { mode: "office" } });
     },
     onSuccess: () => {
       invalidate();
@@ -79,17 +84,7 @@ export function WorkClock() {
 
   const startBreak = useMutation({
     mutationFn: async (kind: BreakKind) => {
-      if (!session || !employeeId)
-        throw new Error("Log in before starting a break.");
-      if (session.check_out_at) throw new Error("Your day is already closed.");
-      if (openBreak) throw new Error("A break is already running.");
-      const { error } = await supabase.from("work_breaks").insert({
-        session_id: session.id,
-        employee_id: employeeId,
-        kind,
-        started_at: new Date().toISOString(),
-      });
-      if (error) throw error;
+      await serverStartBreak({ data: { kind } });
     },
     onSuccess: (_d, kind) => {
       invalidate();
@@ -100,23 +95,7 @@ export function WorkClock() {
 
   const endBreak = useMutation({
     mutationFn: async () => {
-      if (!openBreak || !session) throw new Error("No break is running.");
-      const now = new Date().toISOString();
-      const minutes = grossMinutes(openBreak.started_at, now);
-      const { error } = await supabase
-        .from("work_breaks")
-        .update({ ended_at: now, minutes })
-        .eq("id", openBreak.id);
-      if (error) throw error;
-      const total = totalBreakMinutes(
-        breaks.map((b) =>
-          b.id === openBreak.id ? { ...b, ended_at: now, minutes } : b,
-        ),
-      );
-      await supabase
-        .from("work_sessions")
-        .update({ break_minutes: total })
-        .eq("id", session.id);
+      await serverEndBreak();
     },
     onSuccess: () => {
       invalidate();
@@ -127,38 +106,7 @@ export function WorkClock() {
 
   const checkOut = useMutation({
     mutationFn: async () => {
-      if (!session) throw new Error("You have not logged in today.");
-      const now = new Date().toISOString();
-
-      let allBreaks = breaks;
-      if (openBreak) {
-        const minutes = grossMinutes(openBreak.started_at, now);
-        const { error: breakError } = await supabase
-          .from("work_breaks")
-          .update({ ended_at: now, minutes })
-          .eq("id", openBreak.id);
-        if (breakError) throw breakError;
-        allBreaks = breaks.map((b) =>
-          b.id === openBreak.id ? { ...b, ended_at: now, minutes } : b,
-        );
-      }
-
-      const breakTotal = totalBreakMinutes(allBreaks, now);
-      const { error } = await supabase
-        .from("work_sessions")
-        .update({
-          check_out_at: now,
-          break_minutes: breakTotal,
-          worked_minutes: cappedWorkedMinutes(
-            session.check_in_at,
-            now,
-            settings.max_daily_hours,
-            breakTotal,
-          ),
-          auto_checked_out: false,
-        })
-        .eq("id", session.id);
-      if (error) throw error;
+      await serverCheckOut();
     },
     onSuccess: () => {
       invalidate();

@@ -180,16 +180,18 @@ export interface BuildDailyHoursDashboardParams {
   sessions: WorkSession[];
   breaks: WorkBreak[];
   settings: ShiftSettings;
-  leaveRequests?: {
-    employee_id: string;
-    date?: string;
-    status: string;
-    start_date?: string;
-    end_date?: string;
-  }[];
-  companyHolidays?: { date: string }[];
-  salaryRules?: any[];
-  now?: Date;
+  leaveRequests?:
+    | {
+        employee_id: string;
+        date?: string | undefined;
+        status: string;
+        start_date?: string | undefined;
+        end_date?: string | undefined;
+      }[]
+    | undefined;
+  companyHolidays?: { date: string }[] | undefined;
+  salaryRules?: any[] | undefined;
+  now?: Date | undefined;
 }
 
 /**

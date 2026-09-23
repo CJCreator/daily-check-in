@@ -618,3 +618,27 @@ export const leaveBalancesQuery = queryOptions({
     return (data ?? []) as LeaveBalance[];
   },
 });
+
+export type CompanyHoliday = {
+  id: string;
+  name: string;
+  date: string;
+  is_optional: boolean;
+};
+
+export const holidaysQuery = queryOptions({
+  queryKey: ["holidays"],
+  queryFn: async (): Promise<CompanyHoliday[]> => {
+    const { data, error } = await supabase
+      .from("company_holidays")
+      .select("id, name, date, is_optional")
+      .order("date", { ascending: true });
+    if (error) throw error;
+    return ((data ?? []) as any[]).map((h) => ({
+      id: h.id,
+      name: h.name,
+      date: h.date,
+      is_optional: Boolean(h.is_optional),
+    }));
+  },
+});

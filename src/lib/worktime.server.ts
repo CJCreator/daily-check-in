@@ -6,7 +6,7 @@
  */
 
 import { notify } from "@/lib/notify.server";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, formatDateInIst } from "@/lib/timezone";
 import {
   cappedWorkedMinutes,
   DEFAULT_SHIFT,
@@ -28,11 +28,71 @@ export type WorkSweepResult = {
   autoCheckouts: number;
 };
 
+async function autoCheckOutSession(
+  db: Db,
+  session: any,
+  person: any,
+  shiftEndTime: Date,
+  maxDailyHours: number,
+  now: Date,
+): Promise<{ checkOutAt: Date; breakTotal: number; workedMinutes: number }> {
+  const checkOutAt = new Date(
+    Math.max(shiftEndTime.getTime(), new Date(session.check_in_at).getTime()),
+  );
+
+  const { data: breakRows } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id);
+  const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
+    if (b.ended_at) return b;
+    const ended = new Date(
+      Math.max(
+        new Date(b.started_at).getTime(),
+        Math.min(checkOutAt.getTime(), now.getTime()),
+      ),
+    ).toISOString();
+    return {
+      ...b,
+      ended_at: ended,
+      minutes: grossMinutes(b.started_at, ended),
+    };
+  });
+  for (const b of allBreaks) {
+    const original = ((breakRows ?? []) as any[]).find((r) => r.id === b.id);
+    if (original && !original.ended_at) {
+      await db
+        .from("work_breaks")
+        .update({ ended_at: b.ended_at, minutes: b.minutes })
+        .eq("id", b.id);
+    }
+  }
+  const breakTotal = totalBreakMinutes(allBreaks as any, checkOutAt);
+  const workedMinutes = cappedWorkedMinutes(
+    session.check_in_at,
+    checkOutAt,
+    maxDailyHours,
+    breakTotal,
+  );
+
+  await db
+    .from("work_sessions")
+    .update({
+      check_out_at: checkOutAt.toISOString(),
+      auto_checked_out: true,
+      break_minutes: breakTotal,
+      worked_minutes: workedMinutes,
+    })
+    .eq("id", session.id);
+
+  return { checkOutAt, breakTotal, workedMinutes };
+}
+
 export async function sweepWorkSessions(
   db: Db,
   now = new Date(),
 ): Promise<WorkSweepResult> {
-  const date = getTodayInIst();
+  const date = formatDateInIst(now);
   const result: WorkSweepResult = {
     date,
     checkinReminders: 0,
@@ -72,7 +132,7 @@ export async function sweepWorkSessions(
   const { data: employees } = await db
     .from("employees")
     .select(
-      "id, name, user_id, active, status, offboarding_status, shift_start_time, shift_end_time",
+      "id, name, user_id, team_id, active, status, offboarding_status, shift_start_time, shift_end_time",
     )
     .eq("active", true);
 
@@ -86,11 +146,14 @@ export async function sweepWorkSessions(
 
   const ids = people.map((p) => p.id as string);
 
+  const yesterday = addDaysIso(date, -1);
+
   const [
     { data: entries },
     { data: codes },
     { data: sessions },
     { data: sentToday },
+    { data: rules },
   ] = await Promise.all([
     db
       .from("attendance_entries")
@@ -100,14 +163,38 @@ export async function sweepWorkSessions(
     db
       .from("work_sessions")
       .select("*")
-      .eq("date", date)
+      .in("date", [yesterday, date])
       .in("employee_id", ids),
     db
       .from("notifications")
       .select("type, related_entity_id")
       .in("type", ["work_checkin_reminder", "work_checkout_reminder"])
       .like("related_entity_id", `%:${date}`),
+    db.from("salary_rules").select("*"),
   ]);
+
+  const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
+  const snapshot = buildSnapshot(
+    ((rules ?? []) as any[]).map((r) => ({
+      id: r.id,
+      team_id: r.team_id,
+      standard_days_per_period: r.standard_days_per_period,
+      cl_monthly_allowance: r.cl_monthly_allowance,
+      late_arrivals_per_lop: r.late_arrivals_per_lop,
+      basic_percentage: r.basic_percentage,
+      pt_amount: r.pt_amount,
+      pt_threshold_gross: r.pt_threshold_gross,
+      max_cl_carry_forward: r.max_cl_carry_forward,
+      pf_rate_percentage: r.pf_rate_percentage,
+      pf_wage_ceiling: r.pf_wage_ceiling,
+      esi_rate_percentage: r.esi_rate_percentage,
+      esi_wage_ceiling: r.esi_wage_ceiling,
+      week_off_pattern: r.week_off_pattern ?? null,
+      custom_week_off_days: Array.isArray(r.custom_week_off_days)
+        ? r.custom_week_off_days.map((d: unknown) => Number(d))
+        : null,
+    })),
+  );
 
   const codeById = new Map(
     ((codes ?? []) as any[]).map((c) => [
@@ -118,8 +205,8 @@ export async function sweepWorkSessions(
   const entryByEmployee = new Map(
     ((entries ?? []) as any[]).map((e) => [e.employee_id as string, e]),
   );
-  const sessionByEmployee = new Map(
-    ((sessions ?? []) as any[]).map((s) => [s.employee_id as string, s]),
+  const sessionMap = new Map(
+    ((sessions ?? []) as any[]).map((s) => [`${s.employee_id}:${s.date}`, s]),
   );
   const alreadySent = new Set(
     ((sentToday ?? []) as any[]).map((n) => `${n.type}|${n.related_entity_id}`),
@@ -130,12 +217,72 @@ export async function sweepWorkSessions(
 
   for (const person of people) {
     const key = `${person.id}:${date}`;
-    const start = istInstant(
-      date,
-      person.shift_start_time || settings.start_time,
-    );
-    const end = istInstant(date, person.shift_end_time || settings.end_time);
-    const session = sessionByEmployee.get(person.id);
+    const startShift = person.shift_start_time || settings.start_time;
+    const endShift = person.shift_end_time || settings.end_time;
+    const isOvernight = endShift <= startShift;
+
+    // Check if an overnight shift started yesterday is still open and due for auto checkout
+    if (isOvernight) {
+      const yKey = `${person.id}:${yesterday}`;
+      const ySession = sessionMap.get(yKey);
+      if (ySession && !ySession.check_out_at) {
+        const shiftEnd = istInstant(date, endShift);
+        const autoAt =
+          shiftEnd.getTime() + settings.checkout_grace_minutes * 60_000;
+        if (now.getTime() >= autoAt) {
+          await autoCheckOutSession(
+            db,
+            ySession,
+            person,
+            shiftEnd,
+            settings.max_daily_hours,
+            now,
+          );
+          result.autoCheckouts += 1;
+          checkoutRows.push({
+            userId: person.user_id,
+            type: "work_checkout_reminder",
+            entityType: "work_session",
+            entityId: yKey,
+            message: `You were logged out automatically at ${shortTime(
+              endShift,
+            )} (standard shift end) because no log out was recorded.`,
+          });
+        } else if (
+          now.getTime() >= shiftEnd.getTime() &&
+          !alreadySent.has(`work_checkout_reminder|${yKey}`)
+        ) {
+          checkoutRows.push({
+            userId: person.user_id,
+            type: "work_checkout_reminder",
+            entityType: "work_session",
+            entityId: yKey,
+            message: `Your shift ended at ${shortTime(
+              endShift,
+            )} — remember to log out.`,
+          });
+          result.checkoutReminders += 1;
+        }
+      }
+    }
+
+    const session = sessionMap.get(key);
+
+    // Scheduled week-off and no session logged: skip reminders
+    const empRule = ruleFor(snapshot, person.team_id ?? null);
+    if (
+      !session &&
+      isWeekOff(date, empRule.week_off_pattern, empRule.custom_week_off_days)
+    ) {
+      continue;
+    }
+
+    const start = istInstant(date, startShift);
+    let end = istInstant(date, endShift);
+    if (end.getTime() <= start.getTime()) {
+      // Overnight shift: ends on the next calendar day in IST
+      end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+    }
 
     // On approved leave (anything that is not a present-at-work code) → skip entirely.
     const entry = entryByEmployee.get(person.id);
@@ -155,7 +302,7 @@ export async function sweepWorkSessions(
           entityType: "work_session",
           entityId: key,
           message: `You haven't logged in today. Your shift started at ${shortTime(
-            person.shift_start_time || settings.start_time,
+            startShift,
           )}.`,
         });
         result.checkinReminders += 1;
@@ -167,56 +314,14 @@ export async function sweepWorkSessions(
 
     const autoAt = end.getTime() + settings.checkout_grace_minutes * 60_000;
     if (now.getTime() >= autoAt) {
-      const checkOutAt = new Date(
-        Math.max(end.getTime(), new Date(session.check_in_at).getTime()),
+      await autoCheckOutSession(
+        db,
+        session,
+        person,
+        end,
+        settings.max_daily_hours,
+        now,
       );
-
-      // Close any break still running, capped at the auto check-out moment.
-      const { data: breakRows } = await db
-        .from("work_breaks")
-        .select("*")
-        .eq("session_id", session.id);
-      const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
-        if (b.ended_at) return b;
-        const ended = new Date(
-          Math.max(
-            new Date(b.started_at).getTime(),
-            Math.min(checkOutAt.getTime(), now.getTime()),
-          ),
-        ).toISOString();
-        return {
-          ...b,
-          ended_at: ended,
-          minutes: grossMinutes(b.started_at, ended),
-        };
-      });
-      for (const b of allBreaks) {
-        const original = ((breakRows ?? []) as any[]).find(
-          (r) => r.id === b.id,
-        );
-        if (original && !original.ended_at) {
-          await db
-            .from("work_breaks")
-            .update({ ended_at: b.ended_at, minutes: b.minutes })
-            .eq("id", b.id);
-        }
-      }
-      const breakTotal = totalBreakMinutes(allBreaks as any, checkOutAt);
-
-      await db
-        .from("work_sessions")
-        .update({
-          check_out_at: checkOutAt.toISOString(),
-          auto_checked_out: true,
-          break_minutes: breakTotal,
-          worked_minutes: cappedWorkedMinutes(
-            session.check_in_at,
-            checkOutAt,
-            settings.max_daily_hours,
-            breakTotal,
-          ),
-        })
-        .eq("id", session.id);
       result.autoCheckouts += 1;
       checkoutRows.push({
         userId: person.user_id,
@@ -224,7 +329,7 @@ export async function sweepWorkSessions(
         entityType: "work_session",
         entityId: key,
         message: `You were logged out automatically at ${shortTime(
-          person.shift_end_time || settings.end_time,
+          endShift,
         )} (standard shift end) because no log out was recorded.`,
       });
       continue;
@@ -240,7 +345,7 @@ export async function sweepWorkSessions(
         entityType: "work_session",
         entityId: key,
         message: `Your shift ended at ${shortTime(
-          person.shift_end_time || settings.end_time,
+          endShift,
         )} — remember to log out.`,
       });
       result.checkoutReminders += 1;

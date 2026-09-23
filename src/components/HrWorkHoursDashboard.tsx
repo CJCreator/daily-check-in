@@ -109,7 +109,7 @@ export function HrWorkHoursDashboard() {
   );
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
-  const { data: leaveRequests = [] } = useQuery(scopedRequestsQuery(date));
+  const { data: leaveRequests = [] } = useQuery(scopedRequestsQuery);
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const isManager = me?.roles.includes("manager") ?? false;
@@ -131,7 +131,11 @@ export function HrWorkHoursDashboard() {
       settings,
       companyHolidays: holidays,
       salaryRules,
-      leaveRequests,
+      leaveRequests: (leaveRequests as any[]).map((r) => ({
+        employee_id: r.employee_id,
+        date: r.date,
+        status: r.status,
+      })),
     });
   }, [
     date,
@@ -1340,6 +1344,9 @@ const LIVE_STATUS_CHIP_MAP: Record<
   on_lunch: { intent: "info", label: "On Lunch" },
   checked_out: { intent: "neutral", label: "Checked Out" },
   not_checked_in: { intent: "danger", label: "Not In" },
+  week_off: { intent: "neutral", label: "Week Off" },
+  holiday: { intent: "info", label: "Holiday" },
+  on_leave: { intent: "warning", label: "On Leave" },
 };
 
 function StatusPill({ status }: { status: LiveAttendanceStatus }) {
