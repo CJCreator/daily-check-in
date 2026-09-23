@@ -16,22 +16,39 @@ export type NotifyRow = {
   message: string;
 };
 
-export async function sendZohoCliqNotification(text: string, title?: string) {
+// F51: Cache to debounce runBlockers scans (at most once per run per 60 seconds)
+export const lastBlockerScanByRun = new Map<string, number>();
+
+export function _resetBlockerScanCache(): void {
+  lastBlockerScanByRun.clear();
+}
+
+export async function sendZohoCliqNotification(
+  text: string,
+  title?: string,
+): Promise<boolean> {
   const webhookUrl = process.env["ZOHO_CLIQ_WEBHOOK_URL"];
-  if (!webhookUrl) return;
+  if (!webhookUrl) return false;
 
   try {
+    // F51: keep personal names out of the shared channel where approvers are alerted individually
+    const sanitizedText = text.replace(
+      /for\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)*/g,
+      "",
+    );
     const payload = {
-      text,
+      text: sanitizedText.trim(),
       card: title ? { title, theme: "prompt" } : undefined,
     };
-    await fetch(webhookUrl, {
+    const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    return res.ok;
   } catch (err) {
     console.error("Failed to deliver Zoho Cliq notification:", err);
+    return false;
   }
 }
 
@@ -45,8 +62,31 @@ export async function notify(db: Db, rows: NotifyRow[]) {
       related_entity_id: r.entityId ?? null,
       message: r.message,
     }));
+
   if (payload.length > 0) {
-    await db.from("notifications").insert(payload);
+    const { error } = await db.from("notifications").insert(payload);
+    if (error) {
+      console.error(
+        "[Notifications] Failed to insert notification rows:",
+        error,
+      );
+      // F51: record to audit_logs so the failure is surfaced in System Health
+      try {
+        await db.from("audit_logs").insert({
+          action: "notification_insert_failed",
+          actor_role: "system",
+          metadata: {
+            error: error.message,
+            count: payload.length,
+          },
+        });
+      } catch (auditErr) {
+        console.error(
+          "[Notifications] Failed to write notification failure audit:",
+          auditErr,
+        );
+      }
+    }
   }
 
   // Forward critical approval & payroll alerts to Zoho Cliq
@@ -58,7 +98,8 @@ export async function notify(db: Db, rows: NotifyRow[]) {
       alert.type === "payroll_ready"
         ? "Payroll Ready"
         : "Leave Approval Needed";
-    sendZohoCliqNotification(alert.message, title).catch(() => {});
+    // F51: await delivery so Workers runtime does not abort the background fetch
+    await sendZohoCliqNotification(alert.message, title);
   }
 }
 
@@ -152,6 +193,7 @@ export async function stageApproverUserIds(
 /**
  * After a leave request resolves, tell HR about any draft payroll run whose
  * blocking "applied" leaves are now all cleared.
+ * F51: Debounced to at most one runBlockers scan per run per 60 seconds.
  */
 export async function notifyRunsReady(
   db: Db,
@@ -174,8 +216,18 @@ export async function notifyRunsReady(
   const { monthLabel } = await import("@/lib/month");
   const hr = await usersWithRole(db, "hr_admin");
 
+  const now = Date.now();
+
   for (const run of (runs ?? []) as any[]) {
     if (run.team_id && run.team_id !== employee?.team_id) continue;
+
+    // F51: debounce scan per run
+    const lastScan = lastBlockerScanByRun.get(run.id) ?? 0;
+    if (now - lastScan < 60_000) {
+      continue;
+    }
+    lastBlockerScanByRun.set(run.id, now);
+
     const blockers = await runBlockers(db, run);
     if (blockers.length > 0) continue;
     const { data: existing } = await db
