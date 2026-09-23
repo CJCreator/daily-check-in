@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Edit2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { StatusChip } from "@/components/StatusChip";
@@ -16,18 +16,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { categoryOf, contrastText } from "@/lib/attendance";
 import { overrideAttendanceEntry } from "@/lib/approvals.functions";
 import {
   codesQuery,
   dayEntriesQuery,
   employeesQuery,
+  holidaysQuery,
   meQuery,
+  salaryRulesQuery,
   teamsQuery,
 } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
-
-const LEAVE_CATEGORIES = new Set(["casual_leave", "comp_leave", "other"]);
+import { filterTodayRoster } from "@/lib/today-roster";
 
 /** Who has marked today, who hasn't, who is on approved leave. */
 export function TodayStatus({
@@ -46,6 +46,8 @@ export function TodayStatus({
   const { data: entries = [] } = useQuery(dayEntriesQuery(today));
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
+  const { data: holidays = [] } = useQuery(holidaysQuery);
+  const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
 
   const [targetEmployee, setTargetEmployee] = useState<{
     id: string;
@@ -58,32 +60,26 @@ export function TodayStatus({
     (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
   );
 
-  const codeById = new Map(codes.map((c) => [c.id, c]));
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
-  const entryByEmployee = new Map(entries.map((e) => [e.employee_id, e]));
 
   const hasExplicitZeroScope =
     teamIds !== undefined && teamIds !== null && teamIds.length === 0;
 
-  const people = employees
-    .filter((e) => e.active)
-    .filter((e) =>
-      teamIds && teamIds.length > 0
-        ? e.team_id && teamIds.includes(e.team_id)
-        : true,
+  // F62: Filter by join/exit dates, week-off patterns and holidays; classify leave by payroll treatment
+  const { people, statuses, marked, unmarked, onLeave, onWeekOffOrHoliday } =
+    useMemo(
+      () =>
+        filterTodayRoster({
+          employees,
+          today,
+          entries,
+          codes,
+          salaryRules,
+          holidays,
+          teamIds,
+        }),
+      [employees, today, entries, codes, salaryRules, holidays, teamIds],
     );
-
-  const marked = people.filter((p) => entryByEmployee.has(p.id));
-  const unmarked = people.filter((p) => !entryByEmployee.has(p.id));
-  const onLeave = marked.filter((p) => {
-    const entry = entryByEmployee.get(p.id)!;
-    const code = codeById.get(entry.code_id);
-    return (
-      entry.approval_state === "approved" &&
-      !!code &&
-      LEAVE_CATEGORIES.has(categoryOf(code.short_code))
-    );
-  });
 
   const recordAttendance = useMutation({
     mutationFn: async () => {
@@ -141,16 +137,20 @@ export function TodayStatus({
                 </strong>{" "}
                 on approved leave
               </span>
+              {onWeekOffOrHoliday.length > 0 && (
+                <span className="text-muted-foreground">
+                  <strong className="tabular-nums text-foreground">
+                    {onWeekOffOrHoliday.length}
+                  </strong>{" "}
+                  week-off / holiday
+                </span>
+              )}
             </div>
 
             <div className="overflow-auto">
               <table className="w-full border-collapse text-xs">
                 <tbody>
-                  {people.map((person) => {
-                    const entry = entryByEmployee.get(person.id);
-                    const code = entry
-                      ? codeById.get(entry.code_id)
-                      : undefined;
+                  {statuses.map(({ employee: person, kind, entry, code }) => {
                     return (
                       <tr
                         key={person.id}
@@ -164,7 +164,7 @@ export function TodayStatus({
                         </td>
                         <td className="py-2 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {code ? (
+                            {kind === "marked" && code ? (
                               <StatusChip
                                 code={code.short_code}
                                 status={
@@ -178,6 +178,10 @@ export function TodayStatus({
                                     : `${code.short_code} (Applied)`
                                 }
                               />
+                            ) : kind === "week_off" ? (
+                              <StatusChip variant="neutral" label="Week-off" />
+                            ) : kind === "holiday" ? (
+                              <StatusChip variant="neutral" label="Holiday" />
                             ) : (
                               <StatusChip variant="neutral" label="Unmarked" />
                             )}
@@ -229,25 +233,31 @@ export function TodayStatus({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-2 py-2">
+          <div className="space-y-3 py-2">
+            <label className="text-xs font-medium text-muted-foreground">
+              Select Attendance Code
+            </label>
             <div className="grid grid-cols-2 gap-2">
-              {codes
-                .filter((c) => !c.archived)
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCodeId(c.id)}
-                    className={`flex items-center justify-between rounded-md border p-2 text-xs transition-colors ${
-                      selectedCodeId === c.id
-                        ? "border-primary bg-primary/5 font-semibold text-foreground"
-                        : "hover:bg-accent text-foreground"
-                    }`}
-                  >
-                    <span>{c.label}</span>
-                    <StatusChip code={c.short_code} status={c.short_code} />
-                  </button>
-                ))}
+              {codes.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedCodeId(c.id)}
+                  className={`flex items-center gap-2 rounded border p-2 text-left text-xs transition-colors ${
+                    selectedCodeId === c.id
+                      ? "border-primary bg-primary/10 font-medium text-foreground"
+                      : "border-border hover:bg-muted"
+                  }`}
+                >
+                  <span
+                    className="inline-block size-2 rounded-full"
+                    style={{ backgroundColor: c.color }}
+                  />
+                  <span>
+                    {c.label} ({c.short_code})
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
 
@@ -261,10 +271,10 @@ export function TodayStatus({
             </Button>
             <Button
               size="sm"
-              disabled={recordAttendance.isPending || !selectedCodeId}
+              disabled={!selectedCodeId || recordAttendance.isPending}
               onClick={() => recordAttendance.mutate()}
             >
-              Record Attendance
+              Save Attendance
             </Button>
           </DialogFooter>
         </DialogContent>

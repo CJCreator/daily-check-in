@@ -1,0 +1,179 @@
+import type { Employee } from "@/lib/data";
+import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
+
+export interface AttendanceCodeRef {
+  id: string;
+  short_code: string;
+  payroll_treatment?: string | null;
+}
+
+export interface AttendanceEntryRef {
+  employee_id: string;
+  code_id: string;
+  approval_state?: string | null;
+}
+
+export interface SalaryRuleRef {
+  team_id: string | null;
+  week_off_pattern?: WeekOffPattern | null;
+  custom_week_off_days?: number[] | null;
+}
+
+export interface HolidayRef {
+  date: string;
+}
+
+export function isLeaveTreatmentCode(
+  code: AttendanceCodeRef | undefined,
+): boolean {
+  if (!code) return false;
+  if (code.payroll_treatment) {
+    return code.payroll_treatment === "leave_deduction";
+  }
+  const sc = code.short_code?.toUpperCase() ?? "";
+  return (
+    sc === "CL" ||
+    sc === "CCL" ||
+    sc === "HCL" ||
+    sc === "SL" ||
+    sc === "PL" ||
+    sc === "EL" ||
+    sc === "ML"
+  );
+}
+
+export interface FilterTodayRosterOptions {
+  employees: Employee[];
+  today: string;
+  entries: AttendanceEntryRef[];
+  codes: AttendanceCodeRef[];
+  salaryRules?: SalaryRuleRef[];
+  holidays?: HolidayRef[];
+  teamIds?: string[] | null;
+}
+
+export interface TodayPersonStatus {
+  employee: Employee;
+  kind: "marked" | "unmarked" | "week_off" | "holiday";
+  entry?: AttendanceEntryRef;
+  code?: AttendanceCodeRef;
+  isOnLeave: boolean;
+}
+
+export interface TodayRosterSummary {
+  people: Employee[];
+  statuses: TodayPersonStatus[];
+  marked: Employee[];
+  unmarked: Employee[];
+  onLeave: Employee[];
+  onWeekOffOrHoliday: Employee[];
+}
+
+export function filterTodayRoster({
+  employees,
+  today,
+  entries,
+  codes,
+  salaryRules = [],
+  holidays = [],
+  teamIds,
+}: FilterTodayRosterOptions): TodayRosterSummary {
+  const codeById = new Map(codes.map((c) => [c.id, c]));
+  const entryByEmployee = new Map(entries.map((e) => [e.employee_id, e]));
+  const isHoliday = holidays.some((h) => h.date === today);
+
+  // 1. Filter employees active on `today` (exclude future joiners & past leavers)
+  const activeEmployees = employees.filter((e) => {
+    if (!e.active || e.offboarding_status === "settled_and_archived") {
+      return false;
+    }
+    // Future joiner
+    if (e.join_date && e.join_date > today) {
+      return false;
+    }
+    // Past exit date or last working day
+    if (e.exit_date && e.exit_date < today) {
+      return false;
+    }
+    if (e.last_working_day && e.last_working_day < today) {
+      return false;
+    }
+    // Team scoping
+    if (teamIds && teamIds.length > 0) {
+      if (!e.team_id || !teamIds.includes(e.team_id)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const statuses: TodayPersonStatus[] = [];
+  const marked: Employee[] = [];
+  const unmarked: Employee[] = [];
+  const onLeave: Employee[] = [];
+  const onWeekOffOrHoliday: Employee[] = [];
+
+  for (const emp of activeEmployees) {
+    const entry = entryByEmployee.get(emp.id);
+
+    if (entry) {
+      const code = codeById.get(entry.code_id);
+      const isOnLeave =
+        entry.approval_state === "approved" && isLeaveTreatmentCode(code);
+
+      marked.push(emp);
+      if (isOnLeave) {
+        onLeave.push(emp);
+      }
+
+      statuses.push({
+        employee: emp,
+        kind: "marked",
+        entry,
+        code,
+        isOnLeave,
+      });
+      continue;
+    }
+
+    // No attendance entry present: check if scheduled week-off or holiday
+    const empRule =
+      salaryRules.find((r) => r.team_id === emp.team_id) ??
+      salaryRules.find((r) => !r.team_id);
+    const pattern = empRule?.week_off_pattern ?? "five_day";
+    const customDays = empRule?.custom_week_off_days ?? [0, 6];
+    const isEmpWeekOff = isWeekOff(today, pattern, customDays);
+
+    if (isHoliday) {
+      onWeekOffOrHoliday.push(emp);
+      statuses.push({
+        employee: emp,
+        kind: "holiday",
+        isOnLeave: false,
+      });
+    } else if (isEmpWeekOff) {
+      onWeekOffOrHoliday.push(emp);
+      statuses.push({
+        employee: emp,
+        kind: "week_off",
+        isOnLeave: false,
+      });
+    } else {
+      unmarked.push(emp);
+      statuses.push({
+        employee: emp,
+        kind: "unmarked",
+        isOnLeave: false,
+      });
+    }
+  }
+
+  return {
+    people: activeEmployees,
+    statuses,
+    marked,
+    unmarked,
+    onLeave,
+    onWeekOffOrHoliday,
+  };
+}
