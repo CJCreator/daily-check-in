@@ -41,6 +41,7 @@ playwright-report/
 !.env.example
 
 # Backups
+backups
 backups/
 
 
