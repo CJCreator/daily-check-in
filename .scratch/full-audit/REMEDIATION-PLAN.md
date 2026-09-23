@@ -8,7 +8,7 @@ Audit date: 2026-09-21. Source: six audit rounds, 104 finding IDs (F1–F104). T
 
 ---
 
-## 🚦 Completion status (last updated: 2026-09-22, session 3)
+## 🚦 Completion status (last updated: 2026-09-23, session 4)
 
 ### Quality gates (must stay green)
 
@@ -29,12 +29,12 @@ Not yet applied/checked against the local Supabase stack this or any prior sessi
 | **WP1** | Leave request and approval pipeline | ✅ **COMPLETE** | F87 F88 F89 F90 F43 F44 F42 F98 F28 F91 F92 F97 F37 F39 F102 — all logic, UI, tests implemented. Committed (`cbdb40f`). |
 | **WP2** | Payroll correctness and lifecycle | ✅ **COMPLETE at code+test level** | F33 F34 F2 F1 F6 F36 F65 F24 F35 F23 F41 done at code+test level. F22 and the [live] end-to-end acceptance checks in appendix A are the only pieces not done/verified — F22 (freshness vs. `rule_snapshot`/leave-rule changes) was not explicitly in this session's scope and remains 🔶. F50 is fully done (balance-as-of-period-end finished this session; transactionality/duplicate-overrides were already done). See finding table below. Committed (`f0965a8`, `035d80a`, `4d29f6c`, `1ebd692`). |
 | **WP3** | Access control and security | ✅ **COMPLETE at code+test level** | All 14 findings addressed at code level; D6 multi-role UI and F18's column-grant revoke (the two items explicitly scoped for this session) are both done. Every RLS/trigger/policy/grant change still needs [live] verification. See finding table below. Committed (`0d9a057`, `18fe353`; WP3's original findings were committed in prior sessions per `af5b7e5`/`eca31d1`). |
-| **WP4** | Leave engine (balances, accrual, comp-off, holidays) | ⏳ **PENDING** | F15 F16 F29 F40 F59 — not started. |
+| **WP4** | Leave engine (balances, accrual, comp-off, holidays) | ✅ **COMPLETE at code+test level** | F15 F16 F29 F40 done in a prior session. **This session:** F59 — `leave_rules.policy_warning_threshold` now read via a new `policyWarningThresholdsQuery`; both `/approvals` and the Home `ApprovalInbox` show an advisory-only "Nth WFH day this month (limit N)" chip, never blocking. Pure helpers (`countMonthlyCodeRequests`, `policyWarningAdvisory`, `computeLeaveThresholdWarning`) in `src/lib/approval.ts`, unit tested. [live] verification of every WP4 acceptance criterion (rollover, accrual idempotency, comp-off dedup, optional-holiday approval flow, the advisory chip in a live approver session) is still outstanding. |
 | **WP5** | Exit, F&F settlement and alumni | ⏳ **PENDING** | F55 F56 F21 F57 F94 F95 F46 F25 F38 F54 — not started. |
-| **WP6** | Data integrity and operations | ⏳ **PENDING** | F19 F20 F30 F47 F48 F51 F61 F62 F67 — not started. |
+| **WP6** | Data integrity and operations | ⏳ **PENDING** | F19 F20 F30 F47 F48 F51 F61 F62 F67 — F67 done this session (see WP9 row: it landed alongside F32, see below). Rest not started. |
 | **WP7** | Responsiveness | ⏳ **PENDING** | F71 F72 F73 F74 F75 F76 F77 F78 — not started. |
-| **WP8** | Accessibility | ⏳ **PENDING** | F79 F80 F81 F82 F83 F100 — not started. |
-| **WP9** | UI truthfulness, conventions and documentation drift | ⏳ **PENDING** | F84 F85 F12 F13 F32 F49 F52 F53 F60 F63 F64 F101 F104 — not started. |
+| **WP8** | Accessibility | ⏳ **PENDING** | F79 F80 F81 F82 F83 F100 — not started. Some incidental `aria-label` additions landed this session on org/salary-rules/holidays/chains controls while touching those files for other findings, but the WP8 findings themselves (contrast, focus order, landmark structure, etc.) are not yet audited. |
+| **WP9** | UI truthfulness, conventions and documentation drift | ⏳ **PENDING** | F84 F85 F12 F13 F32 F49 F52 F53 F60 F63 F64 F101 F104 — **F85 done this session** (`auth.tsx` now navigates to `/home` after sign-in/sign-up, matching `set-password.tsx`/`index.tsx`, which already did). **F32 done this session**: gratuity eligibility now uses `computeCompletedYears`'s unrounded `completedYears` against `gratuity_min_years` (D11 — 4y7m is *not* eligible), the amount uses the Gratuity-Act-rounded `roundedYears`; the idle-timeout timer in `AppShell.tsx` now shares last-activity across tabs via `BroadcastChannel` + a `localStorage` fallback, so an idle second tab no longer force-signs-out an active one. **F67 done alongside it** (same root cause, same files): `addDaysIso` added to `src/lib/timezone.ts`; every `.toISOString().slice(0, 10)` "today"/"+N days" derivation outside the already-UTC-safe `payroll.functions.ts` period-date loop now goes through `getTodayInIst`/`addDaysIso`/local-calendar-field formatting (`HrWorkHoursDashboard.tsx` date stepper, offboarding's resignation/LWD defaults, the holidays bulk-import date parser, `bulk-onboarding.functions.ts`'s CSV date parser). Unit tests added for both. Rest of WP9 not started. |
 
 ### WP2 finding-level detail
 
@@ -77,6 +77,18 @@ Not yet applied/checked against the local Supabase stack this or any prior sessi
 | F27 | P2 | No forgot/reset-password flow; password complexity only enforced in the browser; `resendInvitation` can't help a locked-out active employee; `mark_first_login` errors ignored | ✅ "Forgot password?" added to `/auth` (self-service, calls the public `resetPasswordForEmail`, redirect is the page's own origin — never client input); HR/manager "Send Reset Link" added to `EmployeeProfileDialog` for an *active* employee (new `logPasswordResetSent` server function checks scope and audit-logs it, then the client fires the same public reset call); `supabase/config.toml` now sets `[auth] minimum_password_length`/`password_requirements` so a direct `auth.updateUser`/`signUp` call with a weak password is refused server-side, not just by the browser's own check; `set-password.tsx` now checks and logs `mark_first_login`'s result instead of ignoring it. Needs [live]/mail-catcher verification. |
 
 **WP3 status:** complete at code+test level — both items explicitly scoped for this session (D6 multi-role UI, F18's column-grant revoke migration) are done. [Live] verification of every RLS/trigger/policy/grant change in migrations 0036/0037/0038 is still outstanding — needs the local Supabase stack from Appendix A, unavailable in every session so far. Proceed to WP4 (leave engine: balances, accrual, comp-off, holidays) next.
+
+### WP4 finding-level detail
+
+| Finding | Severity | Description | Status |
+| --- | --- | --- | --- |
+| F15 | P1 | `leave_balances` pooled across codes instead of `(employee_id, code_id, year)` | ✅ Done in a prior session (composite key, fallback removed, D7 backfill). |
+| F16 | P1 | Accrual/rollover double-credit; UTC year boundary | ✅ Done in a prior session (idempotent accrual marker, insert-only/additive rollover, IST year). |
+| F29 | P2 | Comp-off credit race condition; hard-coded eligible codes | ✅ Done in a prior session (unique credit table, Payroll-Treatment-derived eligibility). |
+| F40 | P1 (D5) | Optional-holiday claim auto-approved, no date guard, no quota config | ✅ Done in a prior session (routed through approval chain, past-date/existing-leave guards, configurable quota). |
+| F59 | P2 | `policy_warning_threshold` collected and stored but never read | ✅ **This session.** New `policyWarningThresholdsQuery` (`src/lib/data.ts`) reads `leave_rules.code_id/team_id/policy_warning_threshold` (a narrower client-side projection of the same RLS-permitted read `listLeaveRules` already allows, not a new privilege). `countMonthlyCodeRequests`/`policyWarningAdvisory`/`computeLeaveThresholdWarning` (`src/lib/approval.ts`) are pure and unit tested. Wired into both `/approvals` (`approvals.tsx`) and the Home inbox (`ApprovalInbox.tsx`) as an amber advisory chip next to each pending request, titled "Advisory only — this does not block your decision"; never gates the Approve/Reject buttons. [live]: confirming the chip appears for a real approver session at the 3rd WFH/OD request in a month is outstanding. |
+
+**WP4 status:** complete at code+test level. [Live] verification (rollover/accrual against the real cron schedule, comp-off race under real concurrent requests, the optional-holiday approval flow and the F59 advisory chip in a live approver session) is outstanding — needs Appendix A's local stack, unavailable in every session so far. Proceed to WP5 (exit, F&F settlement and alumni) next.
 
 ---
 

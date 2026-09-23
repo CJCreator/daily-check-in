@@ -80,7 +80,7 @@ function AuthPage() {
           password,
         });
         if (error) throw error;
-        navigate({ to: "/mark", replace: true });
+        navigate({ to: "/home", replace: true });
       } else {
         const validation = validatePasswordComplexity(password);
         if (!validation.valid) {
@@ -97,7 +97,7 @@ function AuthPage() {
         });
         if (error) throw error;
         if (data.session) {
-          navigate({ to: "/mark", replace: true });
+          navigate({ to: "/home", replace: true });
         } else {
           toast.success(
             "Check your email to confirm your account, then sign in.",
