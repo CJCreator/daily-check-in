@@ -85,9 +85,7 @@ describe("Batch 4: LOWs and Cleanup", () => {
     });
 
     it("F54: team_lead cannot reach offboarding either", () => {
-      expect(canReachPath(["team_lead"], "/employees/offboarding")).toBe(
-        false,
-      );
+      expect(canReachPath(["team_lead"], "/employees/offboarding")).toBe(false);
     });
 
     it("unblocks full HR workspaces for hr_admin", () => {

@@ -133,7 +133,6 @@ export function computeCompletedYears(
   return { completedYears, roundedYears };
 }
 
-
 /**
  * Calculates statutory gratuity.
  * Formula: (daysMultiplier * lastBasic * completedYears) / monthDivisor

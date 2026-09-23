@@ -316,7 +316,12 @@ function ordinal(n: number): string {
  * returns an advisory string for the approver — never a block.
  */
 export function countMonthlyCodeRequests<
-  T extends { employee_id: string; code_id: string; date: string; status: string },
+  T extends {
+    employee_id: string;
+    code_id: string;
+    date: string;
+    status: string;
+  },
 >(
   requests: T[],
   employeeId: string,

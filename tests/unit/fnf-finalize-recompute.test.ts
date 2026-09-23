@@ -17,8 +17,9 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
   let db: InMemoryTestDatabase;
   let client: any;
 
-  const JUNE_DAYS = Array.from({ length: 15 }, (_, i) =>
-    `2026-06-${String(i + 1).padStart(2, "0")}`,
+  const JUNE_DAYS = Array.from(
+    { length: 15 },
+    (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`,
   );
 
   beforeEach(() => {

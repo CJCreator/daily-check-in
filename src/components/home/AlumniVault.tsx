@@ -30,9 +30,7 @@ export function AlumniVault() {
     queryKey: ["fnf", "mine"],
     queryFn: () => fetchMySettlement(),
   });
-  const { data: payslips = [] } = useQuery(
-    myPayslipsQuery(me?.employee?.id),
-  );
+  const { data: payslips = [] } = useQuery(myPayslipsQuery(me?.employee?.id));
 
   const getFnfPdf = useServerFn(renderFnfStatementPdf);
   const getRelievingPdf = useServerFn(renderRelievingLetterPdf);
@@ -58,7 +56,9 @@ export function AlumniVault() {
       link.click();
       toast.success("Document downloaded");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not generate the document.");
+      toast.error(
+        e instanceof Error ? e.message : "Could not generate the document.",
+      );
     } finally {
       setBusy(null);
     }
@@ -80,8 +80,8 @@ export function AlumniVault() {
           Alumni Vault access has expired
         </h2>
         <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-          Your access window for settlement documents and payslips has
-          closed. Contact HR if you need a document reissued.
+          Your access window for settlement documents and payslips has closed.
+          Contact HR if you need a document reissued.
         </p>
       </div>
     );
@@ -104,7 +104,9 @@ export function AlumniVault() {
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-md border bg-muted/20 p-3">
-            <div className="text-[11px] text-muted-foreground">Net Settlement</div>
+            <div className="text-[11px] text-muted-foreground">
+              Net Settlement
+            </div>
             <div className="text-sm font-bold text-foreground">
               {formatMoney(settlement.net_settlement)}
             </div>
@@ -116,7 +118,9 @@ export function AlumniVault() {
             </div>
           </div>
           <div className="rounded-md border bg-muted/20 p-3">
-            <div className="text-[11px] text-muted-foreground">Leave Encashment</div>
+            <div className="text-[11px] text-muted-foreground">
+              Leave Encashment
+            </div>
             <div className="text-sm font-bold text-foreground">
               {formatMoney(settlement.leave_encashment_amount)}
             </div>
@@ -140,7 +144,9 @@ export function AlumniVault() {
             onClick={() => download("relieving", settlement.id)}
           >
             <FileCheck className="mr-1.5 size-3.5" />
-            {busy === "relieving" ? "Generating…" : "Relieving & Experience Letter"}
+            {busy === "relieving"
+              ? "Generating…"
+              : "Relieving & Experience Letter"}
           </Button>
           <Button
             size="sm"

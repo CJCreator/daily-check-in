@@ -13,10 +13,16 @@ import {
 
 test("Completed years calculation: honors statutory rounding for > 6 months in final year (F32/D11: roundedYears only, never eligibility)", () => {
   // Join: 2020-01-01, Exit: 2025-01-01 (exact 5.0 years) -> 5 years
-  assert.equal(computeCompletedYears("2020-01-01", "2025-01-01").roundedYears, 5);
+  assert.equal(
+    computeCompletedYears("2020-01-01", "2025-01-01").roundedYears,
+    5,
+  );
 
   // Join: 2020-01-01, Exit: 2024-04-01 (4 years, 3 months -> <180 days) -> 4 years
-  assert.equal(computeCompletedYears("2020-01-01", "2024-04-01").roundedYears, 4);
+  assert.equal(
+    computeCompletedYears("2020-01-01", "2024-04-01").roundedYears,
+    4,
+  );
 
   // Join: 2020-01-01, Exit: 2024-09-01 (4 years, 8 months -> >180 days) -> rounds up to 5 years,
   // but D11 says that rounding is for the amount only: the exact completedYears stays < 5.

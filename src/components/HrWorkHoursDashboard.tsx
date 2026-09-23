@@ -534,7 +534,9 @@ export function HrWorkHoursDashboard() {
             </div>
             <div className="flex flex-wrap items-end gap-3 pt-1">
               <div>
-                <Label className="text-xs" htmlFor="org-shift-start">Standard Start</Label>
+                <Label className="text-xs" htmlFor="org-shift-start">
+                  Standard Start
+                </Label>
                 <Input
                   id="org-shift-start"
                   type="time"
@@ -545,7 +547,9 @@ export function HrWorkHoursDashboard() {
                 />
               </div>
               <div>
-                <Label className="text-xs" htmlFor="org-shift-end">Standard End</Label>
+                <Label className="text-xs" htmlFor="org-shift-end">
+                  Standard End
+                </Label>
                 <Input
                   id="org-shift-end"
                   type="time"
@@ -556,7 +560,9 @@ export function HrWorkHoursDashboard() {
                 />
               </div>
               <div>
-                <Label className="text-xs" htmlFor="org-shift-cap">Daily Cap (Hours)</Label>
+                <Label className="text-xs" htmlFor="org-shift-cap">
+                  Daily Cap (Hours)
+                </Label>
                 <Input
                   id="org-shift-cap"
                   type="number"

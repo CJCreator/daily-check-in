@@ -9,16 +9,46 @@ import {
 
 test("F59: countMonthlyCodeRequests counts approved+pending requests for the same code/month only", () => {
   const requests = [
-    { employee_id: "e1", code_id: "wfh", date: "2026-09-02", status: "approved" },
-    { employee_id: "e1", code_id: "wfh", date: "2026-09-10", status: "pending" },
+    {
+      employee_id: "e1",
+      code_id: "wfh",
+      date: "2026-09-02",
+      status: "approved",
+    },
+    {
+      employee_id: "e1",
+      code_id: "wfh",
+      date: "2026-09-10",
+      status: "pending",
+    },
     // different code — not counted
-    { employee_id: "e1", code_id: "cl", date: "2026-09-15", status: "approved" },
+    {
+      employee_id: "e1",
+      code_id: "cl",
+      date: "2026-09-15",
+      status: "approved",
+    },
     // different employee — not counted
-    { employee_id: "e2", code_id: "wfh", date: "2026-09-16", status: "approved" },
+    {
+      employee_id: "e2",
+      code_id: "wfh",
+      date: "2026-09-16",
+      status: "approved",
+    },
     // different month — not counted
-    { employee_id: "e1", code_id: "wfh", date: "2026-08-30", status: "approved" },
+    {
+      employee_id: "e1",
+      code_id: "wfh",
+      date: "2026-08-30",
+      status: "approved",
+    },
     // rejected — not counted
-    { employee_id: "e1", code_id: "wfh", date: "2026-09-20", status: "rejected" },
+    {
+      employee_id: "e1",
+      code_id: "wfh",
+      date: "2026-09-20",
+      status: "rejected",
+    },
   ];
 
   assert.equal(countMonthlyCodeRequests(requests, "e1", "wfh", "2026-09"), 2);
@@ -39,7 +69,11 @@ test("F59: policyWarningAdvisory is advisory-only — null below/at threshold, a
   );
   // No threshold configured -> never advises
   assert.equal(
-    policyWarningAdvisory({ codeLabel: "WFH", monthlyCount: 10, threshold: null }),
+    policyWarningAdvisory({
+      codeLabel: "WFH",
+      monthlyCount: 10,
+      threshold: null,
+    }),
     null,
   );
   assert.equal(

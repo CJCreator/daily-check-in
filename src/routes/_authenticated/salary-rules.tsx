@@ -510,7 +510,11 @@ function SalaryRulesPage() {
                 </Select>
                 <Button
                   size="sm"
-                  aria-label={newTeamId ? `Add salary rule override for ${teamsWithoutOverride.find((t) => t.id === newTeamId)?.name ?? "selected team"}` : "Add salary rule override for selected team"}
+                  aria-label={
+                    newTeamId
+                      ? `Add salary rule override for ${teamsWithoutOverride.find((t) => t.id === newTeamId)?.name ?? "selected team"}`
+                      : "Add salary rule override for selected team"
+                  }
                   disabled={!newTeamId || addOverride.isPending}
                   onClick={() => addOverride.mutate(newTeamId)}
                 >

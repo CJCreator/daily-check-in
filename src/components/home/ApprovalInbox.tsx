@@ -56,8 +56,9 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   const { data: chains = [] } = useQuery(chainsQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
-  const { data: policyThresholds = [] } = useQuery(policyWarningThresholdsQuery);
-
+  const { data: policyThresholds = [] } = useQuery(
+    policyWarningThresholdsQuery,
+  );
 
   const decide = useServerFn(decideLeaveRequest);
   const batchDecide = useServerFn(batchDecideLeaveRequests);

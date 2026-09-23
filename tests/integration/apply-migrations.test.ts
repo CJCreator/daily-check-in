@@ -102,9 +102,7 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
     const sql = readFileSync(join(migrationsDir, file0042!), "utf8");
 
     // F57/F94: has_role() must deny an inactive/archived employee's roles.
-    expect(sql).toMatch(
-      /CREATE OR REPLACE FUNCTION public\.has_role/i,
-    );
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.has_role/i);
     expect(sql).toMatch(/offboarding_status = 'settled_and_archived'/);
     expect(sql).toMatch(/e\.active = false/);
 
@@ -125,9 +123,7 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
     expect(sql).toMatch(
       /payslips readable by hr or owner when published[\s\S]*?alumni_access_active/i,
     );
-    expect(sql).toMatch(
-      /can_access_payslip_file[\s\S]*?alumni_access_active/i,
-    );
+    expect(sql).toMatch(/can_access_payslip_file[\s\S]*?alumni_access_active/i);
   });
 });
 

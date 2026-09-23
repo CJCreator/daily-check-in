@@ -248,7 +248,10 @@ export class InMemoryTestDatabase {
         admin: {
           // F57/F94: offboarding bans the auth user via the admin API.
           // Recorded on the test database so a test can assert it happened.
-          updateUserById: async (userId: string, attrs: Record<string, any>) => {
+          updateUserById: async (
+            userId: string,
+            attrs: Record<string, any>,
+          ) => {
             db.bannedUserIds ??= new Set<string>();
             if (attrs?.ban_duration) db.bannedUserIds.add(userId);
             return { data: { user: { id: userId } }, error: null };
