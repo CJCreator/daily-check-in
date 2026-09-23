@@ -1,6 +1,7 @@
 /**
- * Tiny dependency-free PDF writer. Enough for a one-page payslip: Helvetica
- * text lines plus horizontal rules. Runs in the Worker runtime (no native deps).
+ * Tiny dependency-free PDF writer with Unicode (Type0/CIDFont/ToUnicode)
+ * and JPEG XObject support.
+ * Runs in the Worker runtime (no native deps).
  */
 
 export type PdfLine =
@@ -12,23 +13,77 @@ export type PdfLine =
       indent?: number;
     }
   | { kind: "rule" }
-  | { kind: "gap"; height?: number };
+  | { kind: "gap"; height?: number }
+  | {
+      kind: "image";
+      jpegBytes: Uint8Array;
+      width: number;
+      height: number;
+      indent?: number;
+    };
 
 const PAGE_WIDTH = 595.28; // A4
 const PAGE_HEIGHT = 841.89;
 const MARGIN = 56;
 
-function escapeText(value: string): string {
+export function escapeText(value: string): string {
   return value
-    .replace(/[^\x20-\x7E]/g, "?")
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
     .replace(/\)/g, "\\)");
 }
 
-function buildContent(lines: PdfLine[]): string {
+export function encodePdfText(value: string): string {
+  let hex = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    hex += code.toString(16).padStart(4, "0");
+  }
+  return `<${hex}>`;
+}
+
+export function extractPdfText(pdfBytes: Uint8Array): string {
+  const text = new TextDecoder("latin1").decode(pdfBytes);
+  const streamMatch = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(text);
+  if (!streamMatch) return "";
+  const streamContent = streamMatch[1];
+
+  const extractedLines: string[] = [];
+  const hexRegex = /<([0-9a-fA-F]+)>\s*Tj/g;
+  let match: RegExpExecArray | null;
+  while ((match = hexRegex.exec(streamContent)) !== null) {
+    const hex = match[1];
+    let decoded = "";
+    for (let i = 0; i < hex.length; i += 4) {
+      const code = parseInt(hex.substring(i, i + 4), 16);
+      decoded += String.fromCharCode(code);
+    }
+    extractedLines.push(decoded);
+  }
+
+  const literalRegex = /\(([^)]*)\)\s*Tj/g;
+  while ((match = literalRegex.exec(streamContent)) !== null) {
+    extractedLines.push(match[1].replace(/\\([()\\])/g, "$1"));
+  }
+
+  return extractedLines.join("\n");
+}
+
+interface BuildContentResult {
+  contentString: string;
+  image?: {
+    bytes: Uint8Array;
+    width: number;
+    height: number;
+  };
+}
+
+function buildContent(lines: PdfLine[]): BuildContentResult {
   let y = PAGE_HEIGHT - MARGIN;
   const ops: string[] = [];
+  let embeddedImage:
+    { bytes: Uint8Array; width: number; height: number } | undefined;
+
   for (const line of lines) {
     if (line.kind === "gap") {
       y -= line.height ?? 10;
@@ -42,40 +97,150 @@ function buildContent(lines: PdfLine[]): string {
       y -= 10;
       continue;
     }
+    if (line.kind === "image") {
+      y -= line.height;
+      const x = MARGIN + (line.indent ?? 0);
+      ops.push(
+        `q ${line.width.toFixed(2)} 0 0 ${line.height.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im1 Do Q`,
+      );
+      embeddedImage = {
+        bytes: line.jpegBytes,
+        width: line.width,
+        height: line.height,
+      };
+      y -= 10;
+      continue;
+    }
     const size = line.size ?? 10;
     y -= size + 4;
     const font = line.bold ? "/F2" : "/F1";
     const x = MARGIN + (line.indent ?? 0);
     ops.push(
-      `BT ${font} ${size} Tf 0.07 0.09 0.13 rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${escapeText(line.text)}) Tj ET`,
+      `BT ${font} ${size} Tf 0.07 0.09 0.13 rg ${x.toFixed(2)} ${y.toFixed(2)} Td ${encodePdfText(line.text)} Tj ET`,
     );
   }
-  return ops.join("\n");
+
+  return {
+    contentString: ops.join("\n"),
+    image: embeddedImage,
+  };
+}
+
+const TO_UNICODE_CMAP = `/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Custom-ToUnicode def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfrange
+<0000> <FFFF> <0000>
+endbfrange
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end`;
+
+function concatByteChunks(chunks: (Uint8Array | string)[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const normalized = chunks.map((c) =>
+    typeof c === "string" ? encoder.encode(c) : c,
+  );
+  const total = normalized.reduce((acc, c) => acc + c.byteLength, 0);
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const c of normalized) {
+    result.set(c, offset);
+    offset += c.byteLength;
+  }
+  return result;
 }
 
 export function buildPdf(lines: PdfLine[]): Uint8Array {
-  const content = buildContent(lines);
-  const objects = [
+  const { contentString, image } = buildContent(lines);
+  const contentBytes = new TextEncoder().encode(contentString);
+  const cmapBytes = new TextEncoder().encode(TO_UNICODE_CMAP);
+
+  const xobjectResource = image ? " /XObject << /Im1 12 0 R >>" : "";
+
+  // Bodies for objects 1 through 11
+  const objectBodies: (string | Uint8Array)[] = [
+    // 1: Catalog
     "<< /Type /Catalog /Pages 2 0 R >>",
+    // 2: Pages
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>`,
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+    // 3: Page
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /ProcSet [/PDF /Text /ImageC]${xobjectResource} >> /Contents 4 0 R >>`,
+    // 4: Contents stream
+    concatByteChunks([
+      `<< /Length ${contentBytes.byteLength} >>\nstream\n`,
+      contentBytes,
+      `\nendstream`,
+    ]),
+    // 5: Font F1 (Type0 Unicode)
+    "<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 9 0 R >>",
+    // 6: Font F2 (Type0 Unicode Bold)
+    "<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica-Bold /Encoding /Identity-H /DescendantFonts [8 0 R] /ToUnicode 9 0 R >>",
+    // 7: CIDFont for F1
+    "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 10 0 R /DW 600 >>",
+    // 8: CIDFont for F2
+    "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Helvetica-Bold /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 11 0 R /DW 600 >>",
+    // 9: ToUnicode CMap
+    concatByteChunks([
+      `<< /Length ${cmapBytes.byteLength} >>\nstream\n`,
+      cmapBytes,
+      `\nendstream`,
+    ]),
+    // 10: FontDescriptor for F1
+    "<< /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-500 -300 1200 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>",
+    // 11: FontDescriptor for F2
+    "<< /Type /FontDescriptor /FontName /Helvetica-Bold /Flags 32 /FontBBox [-500 -300 1200 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 120 >>",
   ];
 
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objects.forEach((body, index) => {
-    offsets.push(pdf.length);
-    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
-  });
-  const xrefOffset = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) {
-    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  if (image) {
+    // 12: Image XObject
+    objectBodies.push(
+      concatByteChunks([
+        `<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.bytes.byteLength} >>\nstream\n`,
+        image.bytes,
+        `\nendstream`,
+      ]),
+    );
   }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
 
-  return new TextEncoder().encode(pdf);
+  const parts: (string | Uint8Array)[] = ["%PDF-1.4\n"];
+  const offsets: number[] = [];
+  let currentOffset = 9; // length of "%PDF-1.4\n"
+
+  objectBodies.forEach((body, idx) => {
+    offsets.push(currentOffset);
+    const objHeader = `${idx + 1} 0 obj\n`;
+    const objFooter = "\nendobj\n";
+
+    parts.push(objHeader);
+    parts.push(body);
+    parts.push(objFooter);
+
+    const bodyLen =
+      typeof body === "string"
+        ? new TextEncoder().encode(body).byteLength
+        : body.byteLength;
+    currentOffset +=
+      new TextEncoder().encode(objHeader).byteLength +
+      bodyLen +
+      new TextEncoder().encode(objFooter).byteLength;
+  });
+
+  const xrefOffset = currentOffset;
+  let xref = `xref\n0 ${objectBodies.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    xref += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  xref += `trailer\n<< /Size ${objectBodies.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  parts.push(xref);
+
+  return concatByteChunks(parts);
 }

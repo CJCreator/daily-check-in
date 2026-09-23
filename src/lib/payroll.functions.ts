@@ -1250,13 +1250,13 @@ async function renderPayslipPdf(
   lines.push({ kind: "text", text: "Earnings", size: 11, bold: true });
   lines.push({
     kind: "text",
-    text: `Base salary${" ".repeat(13)} ${formatMoney(Number(payslip.base_salary))}`,
+    text: `Base salary${" ".repeat(13)} ₹ ${formatMoney(Number(payslip.base_salary))}`,
     size: 10,
     indent: 8,
   });
   lines.push({
     kind: "text",
-    text: `Gross pay${" ".repeat(15)} ${formatMoney(Number(payslip.gross_pay))}`,
+    text: `Gross pay${" ".repeat(15)} ₹ ${formatMoney(Number(payslip.gross_pay))}`,
     size: 10,
     indent: 8,
   });
@@ -1281,25 +1281,25 @@ async function renderPayslipPdf(
   } else {
     lines.push({
       kind: "text",
-      text: `Provident Fund (PF)${" ".repeat(5)} ${formatMoney(Number(payslip.deduction_pf ?? 0))}`,
+      text: `Provident Fund (PF)${" ".repeat(5)} ₹ ${formatMoney(Number(payslip.deduction_pf ?? 0))}`,
       size: 10,
       indent: 8,
     });
     lines.push({
       kind: "text",
-      text: `ESI${" ".repeat(21)} ${formatMoney(Number(payslip.deduction_esi ?? 0))}`,
+      text: `ESI${" ".repeat(21)} ₹ ${formatMoney(Number(payslip.deduction_esi ?? 0))}`,
       size: 10,
       indent: 8,
     });
     lines.push({
       kind: "text",
-      text: `Professional Tax (PT)${" ".repeat(3)} ${formatMoney(Number(payslip.deduction_pt ?? 0))}`,
+      text: `Professional Tax (PT)${" ".repeat(3)} ₹ ${formatMoney(Number(payslip.deduction_pt ?? 0))}`,
       size: 10,
       indent: 8,
     });
     lines.push({
       kind: "text",
-      text: `TDS (Income Tax)${" ".repeat(8)} ${formatMoney(Number(payslip.deduction_tds ?? 0))}`,
+      text: `TDS (Income Tax)${" ".repeat(8)} ₹ ${formatMoney(Number(payslip.deduction_tds ?? 0))}`,
       size: 10,
       indent: 8,
     });
@@ -1310,14 +1310,14 @@ async function renderPayslipPdf(
     ).padEnd(24, " ");
     lines.push({
       kind: "text",
-      text: `${otherLabel} ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
+      text: `${otherLabel} ₹ ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
       size: 10,
       indent: 8,
     });
   }
   lines.push({
     kind: "text",
-    text: `Total Deductions${" ".repeat(8)} ${formatMoney(Number(payslip.total_deductions ?? payslip.deductions ?? 0))}`,
+    text: `Total Deductions${" ".repeat(8)} ₹ ${formatMoney(Number(payslip.total_deductions ?? payslip.deductions ?? 0))}`,
     size: 10,
     indent: 8,
     bold: true,
@@ -1326,7 +1326,7 @@ async function renderPayslipPdf(
   lines.push({ kind: "gap", height: 6 });
   lines.push({
     kind: "text",
-    text: `Net pay ${formatMoney(Number(payslip.net_pay))}`,
+    text: `Net pay ₹ ${formatMoney(Number(payslip.net_pay))}`,
     size: 13,
     bold: true,
     indent: 8,
