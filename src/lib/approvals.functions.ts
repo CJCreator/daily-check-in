@@ -2300,3 +2300,77 @@ export const punchAttendance = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
+
+export const clearAttendanceEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { date: string }) => {
+    if (!input?.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+      throw new Error("Invalid date.");
+    }
+    return { date: input.date };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { employee } = await myContext(supabase, userId);
+    if (!employee) {
+      throw new Error("Your account isn't linked to an employee record.");
+    }
+    if (employee.offboarding_status === "settled_and_archived") {
+      throw new Error(
+        "Account has completed settlement. Attendance is disabled.",
+      );
+    }
+
+    const db = await admin();
+
+    // Check if entry exists and whether it's part of a leave request
+    const { data: entry } = await db
+      .from("attendance_entries")
+      .select("id, leave_request_id, date, code_id")
+      .eq("employee_id", employee.id)
+      .eq("date", data.date)
+      .maybeSingle();
+
+    if (!entry) {
+      return { ok: true as const };
+    }
+
+    if (entry.leave_request_id) {
+      throw new Error(
+        "This day is part of a request — withdraw it from My Requests.",
+      );
+    }
+
+    // Finalized/published payroll check
+    const { data: lockedRuns } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end")
+      .lte("period_start", data.date)
+      .gte("period_end", data.date)
+      .in("status", ["finalized", "published"]);
+    if (lockedRuns && lockedRuns.length > 0) {
+      const { data: lockedSlip } = await db
+        .from("payslips")
+        .select("id")
+        .eq("employee_id", employee.id)
+        .in(
+          "payroll_run_id",
+          lockedRuns.map((r: any) => r.id),
+        )
+        .maybeSingle();
+      if (lockedSlip) {
+        throw new Error(
+          "Cannot clear attendance for a finalized or published payroll period.",
+        );
+      }
+    }
+
+    const { error: delErr } = await db
+      .from("attendance_entries")
+      .delete()
+      .eq("employee_id", employee.id)
+      .eq("date", data.date);
+    if (delErr) throw delErr;
+
+    return { ok: true as const };
+  });

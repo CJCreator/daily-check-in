@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, Download, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, Download, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -524,6 +524,48 @@ function PayrollRunsPage() {
                   </ul>
                 </section>
               )}
+
+              {selected.items_requiring_attention &&
+                selected.items_requiring_attention.length > 0 && (
+                  <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+                      <div>
+                        <h4 className="font-semibold text-amber-950 dark:text-amber-200">
+                          {selected.items_requiring_attention.length} attendance
+                          code(s) defaulted to Loss of Pay
+                        </h4>
+                        <p className="mt-1 text-muted-foreground">
+                          The following codes have no configured Payroll
+                          Treatment and were treated as Unpaid Loss of Pay
+                          during payroll calculation:
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {selected.items_requiring_attention.map(
+                            (item, idx) => (
+                              <span
+                                key={idx}
+                                className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-950 dark:text-amber-100"
+                              >
+                                {item.shortCode ?? item.codeId}
+                              </span>
+                            ),
+                          )}
+                        </div>
+                        <p className="mt-2 text-muted-foreground">
+                          Configure their treatment in{" "}
+                          <Link
+                            to="/codes"
+                            className="font-medium text-primary underline hover:text-primary/80"
+                          >
+                            Attendance Codes
+                          </Link>{" "}
+                          and recalculate wages if needed.
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+                )}
 
               {payslips.length > 0 && (
                 <StatRow className="mb-4">

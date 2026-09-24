@@ -29,7 +29,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
 import {
   contrastText,
   formatDays,
@@ -42,7 +41,11 @@ import {
   neutralCellClass,
   type VisibleStatus,
 } from "@/lib/approval";
-import { punchAttendance, submitLeaveRequest } from "@/lib/approvals.functions";
+import {
+  clearAttendanceEntry,
+  punchAttendance,
+  submitLeaveRequest,
+} from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
 import {
   currentMonthKey,
@@ -101,6 +104,7 @@ function MarkPage() {
 
   const apply = useServerFn(submitLeaveRequest);
   const punch = useServerFn(punchAttendance);
+  const clearFn = useServerFn(clearAttendanceEntry);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(
@@ -271,12 +275,7 @@ function MarkPage() {
           "This day is part of a request — withdraw it from My Requests.",
         );
       }
-      const { error } = await supabase
-        .from("attendance_entries")
-        .delete()
-        .eq("employee_id", employeeId)
-        .eq("date", date);
-      if (error) throw error;
+      await clearFn({ data: { date } });
     },
     onMutate: async (date) => {
       if (!employeeId) return;

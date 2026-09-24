@@ -1534,6 +1534,21 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     if (!isHr && !(isOwner && run.status === "published"))
       throw new Error("You can't open this payslip.");
 
+    // F5: audit log HR reading another employee's statutory payroll document
+    if (isHr && !isOwner) {
+      const { recordAuditLog } = await import("@/lib/security");
+      await recordAuditLog(db, {
+        actorUserId: userId,
+        action: "read_employee_payslip",
+        entityType: "payslips",
+        entityId: data.payslipId,
+        metadata: {
+          employeeId: (payslip as any).employee_id,
+          payrollRunId: (payslip as any).payroll_run_id,
+        },
+      });
+    }
+
     const { data: signed, error } = await db.storage
       .from("payslips")
       .createSignedUrl((payslip as any).pdf_url as string, 120);

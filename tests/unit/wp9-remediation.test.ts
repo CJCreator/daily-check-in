@@ -57,6 +57,7 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
         "company_holidays",
         "company_profile",
         "notification_templates",
+        "attendance_entries",
       ];
       const violations: string[] = [];
 
@@ -111,6 +112,26 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
       expect(content).toContain("deleteAttendanceCode");
       expect(content).toContain("toggleArchiveAttendanceCode");
       expect(content).not.toContain('from("attendance_codes")');
+    });
+
+    it("mark.tsx uses clearAttendanceEntry server function instead of direct attendance_entries deletion", () => {
+      const markPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/mark.tsx",
+      );
+      const content = fs.readFileSync(markPath, "utf8");
+      expect(content).toContain("clearAttendanceEntry");
+      expect(content).not.toContain('from("attendance_entries")');
+    });
+
+    it("payroll-runs.tsx renders items_requiring_attention alert banner for unclassified attendance codes", () => {
+      const payrollRunsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/payroll-runs.tsx",
+      );
+      const content = fs.readFileSync(payrollRunsPath, "utf8");
+      expect(content).toContain("items_requiring_attention");
+      expect(content).toContain("code(s) defaulted to Loss of Pay");
     });
   });
 

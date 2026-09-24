@@ -529,8 +529,14 @@ export type PayrollRun = {
   status: "draft" | "finalized" | "published";
   rule_snapshot: RuleSnapshot;
   created_at: string;
+  calculated_at?: string | null;
   finalized_at: string | null;
   published_at: string | null;
+  items_requiring_attention?: Array<{
+    kind: string;
+    codeId?: string;
+    shortCode?: string;
+  }> | null;
 };
 
 export const PAYSLIP_DAY_COLUMNS: {
