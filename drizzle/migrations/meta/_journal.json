@@ -267,6 +267,27 @@
       "when": 1789712000000,
       "tag": "0037_wp3_team_lead_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1790250529888,
+      "tag": "0038_payroll_lifecycle_and_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1790250561503,
+      "tag": "0039_wp3_access_control",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1790250591168,
+      "tag": "0040_wp3_team_lead_rls",
+      "breakpoints": true
     }
   ]
 }
