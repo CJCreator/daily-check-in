@@ -8,6 +8,15 @@ import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,6 +116,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   const navToggleRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -143,6 +153,8 @@ export function AppShell({
   useEffect(() => {
     if (!timeoutMs) return;
 
+    const WARNING_WINDOW_MS = 60000;
+
     // F32: the idle timer used to be per-tab, so an idle second tab would
     // sign the whole session out while the user was active in another.
     // Broadcast local activity to every tab sharing this origin (and read
@@ -155,6 +167,7 @@ export function AppShell({
 
     const recordActivity = (broadcast: boolean) => {
       lastActivityRef.current = Date.now();
+      setCountdownSeconds(null);
       if (!broadcast) return;
       try {
         window.localStorage.setItem(
@@ -172,6 +185,7 @@ export function AppShell({
     const onChannelMessage = (e: MessageEvent<number>) => {
       if (typeof e.data === "number" && e.data > lastActivityRef.current) {
         lastActivityRef.current = e.data;
+        setCountdownSeconds(null);
       }
     };
     const onStorage = (e: StorageEvent) => {
@@ -179,6 +193,7 @@ export function AppShell({
       const ts = Number(e.newValue);
       if (Number.isFinite(ts) && ts > lastActivityRef.current) {
         lastActivityRef.current = ts;
+        setCountdownSeconds(null);
       }
     };
 
@@ -191,15 +206,23 @@ export function AppShell({
     );
 
     const checkInterval = setInterval(() => {
-      if (Date.now() - lastActivityRef.current > timeoutMs) {
+      const elapsed = Date.now() - lastActivityRef.current;
+      const remainingMs = timeoutMs - elapsed;
+
+      if (remainingMs <= 0) {
         clearInterval(checkInterval);
+        setCountdownSeconds(null);
         const minutes = Math.round(timeoutMs / 60000);
         toast.error(
           `Session timed out after ${minutes} minutes of inactivity.`,
         );
         signOutRef.current();
+      } else if (remainingMs <= WARNING_WINDOW_MS) {
+        setCountdownSeconds(Math.ceil(remainingMs / 1000));
+      } else {
+        setCountdownSeconds((prev) => (prev !== null ? null : prev));
       }
-    }, 15000);
+    }, 1000);
 
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
@@ -424,6 +447,52 @@ export function AppShell({
         onOpenChange={setProfileOpen}
         employeeId={me?.employee?.id ?? null}
       />
+
+      <Dialog
+        open={countdownSeconds !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            lastActivityRef.current = Date.now();
+            setCountdownSeconds(null);
+          }
+        }}
+      >
+        <DialogContent
+          className="sm:max-w-md"
+          onPointerDownOutside={(e) => e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>Session Inactivity Warning</DialogTitle>
+            <DialogDescription>
+              You have been inactive. For your security, your session will automatically log out in{" "}
+              <span className="font-semibold text-foreground">
+                {countdownSeconds ?? 60} second{(countdownSeconds ?? 60) === 1 ? "" : "s"}
+              </span>.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-row justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCountdownSeconds(null);
+                signOutRef.current();
+              }}
+            >
+              Sign Out
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                lastActivityRef.current = Date.now();
+                setCountdownSeconds(null);
+              }}
+            >
+              Stay Signed In
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

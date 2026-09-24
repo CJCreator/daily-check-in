@@ -479,9 +479,21 @@ function RequestsPage() {
               </div>
             </div>
 
+            {startDate && endDate && startDate > endDate && (
+              <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+                End date cannot be earlier than start date.
+              </div>
+            )}
+
+            {startDate && startDate < getTodayInIst() && (
+              <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
+                <strong>Past-dated request:</strong> Company policy requires an explanatory reason note for past dates.
+              </div>
+            )}
+
             <div className="space-y-1">
               <Label htmlFor="req-note" className="text-xs">
-                Reason / Note (optional)
+                Reason / Note {startDate && startDate < getTodayInIst() ? "(required for past dates)" : "(optional)"}
               </Label>
               <Input
                 id="req-note"
@@ -504,7 +516,14 @@ function RequestsPage() {
             </Button>
             <Button
               size="sm"
-              disabled={submitLeave.isPending || !selectedCodeId}
+              disabled={
+                submitLeave.isPending ||
+                !selectedCodeId ||
+                !startDate ||
+                !endDate ||
+                startDate > endDate ||
+                (startDate < getTodayInIst() && !leaveNote.trim())
+              }
               onClick={() => submitLeave.mutate()}
             >
               Submit Request
