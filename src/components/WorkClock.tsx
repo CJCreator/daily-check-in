@@ -130,7 +130,7 @@ export function WorkClock() {
     : 0;
 
   return (
-    <div className="mb-4 rounded-lg border bg-card p-4">
+    <div className="mb-4 rounded-md border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold">

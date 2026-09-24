@@ -40,6 +40,12 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
     const { loadScope } = await import("@/lib/onboarding.server");
     const scope = await loadScope(supabase, userId);
 
+    if (data.template === "announcement" && !scope.isHr) {
+      throw new Error(
+        "Only HR administrators can broadcast company announcements.",
+      );
+    }
+
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
 
@@ -52,7 +58,18 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
     const sent: string[] = [];
     const skipped: { name: string; reason: string }[] = [];
 
-    const { sendZohoCliqNotification } = await import("@/lib/notify.server");
+    // F13: Send exactly one Zoho Cliq webhook message per announcement broadcast
+    if (data.template === "announcement") {
+      const { sendZohoCliqNotification } = await import("@/lib/notify.server");
+      try {
+        await sendZohoCliqNotification(
+          `📢 Company Announcement:\n*${data.subject}*\n${data.body}`,
+          "Company Announcement",
+        );
+      } catch (cliqErr) {
+        console.error("Zoho Cliq announcement webhook failure:", cliqErr);
+      }
+    }
 
     for (const person of (people ?? []) as any[]) {
       if (!scope.isHr && !scope.managedTeamIds.includes(person.team_id)) {
@@ -86,22 +103,32 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
         );
         failure = invite.error?.message ?? null;
       } else {
-        // Prototype mode: Deliver as in-app notification & Zoho Cliq webhook
-        if (person.user_id) {
-          const { error: notifError } = await supabaseAdmin
-            .from("notifications")
-            .insert({
-              user_id: person.user_id,
-              type: "announcement",
-              message: `${data.subject}: ${data.body}`,
-            });
-          if (notifError) failure = notifError.message;
+        // F13: Honest per-recipient delivery reporting:
+        // If employee has no user_id account, mark not delivered and skip
+        if (!person.user_id) {
+          skipped.push({
+            name: person.name,
+            reason: "no active user account (not delivered)",
+          });
+          await supabaseAdmin.from("notification_emails_sent").insert({
+            employee_id: person.id,
+            template: data.template,
+            subject: rendered.subject,
+            status: "failed",
+            error: "no active user account",
+            sent_by: userId,
+          });
+          continue;
         }
 
-        await sendZohoCliqNotification(
-          `📢 Announcement for ${person.name}:\n*${data.subject}*\n${data.body}`,
-          "Company Announcement",
-        );
+        const { error: notifError } = await supabaseAdmin
+          .from("notifications")
+          .insert({
+            user_id: person.user_id,
+            type: "announcement",
+            message: `${data.subject}: ${data.body}`,
+          });
+        if (notifError) failure = notifError.message;
       }
 
       await supabaseAdmin.from("notification_emails_sent").insert({

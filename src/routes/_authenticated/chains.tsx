@@ -18,8 +18,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
 import { contrastText } from "@/lib/attendance";
+import {
+  deleteApprovalChain,
+  previewChainImpact,
+  saveApprovalChain,
+} from "@/lib/chains.functions";
 import { validateChain, type ChainStage } from "@/lib/approval";
 import {
   chainsQuery,
@@ -76,41 +81,35 @@ function ChainsPage() {
       : "Everyone (default)";
   const check = draft ? validateChain(draft.stages) : { ok: true as const };
 
+  const saveApprovalChainServer = useServerFn(saveApprovalChain);
+  const deleteApprovalChainServer = useServerFn(deleteApprovalChain);
+  const previewChainImpactServer = useServerFn(previewChainImpact);
+
+  const { data: impactData } = useQuery({
+    queryKey: ["chain-impact", draft?.codeId, draft?.teamId],
+    enabled: !!draft?.codeId,
+    queryFn: async () => {
+      if (!draft?.codeId) return { pendingCount: 0, requests: [] };
+      return previewChainImpactServer({
+        data: { codeId: draft.codeId, teamId: draft.teamId },
+      });
+    },
+  });
+
   const save = useMutation({
     mutationFn: async (d: Draft) => {
-      const result = validateChain(d.stages);
-      if (!result.ok)
-        throw new Error(result.message ?? "Invalid approval route.");
-
-      let chainId = d.chainId;
-      if (!chainId) {
-        const { data, error } = await supabase
-          .from("approval_chains")
-          .insert({ code_id: d.codeId, team_id: d.teamId })
-          .select("id")
-          .single();
-        if (error) throw error;
-        chainId = data.id;
-      }
-      const wipe = await supabase
-        .from("approval_chain_stages")
-        .delete()
-        .eq("chain_id", chainId);
-      if (wipe.error) throw wipe.error;
-
-      const rows = d.stages.map((s, i) => ({
-        chain_id: chainId!,
-        stage_order: i + 1,
-        approver_role: s.approver_role,
-        timeout_days: s.timeout_days,
-      }));
-      const { error } = await supabase
-        .from("approval_chain_stages")
-        .insert(rows);
-      if (error) throw error;
+      await saveApprovalChainServer({
+        data: {
+          codeId: d.codeId,
+          teamId: d.teamId,
+          chainId: d.chainId,
+          stages: d.stages,
+        },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["chains"] });
+      queryClient.invalidateQueries({ queryKey: ["chain-impact"] });
       setDraft(null);
       toast.success("Approval route saved");
     },
@@ -119,14 +118,11 @@ function ChainsPage() {
 
   const remove = useMutation({
     mutationFn: async (chainId: string) => {
-      const { error } = await supabase
-        .from("approval_chains")
-        .delete()
-        .eq("id", chainId);
-      if (error) throw error;
+      await deleteApprovalChainServer({ data: { chainId } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["chains"] });
+      queryClient.invalidateQueries({ queryKey: ["chain-impact"] });
       toast.success(
         "Team route removed — that team falls back to the default.",
       );
@@ -317,7 +313,15 @@ function ChainsPage() {
             </DialogDescription>
           </DialogHeader>
           {draft && (
-            <div className="space-y-2">
+            <div className="space-y-3">
+              {impactData && impactData.pendingCount > 0 && (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-semibold">Impact Preview:</span>{" "}
+                  {impactData.pendingCount} pending request(s) are currently
+                  progressing under this route. Reducing stages or changing
+                  approvers will affect these in-flight requests.
+                </div>
+              )}
               {draft.stages.map((stage, i) => (
                 <div
                   key={i}

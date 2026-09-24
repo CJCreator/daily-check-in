@@ -88,10 +88,9 @@ function securityHeaders(): Headers {
   const csp = [
     "default-src 'self'",
     // TODO(F52/F7-enforce): drop 'unsafe-inline' once the inline theme
-    // script and Google Fonts are removed/nonced.
     "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     `img-src 'self' data: ${supabaseOrigin}`.trim(),
     `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin}`.trim(),
     "frame-ancestors 'none'",

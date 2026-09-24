@@ -88,7 +88,7 @@ export function CockpitHome() {
   const today = getTodayInIst();
   const month = currentMonthKey();
 
-  const { data: me } = useQuery(meQuery);
+  const { data: me, isError: meError } = useQuery(meQuery);
   const employee = me?.employee ?? null;
   const employeeId = employee?.id ?? null;
 
@@ -274,10 +274,19 @@ export function CockpitHome() {
     Math.round((workedMins / targetMins) * 100),
   );
 
+  if (meError) {
+    return (
+      <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+        Unable to load attendance data. Please refresh the page or try again
+        later.
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Top Banner Notice */}
-      <div className="flex items-center justify-between rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span>Operational Hub: Asia/Kolkata (IST)</span>
@@ -293,7 +302,7 @@ export function CockpitHome() {
       {/* Dual-Column Cockpit Layout */}
       <div className="grid gap-4 lg:grid-cols-12">
         {/* LEFT COLUMN: Live Workstream & Shift Arc (5 cols) */}
-        <div className="flex flex-col justify-between rounded-xl border bg-card p-5 shadow-sm lg:col-span-5 space-y-4">
+        <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-5 space-y-4">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -308,6 +317,7 @@ export function CockpitHome() {
 
             {/* Circular / Progress Arc Visual */}
             <div className="my-5 flex flex-col items-center justify-center">
+              {/* allowed exception: circular dial */}
               <div className="relative flex size-44 items-center justify-center rounded-full border-4 border-muted">
                 {/* SVG Progress Circle */}
                 <svg
@@ -399,7 +409,7 @@ export function CockpitHome() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                  <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-2 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                     ✓ Day Concluded ({formatMinutes(workedMins)} logged)
                   </div>
                 )}
@@ -408,7 +418,7 @@ export function CockpitHome() {
           </div>
 
           {/* Contextual Recommendation Callout */}
-          <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
+          <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
               <Sparkles className="size-3.5 text-amber-500" /> Automated
               Schedule Advice
@@ -426,7 +436,7 @@ export function CockpitHome() {
         </div>
 
         {/* RIGHT COLUMN: Interactive Schedule Rail & Inline Hub (7 cols) */}
-        <div className="flex flex-col justify-between rounded-xl border bg-card p-5 shadow-sm lg:col-span-7 space-y-4">
+        <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-7 space-y-4">
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -445,7 +455,7 @@ export function CockpitHome() {
                   type="button"
                   onClick={() => setInlineSelectedDay(item.date)}
                   className={cn(
-                    "flex flex-col items-center justify-center rounded-lg border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
+                    "flex flex-col items-center justify-center rounded-md border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
                     item.isToday
                       ? "border-primary bg-primary/10 ring-2 ring-primary/40 font-bold"
                       : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
@@ -467,7 +477,7 @@ export function CockpitHome() {
 
             {/* Inline Action Details Box if clicked */}
             {inlineSelectedDay && (
-              <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs flex items-center justify-between">
+              <div className="mt-3 rounded-md border border-primary/20 bg-primary/5 p-3 text-xs flex items-center justify-between">
                 <div>
                   <span className="font-semibold text-foreground">
                     Date Selected: {inlineSelectedDay}
@@ -494,7 +504,7 @@ export function CockpitHome() {
 
           {/* Pending Requests & Month Summary */}
           <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
-            <div className="rounded-lg border bg-background p-3">
+            <div className="rounded-md border bg-background p-3">
               <div className="text-[11px] font-semibold text-muted-foreground">
                 My Open Requests
               </div>
@@ -519,7 +529,7 @@ export function CockpitHome() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-background p-3">
+            <div className="rounded-md border bg-background p-3">
               <div className="text-[11px] font-semibold text-muted-foreground">
                 Compliance Guardrail
               </div>

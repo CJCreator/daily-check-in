@@ -41,7 +41,7 @@ const TITLE: Record<string, string> = {
 };
 
 function HomePage() {
-  const { data: me } = useQuery(meQuery);
+  const { data: me, isError: meError } = useQuery(meQuery);
   const isSettledAlumni =
     me?.employee?.offboarding_status === "settled_and_archived";
   const kind = getHomeTitleForRole(me?.roles ?? []);
@@ -50,6 +50,17 @@ function HomePage() {
   const [activePersona, setActivePersona] = useState<
     "all" | "personal" | "management"
   >("all");
+
+  if (meError) {
+    return (
+      <AppShell wide={true} title="Home">
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+          Failed to load account profile. Please refresh the page or sign in
+          again.
+        </div>
+      </AppShell>
+    );
+  }
 
   // F55: a settled alumnus gets the vault instead of the work cockpit —
   // no check-in controls, no approvals, no persona switcher.
@@ -62,7 +73,7 @@ function HomePage() {
   }
 
   const personaSwitcher = isManagementRole ? (
-    <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs">
+    <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs">
       <button
         type="button"
         onClick={() => setActivePersona("all")}

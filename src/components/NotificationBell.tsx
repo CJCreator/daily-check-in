@@ -25,7 +25,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
-  const { data: items = [] } = useQuery(notificationsQuery);
+  const { data: items = [], isError } = useQuery(notificationsQuery);
   const unread = items.filter((n) => !n.read_at);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export function NotificationBell() {
         {unread.length > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -right-1 -top-1 min-w-4 rounded-full bg-foreground px-1 text-[11px] font-semibold leading-4 text-background"
+            className="absolute -right-1 -top-1 min-w-4 rounded-sm bg-foreground px-1 text-[11px] font-semibold leading-4 text-background"
           >
             {unread.length > 9 ? "9+" : unread.length}
           </span>
@@ -125,7 +125,12 @@ export function NotificationBell() {
                   </Link>
                 </li>
               ))}
-              {items.length === 0 && (
+              {isError && (
+                <li className="px-3 py-6 text-center text-xs text-destructive-text">
+                  Unable to load notifications.
+                </li>
+              )}
+              {!isError && items.length === 0 && (
                 <li className="px-3 py-6 text-center text-xs text-muted-foreground">
                   No notifications yet.
                 </li>

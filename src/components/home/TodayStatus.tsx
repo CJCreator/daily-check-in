@@ -249,6 +249,7 @@ export function TodayStatus({
                       : "border-border hover:bg-muted"
                   }`}
                 >
+                  {/* allowed exception: status dot */}
                   <span
                     className="inline-block size-2 rounded-full"
                     style={{ backgroundColor: c.color }}

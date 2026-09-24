@@ -41,6 +41,8 @@ import {
   offboardEmployee as offboardEmployeeFn,
   setTeamLead as setTeamLeadFn,
   assignTeam as assignTeamFn,
+  createTeam as createTeamFn,
+  updateTeamDepartment as updateTeamDepartmentFn,
   listStatutoryDetails,
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
@@ -128,6 +130,8 @@ function EmployeesPage() {
   const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
   const setTeamLeadServer = useServerFn(setTeamLeadFn);
   const assignTeamServer = useServerFn(assignTeamFn);
+  const createTeamServer = useServerFn(createTeamFn);
+  const updateTeamDepartmentServer = useServerFn(updateTeamDepartmentFn);
 
   const activeHrAdminEmployees = useMemo(() => {
     const hrUserIds = new Set(
@@ -314,12 +318,7 @@ function EmployeesPage() {
       name: string;
       department?: string | null;
     }) => {
-      if (!name.trim()) throw new Error("Team name is required");
-      const { error } = await (supabase.from("teams") as any).insert({
-        name: name.trim(),
-        department: department?.trim() || null,
-      });
-      if (error) throw error;
+      await createTeamServer({ data: { name, department } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
@@ -338,10 +337,7 @@ function EmployeesPage() {
       teamId: string;
       department: string | null;
     }) => {
-      const { error } = await (supabase.from("teams") as any)
-        .update({ department: department?.trim() || null })
-        .eq("id", teamId);
-      if (error) throw error;
+      await updateTeamDepartmentServer({ data: { teamId, department } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
@@ -425,7 +421,7 @@ function EmployeesPage() {
       }
     >
       {/* Cockpit Operational Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
@@ -440,6 +436,7 @@ function EmployeesPage() {
             {employees.length} Active Member{employees.length === 1 ? "" : "s"}{" "}
             across {teams.length} Teams
           </span>
+          {/* allowed exception: status dot */}
           <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Active Roster
@@ -447,7 +444,7 @@ function EmployeesPage() {
         </div>
       </div>
 
-      <DataTableFrame className="rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs">
+      <DataTableFrame className="rounded-md border border-border/80 bg-card text-card-foreground shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
             <tr>

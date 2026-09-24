@@ -26,10 +26,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
 import type { AttendanceCode, PayrollTreatment } from "@/lib/attendance";
 import { contrastText } from "@/lib/attendance";
-import { validateChain } from "@/lib/approval";
+import {
+  deleteAttendanceCode,
+  saveAttendanceCode,
+  toggleArchiveAttendanceCode,
+} from "@/lib/codes.functions";
 import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
 
 export const Route = createFileRoute("/_authenticated/codes")({
@@ -89,108 +93,26 @@ function CodesPage() {
     queryClient.invalidateQueries({ queryKey: ["chains"] });
   };
 
+  const saveAttendanceCodeServer = useServerFn(saveAttendanceCode);
+  const deleteAttendanceCodeServer = useServerFn(deleteAttendanceCode);
+  const toggleArchiveAttendanceCodeServer = useServerFn(
+    toggleArchiveAttendanceCode,
+  );
+
   const save = useMutation({
     mutationFn: async (d: Draft) => {
-      const payload = {
-        short_code: d.short_code.trim().toUpperCase(),
-        label: d.label.trim(),
-        color: d.color,
-        requires_approval: d.requires_approval,
-        archived: d.archived,
-        sort_order: d.sort_order,
-        payroll_treatment: d.payroll_treatment,
-      };
-      if (!payload.short_code || !payload.label)
-        throw new Error("Short code and label are required");
-
-      let codeId = d.id;
-      if (d.id) {
-        const { error } = await supabase
-          .from("attendance_codes")
-          .update(payload)
-          .eq("id", d.id);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from("attendance_codes")
-          .insert(payload)
-          .select("id")
-          .single();
-        if (error) throw error;
-        codeId = data.id;
-      }
-
-      // Auto-scaffold default approval chain if approval required and none exists
-      if (d.requires_approval && codeId) {
-        const { data: existingChains, error: chainQueryErr } = await supabase
-          .from("approval_chains")
-          .select("id, stages:approval_chain_stages(*)")
-          .eq("code_id", codeId)
-          .is("team_id", null);
-
-        if (chainQueryErr) throw chainQueryErr;
-
-        if (!existingChains || existingChains.length === 0) {
-          const defaultStages = [
-            {
-              stage_order: 1,
-              approver_role: "team_lead" as const,
-              timeout_days: 2,
-            },
-            {
-              stage_order: 2,
-              approver_role: "manager" as const,
-              timeout_days: null,
-            },
-          ];
-
-          const validation = validateChain(defaultStages);
-          if (!validation.ok) {
-            throw new Error(
-              `Failed to validate default approval chain: ${validation.message}`,
-            );
-          }
-
-          const { data: newChain, error: chainErr } = await supabase
-            .from("approval_chains")
-            .insert({ code_id: codeId, team_id: null })
-            .select("id")
-            .single();
-
-          if (chainErr || !newChain) {
-            throw new Error(
-              `Failed to scaffold approval chain: ${chainErr?.message || "Unknown error"}`,
-            );
-          }
-
-          const { error: stageErr } = await supabase
-            .from("approval_chain_stages")
-            .insert(
-              defaultStages.map((s) => ({
-                chain_id: newChain.id,
-                stage_order: s.stage_order,
-                approver_role: s.approver_role,
-                timeout_days: s.timeout_days,
-              })),
-            );
-
-          if (stageErr) {
-            throw new Error(
-              `Failed to scaffold approval chain stages: ${stageErr.message}`,
-            );
-          }
-        } else if (existingChains[0]) {
-          // Existing chain exists: ensure it validates cleanly
-          const chain = existingChains[0];
-          const chainStages = (chain.stages as any[]) ?? [];
-          const validation = validateChain(chainStages);
-          if (!validation.ok) {
-            throw new Error(
-              `Cannot require approval: Existing approval chain is invalid (${validation.message}). Configure a valid chain before enabling approval.`,
-            );
-          }
-        }
-      }
+      await saveAttendanceCodeServer({
+        data: {
+          id: d.id || undefined,
+          short_code: d.short_code,
+          label: d.label,
+          color: d.color,
+          requires_approval: d.requires_approval,
+          archived: d.archived,
+          sort_order: d.sort_order,
+          payroll_treatment: d.payroll_treatment,
+        },
+      });
     },
     onSuccess: () => {
       refresh();
@@ -202,11 +124,7 @@ function CodesPage() {
 
   const remove = useMutation({
     mutationFn: async (code: AttendanceCode) => {
-      const { error } = await supabase
-        .from("attendance_codes")
-        .delete()
-        .eq("id", code.id);
-      if (error) throw error;
+      await deleteAttendanceCodeServer({ data: { id: code.id } });
     },
     onSuccess: () => {
       refresh();
@@ -217,11 +135,7 @@ function CodesPage() {
 
   const toggleArchive = useMutation({
     mutationFn: async (code: AttendanceCode) => {
-      const { error } = await supabase
-        .from("attendance_codes")
-        .update({ archived: !code.archived })
-        .eq("id", code.id);
-      if (error) throw error;
+      await toggleArchiveAttendanceCodeServer({ data: { id: code.id } });
     },
     onSuccess: refresh,
     onError: (e: Error) => toast.error(e.message),

@@ -352,7 +352,7 @@ function OffboardingPage() {
       <div className="space-y-6">
         {/* Metric Cards Banner */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border bg-card p-4 text-card-foreground">
+          <div className="rounded-md border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">
                 Serving Notice
@@ -367,7 +367,7 @@ function OffboardingPage() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-4 text-card-foreground">
+          <div className="rounded-md border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">
                 Clearance Pending
@@ -382,7 +382,7 @@ function OffboardingPage() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-4 text-card-foreground">
+          <div className="rounded-md border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">
                 Settlement Drafted
@@ -397,7 +397,7 @@ function OffboardingPage() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-4 text-card-foreground">
+          <div className="rounded-md border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">
                 Settled &amp; Archived

@@ -6,7 +6,7 @@ import { Calendar, History, Plus, Sparkles, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import { RequestHistory } from "@/components/RequestHistory";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -128,27 +128,31 @@ function RequestsPage() {
   });
 
   const handleQuickPreset = async (type: "tomorrow" | "friday" | "monday") => {
-    const clCode =
-      leaveCodes.find((c) => c.short_code === "CL") || leaveCodes[0];
+    const clCode = leaveCodes.find((c) => c.short_code === "CL");
     if (!clCode) {
-      toast.error("Casual leave code not configured");
+      toast.error("Casual leave (CL) code not configured");
       return;
     }
-    const now = new Date();
-    const target = new Date();
+    const today = getTodayInIst();
+    const parts = today.split("-").map(Number);
+    const y = parts[0] ?? 2026;
+    const m = parts[1] ?? 1;
+    const d = parts[2] ?? 1;
+    const todayDate = new Date(Date.UTC(y, m - 1, d));
+    const dayOfWeek = todayDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri
+
+    let iso: string;
     if (type === "tomorrow") {
-      target.setDate(now.getDate() + 1);
+      iso = addDaysIso(today, 1);
     } else if (type === "friday") {
-      const day = now.getDay();
-      const diff = day <= 5 ? 5 - day : 5 + 7 - day;
-      target.setDate(now.getDate() + (diff === 0 ? 7 : diff));
-    } else if (type === "monday") {
-      const day = now.getDay();
-      const diff = (8 - day) % 7 || 7;
-      target.setDate(now.getDate() + diff);
+      const diff = dayOfWeek <= 5 ? 5 - dayOfWeek : 5 + 7 - dayOfWeek;
+      iso = addDaysIso(today, diff === 0 ? 7 : diff);
+    } else {
+      // monday
+      const diff = (8 - dayOfWeek) % 7 || 7;
+      iso = addDaysIso(today, diff);
     }
 
-    const iso = isoDate(target);
     try {
       const result: any = await applyRange({
         data: {
@@ -162,7 +166,9 @@ function RequestsPage() {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
 
       const createdId =
-        result?.id || (Array.isArray(result) ? result[0]?.id : null);
+        result?.requestIds?.[0] ||
+        result?.id ||
+        (Array.isArray(result) ? result[0]?.id : null);
       if (createdId) {
         toast.success(`1-Click Leave request submitted for ${iso}! 🎉`, {
           action: {
@@ -196,7 +202,7 @@ function RequestsPage() {
       }
     >
       {/* Automated Quick-Leave Presets Deck */}
-      <div className="mb-4 rounded-xl border border-primary/20 bg-card p-4 shadow-xs space-y-3">
+      <div className="mb-4 rounded-md border border-primary/20 bg-card p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="size-4 text-amber-500" />
@@ -213,7 +219,7 @@ function RequestsPage() {
           <button
             type="button"
             onClick={() => handleQuickPreset("tomorrow")}
-            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
               <div className="text-xs font-semibold text-foreground">
@@ -229,7 +235,7 @@ function RequestsPage() {
           <button
             type="button"
             onClick={() => handleQuickPreset("friday")}
-            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
               <div className="text-xs font-semibold text-foreground">
@@ -245,7 +251,7 @@ function RequestsPage() {
           <button
             type="button"
             onClick={() => handleQuickPreset("monday")}
-            className="flex items-center justify-between rounded-lg border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
+            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
           >
             <div>
               <div className="text-xs font-semibold text-foreground">

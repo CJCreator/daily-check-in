@@ -499,10 +499,16 @@ function ReportPage() {
       }),
       ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
     ]);
+    const sanitizeCsvCell = (val: unknown) => {
+      let str = String(val ?? "");
+      // F60: CSV formula-injection escaping: a value starting with =, +, -, or @ runs as a formula
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
     const csv = [header, ...lines]
-      .map((cells) =>
-        cells.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","),
-      )
+      .map((cells) => cells.map(sanitizeCsvCell).join(","))
       .join("\n");
     const url = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8;" }),
@@ -724,12 +730,16 @@ function ReportPage() {
     });
 
     try {
-      setBulkProgress({
-        done: Math.floor(keys.length / 2),
-        total: keys.length,
-      });
-      await batchOverrideFn({ data: { entries: entriesToUpdate } });
-      setBulkProgress({ done: keys.length, total: keys.length });
+      const CHUNK_SIZE = 50;
+      setBulkProgress({ done: 0, total: entriesToUpdate.length });
+      for (let i = 0; i < entriesToUpdate.length; i += CHUNK_SIZE) {
+        const chunk = entriesToUpdate.slice(i, i + CHUNK_SIZE);
+        await batchOverrideFn({ data: { entries: chunk } });
+        setBulkProgress({
+          done: Math.min(i + chunk.length, entriesToUpdate.length),
+          total: entriesToUpdate.length,
+        });
+      }
       toast.success(
         `Updated ${keys.length} ${keys.length === 1 ? "day" : "days"}`,
       );
@@ -813,7 +823,7 @@ function ReportPage() {
       }
     >
       {/* Cockpit Operational Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
@@ -829,6 +839,7 @@ function ReportPage() {
           <span className="text-foreground font-medium">
             {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
           </span>
+          {/* allowed exception: status dot */}
           <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Matrix
@@ -838,7 +849,7 @@ function ReportPage() {
 
       <a
         href="#report-totals"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:shadow-xs"
       >
         Skip to monthly summary totals
       </a>
@@ -847,7 +858,7 @@ function ReportPage() {
         tabIndex={0}
         role="region"
         aria-label="Monthly attendance report"
-        className="max-h-[72vh] overflow-auto rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="max-h-[72vh] overflow-auto rounded-md border border-border/80 bg-card text-card-foreground shadow-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <table
           role="grid"
@@ -1030,7 +1041,7 @@ function ReportPage() {
       </div>
 
       {bulkMode && (
-        <div className="sticky bottom-3 z-40 mt-3 rounded-lg border border-border bg-card p-3 shadow-lg">
+        <div className="sticky bottom-3 z-40 mt-3 rounded-md border border-border bg-card p-3 shadow-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">
               {selected.size} {selected.size === 1 ? "day" : "days"} selected

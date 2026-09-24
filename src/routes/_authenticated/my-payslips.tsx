@@ -67,7 +67,13 @@ function MyPayslipsPage() {
     setBusy(payslip.id);
     try {
       const { url } = await getUrl({ data: { payslipId: payslip.id } });
-      window.open(url, "_blank", "noopener");
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       toast.success(
         `Opening payslip for ${monthLabel(payslip.period_start.slice(0, 7))}`,
       );
@@ -84,7 +90,7 @@ function MyPayslipsPage() {
     <AppShell title="My Payslips">
       <div className="space-y-4">
         {/* Cockpit Operational Banner */}
-        <div className="flex items-center justify-between rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
           <div className="flex items-center gap-2">
             <Landmark className="size-3.5 text-primary" />
             <span className="font-semibold text-foreground">
@@ -107,7 +113,7 @@ function MyPayslipsPage() {
         {payslips.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-3">
             {/* Latest Paycard */}
-            <div className="rounded-xl border border-primary/20 bg-card p-4 shadow-xs flex flex-col justify-between space-y-2 sm:col-span-2">
+            <div className="rounded-md border border-primary/20 bg-card p-4 shadow-xs flex flex-col justify-between space-y-2 sm:col-span-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Latest Disbursed Net Pay
@@ -142,7 +148,7 @@ function MyPayslipsPage() {
             </div>
 
             {/* Financial Totals */}
-            <div className="rounded-xl border bg-card p-4 shadow-xs flex flex-col justify-between space-y-2">
+            <div className="rounded-md border bg-card p-4 shadow-xs flex flex-col justify-between space-y-2">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Earnings Summary
               </span>
@@ -172,7 +178,7 @@ function MyPayslipsPage() {
         )}
 
         {!isLoading && payslips.length === 0 && (
-          <div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">
+          <div className="rounded-md border border-dashed p-8 text-center text-xs text-muted-foreground">
             No published payslips available yet. Your monthly vouchers will
             appear here after payroll is finalized and published by HR.
           </div>
@@ -180,7 +186,7 @@ function MyPayslipsPage() {
 
         {/* Itemized Payslips Table */}
         {payslips.length > 0 && (
-          <DataTableFrame className="rounded-xl border bg-card text-card-foreground shadow-xs">
+          <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
             <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-foreground">
                 Published Salary Vouchers &amp; Statements
@@ -259,7 +265,7 @@ function MyPayslipsPage() {
           </DataTableFrame>
         )}
 
-        <div className="rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">
+        <div className="rounded-md bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">
           <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
           <span>
             Statutory withholding complies with Indian Provident Fund (PF),

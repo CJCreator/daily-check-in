@@ -376,8 +376,8 @@ function MarkPage() {
   if (isSettled) {
     return (
       <AppShell title="Mark Attendance">
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
-          <div className="inline-flex items-center justify-center size-12 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-400 mx-auto text-xl">
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
+          <div className="inline-flex items-center justify-center size-12 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-400 mx-auto text-xl">
             🏛️
           </div>
           <div className="space-y-1">
@@ -437,9 +437,9 @@ function MarkPage() {
       <WorkClock />
 
       {/* 1-Click Fast Punch for Today */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-card p-3.5 shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/20 bg-card p-3.5 shadow-xs">
         <div className="flex items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <div className="flex size-7 items-center justify-center rounded-md bg-primary/10 text-primary">
             <Zap className="size-4" />
           </div>
           <div>
@@ -482,7 +482,7 @@ function MarkPage() {
       </div>
 
       {/* Fast-Mark Brush Toolbar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2 text-xs">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
           <Paintbrush className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">

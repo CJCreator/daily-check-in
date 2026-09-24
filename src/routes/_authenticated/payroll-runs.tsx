@@ -242,7 +242,7 @@ function PayrollRunsPage() {
   return (
     <AppShell wide title="Payroll Runs">
       {/* Cockpit Operational Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
@@ -251,6 +251,7 @@ function PayrollRunsPage() {
           <span>• Asia/Kolkata (IST)</span>
         </div>
         <div className="flex items-center gap-2">
+          {/* allowed exception: status dot */}
           <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Compliant Pipeline
@@ -258,7 +259,7 @@ function PayrollRunsPage() {
         </div>
       </div>
 
-      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-md border border-border/80 bg-card p-4 shadow-xs">
         <div className="space-y-1.5">
           <label
             className="text-xs font-medium text-muted-foreground"

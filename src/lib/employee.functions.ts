@@ -536,6 +536,110 @@ export const assignTeam = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * F49: Server-side validation and audit trail for creating teams.
+ */
+export const createTeam = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        name: z.string().min(1, "Team name is required").max(100),
+        department: z.string().max(100).optional().nullable(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const trimmedName = data.name.trim();
+    if (!trimmedName) throw new Error("Team name is required.");
+
+    const { data: existing } = await db
+      .from("teams")
+      .select("id")
+      .ilike("name", trimmedName)
+      .maybeSingle();
+
+    if (existing) {
+      throw new Error(`A team named "${trimmedName}" already exists.`);
+    }
+
+    const { data: newTeam, error } = await (db.from("teams") as any)
+      .insert({
+        name: trimmedName,
+        department: data.department?.trim() || null,
+      })
+      .select("id, name")
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "create_team",
+      entityType: "teams",
+      entityId: newTeam?.id,
+      metadata: {
+        name: trimmedName,
+        department: data.department?.trim() || null,
+      },
+    });
+
+    return { ok: true as const, team: newTeam };
+  });
+
+/**
+ * F49: Server-side validation and audit trail for updating team department.
+ */
+export const updateTeamDepartment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        teamId: z.string().uuid("Invalid team ID"),
+        department: z.string().max(100).optional().nullable(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const { data: team } = await (db.from("teams") as any)
+      .select("id, name, department")
+      .eq("id", data.teamId)
+      .maybeSingle();
+
+    if (!team) throw new Error("Team not found.");
+
+    const newDept = data.department?.trim() || null;
+    const { error } = await (db.from("teams") as any)
+      .update({ department: newDept })
+      .eq("id", data.teamId);
+
+    if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "update_team_department",
+      entityType: "teams",
+      entityId: data.teamId,
+      metadata: {
+        teamId: data.teamId,
+        previousDepartment: team?.department ?? null,
+        newDepartment: newDept,
+      },
+    });
+
+    return { ok: true as const };
+  });
+
 /* --------------------------------------------------------- offboard employee */
 
 export const offboardEmployee = createServerFn({ method: "POST" })

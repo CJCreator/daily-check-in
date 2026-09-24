@@ -14,6 +14,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { getCurrentYearInIst } from "@/lib/timezone";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
@@ -59,7 +60,7 @@ function SystemHealthPage() {
 
   const [activeTab, setActiveTab] = useState<"sweeps" | "balances">("sweeps");
   const [selectedYear, setSelectedYear] = useState<number>(
-    new Date().getFullYear(),
+    getCurrentYearInIst(),
   );
 
   // Cron queries
@@ -208,10 +209,10 @@ function SystemHealthPage() {
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                   <Clock className="size-4 text-sky-500" />
-                  01:15 UTC Daily (pg_cron)
+                  06:45 AM IST Daily
                 </div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  06:45 AM IST operational time
+                  Automated timeout sweep &amp; escalation
                 </div>
               </div>
 

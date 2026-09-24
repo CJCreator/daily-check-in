@@ -69,6 +69,7 @@ function AuthenticatedPendingSkeleton() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {/* allowed exception: avatar skeleton */}
           <div className="h-7 w-7 motion-safe:animate-pulse rounded-full bg-muted" />
           <div className="h-7 w-16 motion-safe:animate-pulse rounded bg-muted" />
         </div>
@@ -79,12 +80,12 @@ function AuthenticatedPendingSkeleton() {
           <div className="h-8 w-24 motion-safe:animate-pulse rounded bg-muted" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-lg border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
+          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
         </div>
-        <div className="h-64 motion-safe:animate-pulse rounded-lg border bg-card/40" />
+        <div className="h-64 motion-safe:animate-pulse rounded-md border bg-card/40" />
       </main>
     </div>
   );

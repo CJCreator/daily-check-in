@@ -282,7 +282,7 @@ export function HrWorkHoursDashboard() {
   return (
     <AppShell title={roleTitle} wide>
       {/* Cockpit Operational Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
@@ -298,6 +298,7 @@ export function HrWorkHoursDashboard() {
           <span className="text-foreground font-medium">
             Standard Shift: 8h 30m
           </span>
+          {/* allowed exception: status dot */}
           <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Telemetry
@@ -452,7 +453,7 @@ export function HrWorkHoursDashboard() {
 
         {/* Executive KPI Metric Banners */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Headcount</span>
               <Users className="size-4 text-primary" />
@@ -465,7 +466,7 @@ export function HrWorkHoursDashboard() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Checked In</span>
               <CheckCircle2 className="size-4 text-emerald-800 dark:text-emerald-400" />
@@ -488,7 +489,7 @@ export function HrWorkHoursDashboard() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Productive Hours</span>
               <Clock className="size-4 text-blue-600 dark:text-blue-400" />
@@ -499,7 +500,7 @@ export function HrWorkHoursDashboard() {
             <p className="text-[11px] text-muted-foreground">Net worked time</p>
           </div>
 
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Total Breaks</span>
               <Coffee className="size-4 text-amber-800 dark:text-amber-400" />
@@ -512,7 +513,7 @@ export function HrWorkHoursDashboard() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Total Lunch</span>
               <Utensils className="size-4 text-purple-600 dark:text-purple-400" />
@@ -525,7 +526,7 @@ export function HrWorkHoursDashboard() {
             </p>
           </div>
 
-          <div className="rounded-lg border bg-card p-3 shadow-none">
+          <div className="rounded-md border bg-card p-3 shadow-none">
             <div className="flex items-center justify-between text-muted-foreground">
               <span className="text-xs font-medium">Attendance Gap</span>
               <Building2 className="size-4 text-slate-500" />
@@ -541,7 +542,7 @@ export function HrWorkHoursDashboard() {
 
         {/* Shift Policy Panel (Collapsible for HR Admin) */}
         {isHr && settingsOpen && (
-          <div className="rounded-lg border border-primary/30 bg-card p-4 duration-200 animate-in fade-in-0">
+          <div className="rounded-md border border-primary/30 bg-card p-4 duration-200 animate-in fade-in-0">
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">
@@ -617,7 +618,7 @@ export function HrWorkHoursDashboard() {
         )}
 
         {/* Filter and Search Bar */}
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-2.5">
           <div className="relative min-w-[220px] flex-1">
             <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
             <Input
@@ -742,7 +743,7 @@ export function HrWorkHoursDashboard() {
             return (
               <div
                 key={dept.department}
-                className="overflow-hidden rounded-lg border border-border bg-card shadow-xs"
+                className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
               >
                 {/* Department Header */}
                 <div
@@ -843,7 +844,7 @@ export function HrWorkHoursDashboard() {
                                   (Lead: {team.leadEmployee.name})
                                 </span>
                               )}
-                              <span className="rounded-full bg-muted px-1.5 py-0.2 text-[11px] text-muted-foreground">
+                              <span className="rounded-sm bg-muted px-1.5 py-0.2 text-[11px] text-muted-foreground">
                                 {team.employees.length}
                               </span>
                             </div>
@@ -904,7 +905,7 @@ export function HrWorkHoursDashboard() {
               return (
                 <div
                   key={team.teamId ?? "unassigned"}
-                  className="overflow-hidden rounded-lg border border-border bg-card shadow-xs"
+                  className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
                 >
                   <div
                     onClick={() => toggleCollapse(teamKey)}
@@ -970,7 +971,7 @@ export function HrWorkHoursDashboard() {
 
       {/* Flat List Mode */}
       {viewMode === "flat" && (
-        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <div className="overflow-hidden rounded-md border border-border bg-card shadow-xs">
           <EmployeeTable
             employees={filteredFlatEmployees}
             isHr={isHr}
@@ -984,7 +985,7 @@ export function HrWorkHoursDashboard() {
       )}
 
       {allFilteredCount === 0 && (
-        <div className="rounded-lg border border-dashed p-10 text-center text-xs text-muted-foreground">
+        <div className="rounded-md border border-dashed p-10 text-center text-xs text-muted-foreground">
           No employees match your search or filter criteria.
         </div>
       )}

@@ -111,8 +111,10 @@ export class ErrorBoundary extends Component<
       boundary: boundaryName,
       message: error?.message,
       name: error?.name,
-      stack: error?.stack,
-      componentStack: errorInfo?.componentStack,
+      stack: import.meta.env.DEV ? error?.stack : undefined,
+      componentStack: import.meta.env.DEV
+        ? errorInfo?.componentStack
+        : undefined,
       url: typeof window !== "undefined" ? window.location.href : "unknown",
       userAgent:
         typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
@@ -148,9 +150,9 @@ export class ErrorBoundary extends Component<
         role="alert"
         aria-live="assertive"
         data-testid="error-boundary-fallback"
-        className="my-6 mx-auto flex w-full max-w-2xl flex-col items-center justify-center rounded-xl border border-destructive/30 bg-card p-6 shadow-sm sm:p-8 text-foreground"
+        className="my-6 mx-auto flex w-full max-w-2xl flex-col items-center justify-center rounded-md border border-destructive/30 bg-card p-6 shadow-xs sm:p-8 text-foreground"
       >
-        <div className="flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive-text mb-4">
+        <div className="flex size-12 items-center justify-center rounded-md bg-destructive/10 text-destructive-text mb-4">
           <AlertTriangle className="size-6" />
         </div>
 
@@ -249,7 +251,7 @@ export class ErrorBoundary extends Component<
                   </span>
                   <span>{error.message}</span>
                 </div>
-                {error.stack && (
+                {import.meta.env.DEV && error.stack && (
                   <div>
                     <span className="font-semibold text-muted-foreground">
                       Stack Trace:
@@ -259,7 +261,7 @@ export class ErrorBoundary extends Component<
                     </pre>
                   </div>
                 )}
-                {errorInfo?.componentStack && (
+                {import.meta.env.DEV && errorInfo?.componentStack && (
                   <div>
                     <span className="font-semibold text-muted-foreground">
                       Component Stack:

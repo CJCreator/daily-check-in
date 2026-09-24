@@ -66,7 +66,7 @@ export function AlumniVault() {
 
   if (isLoading) {
     return (
-      <div className="rounded-lg border p-6 text-sm text-muted-foreground">
+      <div className="rounded-md border p-6 text-sm text-muted-foreground">
         Loading your Alumni Vault…
       </div>
     );
@@ -74,7 +74,7 @@ export function AlumniVault() {
 
   if (!vault || vault.accessExpired || !vault.settlement) {
     return (
-      <div className="rounded-lg border bg-muted/20 p-8 text-center">
+      <div className="rounded-md border bg-muted/20 p-8 text-center">
         <Lock className="mx-auto mb-3 size-8 text-muted-foreground" />
         <h2 className="text-sm font-semibold text-foreground">
           Alumni Vault access has expired
@@ -91,7 +91,7 @@ export function AlumniVault() {
 
   return (
     <div className="space-y-6 pb-12">
-      <div className="rounded-lg border bg-card p-5">
+      <div className="rounded-md border bg-card p-5">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <ShieldCheck className="size-4 text-emerald-800" />
           Alumni Vault
@@ -160,7 +160,7 @@ export function AlumniVault() {
         </div>
       </div>
 
-      <div className="rounded-lg border bg-card p-5">
+      <div className="rounded-md border bg-card p-5">
         <h3 className="text-sm font-semibold text-foreground">Payslips</h3>
         {payslips.length === 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">

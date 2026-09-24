@@ -359,7 +359,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 1: COMPANY PROFILE */}
           <TabsContent value="profile" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Legal &amp; Statutory Identity
@@ -447,7 +447,7 @@ function OrganizationSettingsPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Registered Office Address
@@ -534,7 +534,7 @@ function OrganizationSettingsPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Signatory &amp; Branding
@@ -579,7 +579,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 2: PAYSLIP TEMPLATE */}
           <TabsContent value="payslip" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Payslip Document Parameters
@@ -735,7 +735,7 @@ function OrganizationSettingsPage() {
             </div>
 
             {/* Live Letterhead Preview */}
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-3">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-3">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Live Letterhead Preview
@@ -803,7 +803,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 3: DISPLAY ALIASES */}
           <TabsContent value="aliases" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Role &amp; Team Terminology
@@ -889,7 +889,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 4: NOTIFICATION TEMPLATES */}
           <TabsContent value="templates" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
@@ -988,7 +988,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 5: LEAVE RULES */}
           <TabsContent value="leaves" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
@@ -1110,7 +1110,7 @@ function OrganizationSettingsPage() {
 
           {/* TAB 6: EXIT & SETTLEMENT */}
           <TabsContent value="fnf" className="space-y-6">
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
@@ -1196,7 +1196,7 @@ function OrganizationSettingsPage() {
               )}
             </div>
 
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="border-b pb-3">
                 <h2 className="text-sm font-semibold text-foreground">
                   Notice Period &amp; Gratuity Standards
@@ -1314,7 +1314,7 @@ function OrganizationSettingsPage() {
               )}
             </div>
 
-            <div className="rounded-lg border bg-card p-5 text-card-foreground space-y-4">
+            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">

@@ -9,13 +9,13 @@ import { AppShell } from "@/components/AppShell";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
 import { NotifyDialog } from "@/components/NotifyDialog";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
 import { EMPLOYEE_BULK_SPEC, TEMPLATE_NOTES } from "@/lib/bulk-employees";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import {
   commitEmployeeBatch,
   validateEmployeeBatch,
 } from "@/lib/bulk-onboarding.functions";
+import { createTeam as createTeamFn } from "@/lib/employee.functions";
 import { meQuery, teamsQuery } from "@/lib/data";
 
 export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
@@ -51,6 +51,7 @@ function BulkUploadPage() {
 
   const validate = useServerFn(validateEmployeeBatch);
   const commit = useServerFn(commitEmployeeBatch);
+  const createTeamServer = useServerFn(createTeamFn);
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const canOnboard = isHr || (me?.roles.includes("manager") ?? false);
@@ -67,13 +68,13 @@ function BulkUploadPage() {
   );
 
   async function createTeam(name: string) {
-    const { error } = await supabase.from("teams").insert({ name });
-    if (error) {
-      toast.error(error.message);
-      return;
+    try {
+      await createTeamServer({ data: { name } });
+      await queryClient.invalidateQueries({ queryKey: ["teams"] });
+      toast.success(`Team "${name}" created — re-check the rows`);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to create team.");
     }
-    await queryClient.invalidateQueries({ queryKey: ["teams"] });
-    toast.success(`Team "${name}" created — re-check the rows`);
   }
 
   if (!canOnboard) {

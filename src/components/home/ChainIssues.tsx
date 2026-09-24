@@ -14,11 +14,25 @@ import { ROLE_LABEL } from "@/lib/roles";
 
 /** Read-only warnings about approval routes — editing stays with HR / Admin. */
 export function ChainIssues() {
-  const { data: chains = [] } = useQuery(chainsQuery);
-  const { data: codes = [] } = useQuery(codesQuery);
-  const { data: roleRows = [] } = useQuery(rolesQuery);
-  const { data: teams = [] } = useQuery(teamsQuery);
-  const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: chains = [], isError: chainsErr } = useQuery(chainsQuery);
+  const { data: codes = [], isError: codesErr } = useQuery(codesQuery);
+  const { data: roleRows = [], isError: rolesErr } = useQuery(rolesQuery);
+  const { data: teams = [], isError: teamsErr } = useQuery(teamsQuery);
+  const { data: employees = [], isError: employeesErr } =
+    useQuery(employeesQuery);
+
+  const isError = chainsErr || codesErr || rolesErr || teamsErr || employeesErr;
+
+  if (isError) {
+    return (
+      <Panel title="Approval route diagnostics">
+        <div className="text-xs text-destructive py-2">
+          Unable to load approval route diagnostics. Please refresh or try again
+          later.
+        </div>
+      </Panel>
+    );
+  }
 
   const codeById = new Map(codes.map((c) => [c.id, c]));
   const employeeById = new Map(employees.map((e) => [e.id, e]));
