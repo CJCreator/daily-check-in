@@ -486,6 +486,21 @@ function PayrollRunsPage() {
                             {blocker.employee_name}
                           </span>
                           <StatusChip status={blocker.kind} />
+                          {blocker.suggestedActionLabel && (
+                            <span
+                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                                blocker.suggestedAction ===
+                                "override_and_proceed"
+                                  ? "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-400"
+                                  : blocker.suggestedAction ===
+                                      "must_resolve_first"
+                                    ? "border-destructive/40 bg-destructive/10 text-destructive"
+                                    : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-400"
+                              }`}
+                            >
+                              {blocker.suggestedActionLabel}
+                            </span>
+                          )}
                           <span className="text-muted-foreground">
                             {blocker.reason}
                           </span>

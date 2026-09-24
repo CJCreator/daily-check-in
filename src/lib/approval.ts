@@ -279,6 +279,58 @@ export function hasCoverageConflict(
 }
 
 /**
+ * Calculates quantitative coverage metrics (team size, pending and approved counts, month-end status)
+ * for a leave request to support graded coverage severity evaluation.
+ */
+export function getCoverageConflictMetrics(
+  request: { id: string; employee_id: string; date: string },
+  context: CoverageConflictContext,
+  allEmployees?: Array<{ id: string; team_id?: string | null }>,
+): {
+  teamSize: number;
+  approvedOutCount: number;
+  pendingCount: number;
+  isMonthEnd: boolean;
+} {
+  const getTeam = (empId: string): string | null => {
+    if (!context.employeeTeamMap) return null;
+    if (context.employeeTeamMap instanceof Map) {
+      return context.employeeTeamMap.get(empId) ?? null;
+    }
+    return context.employeeTeamMap[empId] ?? null;
+  };
+
+  const myTeam = getTeam(request.employee_id);
+  const teamSize =
+    allEmployees && myTeam
+      ? allEmployees.filter((e) => e.team_id === myTeam).length || 1
+      : 1;
+
+  const pendingCount = context.pendingRequests.filter(
+    (other) =>
+      other.date === request.date && getTeam(other.employee_id) === myTeam,
+  ).length;
+
+  const approvedOutCount = context.approvedLeaves
+    ? context.approvedLeaves.filter(
+        (approved) =>
+          approved.date === request.date &&
+          getTeam(approved.employee_id) === myTeam,
+      ).length
+    : 0;
+
+  const day = parseInt(request.date.slice(8, 10), 10);
+  const isMonthEnd = day >= 27;
+
+  return {
+    teamSize,
+    approvedOutCount,
+    pendingCount,
+    isMonthEnd,
+  };
+}
+
+/**
  * The approval route that applies to one person: the route set up for their
  * team and this leave type, otherwise the organisation-wide one for the type.
  */

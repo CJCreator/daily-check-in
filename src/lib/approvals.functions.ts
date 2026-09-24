@@ -1689,6 +1689,25 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         },
       });
 
+      // TypeSafe Opportunity #2: Check override integrity and silently record audit alert if flagged
+      try {
+        const { auditCheckOverrideIntegrity } =
+          await import("@/lib/override-integrity.server");
+        await auditCheckOverrideIntegrity(db, {
+          actorUserId: userId,
+          actorEmployeeId: employee.id,
+          actorRoles: roles,
+          targetEmployeeId: data.employeeId,
+          date: data.date,
+          today: overrideToday,
+          codeShort: overrideCodeShort,
+          reason: data.reason,
+          isPayrollRunOpen: Boolean(lockedRuns && lockedRuns.length > 0),
+        });
+      } catch {
+        // Non-blocking integrity check
+      }
+
       const actorRoleLabel = roles.includes("hr_admin")
         ? "HR / Admin"
         : roles.includes("manager")
@@ -2098,6 +2117,29 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       },
     });
 
+    // TypeSafe Opportunity #2: Check batch override integrity
+    try {
+      const { auditCheckOverrideIntegrity } =
+        await import("@/lib/override-integrity.server");
+      for (const entry of data.entries.slice(0, 5)) {
+        await auditCheckOverrideIntegrity(db, {
+          actorUserId: userId,
+          actorEmployeeId: employee.id,
+          actorRoles: roles,
+          targetEmployeeId: entry.employeeId,
+          date: entry.date,
+          today: batchToday,
+          codeShort: entry.codeId
+            ? (codeMap.get(entry.codeId)?.short_code ?? null)
+            : null,
+          reason: "Batch report override",
+          isPayrollRunOpen: Boolean(lockedRuns && lockedRuns.length > 0),
+        });
+      }
+    } catch {
+      // Non-blocking integrity check
+    }
+
     const actorRoleLabel = roles.includes("hr_admin")
       ? "HR / Admin"
       : roles.includes("manager")
@@ -2373,4 +2415,45 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
     if (delErr) throw delErr;
 
     return { ok: true as const };
+  });
+
+/**
+ * TypeSafe Opportunity #1: Evaluates leave requests and notes for risk and sentiment.
+ */
+export const assessLeaveRiskBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (
+      items: Array<{
+        id: string;
+        note?: string | null;
+        code?: string | null;
+      }>,
+    ) => items,
+  )
+  .handler(async ({ data }) => {
+    const { assessLeaveRisk } = await import("@/lib/leave-risk.server");
+    return assessLeaveRisk(data);
+  });
+
+/**
+ * TypeSafe Opportunity #3: Evaluates coverage conflict severities for pending requests.
+ */
+export const assessCoverageSeveritiesBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (
+      items: Array<{
+        requestId: string;
+        teamSize: number;
+        approvedOutCount: number;
+        pendingCount: number;
+        isMonthEnd?: boolean;
+      }>,
+    ) => items,
+  )
+  .handler(async ({ data }) => {
+    const { assessCoverageSeverities } =
+      await import("@/lib/coverage-severity.server");
+    return assessCoverageSeverities(data);
   });

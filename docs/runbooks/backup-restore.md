@@ -1,6 +1,7 @@
 # Runbook: Database Backup and Restore
 
 ## Overview
+
 This runbook describes the operational procedure for backing up and restoring the CheckInDaily Supabase/PostgreSQL database. It fulfills audit finding **F19** (WP6 - Data integrity and operations).
 
 ---
@@ -8,12 +9,15 @@ This runbook describes the operational procedure for backing up and restoring th
 ## 1. Backup Procedure
 
 ### Execution
+
 Run the backup script via `bun`:
+
 ```bash
 bun scripts/backup-db.ts
 ```
 
 ### What Happens:
+
 1. **Full Schema Coverage**: Exports all 36 application tables including employees, payroll runs, payslips, leave balances, F&F settlements, audit logs, and system configuration.
 2. **PostgREST Pagination Safeguard (F35/F19)**: Queries rows in 1,000-row pages using `fetchAll`. A truncated backup is strictly forbidden.
 3. **Exact Row Count Assertion**: Compares fetched rows with `select('*', { count: 'exact', head: true })`. If any row is missing or dropped, the backup fails immediately and exits non-zero (`exit 1`).
@@ -25,12 +29,15 @@ bun scripts/backup-db.ts
 ## 2. Restore Procedure
 
 ### Execution
+
 To restore from an existing backup directory:
+
 ```bash
 bun scripts/restore-db.ts ./backups/backup-<timestamp>
 ```
 
 ### What Happens:
+
 1. **Manifest & Checksum Verification**: Reads `manifest.json` and computes SHA-256 for every backup file. If any file has been modified or corrupted, the restore aborts immediately before any database writes.
 2. **Foreign Key Dependency Ordering**: Restores tables in strict dependency order (e.g. `teams` -> `employees` -> `attendance_entries` -> `payroll_runs` -> `payslips`).
 3. **Batched Upsert**: Inserts or updates records in chunks of 500 rows.
@@ -42,11 +49,13 @@ bun scripts/restore-db.ts ./backups/backup-<timestamp>
 
 > [!WARNING]
 > Database backups contain sensitive Personally Identifiable Information (PII) and statutory compensation details:
+>
 > - Employee names, personal email addresses, phone numbers
 > - PAN, UAN, Aadhaar, and bank account details
 > - Base salaries, statutory deductions (PF, ESI, PT, TDS), and F&F settlement calculations
 
 ### Storage & Encryption Guidance:
+
 1. **Git Exemption**: The `backups/` directory is strictly ignored in `.gitignore`. Never commit or push raw backup data to any Git repository or public storage.
 2. **Encryption at Rest**:
    Before archiving or transferring backups off-site, compress and encrypt using modern encryption tools such as `age` or `gpg`:

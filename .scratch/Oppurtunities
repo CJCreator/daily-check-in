@@ -1,0 +1,148 @@
+# TypeSafe Opportunities — Daily Check-In
+
+> [!NOTE]
+> TypeSafe skill is installed at [`.agents/skills/typesafe-ai/SKILL.md`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.agents/skills/typesafe-ai/SKILL.md).
+> Docs: https://docs.typesafe.ai/llms.txt · JS SDK: https://docs.typesafe.ai/sdk/javascript.md
+
+This is an HR attendance & payroll app (React + TanStack Start, Supabase).
+The analysis below identifies where TypeSafe's **System One / Jev** model can replace
+heuristic or rule-based logic with small, calibrated AI judgments.
+
+---
+
+## 1. Leave-Note Risk Scorer (highest value, low effort)
+
+**Where:** [`ApprovalInbox.tsx`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/components/home/ApprovalInbox.tsx#L162-L171) — `selectAllRoutine()` currently treats any request with a `note` as non-routine.
+
+**Problem:** A note like "doctor appointment" is low-risk; "I need to take Monday off because Friday's incident…" contains narrative that deserves a human read. The current heuristic (`!!request.note`) can't distinguish.
+
+**TypeSafe design:**
+```ts
+// server-side, called when inbox loads
+const result = await client.ask({
+  state: { note: request.note, code: request.short_code },
+  questions: {
+    risk: score("risk", {
+      instructions: "How much does this leave note signal operational risk or a personal situation that a manager should personally review?",
+      criteria: ["routine", "moderate", "escalate"]
+    }),
+    sentiment: noul("negative_sentiment", {
+      instructions: "Does `state.note` express frustration, dissatisfaction, or conflict?"
+    })
+  }
+});
+// Code keeps the threshold: escalate if risk.score >= 2 OR sentiment.probability > 0.7
+```
+
+**Outcome:** Approvers get smarter pre-selection in bulk mode; routine WFH requests sail through, personal-hardship notes surface for a human.
+
+---
+
+## 2. Attendance Override Intent Classifier (integrity signal)
+
+**Where:** [`attendance-override-validation.server.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/attendance-override-validation.server.ts) — overrides pass hard validation but carry no semantic check.
+
+**Problem:** An HR override of an employee's own record 6 months ago, combined with a bonus-related payroll run, has a pattern the current code can't see. TypeSafe can score the combination.
+
+**TypeSafe design:**
+```ts
+// integrity_check.server.ts (new, called from override functions)
+const check = await client.ask({
+  state: {
+    actor_role: actorRole,
+    days_ago: diffDays(date, today),
+    code: overrideCode.short_code,
+    payroll_run_open: isPayrollRunOpen,
+  },
+  questions: {
+    suspicion: score("suspicion_level", {
+      instructions: "How suspicious is this attendance override combination from a payroll-integrity perspective?",
+      criteria: ["routine_correction", "notable", "review_required"]
+    })
+  }
+});
+if (check.answers.suspicion.score >= 2) {
+  await logAuditAlert(actorId, targetId, date, "integrity_review");
+}
+```
+
+**Outcome:** Silent audit-flag for patterns an admin can review in a new "Flagged Overrides" panel. No blocking — just a signal.
+
+---
+
+## 3. Coverage-Conflict Severity Ranker
+
+**Where:** [`approval.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/approval.ts#L244-L278) — `hasCoverageConflict()` is a boolean; it doesn't distinguish "2 of 8 engineers out" from "3 of 3 engineers out".
+
+**TypeSafe design:**
+```ts
+// score severity before rendering the warning in ApprovalInbox
+const severity = await client.ask({
+  state: {
+    team_size: teamSize,
+    already_approved_out: approvedOutCount,
+    pending_including_this: pendingCount,
+    date_type: isMonthEnd ? "month_end" : "regular",
+  },
+  questions: {
+    coverage: score("coverage_risk", {
+      instructions: "How risky is approving this leave for operational coverage?",
+      criteria: ["acceptable", "tight", "critical"]
+    })
+  }
+});
+```
+
+**Outcome:** The Approval Inbox shows a yellow `Tight` badge vs. a red `Critical` badge instead of the same warning for every conflict.
+
+---
+
+## 4. Payroll Blocker Auto-Triage (routing)
+
+**Where:** [`blockers.server.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/blockers.server.ts#L83-L165) — `runBlockers()` returns a flat list; HR must manually decide which to override vs. which to resolve.
+
+**TypeSafe design:**
+```ts
+for (const blocker of blockers) {
+  const triage = await client.ask({
+    state: {
+      kind: blocker.kind,
+      days_pending: blocker.kind === "pending_leave"
+        ? diffDays(blocker.date, today) : 0,
+      employee_has_salary: blocker.kind === "missing_salary" ? false : true,
+    },
+    questions: {
+      action: choice("recommended_action", {
+        instructions: "What should HR do with this payroll blocker?",
+        criteria: ["override_and_proceed", "contact_employee", "contact_manager", "must_resolve_first"]
+      })
+    }
+  });
+  blocker.suggestedAction = triage.answers.action.value;
+}
+```
+
+**Outcome:** HR sees each blocker pre-labeled with a suggested action, making payroll runs faster to clear.
+
+---
+
+## Priority & Stack Fit
+
+| # | Feature | Primitive | Effort | Value |
+|---|---------|-----------|--------|-------|
+| 1 | Leave-note risk scorer | Score + Noul | Low | High — removes manual inbox scanning |
+| 3 | Coverage severity ranker | Score | Low | Medium — better UX signal |
+| 4 | Payroll blocker triage | Choice | Medium | Medium — speeds HR payroll cycle |
+| 2 | Override integrity flag | Score | Medium | High — audit / compliance |
+
+> [!TIP]
+> Start with **#1** (leave-note risk). It's a pure server-side call to TypeSafe that enriches data
+> already flowing through `scopedRequestsQuery`, requires no DB schema change, and improves
+> the most-used daily workflow for approvers.
+
+## Next Steps
+
+1. Get a TypeSafe API key → https://typesafe.ai
+2. Store it as `TYPESAFE_API_KEY` in Supabase env / `.env.local`
+3. `npm install typesafe-ai` in the project
+4. Implement feature #1 server-side in a new `src/lib/leave-risk.server.ts`

@@ -88,6 +88,12 @@ export type RunBlocker = {
   code_id: string;
   kind: "pending_leave" | "missing_salary";
   reason: string;
+  suggestedAction?:
+    | "override_and_proceed"
+    | "contact_employee"
+    | "contact_manager"
+    | "must_resolve_first";
+  suggestedActionLabel?: string;
 };
 
 export async function runBlockers(
@@ -158,6 +164,30 @@ export async function runBlockers(
         kind: "missing_salary",
         reason: "Missing base salary (must be configured or overridden by HR)",
       });
+    }
+  }
+
+  if (blockers.length > 0) {
+    try {
+      const { triageBlockers } = await import("@/lib/blocker-triage.server");
+      const triaged = await triageBlockers(
+        blockers.map((b) => ({
+          id: b.id,
+          kind: b.kind,
+          date: b.date,
+          employee_id: b.employee_id,
+          employee_name: b.employee_name,
+        })),
+      );
+      for (const b of blockers) {
+        const t = triaged[b.id];
+        if (t) {
+          b.suggestedAction = t.action;
+          b.suggestedActionLabel = t.label;
+        }
+      }
+    } catch {
+      // Graceful fallback if triage cannot run
     }
   }
 

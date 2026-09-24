@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCheck,
   CheckSquare,
   FileText,
@@ -34,6 +35,8 @@ import {
 } from "@/lib/approval";
 
 import {
+  assessCoverageSeveritiesBatch,
+  assessLeaveRiskBatch,
   batchDecideLeaveRequests,
   decideLeaveRequest,
 } from "@/lib/approvals.functions";
@@ -146,7 +149,69 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
     queryClient.invalidateQueries({ queryKey: ["requests"] });
     queryClient.invalidateQueries({ queryKey: ["entries"] });
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    queryClient.invalidateQueries({ queryKey: ["leave-risk-assessments"] });
+    queryClient.invalidateQueries({ queryKey: ["coverage-severities"] });
   }
+
+  const assessRiskFn = useServerFn(assessLeaveRiskBatch);
+  const waitingIdsKey = waiting
+    .map((w) => w.request.id)
+    .sort()
+    .join(",");
+  const { data: riskAssessments = {} } = useQuery({
+    queryKey: ["leave-risk-assessments", waitingIdsKey],
+    enabled: waiting.some((w) => Boolean(w.request.note)),
+    queryFn: async () => {
+      const items = waiting
+        .filter((w) => Boolean(w.request.note))
+        .map((w) => ({
+          id: w.request.id,
+          note: w.request.note,
+          code: codeById.get(w.request.code_id)?.short_code ?? null,
+        }));
+      return assessRiskFn({ data: items });
+    },
+    staleTime: 60_000,
+  });
+
+  const assessCoverageFn = useServerFn(assessCoverageSeveritiesBatch);
+  const { data: coverageSeverities = {} } = useQuery({
+    queryKey: ["coverage-severities", waitingIdsKey],
+    enabled: waiting.some((w) =>
+      hasCoverageConflict(w.request, coverageContext),
+    ),
+    queryFn: async () => {
+      const items = waiting
+        .filter((w) => hasCoverageConflict(w.request, coverageContext))
+        .map((w) => {
+          const emp = employeeById.get(w.request.employee_id);
+          const teamId = emp?.team_id;
+          const teamSize =
+            employees.filter((e) => e.team_id === teamId).length || 1;
+          const approvedOutCount = approvedLeaves.filter(
+            (a) =>
+              a.date === w.request.date &&
+              employeeTeamMap.get(a.employee_id) === teamId,
+          ).length;
+          const pendingCount = pendingRequests.filter(
+            (p) =>
+              p.date === w.request.date &&
+              employeeTeamMap.get(p.employee_id) === teamId,
+          ).length;
+          const day = parseInt(w.request.date.slice(8, 10), 10);
+          const isMonthEnd = day >= 27;
+          return {
+            requestId: w.request.id,
+            teamSize,
+            approvedOutCount,
+            pendingCount,
+            isMonthEnd,
+          };
+        });
+      return assessCoverageFn({ data: items });
+    },
+    staleTime: 60_000,
+  });
 
   const act = useMutation({
     mutationFn: async (input: {
@@ -201,12 +266,25 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
   }
 
   function selectAllRoutine() {
-    // Routine = no notes and no team coverage conflict
+    // Routine = no notes (or routine note assessed as safe), and no tight/critical coverage conflict
     const routineIds = waiting
-      .filter(
-        ({ request }) =>
-          !request.note && !hasCoverageConflict(request, coverageContext),
-      )
+      .filter(({ request }) => {
+        const risk = riskAssessments[request.id];
+        const hasUnsafeNote = request.note
+          ? risk
+            ? !risk.isRoutine
+            : true
+          : false;
+        if (hasUnsafeNote) return false;
+
+        const conflict = hasCoverageConflict(request, coverageContext);
+        if (conflict) {
+          const sev = coverageSeverities[request.id]?.severity;
+          if (sev === "critical" || sev === "tight" || !sev) return false;
+        }
+
+        return true;
+      })
       .map(({ request }) => request.id);
     setSelectedIds(new Set(routineIds));
   }
@@ -380,24 +458,53 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                   </span>
                 )}
 
-                {hasConflict && (
-                  <StatusChip
-                    variant="warning"
-                    icon={<AlertCircle className="size-3" />}
-                    label="Coverage Conflict"
-                    title="Another team member has pending or approved leave on this date"
-                  />
-                )}
+                {hasConflict &&
+                  (coverageSeverities[request.id]?.severity === "critical" ? (
+                    <StatusChip
+                      variant="destructive"
+                      icon={<AlertCircle className="size-3" />}
+                      label="Critical Coverage"
+                      title="Severe team coverage risk: multiple teammates on the same team are out on this date"
+                    />
+                  ) : (
+                    <StatusChip
+                      variant="warning"
+                      icon={<AlertCircle className="size-3" />}
+                      label="Tight Coverage"
+                      title="Tight team coverage: teammates are already approved or requesting leave on this date"
+                    />
+                  ))}
 
-                {request.note && (
-                  <span
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
-                    title={request.note}
-                  >
-                    <FileText className="size-3" />
-                    Note
-                  </span>
-                )}
+                {request.note &&
+                  (riskAssessments[request.id]?.riskCategory === "escalate" ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive"
+                      title={request.note}
+                    >
+                      <AlertTriangle className="size-3" />
+                      Note (Escalate)
+                    </span>
+                  ) : riskAssessments[request.id]?.riskCategory ===
+                    "moderate" ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400"
+                      title={request.note}
+                    >
+                      <FileText className="size-3" />
+                      Note (Review)
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
+                      title={request.note}
+                    >
+                      <FileText className="size-3" />
+                      Note{" "}
+                      {riskAssessments[request.id]?.isRoutine
+                        ? "(Routine)"
+                        : ""}
+                    </span>
+                  ))}
 
                 {advisory && (
                   <span
