@@ -1,6 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+
+import { companyProfileQuery } from "@/lib/data";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +39,9 @@ function SetPasswordPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const navigate = useNavigate();
+  const { data: profile } = useQuery(companyProfileQuery);
 
   useEffect(() => {
     let active = true;
@@ -83,9 +88,18 @@ function SetPasswordPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
-          <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
-            AP
-          </span>
+          {profile?.logo_url && !logoFailed ? (
+            <img
+              src={profile.logo_url}
+              alt=""
+              className="size-6 rounded object-contain select-none"
+              onError={() => setLogoFailed(true)}
+            />
+          ) : (
+            <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
+              AP
+            </span>
+          )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
             Set your password
           </h1>

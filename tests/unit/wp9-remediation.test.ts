@@ -9,7 +9,8 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
         path.resolve(process.cwd(), "src/components"),
         path.resolve(process.cwd(), "src/routes"),
       ];
-      const disallowed = /\b(rounded-(?:lg|xl|2xl)|shadow-(?:md|lg|xl)|bg-gradient)\b/;
+      const disallowed =
+        /\b(rounded-(?:lg|xl|2xl)|shadow-(?:md|lg|xl)|bg-gradient)\b/;
       const violations: string[] = [];
 
       function walk(dir: string) {
@@ -18,12 +19,20 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
           if (entry.isDirectory()) {
             if (entry.name === "ui") continue; // allowed UI component primitives
             walk(full);
-          } else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) {
+          } else if (
+            entry.name.endsWith(".tsx") ||
+            entry.name.endsWith(".ts")
+          ) {
             const content = fs.readFileSync(full, "utf8");
             const lines = content.split("\n");
             lines.forEach((line, idx) => {
-              if (disallowed.test(line) && !line.includes("allowed exception")) {
-                violations.push(`${path.relative(process.cwd(), full)}:${idx + 1}: ${line.trim()}`);
+              if (
+                disallowed.test(line) &&
+                !line.includes("allowed exception")
+              ) {
+                violations.push(
+                  `${path.relative(process.cwd(), full)}:${idx + 1}: ${line.trim()}`,
+                );
               }
             });
           }
@@ -56,12 +65,20 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
           const full = path.join(dir, entry.name);
           if (entry.isDirectory()) {
             walk(full);
-          } else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) {
+          } else if (
+            entry.name.endsWith(".tsx") ||
+            entry.name.endsWith(".ts")
+          ) {
             const content = fs.readFileSync(full, "utf8");
             for (const table of configTables) {
-              const regex = new RegExp(`from\\(["'\`]${table}["'\`]\\)\\s*\\.(?:insert|update|upsert|delete)\\(`, "g");
+              const regex = new RegExp(
+                `from\\(["'\`]${table}["'\`]\\)\\s*\\.(?:insert|update|upsert|delete)\\(`,
+                "g",
+              );
               if (regex.test(content)) {
-                violations.push(`${path.relative(process.cwd(), full)} directly mutates ${table}`);
+                violations.push(
+                  `${path.relative(process.cwd(), full)} directly mutates ${table}`,
+                );
               }
             }
           }
@@ -73,7 +90,10 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
     });
 
     it("chains.tsx provides impact preview query and displays impact warning when pending requests exist", () => {
-      const chainsPath = path.resolve(process.cwd(), "src/routes/_authenticated/chains.tsx");
+      const chainsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/chains.tsx",
+      );
       const content = fs.readFileSync(chainsPath, "utf8");
       expect(content).toContain("previewChainImpact");
       expect(content).toContain("Impact Preview:");
@@ -82,7 +102,10 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
     });
 
     it("codes.tsx uses server functions for save, delete, and archive mutations", () => {
-      const codesPath = path.resolve(process.cwd(), "src/routes/_authenticated/codes.tsx");
+      const codesPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/codes.tsx",
+      );
       const content = fs.readFileSync(codesPath, "utf8");
       expect(content).toContain("saveAttendanceCode");
       expect(content).toContain("deleteAttendanceCode");
@@ -107,13 +130,19 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
     });
 
     it("requests.tsx 1-click leave Undo reads requestIds correctly", () => {
-      const requestsPath = path.resolve(process.cwd(), "src/routes/_authenticated/requests.tsx");
+      const requestsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/requests.tsx",
+      );
       const content = fs.readFileSync(requestsPath, "utf8");
       expect(content).toContain("result?.requestIds?.[0]");
     });
 
     it("my-payslips.tsx uses programmatic anchor click to open payslip without triggering mobile popup blockers", () => {
-      const payslipsPath = path.resolve(process.cwd(), "src/routes/_authenticated/my-payslips.tsx");
+      const payslipsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/my-payslips.tsx",
+      );
       const content = fs.readFileSync(payslipsPath, "utf8");
       expect(content).toContain('document.createElement("a")');
       expect(content).toContain('a.target = "_blank"');
@@ -122,27 +151,46 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
     });
 
     it("ErrorBoundary hides stack traces and debug diagnostics in production", () => {
-      const errorBoundaryPath = path.resolve(process.cwd(), "src/components/ErrorBoundary.tsx");
+      const errorBoundaryPath = path.resolve(
+        process.cwd(),
+        "src/components/ErrorBoundary.tsx",
+      );
       const content = fs.readFileSync(errorBoundaryPath, "utf8");
       expect(content).toContain("import.meta.env.DEV");
-      expect(content).toContain("import.meta.env.DEV ? error?.stack : undefined");
+      expect(content).toContain(
+        "import.meta.env.DEV ? error?.stack : undefined",
+      );
     });
 
     it("ChainIssues, NotificationBell, and Home render user-friendly error states", () => {
-      const chainIssues = fs.readFileSync(path.resolve(process.cwd(), "src/components/home/ChainIssues.tsx"), "utf8");
-      expect(chainIssues).toContain("Unable to load approval route diagnostics");
+      const chainIssues = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/home/ChainIssues.tsx"),
+        "utf8",
+      );
+      expect(chainIssues).toContain(
+        "Unable to load approval route diagnostics",
+      );
 
-      const bell = fs.readFileSync(path.resolve(process.cwd(), "src/components/NotificationBell.tsx"), "utf8");
+      const bell = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/NotificationBell.tsx"),
+        "utf8",
+      );
       expect(bell).toContain("Unable to load notifications");
 
-      const home = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/home.tsx"), "utf8");
+      const home = fs.readFileSync(
+        path.resolve(process.cwd(), "src/routes/_authenticated/home.tsx"),
+        "utf8",
+      );
       expect(home).toContain("Failed to load account profile");
     });
   });
 
   describe("F60: Report CSV export escaping & bulk progress", () => {
     it("escapes spreadsheet formula characters in CSV export", () => {
-      const reportPath = path.resolve(process.cwd(), "src/routes/_authenticated/report.tsx");
+      const reportPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/report.tsx",
+      );
       const content = fs.readFileSync(reportPath, "utf8");
       expect(content).toContain("/^[=+\\-@\\t\\r]/");
       expect(content).toContain("str = `'${str}`;");
@@ -151,7 +199,10 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
 
   describe("F63: System Health sweep schedule display", () => {
     it("displays schedule in IST and contains zero references to pg_cron", () => {
-      const healthPath = path.resolve(process.cwd(), "src/routes/_authenticated/system-health.tsx");
+      const healthPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/system-health.tsx",
+      );
       const content = fs.readFileSync(healthPath, "utf8");
       expect(content).toContain("06:45 AM IST Daily");
       expect(content).not.toContain("pg_cron");
@@ -161,7 +212,10 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
 
   describe("F64: My Payslips compliance assertions", () => {
     it("contains zero pulsing animations and no unverified Tax Compliant static claim", () => {
-      const payslipsPath = path.resolve(process.cwd(), "src/routes/_authenticated/my-payslips.tsx");
+      const payslipsPath = path.resolve(
+        process.cwd(),
+        "src/routes/_authenticated/my-payslips.tsx",
+      );
       const content = fs.readFileSync(payslipsPath, "utf8");
       expect(content).not.toContain("Tax Compliant");
       expect(content).not.toContain("animate-pulse");

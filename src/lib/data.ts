@@ -118,7 +118,7 @@ export const companyProfileQuery = queryOptions({
     const { data } = await supabase
       .from("company_profile")
       .select(
-        "id, legal_name, brand_name, address_line1, address_line2, city, state, pincode, signatory_name, signatory_designation, logo_url, payslip_title, other_deductions_label, payslip_disclaimer, show_late_arrivals, show_comp_off, display_aliases, updated_at",
+        "id, legal_name, brand_name, address_line1, address_line2, city, state, pincode, signatory_name, signatory_designation, logo_url, logo_pdf_url, payslip_title, other_deductions_label, payslip_disclaimer, show_late_arrivals, show_comp_off, display_aliases, updated_at",
       )
       .eq("id", 1)
       .maybeSingle();

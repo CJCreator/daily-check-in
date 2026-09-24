@@ -247,3 +247,79 @@ export function buildPdf(lines: PdfLine[]): Uint8Array {
 
   return concatByteChunks(parts);
 }
+
+/**
+ * Loads and validates logo bytes for PDF letterhead embedding.
+ * Returns JPEG bytes with aspect-ratio-scaled dimensions (max height 36 pt, max width 140 pt),
+ * or null if no logo is configured or loading fails.
+ */
+export async function loadLogoBytes(
+  logoPdfUrl?: string | null,
+): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
+  if (!logoPdfUrl) return null;
+  try {
+    let arrayBuffer: ArrayBuffer | null = null;
+    if (logoPdfUrl.startsWith("data:")) {
+      const comma = logoPdfUrl.indexOf(",");
+      if (comma !== -1) {
+        const b64 = logoPdfUrl.slice(comma + 1);
+        const buf = Buffer.from(b64, "base64");
+        arrayBuffer = buf.buffer.slice(
+          buf.byteOffset,
+          buf.byteOffset + buf.byteLength,
+        );
+      }
+    } else if (logoPdfUrl.includes("/branding/")) {
+      const match = /\/branding\/([^/?#]+)/.exec(logoPdfUrl);
+      if (match?.[1]) {
+        try {
+          const mod = await import("@/integrations/supabase/client.server");
+          const { data, error } = await mod.supabaseAdmin.storage
+            .from("branding")
+            .download(match[1]);
+          if (!error && data) {
+            arrayBuffer = await data.arrayBuffer();
+          }
+        } catch {
+          // ignore and fallback to fetch
+        }
+      }
+    }
+
+    if (!arrayBuffer) {
+      const res = await fetch(logoPdfUrl, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return null;
+      arrayBuffer = await res.arrayBuffer();
+    }
+
+    const bytes = new Uint8Array(arrayBuffer);
+    const { validateLogoBytes } = await import("@/lib/logo-validation");
+    const info = validateLogoBytes(bytes);
+    if (info.format !== "jpeg") return null;
+
+    const maxHeight = 36;
+    const maxWidth = 140;
+    let width = info.width;
+    let height = info.height;
+    const aspect = width / height;
+
+    if (height > maxHeight) {
+      height = maxHeight;
+      width = height * aspect;
+    }
+    if (width > maxWidth) {
+      width = maxWidth;
+      height = width / aspect;
+    }
+
+    return {
+      bytes,
+      width: Math.round(width),
+      height: Math.round(height),
+    };
+  } catch {
+    return null;
+  }
+}

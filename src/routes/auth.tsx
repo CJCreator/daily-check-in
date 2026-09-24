@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { signupOpenQuery } from "@/lib/data";
+import { companyProfileQuery, signupOpenQuery } from "@/lib/data";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,8 +39,10 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const navigate = useNavigate();
   const { data: signupOpen = false } = useQuery(signupOpenQuery);
+  const { data: profile } = useQuery(companyProfileQuery);
 
   useEffect(() => {
     if (!signupOpen && mode === "signup") setMode("signin");
@@ -116,11 +118,22 @@ function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
-          <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
-            AP
-          </span>
+          {profile?.logo_url && !logoFailed ? (
+            <img
+              src={profile.logo_url}
+              alt=""
+              className="size-6 rounded object-contain select-none"
+              onError={() => setLogoFailed(true)}
+            />
+          ) : (
+            <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
+              AP
+            </span>
+          )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
-            Attendance &amp; Payroll
+            {profile?.brand_name ||
+              profile?.legal_name ||
+              "Attendance & Payroll"}
           </h1>
         </div>
         <p className="mt-1.5 text-xs text-muted-foreground">

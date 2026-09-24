@@ -13,6 +13,7 @@ import {
   Save,
   CheckCircle2,
   LogOut,
+  Upload,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -42,6 +43,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   getCompanyProfile,
   saveCompanyProfile,
+  uploadCompanyLogo,
+  removeCompanyLogo,
   type CompanyProfile,
 } from "@/lib/company.functions";
 import { codesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
@@ -107,6 +110,8 @@ function OrganizationSettingsPage() {
   const fetchClearanceCatalog = useServerFn(listClearanceCatalog);
   const mutateClearanceCheckpoint = useServerFn(saveClearanceCheckpoint);
   const removeClearanceCheckpoint = useServerFn(deleteClearanceCheckpoint);
+  const uploadLogoFn = useServerFn(uploadCompanyLogo);
+  const removeLogoFn = useServerFn(removeCompanyLogo);
 
   // Queries
   const { data: profile, isLoading: profileLoading } = useQuery({
@@ -154,10 +159,143 @@ function OrganizationSettingsPage() {
   const [profileDraft, setProfileDraft] = useState<CompanyProfile | null>(null);
 
   useEffect(() => {
-    if (profile && !profileDraft) {
-      setProfileDraft(profile);
+    if (profile) {
+      if (!profileDraft) {
+        setProfileDraft(profile);
+      } else if (
+        profile.logo_url !== profileDraft.logo_url ||
+        profile.logo_pdf_url !== profileDraft.logo_pdf_url
+      ) {
+        setProfileDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                logo_url: profile.logo_url,
+                logo_pdf_url: profile.logo_pdf_url,
+              }
+            : null,
+        );
+      }
     }
   }, [profile, profileDraft]);
+
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  async function handleLogoFileSelected(file: File) {
+    setLogoError(null);
+    if (!file) return;
+
+    if (file.type !== "image/png" && file.type !== "image/jpeg") {
+      setLogoError(
+        "Invalid file format. Only PNG and JPEG images are allowed.",
+      );
+      return;
+    }
+
+    if (file.size > 1024 * 1024) {
+      setLogoError(
+        `File size (${(file.size / 1024).toFixed(1)} KB) exceeds the maximum allowed limit of 1 MB.`,
+      );
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]!);
+      }
+      const fileBase64 = btoa(binary);
+
+      let pdfVariantBase64: string | null = null;
+      if (file.type === "image/png") {
+        try {
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          await new Promise<void>((resolve, reject) => {
+            img.onload = () => resolve();
+            img.onerror = () =>
+              reject(new Error("Failed to load image preview"));
+            img.src = url;
+          });
+          URL.revokeObjectURL(url);
+
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+            pdfVariantBase64 = dataUrl.split(",")[1] ?? null;
+          }
+        } catch {
+          // If canvas conversion fails, server will use main logo
+        }
+      }
+
+      const res = await uploadLogoFn({
+        data: {
+          fileBase64,
+          fileName: file.name,
+          pdfVariantBase64,
+        },
+      });
+
+      if (res.ok) {
+        setProfileDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                logo_url: res.logoUrl,
+                logo_pdf_url: res.logoPdfUrl,
+              }
+            : null,
+        );
+        queryClient.invalidateQueries({ queryKey: ["company-profile"] });
+        queryClient.invalidateQueries({ queryKey: ["company_profile"] });
+        toast.success("Company logo uploaded successfully");
+      }
+    } catch (err: any) {
+      setLogoError(err.message || "Failed to upload company logo.");
+      toast.error(err.message || "Failed to upload company logo.");
+    } finally {
+      setLogoUploading(false);
+    }
+  }
+
+  async function handleRemoveLogo() {
+    setLogoError(null);
+    setLogoUploading(true);
+    try {
+      const res = await removeLogoFn();
+      if (res.ok) {
+        setProfileDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                logo_url: null,
+                logo_pdf_url: null,
+              }
+            : null,
+        );
+        queryClient.invalidateQueries({ queryKey: ["company-profile"] });
+        queryClient.invalidateQueries({ queryKey: ["company_profile"] });
+        toast.success("Company logo removed");
+      }
+    } catch (err: any) {
+      setLogoError(err.message || "Failed to remove company logo.");
+      toast.error(err.message || "Failed to remove company logo.");
+    } finally {
+      setLogoUploading(false);
+    }
+  }
 
   // Template Draft modal state
   const [templateDraft, setTemplateDraft] = useState<{
@@ -540,7 +678,9 @@ function OrganizationSettingsPage() {
                   Signatory &amp; Branding
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Signatory details appearing at the bottom of payslips.
+                  Signatory details appearing at the bottom of payslips, and
+                  company logo displayed in headers, sign-in screens, and PDF
+                  documents.
                 </p>
               </div>
 
@@ -573,6 +713,156 @@ function OrganizationSettingsPage() {
                     }
                   />
                 </div>
+              </div>
+
+              {/* F104: Company Logo Management (HR Only) */}
+              <div className="border-t pt-4 space-y-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-foreground">
+                    Company Logo
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    PNG or JPEG only, max 1 MB, dimensions between 64×64 px and
+                    1024×1024 px. Printed on PDF letterheads and displayed in
+                    navigation headers and authentication pages.
+                  </p>
+                </div>
+
+                {isHr ? (
+                  <div className="space-y-4">
+                    {/* Upload / Drag & Drop area */}
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file) handleLogoFileSelected(file);
+                      }}
+                      className={`relative flex flex-col items-center justify-center rounded-md border-2 border-dashed p-4 transition-colors ${
+                        isDragging
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:bg-muted/30"
+                      }`}
+                    >
+                      <input
+                        type="file"
+                        id="company-logo-input"
+                        aria-label="Upload company logo"
+                        accept="image/png,image/jpeg"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleLogoFileSelected(file);
+                          e.target.value = "";
+                        }}
+                        disabled={logoUploading}
+                      />
+                      <label
+                        htmlFor="company-logo-input"
+                        className="flex flex-col items-center cursor-pointer space-y-2 text-center"
+                      >
+                        <div className="rounded-full bg-muted p-2 text-muted-foreground">
+                          <Upload className="size-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-medium text-foreground hover:underline">
+                            {logoUploading
+                              ? "Uploading..."
+                              : "Click to upload or drag & drop"}
+                          </span>
+                          <p className="text-[11px] text-muted-foreground">
+                            PNG or JPEG (max 1 MB, 64–1024 px)
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+
+                    {logoError && (
+                      <p
+                        className="text-xs text-destructive font-medium"
+                        role="alert"
+                      >
+                        {logoError}
+                      </p>
+                    )}
+
+                    {/* Previews and Remove button if logo exists */}
+                    {profileDraft.logo_url && (
+                      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-foreground">
+                            Current Logo &amp; Live Previews
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs text-destructive hover:bg-destructive/10 border-destructive/30"
+                            onClick={handleRemoveLogo}
+                            disabled={logoUploading}
+                          >
+                            <Trash2 className="size-3 mr-1" />
+                            Remove Logo
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-6 pt-1">
+                          {/* Header preview: 20x20 / 24x24 */}
+                          <div className="space-y-1">
+                            <span className="text-[11px] text-muted-foreground block">
+                              Header Bar (20×20 px)
+                            </span>
+                            <div className="flex items-center gap-2 rounded border bg-card px-2.5 py-1.5 shadow-sm">
+                              <img
+                                src={profileDraft.logo_url}
+                                alt=""
+                                className="size-5 rounded object-contain"
+                              />
+                              <span className="text-xs font-semibold text-foreground">
+                                {profileDraft.brand_name ||
+                                  profileDraft.legal_name ||
+                                  "Company"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Sign-in card preview: 32x32 / 48x48 */}
+                          <div className="space-y-1">
+                            <span className="text-[11px] text-muted-foreground block">
+                              Sign-in Card (32×32 px)
+                            </span>
+                            <div className="flex items-center gap-2 rounded border bg-card px-3 py-2 shadow-sm">
+                              <img
+                                src={profileDraft.logo_url}
+                                alt={
+                                  profileDraft.brand_name ||
+                                  profileDraft.legal_name ||
+                                  "Company Logo"
+                                }
+                                className="size-8 rounded object-contain"
+                              />
+                              <span className="text-sm font-semibold text-foreground">
+                                {profileDraft.brand_name ||
+                                  profileDraft.legal_name ||
+                                  "Attendance & Payroll"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground italic">
+                    Only HR Administrators can configure or upload the company
+                    logo.
+                  </p>
+                )}
               </div>
             </div>
           </TabsContent>

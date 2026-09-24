@@ -1152,18 +1152,30 @@ async function renderPayslipPdf(
   teamName: string | null,
   companyProfile?: any,
 ) {
-  const { buildPdf } = await import("@/lib/pdf.server");
+  const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
   const { formatMoney, PAYSLIP_DAY_COLUMNS } = await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
-  const lines: any[] = [
-    {
-      kind: "text",
-      text: companyProfile?.legal_name || "Company Name",
-      size: 16,
-      bold: true,
-    },
-  ];
+  const lines: any[] = [];
+  const logo = await loadLogoBytes(
+    companyProfile?.logo_pdf_url || companyProfile?.logo_url,
+  );
+  if (logo) {
+    lines.push({
+      kind: "image",
+      jpegBytes: logo.bytes,
+      width: logo.width,
+      height: logo.height,
+    });
+    lines.push({ kind: "gap", height: 4 });
+  }
+
+  lines.push({
+    kind: "text",
+    text: companyProfile?.legal_name || "Company Name",
+    size: 16,
+    bold: true,
+  });
 
   const addressParts = [
     companyProfile?.address_line1,

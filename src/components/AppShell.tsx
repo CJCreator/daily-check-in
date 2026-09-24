@@ -106,6 +106,7 @@ export function AppShell({
   const lastActivityRef = useRef(Date.now());
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const navToggleRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -238,9 +239,18 @@ export function AppShell({
               to="/home"
               className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
             >
-              <span className="flex size-5 items-center justify-center rounded bg-primary text-[11px] font-bold text-primary-foreground select-none">
-                AP
-              </span>
+              {profile?.logo_url && !logoFailed ? (
+                <img
+                  src={profile.logo_url}
+                  alt=""
+                  className="size-5 rounded object-contain select-none"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <span className="flex size-5 items-center justify-center rounded bg-primary text-[11px] font-bold text-primary-foreground select-none">
+                  AP
+                </span>
+              )}
               <span className="hidden whitespace-nowrap sm:inline">
                 Attendance &amp; Payroll
               </span>

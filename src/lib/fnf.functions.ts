@@ -26,7 +26,7 @@ import {
 } from "@/lib/payroll";
 import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
 import { monthStart, monthEnd, isoDate } from "@/lib/month";
-import { buildPdf, type PdfLine } from "@/lib/pdf.server";
+import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -1095,14 +1095,25 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
       .eq("id", 1)
       .maybeSingle();
 
-    const lines: PdfLine[] = [
-      {
-        kind: "text",
-        text: companyProfile?.legal_name || "Company Legal Name",
-        size: 16,
-        bold: true,
-      },
-    ];
+    const lines: PdfLine[] = [];
+    const logo = await loadLogoBytes(
+      companyProfile?.logo_pdf_url || companyProfile?.logo_url,
+    );
+    if (logo) {
+      lines.push({
+        kind: "image",
+        jpegBytes: logo.bytes,
+        width: logo.width,
+        height: logo.height,
+      });
+      lines.push({ kind: "gap", height: 4 });
+    }
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 16,
+      bold: true,
+    });
     if (companyProfile?.brand_name) {
       lines.push({
         kind: "text",
@@ -1297,14 +1308,25 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       year: "numeric",
     });
 
-    const lines: PdfLine[] = [
-      {
-        kind: "text",
-        text: companyProfile?.legal_name || "Company Legal Name",
-        size: 16,
-        bold: true,
-      },
-    ];
+    const lines: PdfLine[] = [];
+    const logo = await loadLogoBytes(
+      companyProfile?.logo_pdf_url || companyProfile?.logo_url,
+    );
+    if (logo) {
+      lines.push({
+        kind: "image",
+        jpegBytes: logo.bytes,
+        width: logo.width,
+        height: logo.height,
+      });
+      lines.push({ kind: "gap", height: 4 });
+    }
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 16,
+      bold: true,
+    });
     if (companyProfile?.brand_name)
       lines.push({
         kind: "text",
@@ -1433,14 +1455,25 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       year: "numeric",
     });
 
-    const lines: PdfLine[] = [
-      {
-        kind: "text",
-        text: companyProfile?.legal_name || "Company Legal Name",
-        size: 16,
-        bold: true,
-      },
-    ];
+    const lines: PdfLine[] = [];
+    const logo = await loadLogoBytes(
+      companyProfile?.logo_pdf_url || companyProfile?.logo_url,
+    );
+    if (logo) {
+      lines.push({
+        kind: "image",
+        jpegBytes: logo.bytes,
+        width: logo.width,
+        height: logo.height,
+      });
+      lines.push({ kind: "gap", height: 4 });
+    }
+    lines.push({
+      kind: "text",
+      text: companyProfile?.legal_name || "Company Legal Name",
+      size: 16,
+      bold: true,
+    });
     if (companyProfile?.brand_name)
       lines.push({
         kind: "text",
