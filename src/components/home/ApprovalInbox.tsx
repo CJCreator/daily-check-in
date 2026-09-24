@@ -461,7 +461,7 @@ export function ApprovalInbox({ limit = 8 }: { limit?: number }) {
                 {hasConflict &&
                   (coverageSeverities[request.id]?.severity === "critical" ? (
                     <StatusChip
-                      variant="destructive"
+                      variant="danger"
                       icon={<AlertCircle className="size-3" />}
                       label="Critical Coverage"
                       title="Severe team coverage risk: multiple teammates on the same team are out on this date"

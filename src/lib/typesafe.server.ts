@@ -7,7 +7,7 @@ let cachedClient: TypeSafeClient | null = null;
  * Returns null if the key is not set, enabling graceful fallback to deterministic heuristics.
  */
 export function getTypeSafeClient(): TypeSafeClient | null {
-  const apiKey = process.env.TYPESAFE_API_KEY;
+  const apiKey = process.env["TYPESAFE_API_KEY"];
   if (!apiKey || apiKey.trim() === "") {
     return null;
   }

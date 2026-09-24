@@ -2045,18 +2045,19 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
     const toDelete = data.entries.filter((e) => e.codeId === null);
 
+    const { data: codes } = await db
+      .from("attendance_codes")
+      .select("id, short_code, requires_approval");
+    const codeMap = new Map<string, any>(
+      (codes ?? []).map((c: any) => [c.id, c]),
+    );
+
     if (toUpsert.length > 0) {
       const { error: upsertErr } = await db
         .from("attendance_entries")
         .upsert(toUpsert, { onConflict: "employee_id,date" });
       if (upsertErr) throw upsertErr;
 
-      const { data: codes } = await db
-        .from("attendance_codes")
-        .select("id, short_code, requires_approval");
-      const codeMap = new Map<string, any>(
-        (codes ?? []).map((c: any) => [c.id, c]),
-      );
       const { creditCompOffIfEligible, recordLeaveConsumption } =
         await import("@/lib/leave-balance.server");
       const { weightOf } = await import("@/lib/attendance");
