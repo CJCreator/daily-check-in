@@ -93,10 +93,12 @@ export type Database = {
           archived: boolean
           color: string
           created_at: string
+          day_weight: number | null
           id: string
           label: string
           payroll_treatment: string
           requires_approval: boolean
+          self_punchable: boolean
           short_code: string
           sort_order: number
         }
@@ -104,10 +106,12 @@ export type Database = {
           archived?: boolean
           color?: string
           created_at?: string
+          day_weight?: number | null
           id?: string
           label: string
           payroll_treatment?: string
           requires_approval?: boolean
+          self_punchable?: boolean
           short_code: string
           sort_order?: number
         }
@@ -115,10 +119,12 @@ export type Database = {
           archived?: boolean
           color?: string
           created_at?: string
+          day_weight?: number | null
           id?: string
           label?: string
           payroll_treatment?: string
           requires_approval?: boolean
+          self_punchable?: boolean
           short_code?: string
           sort_order?: number
         }
@@ -1226,10 +1232,13 @@ export type Database = {
       }
       payroll_runs: {
         Row: {
+          calculated_at: string | null
           created_at: string
           created_by: string | null
           finalized_at: string | null
           id: string
+          input_hash: string | null
+          items_requiring_attention: Json
           period_end: string
           period_start: string
           published_at: string | null
@@ -1238,10 +1247,13 @@ export type Database = {
           team_id: string | null
         }
         Insert: {
+          calculated_at?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
           id?: string
+          input_hash?: string | null
+          items_requiring_attention?: Json
           period_end: string
           period_start: string
           published_at?: string | null
@@ -1250,10 +1262,13 @@ export type Database = {
           team_id?: string | null
         }
         Update: {
+          calculated_at?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
           id?: string
+          input_hash?: string | null
+          items_requiring_attention?: Json
           period_end?: string
           period_start?: string
           published_at?: string | null
@@ -1298,6 +1313,7 @@ export type Database = {
           id: string
           late_arrivals: number
           loss_of_pay_days: number
+          manual_deductions: Json | null
           net_pay: number
           on_duty_wfh_days: number
           paid_holidays: number
@@ -1331,6 +1347,7 @@ export type Database = {
           id?: string
           late_arrivals?: number
           loss_of_pay_days?: number
+          manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
           paid_holidays?: number
@@ -1364,6 +1381,7 @@ export type Database = {
           id?: string
           late_arrivals?: number
           loss_of_pay_days?: number
+          manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
           paid_holidays?: number
