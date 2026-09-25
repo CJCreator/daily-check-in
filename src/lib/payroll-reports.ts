@@ -1,0 +1,388 @@
+/**
+ * Payroll Reporting & Analytics Engine.
+ * Generates audit-grade finalized payroll summaries, Indian statutory compliance reports
+ * (EPF ECR, ESIC Return, PT Form 5, Form 24Q Annexure-II), and deterministic variance analysis.
+ */
+
+import { sanitizeCsvField } from "@/lib/payout";
+
+export type PayrollRunSummaryReport = {
+  payrollRunId: string;
+  periodStart: string;
+  periodEnd: string;
+  financialYear: string;
+  status: string;
+  finalizedAt: string | null;
+  totalEmployees: number;
+  totalGrossPay: number;
+  totalBasicWage: number;
+  totalHra: number;
+  totalSpecialAllowance: number;
+  totalNetPay: number;
+  totalDeductionPf: number;
+  totalDeductionEsi: number;
+  totalDeductionPt: number;
+  totalDeductionTds: number;
+  totalDeductionOther: number;
+  totalEmployerPf: number;
+  totalEmployerEsi: number;
+  totalCostToCompany: number;
+};
+
+export type PayrollVarianceAnalysis = {
+  currentPeriod: string;
+  priorPeriod: string;
+  grossPayVariance: number;
+  grossPayPercentageChange: number;
+  netPayVariance: number;
+  netPayPercentageChange: number;
+  headcountVariance: number;
+  headcountPercentageChange: number;
+  pfVariance: number;
+  tdsVariance: number;
+  anomalies: string[];
+};
+
+export type EpfEcrRecord = {
+  uan: string;
+  memberName: string;
+  grossWages: number;
+  epfWages: number;
+  epsWages: number;
+  edliWages: number;
+  eeShare: number; // 12% employee
+  erShare: number; // 3.67% employer EPF
+  epsShare: number; // 8.33% employer EPS
+  ncpDays: number; // Non-contributing periods (Loss of pay days)
+  refundOfAdvances: number;
+};
+
+export type EsicReturnRecord = {
+  ipNumber: string; // 17-digit insurance number
+  ipName: string;
+  paidDays: number;
+  totalMonthlyWages: number;
+  employeeContribution: number; // 0.75%
+  employerContribution: number; // 3.25%
+  reasonForZeroWorkingDays?: string;
+};
+
+export type PtReturnRecord = {
+  slabRange: string;
+  employeeCount: number;
+  ptRate: number;
+  totalPt: number;
+};
+
+export type Form24QRecord = {
+  pan: string;
+  employeeName: string;
+  grossSalary: number;
+  section16Deductions: number;
+  chapterViaDeductions: number;
+  taxableIncome: number;
+  tdsDeducted: number;
+};
+
+/**
+ * Computes comprehensive audit summary of a finalized payroll run.
+ */
+export function generatePayrollRunSummary(params: {
+  payrollRunId: string;
+  periodStart: string;
+  periodEnd: string;
+  status: string;
+  finalizedAt?: string | null;
+  payslips: Array<{
+    gross_pay: number;
+    basic_wage: number;
+    hra: number;
+    special_allowance?: number;
+    net_pay: number;
+    deduction_pf: number;
+    deduction_esi: number;
+    deduction_pt: number;
+    deduction_tds: number;
+    deduction_other: number;
+  }>;
+  employerPfRate?: number; // default 12%
+  employerEsiRate?: number; // default 3.25%
+}): PayrollRunSummaryReport {
+  const {
+    payrollRunId,
+    periodStart,
+    periodEnd,
+    status,
+    finalizedAt = null,
+    payslips,
+    employerPfRate = 12.0,
+    employerEsiRate = 3.25,
+  } = params;
+
+  let totalGross = 0;
+  let totalBasic = 0;
+  let totalHra = 0;
+  let totalSpecial = 0;
+  let totalNet = 0;
+  let totalPf = 0;
+  let totalEsi = 0;
+  let totalPt = 0;
+  let totalTds = 0;
+  let totalOther = 0;
+  let totalEmployerPf = 0;
+  let totalEmployerEsi = 0;
+
+  for (const p of payslips) {
+    const gross = Number(p.gross_pay || 0);
+    const basic = Number(p.basic_wage || 0);
+    const hra = Number(p.hra || 0);
+    const special = Number(p.special_allowance || 0);
+    const net = Number(p.net_pay || 0);
+    const pf = Number(p.deduction_pf || 0);
+    const esi = Number(p.deduction_esi || 0);
+    const pt = Number(p.deduction_pt || 0);
+    const tds = Number(p.deduction_tds || 0);
+    const other = Number(p.deduction_other || 0);
+
+    totalGross += gross;
+    totalBasic += basic;
+    totalHra += hra;
+    totalSpecial += special;
+    totalNet += net;
+    totalPf += pf;
+    totalEsi += esi;
+    totalPt += pt;
+    totalTds += tds;
+    totalOther += other;
+
+    if (pf > 0) {
+      totalEmployerPf += (basic * employerPfRate) / 100;
+    }
+    if (esi > 0) {
+      totalEmployerEsi += (gross * employerEsiRate) / 100;
+    }
+  }
+
+  // Derive Indian FY (e.g. 2026-04 -> "2026-2027")
+  const year = parseInt(periodStart.slice(0, 4), 10);
+  const month = parseInt(periodStart.slice(5, 7), 10);
+  const fyStart = month >= 4 ? year : year - 1;
+  const financialYear = `${fyStart}-${fyStart + 1}`;
+
+  const round = (val: number) => Math.round(val * 100) / 100;
+
+  const totalCostToCompany = round(
+    totalGross + totalEmployerPf + totalEmployerEsi,
+  );
+
+  return {
+    payrollRunId,
+    periodStart,
+    periodEnd,
+    financialYear,
+    status,
+    finalizedAt,
+    totalEmployees: payslips.length,
+    totalGrossPay: round(totalGross),
+    totalBasicWage: round(totalBasic),
+    totalHra: round(totalHra),
+    totalSpecialAllowance: round(totalSpecial),
+    totalNetPay: round(totalNet),
+    totalDeductionPf: round(totalPf),
+    totalDeductionEsi: round(totalEsi),
+    totalDeductionPt: round(totalPt),
+    totalDeductionTds: round(totalTds),
+    totalDeductionOther: round(totalOther),
+    totalEmployerPf: round(totalEmployerPf),
+    totalEmployerEsi: round(totalEmployerEsi),
+    totalCostToCompany,
+  };
+}
+
+/**
+ * Compares current period against prior period and flags deterministic variances and anomalies.
+ */
+export function calculatePayrollVariance(
+  current: PayrollRunSummaryReport,
+  prior: PayrollRunSummaryReport,
+): PayrollVarianceAnalysis {
+  const grossDiff = current.totalGrossPay - prior.totalGrossPay;
+  const grossPct =
+    prior.totalGrossPay > 0
+      ? (grossDiff / prior.totalGrossPay) * 100
+      : 0;
+
+  const netDiff = current.totalNetPay - prior.totalNetPay;
+  const netPct =
+    prior.totalNetPay > 0 ? (netDiff / prior.totalNetPay) * 100 : 0;
+
+  const hcDiff = current.totalEmployees - prior.totalEmployees;
+  const hcPct =
+    prior.totalEmployees > 0
+      ? (hcDiff / prior.totalEmployees) * 100
+      : 0;
+
+  const pfDiff = current.totalDeductionPf - prior.totalDeductionPf;
+  const tdsDiff = current.totalDeductionTds - prior.totalDeductionTds;
+
+  const anomalies: string[] = [];
+  if (Math.abs(grossPct) > 15) {
+    anomalies.push(
+      `Gross remuneration shifted by ${grossPct.toFixed(1)}% compared to prior month.`,
+    );
+  }
+  if (Math.abs(hcDiff) > 5) {
+    anomalies.push(
+      `Headcount changed significantly by ${hcDiff > 0 ? "+" : ""}${hcDiff} employees.`,
+    );
+  }
+  if (current.totalDeductionTds === 0 && current.totalGrossPay > 1000000) {
+    anomalies.push(
+      "Zero TDS recorded despite total gross pay exceeding ₹10,00,000.",
+    );
+  }
+
+  const round = (val: number) => Math.round(val * 100) / 100;
+
+  return {
+    currentPeriod: current.periodStart.slice(0, 7),
+    priorPeriod: prior.periodStart.slice(0, 7),
+    grossPayVariance: round(grossDiff),
+    grossPayPercentageChange: round(grossPct),
+    netPayVariance: round(netDiff),
+    netPayPercentageChange: round(netPct),
+    headcountVariance: hcDiff,
+    headcountPercentageChange: round(hcPct),
+    pfVariance: round(pfDiff),
+    tdsVariance: round(tdsDiff),
+    anomalies,
+  };
+}
+
+/**
+ * Generates statutory EPFO Electronic Challan cum Return (ECR) raw text file.
+ * Standard EPFO pipe-separated format:
+ * UAN#~#MEMBER_NAME#~#GROSS#~#EPF#~#EPS#~#EDLI#~#EE_SHARE#~#EPS_SHARE#~#ER_SHARE#~#NCP#~#REFUND
+ */
+export function generateEpfEcrFile(records: EpfEcrRecord[]): string {
+  const lines = records.map((r) => {
+    return [
+      r.uan,
+      r.memberName.toUpperCase().replace(/[#~]/g, ""),
+      Math.round(r.grossWages),
+      Math.round(r.epfWages),
+      Math.round(r.epsWages),
+      Math.round(r.edliWages),
+      Math.round(r.eeShare),
+      Math.round(r.epsShare),
+      Math.round(r.erShare),
+      r.ncpDays,
+      r.refundOfAdvances || 0,
+    ].join("#~#");
+  });
+
+  return lines.join("\r\n");
+}
+
+/**
+ * Generates statutory ESIC Monthly Contribution CSV Return format.
+ */
+export function generateEsicReturnCsv(records: EsicReturnRecord[]): string {
+  const headers = [
+    "IP Number (17-digit)",
+    "IP Name",
+    "No of Days for which wages paid",
+    "Total Monthly Wages",
+    "IP Contribution (0.75%)",
+    "Employer Contribution (3.25%)",
+    "Reason for Zero Working Days",
+  ];
+
+  const rows = records.map((r) => [
+    sanitizeCsvField(r.ipNumber),
+    sanitizeCsvField(r.ipName),
+    r.paidDays,
+    r.totalMonthlyWages.toFixed(2),
+    r.employeeContribution.toFixed(2),
+    r.employerContribution.toFixed(2),
+    sanitizeCsvField(r.reasonForZeroWorkingDays || ""),
+  ]);
+
+  return [headers.join(","), ...rows.map((row) => row.join(","))].join("\r\n");
+}
+
+/**
+ * Generates statutory State Professional Tax (PT) Form 5 Summary Return CSV.
+ */
+export function generatePtReturnCsv(
+  monthStr: string,
+  records: PtReturnRecord[],
+): string {
+  const headers = [
+    "Month",
+    "Gross Wage Slab Range",
+    "Number of Employees",
+    "Rate of Tax (INR)",
+    "Total Tax Collected (INR)",
+  ];
+
+  const rows = records.map((r) => [
+    sanitizeCsvField(monthStr),
+    sanitizeCsvField(r.slabRange),
+    r.employeeCount,
+    r.ptRate.toFixed(2),
+    r.totalPt.toFixed(2),
+  ]);
+
+  const totalTax = records.reduce((sum, r) => sum + r.totalPt, 0);
+  const totalEmployees = records.reduce((sum, r) => sum + r.employeeCount, 0);
+
+  const totalRow = [
+    "TOTAL",
+    "",
+    totalEmployees,
+    "",
+    totalTax.toFixed(2),
+  ];
+
+  return [
+    headers.join(","),
+    ...rows.map((r) => r.join(",")),
+    totalRow.join(","),
+  ].join("\r\n");
+}
+
+/**
+ * Generates Section 192 Income Tax Form 24Q Annexure-II quarterly summary CSV.
+ */
+export function generateForm24QCsv(
+  financialYear: string,
+  quarter: string,
+  records: Form24QRecord[],
+): string {
+  const headers = [
+    "PAN of Employee",
+    "Name of Employee",
+    "Gross Salary (INR)",
+    "Deductions u/s 16 (Standard + PT)",
+    "Deductions under Chapter VI-A",
+    "Total Taxable Income (INR)",
+    "Total TDS Deducted (INR)",
+  ];
+
+  const rows = records.map((r) => [
+    sanitizeCsvField(r.pan),
+    sanitizeCsvField(r.employeeName),
+    r.grossSalary.toFixed(2),
+    r.section16Deductions.toFixed(2),
+    r.chapterViaDeductions.toFixed(2),
+    r.taxableIncome.toFixed(2),
+    r.tdsDeducted.toFixed(2),
+  ]);
+
+  return [
+    `# Form 24Q Annexure-II Report - FY ${financialYear} - Quarter ${quarter}`,
+    headers.join(","),
+    ...rows.map((r) => r.join(",")),
+  ].join("\r\n");
+}

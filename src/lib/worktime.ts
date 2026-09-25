@@ -6,6 +6,8 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
+import { summarize } from "@/lib/attendance";
+import type { RuleParams } from "@/lib/payroll";
 
 export type ShiftSettings = {
   id: number;
@@ -26,6 +28,38 @@ export type WorkSession = {
   worked_minutes: number | null;
   break_minutes: number | null;
   note: string | null;
+  punch_sequence?: number;
+  is_missing_punch?: boolean;
+  exception_resolved?: boolean;
+};
+
+export type WorkSessionCorrection = {
+  id: string;
+  session_id: string;
+  requested_check_in: string | null;
+  requested_check_out: string | null;
+  requested_break_minutes: number | null;
+  reason: string;
+  requested_by: string;
+  approver_id: string | null;
+  status: "pending" | "approved" | "rejected";
+  created_at: string;
+  resolved_at: string | null;
+};
+
+export type WorkPattern = {
+  id: string;
+  employee_id: string;
+  pattern_type:
+    | "standard"
+    | "compressed_4x10"
+    | "compressed_9_80"
+    | "flex_core"
+    | "custom";
+  config: Record<string, unknown>;
+  effective_from: string;
+  effective_to: string | null;
+  created_at: string;
 };
 
 export type BreakKind = "break" | "lunch";
@@ -238,3 +272,380 @@ export function employeeWorkSessionsQuery(
     },
   });
 }
+
+/**
+ * Apply rounding rules configured in salary rules to raw worked minutes.
+ */
+export function applyRounding(
+  minutes: number,
+  rule?: {
+    rounding_rule?: string | null;
+    rounding_threshold_minutes?: number | null;
+  },
+): number {
+  if (minutes <= 0) return 0;
+  const roundingRule = rule?.rounding_rule ?? "quarter_nearest";
+  const threshold = rule?.rounding_threshold_minutes ?? 15;
+
+  switch (roundingRule) {
+    case "none":
+      return minutes;
+    case "quarter_nearest":
+      return Math.round(minutes / 15) * 15;
+    case "quarter_up": {
+      const remainder = minutes % 15;
+      if (remainder === 0) return minutes;
+      return remainder >= (threshold < 15 && threshold > 0 ? threshold : 8)
+        ? Math.ceil(minutes / 15) * 15
+        : Math.floor(minutes / 15) * 15;
+    }
+    case "quarter_down":
+      return Math.floor(minutes / 15) * 15;
+    case "five_min":
+      return Math.round(minutes / 5) * 5;
+    case "six_min":
+      return Math.round(minutes / 6) * 6;
+    case "ten_min":
+      return Math.round(minutes / 10) * 10;
+    default:
+      return Math.round(minutes / 15) * 15;
+  }
+}
+
+/**
+ * Calculate net worked minutes for a set of sessions on one calendar day,
+ * applying daily rounding rule.
+ */
+export function computeDailyWorkedMinutes(
+  sessions: WorkSession[],
+  rule?: Partial<RuleParams>,
+): number {
+  if (!sessions || sessions.length === 0) return 0;
+
+  let totalNetMinutes = 0;
+  for (const s of sessions) {
+    if (s.worked_minutes !== null && s.worked_minutes !== undefined) {
+      totalNetMinutes += Math.max(0, s.worked_minutes);
+    } else if (s.check_in_at && s.check_out_at) {
+      const gross = grossMinutes(s.check_in_at, s.check_out_at);
+      const net = Math.max(0, gross - (s.break_minutes ?? 0));
+      totalNetMinutes += net;
+    }
+  }
+
+  return applyRounding(totalNetMinutes, rule);
+}
+
+/**
+ * Calculate night shift minutes for an interval overlapping with the operational night window (IST).
+ */
+export function computeNightMinutesForInterval(
+  startStr: string,
+  endStr: string,
+  nightStartStr = "22:00:00",
+  nightEndStr = "06:00:00",
+): number {
+  const start = new Date(startStr).getTime();
+  const end = new Date(endStr).getTime();
+  if (isNaN(start) || isNaN(end) || end <= start) return 0;
+
+  const startHour = parseInt(nightStartStr.slice(0, 2), 10);
+  const endHour = parseInt(nightEndStr.slice(0, 2), 10);
+
+  // IST offset: +5h30m = 19,800,000 ms
+  const IST_OFFSET_MS = (5 * 60 + 30) * 60000;
+
+  let nightMinutes = 0;
+  for (let t = start; t < end; t += 60000) {
+    const istTime = new Date(t + IST_OFFSET_MS);
+    const hour = istTime.getUTCHours();
+    const isNight =
+      startHour > endHour
+        ? hour >= startHour || hour < endHour
+        : hour >= startHour && hour < endHour;
+    if (isNight) {
+      nightMinutes++;
+    }
+  }
+  return nightMinutes;
+}
+
+/**
+ * Computes regular hours, overtime hours, and night hours across a range of sessions.
+ */
+export function computeOvertimeAndNightHours(
+  sessions: WorkSession[],
+  rule?: Partial<RuleParams>,
+): {
+  regularHours: number;
+  overtimeHours: number;
+  nightHours: number;
+  dailyBreakdown: Record<
+    string,
+    { regular: number; ot: number; night: number; workedMinutes: number }
+  >;
+} {
+  const dailyThreshold = rule?.ot_daily_threshold_hours ?? 9.0;
+  const weeklyThreshold = rule?.ot_weekly_threshold_hours ?? 48.0;
+  const nightStart = rule?.night_shift_start ?? "22:00:00";
+  const nightEnd = rule?.night_shift_end ?? "06:00:00";
+
+  const sessionsByDate = new Map<string, WorkSession[]>();
+  for (const s of sessions) {
+    const list = sessionsByDate.get(s.date) ?? [];
+    list.push(s);
+    sessionsByDate.set(s.date, list);
+  }
+
+  const sortedDates = Array.from(sessionsByDate.keys()).sort();
+  const dailyBreakdown: Record<
+    string,
+    { regular: number; ot: number; night: number; workedMinutes: number }
+  > = {};
+
+  let totalDailyRegularHours = 0;
+  let totalDailyOtHours = 0;
+  let totalNightHours = 0;
+
+  const weeklyBuckets = new Map<string, number>();
+
+  for (const dateStr of sortedDates) {
+    const daySessions = sessionsByDate.get(dateStr) ?? [];
+    const roundedMinutes = computeDailyWorkedMinutes(daySessions, rule);
+    const dayWorkedHours = Math.round((roundedMinutes / 60) * 100) / 100;
+
+    const regularHours = Math.min(dayWorkedHours, dailyThreshold);
+    const dailyOtHours = Math.max(0, dayWorkedHours - dailyThreshold);
+
+    let dayNightMinutes = 0;
+    for (const s of daySessions) {
+      if (s.check_in_at && s.check_out_at) {
+        dayNightMinutes += computeNightMinutesForInterval(
+          s.check_in_at,
+          s.check_out_at,
+          nightStart,
+          nightEnd,
+        );
+      }
+    }
+    const nightHours = Math.round((dayNightMinutes / 60) * 100) / 100;
+
+    dailyBreakdown[dateStr] = {
+      regular: Math.round(regularHours * 100) / 100,
+      ot: Math.round(dailyOtHours * 100) / 100,
+      night: nightHours,
+      workedMinutes: roundedMinutes,
+    };
+
+    totalDailyRegularHours += regularHours;
+    totalDailyOtHours += dailyOtHours;
+    totalNightHours += nightHours;
+
+    const d = new Date(dateStr + "T00:00:00Z");
+    const dayOfWeek = (d.getUTCDay() + 6) % 7;
+    const monday = new Date(d);
+    monday.setUTCDate(d.getUTCDate() - dayOfWeek);
+    const weekKey = monday.toISOString().slice(0, 10);
+
+    const currentWeekRegular = weeklyBuckets.get(weekKey) ?? 0;
+    weeklyBuckets.set(weekKey, currentWeekRegular + regularHours);
+  }
+
+  let weeklyOtExcess = 0;
+  for (const [, weekRegularHours] of weeklyBuckets.entries()) {
+    if (weekRegularHours > weeklyThreshold) {
+      weeklyOtExcess += weekRegularHours - weeklyThreshold;
+    }
+  }
+
+  const finalRegularHours = Math.max(
+    0,
+    Math.round((totalDailyRegularHours - weeklyOtExcess) * 100) / 100,
+  );
+  const finalOtHours =
+    Math.round((totalDailyOtHours + weeklyOtExcess) * 100) / 100;
+  const finalNightHours = Math.round(totalNightHours * 100) / 100;
+
+  return {
+    regularHours: finalRegularHours,
+    overtimeHours: finalOtHours,
+    nightHours: finalNightHours,
+    dailyBreakdown,
+  };
+}
+
+/**
+ * Flags discrepancies between hour-level work sessions and day-level attendance entries.
+ */
+export function reconcileWorkSessionsAndAttendance(
+  sessions: WorkSession[],
+  attendanceEntries: Array<{ date: string; code: string }>,
+  rule?: Partial<RuleParams>,
+): Array<{
+  date: string;
+  expectedCode: string;
+  actualCode: string;
+  reason?: string;
+}> {
+  const sessionsByDate = new Map<string, WorkSession[]>();
+  for (const s of sessions) {
+    const list = sessionsByDate.get(s.date) ?? [];
+    list.push(s);
+    sessionsByDate.set(s.date, list);
+  }
+
+  const entriesByDate = new Map<string, string>();
+  for (const e of attendanceEntries) {
+    entriesByDate.set(e.date, e.code);
+  }
+
+  const allDates = new Set([
+    ...sessionsByDate.keys(),
+    ...entriesByDate.keys(),
+  ]);
+  const mismatches: Array<{
+    date: string;
+    expectedCode: string;
+    actualCode: string;
+    reason?: string;
+  }> = [];
+
+  for (const date of Array.from(allDates).sort()) {
+    const actualCode = entriesByDate.get(date) ?? "NONE";
+    const daySessions = sessionsByDate.get(date) ?? [];
+    const workedMinutes = computeDailyWorkedMinutes(daySessions, rule);
+    const workedHours = workedMinutes / 60;
+
+    let derivedCode: string;
+    if (workedHours >= 6.75) {
+      derivedCode = "P";
+    } else if (workedHours >= 4.0) {
+      derivedCode = "HCL";
+    } else if (workedHours > 0) {
+      derivedCode = "P";
+    } else {
+      derivedCode = "ABS";
+    }
+
+    if (workedHours === 0 && (actualCode === "P" || actualCode === "HCL")) {
+      mismatches.push({
+        date,
+        expectedCode: "ABS",
+        actualCode,
+        reason: "Attendance marked present but 0 work hours recorded.",
+      });
+    } else if (
+      workedHours >= 4.0 &&
+      (actualCode === "ABS" || actualCode === "NONE")
+    ) {
+      mismatches.push({
+        date,
+        expectedCode: derivedCode,
+        actualCode,
+        reason: `${workedHours} hours worked but marked absent/unmarked.`,
+      });
+    }
+  }
+
+  return mismatches;
+}
+
+export type TimekeepingSummary = {
+  attendanceSummary?: ReturnType<typeof summarize>;
+  approvedCodes: string[];
+  regularHours: number;
+  overtimeHours: number;
+  nightHours: number;
+  scheduledHours: number;
+  leaveUsed: Record<string, number>;
+  leaveBalances: Record<string, number>;
+  mismatches: Array<{
+    date: string;
+    expectedCode: string;
+    actualCode: string;
+    reason?: string;
+  }>;
+  periodStart: string;
+  periodEnd: string;
+  workingDaysInPeriod: number;
+  calendarDaysInPeriod: number;
+  dailyBreakdown?: Record<
+    string,
+    { regular: number; ot: number; night: number; workedMinutes: number }
+  >;
+};
+
+/**
+ * Aggregates all timekeeping metrics for a given employee and period to feed payroll.
+ */
+export function getTimekeepingSummary(params: {
+  employeeId?: string;
+  sessions: WorkSession[];
+  attendanceEntries: Array<{ date: string; code: string }>;
+  periodStart: string;
+  periodEnd: string;
+  rule?: Partial<RuleParams>;
+  leaveBalances?: Record<string, number>;
+  scheduledHoursPerDay?: number;
+}): TimekeepingSummary {
+  const {
+    sessions,
+    attendanceEntries,
+    periodStart,
+    periodEnd,
+    rule,
+    leaveBalances = {},
+    scheduledHoursPerDay = 8,
+  } = params;
+
+  const codes = attendanceEntries.map((e) => e.code);
+  const attendanceSummary = summarize(codes);
+
+  const { regularHours, overtimeHours, nightHours, dailyBreakdown } =
+    computeOvertimeAndNightHours(sessions, rule);
+
+  const mismatches = reconcileWorkSessionsAndAttendance(
+    sessions,
+    attendanceEntries,
+    rule,
+  );
+
+  const leaveUsed: Record<string, number> = {};
+  for (const entry of attendanceEntries) {
+    if (["CL", "SL", "AL", "UL", "HCL"].includes(entry.code)) {
+      const weight = entry.code === "HCL" ? 0.5 : 1.0;
+      leaveUsed[entry.code] = (leaveUsed[entry.code] ?? 0) + weight;
+    }
+  }
+
+  const startD = new Date(periodStart + "T00:00:00Z");
+  const endD = new Date(periodEnd + "T00:00:00Z");
+  const calendarDaysInPeriod = Math.max(
+    1,
+    Math.round((endD.getTime() - startD.getTime()) / 86400000) + 1,
+  );
+
+  const workingDaysInPeriod = attendanceEntries.filter(
+    (e) => !["WO"].includes(e.code),
+  ).length;
+
+  const scheduledHours = workingDaysInPeriod * scheduledHoursPerDay;
+
+  return {
+    attendanceSummary,
+    approvedCodes: codes,
+    regularHours,
+    overtimeHours,
+    nightHours,
+    scheduledHours,
+    leaveUsed,
+    leaveBalances,
+    mismatches,
+    periodStart,
+    periodEnd,
+    workingDaysInPeriod,
+    calendarDaysInPeriod,
+    dailyBreakdown,
+  };
+}
+

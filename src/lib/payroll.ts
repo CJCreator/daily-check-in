@@ -27,6 +27,11 @@ import {
   type Summary,
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
+import {
+  calculateProjectedMonthlyTds,
+  type TaxDeclarations,
+  type TaxRegime,
+} from "@/lib/tax";
 
 export type WeekOffPattern =
   "five_day" | "six_day" | "alternate_saturday" | "custom";
@@ -60,6 +65,14 @@ export type RuleParams = {
   pay_divisor_strategy: PayDivisorStrategy;
   hra_percentage: number;
   pt_slabs: PtSlab[] | null;
+  ot_daily_threshold_hours: number;
+  ot_weekly_threshold_hours: number;
+  ot_multiplier: number;
+  night_shift_start: string;
+  night_shift_end: string;
+  night_premium_multiplier: number;
+  rounding_rule: string;
+  rounding_threshold_minutes: number;
 };
 
 export type SalaryRule = {
@@ -82,6 +95,14 @@ export type SalaryRule = {
   pay_divisor_strategy?: PayDivisorStrategy | string | null;
   hra_percentage?: number | null;
   pt_slabs?: PtSlab[] | any;
+  ot_daily_threshold_hours?: number | null;
+  ot_weekly_threshold_hours?: number | null;
+  ot_multiplier?: number | null;
+  night_shift_start?: string | null;
+  night_shift_end?: string | null;
+  night_premium_multiplier?: number | null;
+  rounding_rule?: string | null;
+  rounding_threshold_minutes?: number | null;
 };
 
 export const DEFAULT_RULE: RuleParams = {
@@ -102,6 +123,14 @@ export const DEFAULT_RULE: RuleParams = {
   pay_divisor_strategy: "fixed_standard_days",
   hra_percentage: 40,
   pt_slabs: null,
+  ot_daily_threshold_hours: 9.0,
+  ot_weekly_threshold_hours: 48.0,
+  ot_multiplier: 2.0,
+  night_shift_start: "22:00:00",
+  night_shift_end: "06:00:00",
+  night_premium_multiplier: 1.25,
+  rounding_rule: "quarter_nearest",
+  rounding_threshold_minutes: 15,
 };
 
 /** F23: attendance-code Payroll Treatment, snapshotted at run creation. */
@@ -211,6 +240,30 @@ export function toParams(
     pt_slabs: Array.isArray(rule?.pt_slabs)
       ? rule.pt_slabs
       : fallback.pt_slabs ?? null,
+    ot_daily_threshold_hours: Number(
+      rule?.ot_daily_threshold_hours ?? fallback.ot_daily_threshold_hours ?? 9.0,
+    ),
+    ot_weekly_threshold_hours: Number(
+      rule?.ot_weekly_threshold_hours ?? fallback.ot_weekly_threshold_hours ?? 48.0,
+    ),
+    ot_multiplier: Number(
+      rule?.ot_multiplier ?? fallback.ot_multiplier ?? 2.0,
+    ),
+    night_shift_start: String(
+      rule?.night_shift_start ?? fallback.night_shift_start ?? "22:00:00",
+    ),
+    night_shift_end: String(
+      rule?.night_shift_end ?? fallback.night_shift_end ?? "06:00:00",
+    ),
+    night_premium_multiplier: Number(
+      rule?.night_premium_multiplier ?? fallback.night_premium_multiplier ?? 1.25,
+    ),
+    rounding_rule: String(
+      rule?.rounding_rule ?? fallback.rounding_rule ?? "quarter_nearest",
+    ),
+    rounding_threshold_minutes: Number(
+      rule?.rounding_threshold_minutes ?? fallback.rounding_threshold_minutes ?? 15,
+    ),
   };
 }
 
@@ -410,6 +463,15 @@ export function computePayslip(input: {
   calendarDaysInPeriod?: number;
   /** Working days in the full period (e.g. excluding week-offs and holidays) */
   workingDaysInPeriod?: number;
+  /** Optional tax profile for dynamic Section 192 TDS computation */
+  taxProfile?: {
+    regime: TaxRegime;
+    ytdGross?: number;
+    ytdTdsDeducted?: number;
+    monthsCompleted?: number;
+    declarations?: Partial<TaxDeclarations>;
+    employerNpsMonthly?: number;
+  };
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -520,7 +582,21 @@ export function computePayslip(input: {
   }
 
   // 4. TDS (Income Tax)
-  const autoTds = round2(input.monthlyTds ?? 0);
+  let autoTds = round2(input.monthlyTds ?? 0);
+  if (input.taxProfile) {
+    const projected = calculateProjectedMonthlyTds({
+      ytdGross: input.taxProfile.ytdGross ?? 0,
+      ytdTdsDeducted: input.taxProfile.ytdTdsDeducted ?? 0,
+      currentMonthGross: gross,
+      monthsCompleted: input.taxProfile.monthsCompleted ?? 0,
+      regime: input.taxProfile.regime,
+      declarations: input.taxProfile.declarations,
+      basicWageMonthly: basicWage,
+      hraMonthly: hra,
+      employerNpsMonthly: input.taxProfile.employerNpsMonthly ?? 0,
+    });
+    autoTds = round2(projected.monthlyTds);
+  }
 
   // Apply explicit overrides or fallback to legacy deductions
   const pf =

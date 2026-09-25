@@ -1,0 +1,374 @@
+openapi: 3.0.3
+info:
+  title: Employee Master Data API
+  description: Core specifications and API contracts for employee management, org hierarchy, and temporal salary records.
+  version: 1.0.0
+servers:
+  - url: /api
+    description: TanStack Start API Server
+
+paths:
+  /employees:
+    get:
+      summary: List employees with filtering
+      description: Returns a paginated list of employees. Sensitive fields (salary, tax IDs) masked unless requested by HR Admin.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, notice_period, clearance_pending, settled_and_archived, suspended, lwop]
+        - name: classification
+          in: query
+          schema:
+            type: string
+            enum: [full_time, part_time, contractor, intern, hourly]
+      responses:
+        '200':
+          description: List of employees
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employees:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EmployeeSummary'
+    post:
+      summary: Create new employee
+      description: HR Admin endpoint to provision a new employee.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEmployeeInput'
+      responses:
+        '200':
+          description: Employee created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  id:
+                    type: string
+                    format: uuid
+
+  /employees/{id}:
+    get:
+      summary: Get employee detailed profile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detailed profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeProfile'
+    patch:
+      summary: Update employee profile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEmployeeInput'
+      responses:
+        '200':
+          description: Updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+
+  /employees/{id}/salary-history:
+    get:
+      summary: Get employee salary revision history
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of salary revisions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  history:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SalaryHistoryRecord'
+
+  /employees/{id}/salary-revision:
+    post:
+      summary: Record new salary revision
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newBaseSalary, effectiveFrom, reason]
+              properties:
+                newBaseSalary:
+                  type: number
+                  minimum: 0
+                effectiveFrom:
+                  type: string
+                  format: date
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Salary revision committed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+
+  /employees/{id}/salary-as-of:
+    get:
+      summary: Point-in-time salary lookup
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: asOfDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Effective base salary on specified date
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baseSalary:
+                    type: number
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    EmployeeSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+        employee_code:
+          type: string
+        team_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        classification:
+          type: string
+        join_date:
+          type: string
+          format: date
+
+    EmployeeProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+        employee_code:
+          type: string
+        phone_number:
+          type: string
+        join_date:
+          type: string
+          format: date
+        status:
+          type: string
+        classification:
+          type: string
+        pay_frequency:
+          type: string
+        tax_regime:
+          type: string
+        dob:
+          type: string
+          format: date
+        gender:
+          type: string
+        emergency_contact_name:
+          type: string
+        emergency_contact_phone:
+          type: string
+        current_address:
+          type: string
+        permanent_address:
+          type: string
+        bank_name:
+          type: string
+        bank_account_number:
+          type: string
+          description: Masked (e.g., ****1234)
+        bank_ifsc:
+          type: string
+        pan:
+          type: string
+          description: Masked (e.g., ABCDE****F)
+        uan:
+          type: string
+          description: Masked (e.g., ********1234)
+
+    CreateEmployeeInput:
+      type: object
+      required: [name, email, join_date]
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        join_date:
+          type: string
+          format: date
+        employee_code:
+          type: string
+        team_id:
+          type: string
+          format: uuid
+        classification:
+          type: string
+          enum: [full_time, part_time, contractor, intern, hourly]
+          default: full_time
+        tax_regime:
+          type: string
+          enum: [new, old]
+          default: new
+        pan:
+          type: string
+        uan:
+          type: string
+        bank_name:
+          type: string
+        bank_account_number:
+          type: string
+        bank_ifsc:
+          type: string
+
+    UpdateEmployeeInput:
+      type: object
+      properties:
+        name:
+          type: string
+        phone_number:
+          type: string
+        team_id:
+          type: string
+          format: uuid
+        classification:
+          type: string
+        tax_regime:
+          type: string
+        current_address:
+          type: string
+        permanent_address:
+          type: string
+        emergency_contact_name:
+          type: string
+        emergency_contact_phone:
+          type: string
+
+    SalaryHistoryRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        base_salary:
+          type: number
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+          nullable: true
+        reason:
+          type: string
+        revised_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time

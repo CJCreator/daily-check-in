@@ -45,6 +45,7 @@ import {
   publishPayrollRun,
   setPayslipDeduction,
 } from "@/lib/payroll.functions";
+import { listStatutoryDetails } from "@/lib/employee.functions";
 
 export const Route = createFileRoute("/_authenticated/payroll-runs")({
   head: () => ({
@@ -81,6 +82,8 @@ function PayrollRunsPage() {
   const [publishConfirmText, setPublishConfirmText] = useState("");
   const [editingPayslip, setEditingPayslip] = useState<Payslip | null>(null);
   const [customItems, setCustomItems] = useState<CustomDeductionItem[]>([]);
+  const [viewMode, setViewMode] = useState<"summary" | "detailed">("summary");
+  const [isExportingBank, setIsExportingBank] = useState(false);
 
   function openItemizedModal(payslip: Payslip) {
     setEditingPayslip(payslip);
@@ -118,6 +121,7 @@ function PayrollRunsPage() {
   const publish = useServerFn(publishPayrollRun);
   const override = useServerFn(overrideBlocker);
   const deduct = useServerFn(setPayslipDeduction);
+  const listStatutory = useServerFn(listStatutoryDetails);
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
@@ -465,6 +469,9 @@ function PayrollRunsPage() {
                         "Payable Days",
                         "Base Salary",
                         "Gross Pay",
+                        "Basic Wage",
+                        "HRA",
+                        "Special Allowance",
                         "PF",
                         "ESI",
                         "PT",
@@ -489,18 +496,13 @@ function PayrollRunsPage() {
                         p.payable_days,
                         p.base_salary,
                         p.gross_pay,
-                        (p as any).basic_wage === null
-                          ? "N/A (Pre-statutory)"
-                          : (p.deduction_pf ?? 0),
-                        (p as any).basic_wage === null
-                          ? "N/A (Pre-statutory)"
-                          : (p.deduction_esi ?? 0),
-                        (p as any).basic_wage === null
-                          ? "N/A (Pre-statutory)"
-                          : (p.deduction_pt ?? 0),
-                        (p as any).basic_wage === null
-                          ? "N/A (Pre-statutory)"
-                          : (p.deduction_tds ?? 0),
+                        (p as any).basic_wage ?? 0,
+                        (p as any).hra ?? 0,
+                        (p as any).special_allowance ?? 0,
+                        p.deduction_pf ?? 0,
+                        p.deduction_esi ?? 0,
+                        p.deduction_pt ?? 0,
+                        p.deduction_tds ?? 0,
                         p.deduction_other ?? 0,
                         p.total_deductions ?? p.deductions,
                         p.net_pay,
@@ -513,6 +515,59 @@ function PayrollRunsPage() {
                     }}
                   >
                     <Download className="mr-1.5 size-4" /> Export Register
+                  </Button>
+                )}
+
+                {selected && payslips.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isExportingBank}
+                    onClick={async () => {
+                      try {
+                        setIsExportingBank(true);
+                        const statutoryDetails = await listStatutory();
+                        const statById = new Map(
+                          statutoryDetails.map((s) => [s.id, s]),
+                        );
+                        const XLSX = await import("xlsx");
+                        const header = [
+                          "Employee Name",
+                          "Beneficiary Account Holder",
+                          "Bank Name",
+                          "Account Number",
+                          "IFSC Code",
+                          "Disbursable Net Amount (INR)",
+                          "Payment Narration",
+                        ];
+                        const period = selected.period_start.slice(0, 7);
+                        const dataRows = payslips.map((p) => {
+                          const stat = statById.get(p.employee_id);
+                          return [
+                            p.employee_name,
+                            stat?.bank_account_holder_name || p.employee_name,
+                            stat?.bank_name || "N/A",
+                            stat?.bank_account_number || "N/A",
+                            stat?.bank_ifsc || "N/A",
+                            p.net_pay,
+                            `Salary for ${period}`,
+                          ];
+                        });
+                        const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+                        const wb = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wb, ws, "Bank Payout Batch");
+                        XLSX.writeFile(wb, `bank_payout_${period}.xlsx`);
+                        toast.success("Bank payout batch file generated");
+                      } catch (err: any) {
+                        toast.error(
+                          `Could not export bank payout: ${err.message}`,
+                        );
+                      } finally {
+                        setIsExportingBank(false);
+                      }
+                    }}
+                  >
+                    <Download className="mr-1.5 size-4" /> Export Bank Payout
                   </Button>
                 )}
               </div>
@@ -652,6 +707,37 @@ function PayrollRunsPage() {
                 </StatRow>
               )}
 
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Showing {payslips.length} employee payslip
+                  {payslips.length === 1 ? "" : "s"}
+                </span>
+                <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("summary")}
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                      viewMode === "summary"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Summary View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("detailed")}
+                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                      viewMode === "detailed"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Detailed Breakdown
+                  </button>
+                </div>
+              </div>
+
               <div className="overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
                 <table className="w-full border-collapse text-sm">
                   <thead className="bg-muted text-xs">
@@ -671,9 +757,25 @@ function PayrollRunsPage() {
                       <th className="px-2 py-2 text-right font-medium">
                         Gross
                       </th>
-                      <th className="px-2 py-2 text-right font-medium">
-                        Deductions
-                      </th>
+                      {viewMode === "detailed" ? (
+                        <>
+                          <th className="px-2 py-2 text-right font-medium">Basic</th>
+                          <th className="px-2 py-2 text-right font-medium">HRA</th>
+                          <th className="px-2 py-2 text-right font-medium">Special</th>
+                          <th className="px-2 py-2 text-right font-medium">PF</th>
+                          <th className="px-2 py-2 text-right font-medium">ESI</th>
+                          <th className="px-2 py-2 text-right font-medium">PT</th>
+                          <th className="px-2 py-2 text-right font-medium">TDS</th>
+                          <th className="px-2 py-2 text-right font-medium">Other</th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            Total Ded.
+                          </th>
+                        </>
+                      ) : (
+                        <th className="px-2 py-2 text-right font-medium">
+                          Deductions
+                        </th>
+                      )}
                       <th className="px-2 py-2 text-right font-medium">Net</th>
                     </tr>
                   </thead>
@@ -697,6 +799,34 @@ function PayrollRunsPage() {
                         <td className="px-2 py-1.5 text-right tabular-nums">
                           {formatMoney(payslip.gross_pay)}
                         </td>
+                        {viewMode === "detailed" && (
+                          <>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.basic_wage ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.hra ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.special_allowance ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.deduction_pf ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.deduction_esi ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.deduction_pt ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.deduction_tds ?? 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatMoney(payslip.deduction_other ?? 0)}
+                            </td>
+                          </>
+                        )}
                         <td className="px-2 py-1.5 text-right">
                           {selected.status === "draft" ? (
                             <div className="flex items-center justify-end gap-1">
@@ -754,7 +884,10 @@ function PayrollRunsPage() {
                     {payslips.length === 0 && (
                       <tr className="border-t">
                         <td
-                          colSpan={PAYSLIP_DAY_COLUMNS.length + 5}
+                          colSpan={
+                            PAYSLIP_DAY_COLUMNS.length +
+                            (viewMode === "detailed" ? 13 : 5)
+                          }
                           className="px-3 py-6 text-center text-muted-foreground"
                         >
                           No payslips calculated yet — select "Recalculate
@@ -773,7 +906,74 @@ function PayrollRunsPage() {
                         <td className="px-2 py-2 text-right font-medium tabular-nums">
                           {formatMoney(totals.gross)}
                         </td>
-                        <td />
+                        {viewMode === "detailed" && (
+                          <>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.basic_wage ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce((s, p) => s + (p.hra ?? 0), 0),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.special_allowance ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.deduction_pf ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.deduction_esi ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.deduction_pt ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.deduction_tds ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-right font-medium tabular-nums">
+                              {formatMoney(
+                                payslips.reduce(
+                                  (s, p) => s + (p.deduction_other ?? 0),
+                                  0,
+                                ),
+                              )}
+                            </td>
+                          </>
+                        )}
+                        <td className="px-2 py-2 text-right font-medium tabular-nums">
+                          {formatMoney(totals.gross - totals.net)}
+                        </td>
                         <td className="px-2 py-2 text-right font-medium tabular-nums">
                           {formatMoney(totals.net)}
                         </td>

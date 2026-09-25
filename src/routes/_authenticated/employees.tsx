@@ -86,6 +86,10 @@ type Draft = {
   pf_capped: boolean;
   is_esi_eligible: boolean;
   monthly_tds: string;
+  bank_name: string;
+  bank_account_number: string;
+  bank_ifsc: string;
+  bank_account_holder_name: string;
 };
 
 const ASSIGNEE_ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
@@ -256,6 +260,10 @@ function EmployeesPage() {
         pf_capped: d.pf_capped,
         is_esi_eligible: d.is_esi_eligible,
         monthly_tds: d.monthly_tds.trim() ? Number(d.monthly_tds.trim()) : 0,
+        bank_name: d.bank_name.trim() || null,
+        bank_account_number: d.bank_account_number.trim() || null,
+        bank_ifsc: d.bank_ifsc.trim().toUpperCase() || null,
+        bank_account_holder_name: d.bank_account_holder_name.trim() || null,
       };
       return saveEmployeeServer({ data: payload });
     },
@@ -690,6 +698,16 @@ function EmployeesPage() {
                                 statutoryById.get(employee.id)?.monthly_tds ??
                                   "",
                               ),
+                              bank_name:
+                                statutoryById.get(employee.id)?.bank_name ?? "",
+                              bank_account_number:
+                                statutoryById.get(employee.id)
+                                  ?.bank_account_number ?? "",
+                              bank_ifsc:
+                                statutoryById.get(employee.id)?.bank_ifsc ?? "",
+                              bank_account_holder_name:
+                                statutoryById.get(employee.id)
+                                  ?.bank_account_holder_name ?? "",
                             })
                           }
                         >
@@ -1048,6 +1066,68 @@ function EmployeesPage() {
                       />
                       ESI Eligible (0.75% if Gross &le; ₹21k)
                     </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t space-y-3">
+                <p className="text-xs font-semibold text-foreground">
+                  Direct Salary Bank Details
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ebankname">Bank Name</Label>
+                    <Input
+                      id="ebankname"
+                      value={draft.bank_name}
+                      placeholder="e.g. HDFC Bank, ICICI Bank"
+                      onChange={(e) =>
+                        setDraft({ ...draft, bank_name: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ebankaccname">Beneficiary / Holder Name</Label>
+                    <Input
+                      id="ebankaccname"
+                      value={draft.bank_account_holder_name}
+                      placeholder="Name as registered on account"
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          bank_account_holder_name: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ebankacc">Bank Account Number</Label>
+                    <Input
+                      id="ebankacc"
+                      value={draft.bank_account_number}
+                      placeholder="Account number"
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          bank_account_number: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ebankifsc">IFSC Code</Label>
+                    <Input
+                      id="ebankifsc"
+                      value={draft.bank_ifsc}
+                      maxLength={11}
+                      placeholder="e.g. HDFC0001234"
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          bank_ifsc: e.target.value.toUpperCase(),
+                        })
+                      }
+                    />
                   </div>
                 </div>
               </div>

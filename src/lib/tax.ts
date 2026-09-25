@@ -1,0 +1,525 @@
+/**
+ * Indian Income Tax (Section 192 / Section 115BAC), TDS Projection & Form 16 Engine.
+ * Supports FY 2025-26 (AY 2026-27) New and Old tax regimes with cumulative YTD projection.
+ */
+
+export type TaxRegime = "old" | "new";
+
+export type TaxSlab = {
+  min: number;
+  max: number | null;
+  rate: number; // percentage (e.g. 5, 10, 15)
+};
+
+export const NEW_REGIME_SLABS_FY2025_26: TaxSlab[] = [
+  { min: 0, max: 400000, rate: 0 },
+  { min: 400000, max: 800000, rate: 5 },
+  { min: 800000, max: 1200000, rate: 10 },
+  { min: 1200000, max: 1600000, rate: 15 },
+  { min: 1600000, max: 2000000, rate: 20 },
+  { min: 2000000, max: 2400000, rate: 25 },
+  { min: 2400000, max: null, rate: 30 },
+];
+
+export const OLD_REGIME_SLABS_FY2025_26: TaxSlab[] = [
+  { min: 0, max: 250000, rate: 0 },
+  { min: 250000, max: 500000, rate: 5 },
+  { min: 500000, max: 1000000, rate: 20 },
+  { min: 1000000, max: null, rate: 30 },
+];
+
+export const STANDARD_DEDUCTION = {
+  new: 75000, // Budget 2025: raised to ₹75,000 for New Regime
+  old: 50000, // ₹50,000 for Old Regime
+} as const;
+
+export const SECTION_87A_LIMITS = {
+  new: { maxTaxable: 1200000, maxRebate: 60000 },
+  old: { maxTaxable: 500000, maxRebate: 12500 },
+} as const;
+
+export type TaxDeclarations = {
+  regime: TaxRegime;
+  section_80c: number; // Max 1,50,000
+  section_80d: number; // Mediclaim (max 25k/50k/100k)
+  section_80ccd_1b: number; // NPS additional (max 50,000)
+  section_80e: number; // Education loan interest
+  section_80g: number; // Donations
+  section_80tta: number; // Savings interest (max 10,000)
+  section_24b: number; // Home loan interest (max 2,00,000 loss)
+  annual_rent_paid: number;
+  metro_city: boolean;
+  other_exemptions: number;
+};
+
+export type TaxComputationResult = {
+  grossSalary: number;
+  standardDeduction: number;
+  hraExemption: number;
+  chapterViADeductions: number;
+  totalDeductions: number;
+  netTaxableIncome: number;
+  slabTax: number;
+  rebate87A: number;
+  taxAfterRebate: number;
+  surcharge: number;
+  cess: number;
+  totalAnnualTax: number;
+};
+
+export type ProjectedTdsResult = {
+  monthlyTds: number;
+  projectedAnnualGross: number;
+  annualTaxResult: TaxComputationResult;
+  ytdGrossActual: number;
+  ytdTdsDeducted: number;
+  monthsRemaining: number;
+  remainingTaxToDeduct: number;
+};
+
+/**
+ * Calculates HRA exemption under Section 10(13A) (Old Regime only).
+ * Exemption is the minimum of:
+ * 1. Actual HRA received
+ * 2. Rent paid in excess of 10% of Basic salary
+ * 3. 50% of Basic salary for metro cities, or 40% for non-metro cities.
+ */
+export function calculateHraExemption(params: {
+  annualHra: number;
+  annualBasic: number;
+  annualRentPaid: number;
+  isMetro?: boolean | undefined;
+}): number {
+  const { annualHra, annualBasic, annualRentPaid, isMetro = false } = params;
+  if (annualRentPaid <= 0 || annualHra <= 0) return 0;
+
+  const excessRent = Math.max(0, annualRentPaid - 0.1 * annualBasic);
+  const salaryLimit = (isMetro ? 0.5 : 0.4) * annualBasic;
+
+  return Math.min(annualHra, excessRent, salaryLimit);
+}
+
+/**
+ * Calculates progressive tax across slabs.
+ */
+export function calculateProgressiveTax(
+  taxableIncome: number,
+  slabs: TaxSlab[],
+): number {
+  if (taxableIncome <= 0) return 0;
+
+  let tax = 0;
+  for (const slab of slabs) {
+    if (taxableIncome > slab.min) {
+      const slabMax = slab.max !== null ? slab.max : Infinity;
+      const taxableInSlab = Math.min(taxableIncome, slabMax) - slab.min;
+      if (taxableInSlab > 0 && slab.rate > 0) {
+        tax += (taxableInSlab * slab.rate) / 100;
+      }
+    }
+  }
+
+  return Math.round(tax);
+}
+
+/**
+ * Calculates Surcharge with marginal relief.
+ */
+export function calculateSurcharge(
+  taxableIncome: number,
+  tax: number,
+  regime: TaxRegime,
+): number {
+  if (taxableIncome <= 5000000 || tax <= 0) return 0;
+
+  let rate = 0;
+  if (taxableIncome > 20000000) {
+    rate = regime === "new" ? 0.25 : taxableIncome > 50000000 ? 0.37 : 0.25;
+  } else if (taxableIncome > 10000000) {
+    rate = 0.15;
+  } else if (taxableIncome > 5000000) {
+    rate = 0.1;
+  }
+
+  return Math.round(tax * rate);
+}
+
+/**
+ * Computes full annual income tax liability for an employee for FY 2025-26.
+ */
+export function calculateAnnualIncomeTax(params: {
+  grossSalary: number;
+  regime: TaxRegime;
+  declarations?: Partial<TaxDeclarations> | undefined;
+  annualBasicWage?: number | undefined;
+  annualHra?: number | undefined;
+  employerNps?: number | undefined; // Section 80CCD(2)
+}): TaxComputationResult {
+  const {
+    grossSalary,
+    regime,
+    declarations,
+    annualBasicWage = grossSalary * 0.5,
+    annualHra = grossSalary * 0.2,
+    employerNps = 0,
+  } = params;
+
+  const stdDeduction = STANDARD_DEDUCTION[regime];
+  let hraExemption = 0;
+  let chapterViA = 0;
+
+  if (regime === "old") {
+    // 1. HRA Exemption (§10(13A))
+    if (declarations?.annual_rent_paid) {
+      hraExemption = calculateHraExemption({
+        annualHra,
+        annualBasic: annualBasicWage,
+        annualRentPaid: declarations.annual_rent_paid,
+        isMetro: declarations.metro_city,
+      });
+    }
+
+    // 2. Chapter VI-A Deductions
+    const sec80C = Math.min(150000, Math.max(0, declarations?.section_80c ?? 0));
+    const sec80D = Math.min(100000, Math.max(0, declarations?.section_80d ?? 0));
+    const sec80Ccd1b = Math.min(50000, Math.max(0, declarations?.section_80ccd_1b ?? 0));
+    const sec80E = Math.max(0, declarations?.section_80e ?? 0);
+    const sec80G = Math.max(0, declarations?.section_80g ?? 0);
+    const sec80TTA = Math.min(10000, Math.max(0, declarations?.section_80tta ?? 0));
+    const sec24B = Math.min(200000, Math.max(0, declarations?.section_24b ?? 0));
+    const other = Math.max(0, declarations?.other_exemptions ?? 0);
+
+    chapterViA =
+      sec80C +
+      sec80D +
+      sec80Ccd1b +
+      sec80E +
+      sec80G +
+      sec80TTA +
+      sec24B +
+      other;
+  }
+
+  // Employer NPS (§80CCD(2)) is available in BOTH regimes (capped at 14% of basic)
+  const cappedEmployerNps = Math.min(annualBasicWage * 0.14, employerNps);
+  const totalDeductions = stdDeduction + hraExemption + chapterViA + cappedEmployerNps;
+  const netTaxableIncome = Math.max(0, Math.round(grossSalary - totalDeductions));
+
+  // Slab tax computation
+  const slabs =
+    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const slabTax = calculateProgressiveTax(netTaxableIncome, slabs);
+
+  // Section 87A Rebate & Marginal Relief
+  let rebate87A = 0;
+  const rebateConfig = SECTION_87A_LIMITS[regime];
+  if (netTaxableIncome <= rebateConfig.maxTaxable) {
+    rebate87A = Math.min(slabTax, rebateConfig.maxRebate);
+  } else if (
+    regime === "new" &&
+    netTaxableIncome > 1200000 &&
+    netTaxableIncome <= 1275000
+  ) {
+    // Marginal relief under Section 87A: tax payable cannot exceed income exceeding ₹12L
+    const excessIncome = netTaxableIncome - 1200000;
+    if (slabTax > excessIncome) {
+      rebate87A = slabTax - excessIncome;
+    }
+  }
+
+  const taxAfterRebate = Math.max(0, slabTax - rebate87A);
+  const surcharge = calculateSurcharge(netTaxableIncome, taxAfterRebate, regime);
+  const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
+  const totalAnnualTax = taxAfterRebate + surcharge + cess;
+
+  return {
+    grossSalary,
+    standardDeduction: stdDeduction,
+    hraExemption: Math.round(hraExemption),
+    chapterViADeductions: Math.round(chapterViA),
+    totalDeductions: Math.round(totalDeductions),
+    netTaxableIncome,
+    slabTax,
+    rebate87A: Math.round(rebate87A),
+    taxAfterRebate: Math.round(taxAfterRebate),
+    surcharge,
+    cess,
+    totalAnnualTax,
+  };
+}
+
+/**
+ * Projects monthly TDS deduction using Section 192 Cumulative YTD adjustment algorithm.
+ */
+export function calculateProjectedMonthlyTds(params: {
+  ytdGross: number;
+  ytdTdsDeducted: number;
+  currentMonthGross: number;
+  monthsCompleted: number; // 0 for April, 1 for May, ..., 11 for March
+  regime: TaxRegime;
+  declarations?: Partial<TaxDeclarations> | undefined;
+  basicWageMonthly?: number | undefined;
+  hraMonthly?: number | undefined;
+  employerNpsMonthly?: number | undefined;
+}): ProjectedTdsResult {
+  const {
+    ytdGross,
+    ytdTdsDeducted,
+    currentMonthGross,
+    monthsCompleted,
+    regime,
+    declarations,
+    basicWageMonthly,
+    hraMonthly,
+    employerNpsMonthly = 0,
+  } = params;
+
+  // Months remaining in financial year including current month
+  // E.g., for April (monthsCompleted = 0), monthsRemaining = 12
+  // For March (monthsCompleted = 11), monthsRemaining = 1
+  const monthsRemaining = Math.max(1, 12 - monthsCompleted);
+
+  // Annualize projected gross income:
+  // Actual YTD earnings + (current month's gross * remaining months)
+  const projectedAnnualGross =
+    ytdGross + currentMonthGross * monthsRemaining;
+
+  const basicMonthly =
+    basicWageMonthly !== undefined ? basicWageMonthly : currentMonthGross * 0.5;
+  const annualBasic = basicMonthly * 12;
+
+  const hraM = hraMonthly !== undefined ? hraMonthly : currentMonthGross * 0.2;
+  const annualHra = hraM * 12;
+
+  const annualTaxResult = calculateAnnualIncomeTax({
+    grossSalary: projectedAnnualGross,
+    regime,
+    declarations,
+    annualBasicWage: annualBasic,
+    annualHra,
+    employerNps: employerNpsMonthly * 12,
+  });
+
+  const remainingTaxToDeduct = Math.max(
+    0,
+    annualTaxResult.totalAnnualTax - ytdTdsDeducted,
+  );
+
+  // Spread remaining tax over the remaining months
+  // If final month (monthsRemaining === 1), deduct exact remaining amount
+  const monthlyTds =
+    monthsRemaining === 1
+      ? remainingTaxToDeduct
+      : Math.round(remainingTaxToDeduct / monthsRemaining);
+
+  return {
+    monthlyTds,
+    projectedAnnualGross,
+    annualTaxResult,
+    ytdGrossActual: ytdGross,
+    ytdTdsDeducted,
+    monthsRemaining,
+    remainingTaxToDeduct,
+  };
+}
+
+/**
+ * Form 16 Part A and Part B data structures and generator.
+ */
+export type Form16EmployerDetails = {
+  legalName: string;
+  pan: string;
+  tan: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  signatoryName: string;
+  signatoryDesignation: string;
+};
+
+export type Form16EmployeeDetails = {
+  name: string;
+  pan: string;
+  employeeCode: string;
+  designation?: string;
+  address?: string;
+  financialYear: string; // e.g. "2025-2026"
+  assessmentYear: string; // e.g. "2026-2027"
+  periodFrom: string;
+  periodTo: string;
+  regime: TaxRegime;
+};
+
+export type Form16Document = {
+  partA: {
+    employer: Form16EmployerDetails;
+    employee: Form16EmployeeDetails;
+    summaryOfTaxDeducted: {
+      totalSalaryPaid: number;
+      totalTaxDeducted: number;
+      totalTaxDeposited: number;
+    };
+  };
+  partB: {
+    grossSalary: {
+      salaryAsPerSection17_1: number;
+      perquisitesSection17_2: number;
+      profitsInLieuSection17_3: number;
+      totalGross: number;
+    };
+    allowancesExemptUnderSection10: {
+      hraSection10_13A: number;
+      otherExemptions: number;
+      totalExempt: number;
+    };
+    balanceAfterSection10: number;
+    deductionsUnderSection16: {
+      standardDeduction: number;
+      entertainmentAllowance: number;
+      professionalTax: number;
+      totalSection16: number;
+    };
+    incomeChargeableUnderSalaries: number;
+    deductionsUnderChapterVIA: {
+      section80C: number;
+      section80D: number;
+      section80CCD_1B: number;
+      section80CCD_2: number;
+      section80E: number;
+      section80G: number;
+      section80TTA: number;
+      totalChapterVIA: number;
+    };
+    totalTaxableIncome: number;
+    taxOnTotalIncome: number;
+    rebateUnderSection87A: number;
+    taxAfterRebate: number;
+    surcharge: number;
+    healthAndEducationCess: number;
+    taxPayable: number;
+    reliefUnderSection89: number;
+    netTaxPayable: number;
+    totalTaxDeductedAtSource: number;
+  };
+};
+
+export function generateForm16Data(params: {
+  employer: Form16EmployerDetails;
+  employee: Form16EmployeeDetails;
+  ytdGross: number;
+  ytdBasic: number;
+  ytdHra: number;
+  ytdPt: number;
+  ytdTds: number;
+  declarations?: Partial<TaxDeclarations> | undefined;
+  employerNps?: number | undefined;
+}): Form16Document {
+  const {
+    employer,
+    employee,
+    ytdGross,
+    ytdBasic,
+    ytdHra,
+    ytdPt,
+    ytdTds,
+    declarations,
+    employerNps = 0,
+  } = params;
+
+  const taxComp = calculateAnnualIncomeTax({
+    grossSalary: ytdGross,
+    regime: employee.regime,
+    declarations,
+    annualBasicWage: ytdBasic,
+    annualHra: ytdHra,
+    employerNps,
+  });
+
+  const sec80C =
+    employee.regime === "old"
+      ? Math.min(150000, declarations?.section_80c ?? 0)
+      : 0;
+  const sec80D =
+    employee.regime === "old"
+      ? Math.min(100000, declarations?.section_80d ?? 0)
+      : 0;
+  const sec80CCD1B =
+    employee.regime === "old"
+      ? Math.min(50000, declarations?.section_80ccd_1b ?? 0)
+      : 0;
+  const sec80CCD2 = Math.min(ytdBasic * 0.14, employerNps);
+  const sec80E = employee.regime === "old" ? (declarations?.section_80e ?? 0) : 0;
+  const sec80G = employee.regime === "old" ? (declarations?.section_80g ?? 0) : 0;
+  const sec80TTA =
+    employee.regime === "old"
+      ? Math.min(10000, declarations?.section_80tta ?? 0)
+      : 0;
+
+  const totalChapterVIA =
+    sec80C +
+    sec80D +
+    sec80CCD1B +
+    sec80CCD2 +
+    sec80E +
+    sec80G +
+    sec80TTA;
+
+  const incomeChargeable = Math.max(
+    0,
+    ytdGross - taxComp.hraExemption - (taxComp.standardDeduction + ytdPt),
+  );
+
+  return {
+    partA: {
+      employer,
+      employee,
+      summaryOfTaxDeducted: {
+        totalSalaryPaid: ytdGross,
+        totalTaxDeducted: ytdTds,
+        totalTaxDeposited: ytdTds,
+      },
+    },
+    partB: {
+      grossSalary: {
+        salaryAsPerSection17_1: ytdGross,
+        perquisitesSection17_2: 0,
+        profitsInLieuSection17_3: 0,
+        totalGross: ytdGross,
+      },
+      allowancesExemptUnderSection10: {
+        hraSection10_13A: taxComp.hraExemption,
+        otherExemptions: 0,
+        totalExempt: taxComp.hraExemption,
+      },
+      balanceAfterSection10: ytdGross - taxComp.hraExemption,
+      deductionsUnderSection16: {
+        standardDeduction: taxComp.standardDeduction,
+        entertainmentAllowance: 0,
+        professionalTax: ytdPt,
+        totalSection16: taxComp.standardDeduction + ytdPt,
+      },
+      incomeChargeableUnderSalaries: incomeChargeable,
+      deductionsUnderChapterVIA: {
+        section80C: sec80C,
+        section80D: sec80D,
+        section80CCD_1B: sec80CCD1B,
+        section80CCD_2: sec80CCD2,
+        section80E: sec80E,
+        section80G: sec80G,
+        section80TTA: sec80TTA,
+        totalChapterVIA,
+      },
+      totalTaxableIncome: taxComp.netTaxableIncome,
+      taxOnTotalIncome: taxComp.slabTax,
+      rebateUnderSection87A: taxComp.rebate87A,
+      taxAfterRebate: taxComp.taxAfterRebate,
+      surcharge: taxComp.surcharge,
+      healthAndEducationCess: taxComp.cess,
+      taxPayable: taxComp.totalAnnualTax,
+      reliefUnderSection89: 0,
+      netTaxPayable: taxComp.totalAnnualTax,
+      totalTaxDeductedAtSource: ytdTds,
+    },
+  };
+}

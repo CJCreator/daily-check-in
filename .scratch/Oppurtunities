@@ -1,148 +1,267 @@
-# TypeSafe Opportunities — Daily Check-In
 
-> [!NOTE]
-> TypeSafe skill is installed at [`.agents/skills/typesafe-ai/SKILL.md`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.agents/skills/typesafe-ai/SKILL.md).
-> Docs: https://docs.typesafe.ai/llms.txt · JS SDK: https://docs.typesafe.ai/sdk/javascript.md
+## 1. Employee Master Data
 
-This is an HR attendance & payroll app (React + TanStack Start, Supabase).
-The analysis below identifies where TypeSafe's **System One / Jev** model can replace
-heuristic or rule-based logic with small, calibrated AI judgments.
+**Core Functionality**
+- Verify employee demographic fields (name, DOB, gender, contact, address) are captured, validated, and persisted correctly.
+- Confirm join date, exit date, and employment status (active/inactive/terminated) drive eligibility for payroll runs.
+- Validate employee classification (full-time, part-time, contractor, hourly/salaried) maps to the correct pay frequency and calculation method.
+- Check employee codes, IDs, and tax identifiers (PAN, UAN, ESI, PF number) are unique, indexed, and enforced at the database level.
 
----
+**Data Integrity**
+- Ensure mandatory fields (e.g., base salary, bank account, tax elections) cannot be saved in an incomplete state.
+- Verify salary changes are versioned or time-stamped so historical and current rates are both retrievable.
+- Confirm join/exit dates correctly scope which payroll periods an employee appears in.
+- Audit that department, designation, and reporting manager assignments reflect the organizational hierarchy accurately.
 
-## 1. Leave-Note Risk Scorer (highest value, low effort)
+**Integration Points**
+- This module feeds the Timekeeping, Earnings/Deductions, Tax, and Direct Deposit modules.
+- Exposes APIs/endpoints for: employee CRUD, org-structure queries, and salary history lookups.
+- Integrates with HRIS/onboarding systems for automated provisioning and de-provisioning.
 
-**Where:** [`ApprovalInbox.tsx`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/components/home/ApprovalInbox.tsx#L162-L171) — `selectAllRoutine()` currently treats any request with a `note` as non-routine.
+**Error Handling & Edge Cases**
+- Employees joining or exiting mid-pay-period (proration logic).
+- Employees with missing or incomplete master records at payroll cutoff.
+- Employees transferred between departments or cost centers mid-period.
+- Duplicate employee records or duplicate tax identifiers.
+- Employees on leave without pay, suspension, or long-term disability.
 
-**Problem:** A note like "doctor appointment" is low-risk; "I need to take Monday off because Friday's incident…" contains narrative that deserves a human read. The current heuristic (`!!request.note`) can't distinguish.
-
-**TypeSafe design:**
-```ts
-// server-side, called when inbox loads
-const result = await client.ask({
-  state: { note: request.note, code: request.short_code },
-  questions: {
-    risk: score("risk", {
-      instructions: "How much does this leave note signal operational risk or a personal situation that a manager should personally review?",
-      criteria: ["routine", "moderate", "escalate"]
-    }),
-    sentiment: noul("negative_sentiment", {
-      instructions: "Does `state.note` express frustration, dissatisfaction, or conflict?"
-    })
-  }
-});
-// Code keeps the threshold: escalate if risk.score >= 2 OR sentiment.probability > 0.7
-```
-
-**Outcome:** Approvers get smarter pre-selection in bulk mode; routine WFH requests sail through, personal-hardship notes surface for a human.
+**Security & Compliance**
+- Role-based access: HR/admin can write; managers can view only their team; employees can view only their own record.
+- PII (DOB, contact, address, bank details) must be encrypted at rest and masked in UI/logs.
+- Audit trail for all modifications to salary, bank details, and tax elections.
+- Compliance: GDPR/CCPA data subject rights (access, deletion, correction).
 
 ---
 
-## 2. Attendance Override Intent Classifier (integrity signal)
+## 2. Timekeeping / Hours Tracking
 
-**Where:** [`attendance-override-validation.server.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/attendance-override-validation.server.ts) — overrides pass hard validation but carry no semantic check.
+**Core Functionality**
+- Verify attendance/punch capture (in/out times, total hours, overtime) is accurate and timestamped.
+- Confirm leave types (sick, annual, casual, unpaid) are applied correctly and reduce available working hours.
+- Validate holiday lists, week-off patterns, and shift rosters drive correct working-day counts.
+- Check overtime, shift differentials, and night-hour premiums are calculated per policy rules.
 
-**Problem:** An HR override of an employee's own record 6 months ago, combined with a bonus-related payroll run, has a pattern the current code can't see. TypeSafe can score the combination.
+**Data Integrity**
+- Ensure punch records are immutable once posted (no deletion, only correction with approval).
+- Verify total hours reconcile between timekeeping and the hours sent to the earnings engine.
+- Confirm leave balances are decremented atomically when leave is approved/used.
+- Audit that missing punches or exceptions (late arrivals, early departures, absent days) are flagged and resolved before payroll lock.
 
-**TypeSafe design:**
-```ts
-// integrity_check.server.ts (new, called from override functions)
-const check = await client.ask({
-  state: {
-    actor_role: actorRole,
-    days_ago: diffDays(date, today),
-    code: overrideCode.short_code,
-    payroll_run_open: isPayrollRunOpen,
-  },
-  questions: {
-    suspicion: score("suspicion_level", {
-      instructions: "How suspicious is this attendance override combination from a payroll-integrity perspective?",
-      criteria: ["routine_correction", "notable", "review_required"]
-    })
-  }
-});
-if (check.answers.suspicion.score >= 2) {
-  await logAuditAlert(actorId, targetId, date, "integrity_review");
-}
-```
+**Integration Points**
+- Feeds the Earnings & Deductions Engine with hours, attendance codes, and leave usage.
+- Exposes APIs for: punch submission, leave request submission/approval, leave balance queries, and attendance reports.
+- Integrates with physical access systems, biometric devices, mobile apps, and web clocks.
 
-**Outcome:** Silent audit-flag for patterns an admin can review in a new "Flagged Overrides" panel. No blocking — just a signal.
+**Error Handling & Edge Cases**
+- Missing punches requiring manager override or manual hours entry.
+- Overtime caps and daily/weekly maximum hour limits.
+- Employees on flexible or compressed work weeks.
+- Public holidays falling within an approved leave period.
+- Timezone and daylight-saving edge cases for global deployments.
+- Rounding rules for partial hours (e.g., 7.5h vs 7.55h).
 
----
-
-## 3. Coverage-Conflict Severity Ranker
-
-**Where:** [`approval.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/approval.ts#L244-L278) — `hasCoverageConflict()` is a boolean; it doesn't distinguish "2 of 8 engineers out" from "3 of 3 engineers out".
-
-**TypeSafe design:**
-```ts
-// score severity before rendering the warning in ApprovalInbox
-const severity = await client.ask({
-  state: {
-    team_size: teamSize,
-    already_approved_out: approvedOutCount,
-    pending_including_this: pendingCount,
-    date_type: isMonthEnd ? "month_end" : "regular",
-  },
-  questions: {
-    coverage: score("coverage_risk", {
-      instructions: "How risky is approving this leave for operational coverage?",
-      criteria: ["acceptable", "tight", "critical"]
-    })
-  }
-});
-```
-
-**Outcome:** The Approval Inbox shows a yellow `Tight` badge vs. a red `Critical` badge instead of the same warning for every conflict.
+**Security & Compliance**
+- Only authorized roles (manager, HR, payroll admin) can edit or override time records.
+- Immutable audit log of all time-record changes (who, when, before/after).
+- Compliance: wage-and-hour laws (overtime thresholds, meal/rest break rules), data retention policies.
 
 ---
 
-## 4. Payroll Blocker Auto-Triage (routing)
+## 3. Earnings & Deductions Engine
 
-**Where:** [`blockers.server.ts`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/src/lib/blockers.server.ts#L83-L165) — `runBlockers()` returns a flat list; HR must manually decide which to override vs. which to resolve.
+**Core Functionality**
+- Verify base salary, hourly rates, and piece-rate calculations are correct.
+- Confirm variable earnings (bonus, commission, overtime, allowances, arrears) are computed per policy.
+- Validate statutory deductions (PF, ESI, PT, TDS) and voluntary deductions (loan repayments, insurance, charity) are applied correctly.
+- Check the net-pay formula: Gross − Deductions = Net, with correct rounding.
 
-**TypeSafe design:**
-```ts
-for (const blocker of blockers) {
-  const triage = await client.ask({
-    state: {
-      kind: blocker.kind,
-      days_pending: blocker.kind === "pending_leave"
-        ? diffDays(blocker.date, today) : 0,
-      employee_has_salary: blocker.kind === "missing_salary" ? false : true,
-    },
-    questions: {
-      action: choice("recommended_action", {
-        instructions: "What should HR do with this payroll blocker?",
-        criteria: ["override_and_proceed", "contact_employee", "contact_manager", "must_resolve_first"]
-      })
-    }
-  });
-  blocker.suggestedAction = triage.answers.action.value;
-}
-```
+**Data Integrity**
+- Ensure earnings and deductions are itemized and traceable to a rule, policy, or employee election.
+- Verify proration logic for joiners/leavers is mathematically sound (e.g., actual days worked vs standard days).
+- Confirm arrears and retroactive adjustments are computed against the correct historical rates.
+- Audit that no negative earnings or over-deductions silently zero out without a recovery plan.
 
-**Outcome:** HR sees each blocker pre-labeled with a suggested action, making payroll runs faster to clear.
+**Integration Points**
+- Consumes data from Employee Master (salary rates, tax elections), Timekeeping (hours, attendance), and Benefits (insurance premiums, retirement contributions).
+- Exposes APIs for: payslip calculation, earnings/deduction line-item queries, and adjustment entries.
+- Feeds the Tax Calculation Module (gross taxable income) and the General Ledger (journal entries).
+
+**Error Handling & Edge Cases**
+- Deductions exceeding gross pay (negative net pay) — must surface a recovery ledger entry, not silently clamp.
+- Zero-hour or zero-salary employees.
+- Commission-only or gig workers with irregular pay.
+- Mid-period rule changes (e.g., statutory rate changes mid-month).
+- Rounding differences across currencies and locales.
+- Manual adjustments/overrides by HR requiring approval workflow.
+
+**Security & Compliance**
+- Only HR/payroll admin can configure or override earnings/deduction rules.
+- Employee-facing views must not expose other employees' compensation.
+- Compliance: minimum wage, statutory deduction ceilings (e.g., PF wage ceiling, ESI threshold), and wage-payment timeliness laws.
 
 ---
 
-## Priority & Stack Fit
+## 4. Tax Calculation Module
 
-| # | Feature | Primitive | Effort | Value |
-|---|---------|-----------|--------|-------|
-| 1 | Leave-note risk scorer | Score + Noul | Low | High — removes manual inbox scanning |
-| 3 | Coverage severity ranker | Score | Low | Medium — better UX signal |
-| 4 | Payroll blocker triage | Choice | Medium | Medium — speeds HR payroll cycle |
-| 2 | Override integrity flag | Score | Medium | High — audit / compliance |
+**Core Functionality**
+- Verify income tax computation supports both old and new tax regimes (where applicable), with correct slab rates and surcharges.
+- Confirm standard deductions, rebate under Section 87A, and exemptions (HRA, LTA, 80C/80D, etc.) are applied per employee elections.
+- Validate TDS is computed on cumulative year-to-date income and projected to the correct monthly deduction.
+- Check tax forms (e.g., Form 16, TDS certificates) can be generated and downloaded.
 
-> [!TIP]
-> Start with **#1** (leave-note risk). It's a pure server-side call to TypeSafe that enriches data
-> already flowing through `scopedRequestsQuery`, requires no DB schema change, and improves
-> the most-used daily workflow for approvers.
+**Data Integrity**
+- Ensure tax elections (regime choice, investment declarations) are recorded with effective dates and cannot be changed mid-year without a valid window.
+- Verify YTD accumulators (taxable income, TDS deducted, exemptions claimed) reset correctly at financial year boundaries.
+- Confirm TDS deducted reconciles with the tax authority's records (Form 24Q/26Q).
+- Audit that tax slabs and rates are parameterized, not hardcoded, so annual updates are config-driven.
 
-## Next Steps
+**Integration Points**
+- Consumes gross taxable income from the Earnings & Deductions Engine.
+- Exposes APIs for: tax computation, tax election updates, TDS projection, and year-end tax reports.
+- Integrates with payroll-run finalization (TDS is locked at finalize) and with the General Ledger (tax liability accounts).
 
-1. Get a TypeSafe API key → https://typesafe.ai
-2. Store it as `TYPESAFE_API_KEY` in Supabase env / `.env.local`
-3. `npm install typesafe-ai` in the project
-4. Implement feature #1 server-side in a new `src/lib/leave-risk.server.ts`
+**Error Handling & Edge Cases**
+- Employees with no taxable income or below the exemption threshold.
+- Employees switching tax regimes mid-year (if permitted).
+- Arrears or bonus pushing an employee into a higher tax slab (cumulative vs. non-cumulative TDS).
+- Non-resident employees with different tax rules.
+- Year-end adjustments and supplementary TDS filings.
+
+**Security & Compliance**
+- Tax data is sensitive PII — encrypted, access-controlled, and logged.
+- Compliance: income tax act slabs, TDS deposit deadlines (e.g., 7th of next month in India), Form 26AS reconciliation, and record retention (typically 6–8 years).
+
+---
+
+## 5. Pay Distribution / Direct Deposit
+
+**Core Functionality**
+- Verify net pay is disbursed to the correct bank account (account number, IFSC, bank name).
+- Confirm direct deposit files (ACH/NEFT/RTGS) are generated in the bank's required format.
+- Check payment status tracking (pending, processed, failed, reversed) and employee notifications.
+- Validate payment cut-off dates, processing windows, and reconciliation with bank statements.
+
+**Data Integrity**
+- Ensure bank account details are validated (account/IFSC match, account holder matches employee name).
+- Verify no duplicate or zero-amount payments are issued.
+- Confirm total payout disbursement equals the sum of net payslips in the run.
+- Audit that failed payments are retried or flagged for manual resolution, with employee notification.
+
+**Integration Points**
+- Consumes payslip net-pay and employee bank details from Employee Master and Earnings Engine.
+- Exposes APIs for: payout file generation, payment status queries, and bank-reconciliation feeds.
+- Integrates with corporate banking portals, payment gateways, and accounting/GL systems.
+
+**Error Handling & Edge Cases**
+- Invalid or closed bank accounts — must block payment and alert HR.
+- Employees without bank details on file at cutoff.
+- Partial payment runs (some employees paid, some held).
+- Bank holidays or weekends shifting the effective payment date.
+- Payment reversals after disbursement (returned funds).
+- Multiple pay frequencies (monthly, bi-weekly, semi-monthly) with different cut-off rules.
+
+**Security & Compliance**
+- Bank account details are high-sensitivity PII — encrypted at rest, masked in UI, and never logged in plaintext.
+- Only authorized payroll/finance roles can generate payout files or modify bank details.
+- Dual control / four-eyes approval for large disbursements.
+- Compliance: wage-payment laws (timely disbursement), anti-money-laundering (AML) checks, and bank-secrecy regulations.
+
+---
+
+## 6. Reporting & Analytics
+
+**Core Functionality**
+- Verify payroll summary reports (gross, deductions, net, headcount) are accurate and filterable by period, department, and cost center.
+- Confirm statutory compliance reports (PF/ESI/TDS filings, wage registers) are complete and correctly formatted.
+- Check variance analysis (month-over-month, budget vs. actual) highlights anomalies.
+- Validate employee-level reports (payslips, YTD summaries, tax forms) render correctly.
+
+**Data Integrity**
+- Ensure reports reflect the finalized/immutable state of payroll runs, not draft data.
+- Verify report totals reconcile with the underlying payslip and ledger data.
+- Confirm historical data is preserved and not altered by subsequent rule changes (snapshot integrity).
+- Audit that report exports (CSV, Excel, PDF) preserve precision and formatting.
+
+**Integration Points**
+- Consumes data from all upstream modules (Employee Master, Timekeeping, Earnings, Tax, Distribution).
+- Exposes APIs for: report generation, dashboard metrics, and export downloads.
+- Integrates with BI tools, executive dashboards, and external regulatory filing portals.
+
+**Error Handling & Edge Cases**
+- Reports requested for periods with no payroll runs.
+- Large data sets requiring pagination or streaming exports.
+- Date-range mismatches across fiscal calendars.
+- Reports requested by unauthorized roles or for sensitive cost-center data.
+
+**Security & Compliance**
+- Role-based report access: employees see only their own data; managers see their team; HR/finance see all.
+- Sensitive columns (salary, bank details, tax data) masked in non-privileged report views.
+- Compliance: data retention schedules, regulatory filing formats, and audit-trail availability.
+
+---
+
+## 7. Interface with General Ledger (GL)
+
+**Core Functionality**
+- Verify payroll journal entries are posted correctly: debit expense accounts, credit liability and cash accounts.
+- Confirm each payroll run produces balanced, dated, and reference-numbered journal entries.
+- Check reversal entries for prior-period adjustments are posted correctly.
+- Validate mapping of payroll components (salaries, PF, ESI, TDS, PT, bonuses, loans) to the correct GL accounts.
+
+**Data Integrity**
+- Ensure journal entries are immutable once posted (no direct edits; only reversal + correction entries).
+- Verify the total debit equals total credit for every payroll journal.
+- Confirm GL balances reconcile with payroll system balances at period-end.
+- Audit that intercompany or cost-center allocations are applied proportionally and traceably.
+
+**Integration Points**
+- Consumes finalized payslip data and chart-of-accounts mappings from the Earnings/Tax modules.
+- Exposes APIs for: journal entry posting, account balance queries, and reconciliation feeds.
+- Integrates with ERP/accounting systems (e.g., NetSuite, SAP, QuickBooks) via batch file or API sync.
+
+**Error Handling & Edge Cases**
+- Journal entries posted for a closed or already-reconciled accounting period — must be blocked or routed to an open period.
+- Imbalanced journal entries (debit ≠ credit) — must be rejected before posting.
+- Failed GL syncs requiring retry or manual reconciliation.
+- Mid-year chart-of-accounts changes affecting historical mapping.
+- Reversal entries for accruals/prepayments at period close.
+
+**Security & Compliance**
+- Only finance/payroll admin can post to GL or modify account mappings.
+- Immutable audit log of all GL postings and reversals.
+- Compliance: SOX internal-control requirements (segregation of duties, dual approval for large entries), and statutory accounting standards.
+
+---
+
+## 8. Self-Service Portal (Employees / Managers)
+
+**Core Functionality**
+- Verify employees can view their payslips, YTD earnings, leave balances, and tax summaries.
+- Confirm employees can submit leave requests, view approval status, and update personal details (within scope).
+- Check managers can approve/reject leave requests, view team attendance, and initiate overtime/exception entries.
+- Validate the portal reflects real-time data and respects role-based visibility.
+
+**Data Integrity**
+- Ensure employee self-service data (payslips, tax info, leave balance) is consistent with the payroll system of record.
+- Confirm personal detail updates propagate correctly and are validated (e.g., bank detail changes require approval).
+- Verify leave balances update immediately after approval and payroll deduction.
+- Audit that employee-facing views never expose data of other employees.
+
+**Integration Points**
+- Consumes data from all payroll modules, Leave Management, and Employee Master.
+- Exposes APIs for: payslip retrieval, leave request submission/approval, attendance view, and profile updates.
+- Integrates with identity provider (SSO), notification systems (email/SMS), and mobile apps.
+
+**Error Handling & Edge Cases**
+- Employees with no payroll runs in the requested period.
+- Leave requests submitted for past or future dates outside policy windows.
+- Managers attempting to approve requests outside their delegation authority.
+- Concurrent leave requests causing team-coverage conflicts.
+- Employees on extended leave/offboarding with restricted portal access.
+
+**Security & Compliance**
+- Strong authentication (SSO/MFA) for portal access.
+- Session timeouts and privilege escalation protection.
+- PII masking (e.g., partial bank account, partial salary) in employee views.
+- Compliance: data privacy regulations (GDPR/CCPA), wage-transparency laws (employees must be able to dispute wages), and accessibility (WCAG).
+

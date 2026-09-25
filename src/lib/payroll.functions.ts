@@ -683,15 +683,31 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       )
       .eq("year", runYear);
 
-    const clCodeId = [...shortById.entries()].find(
-      ([_, short]) => short === "CL",
-    )?.[0];
+    const clCodeIds = ((codes ?? []) as any[])
+      .filter(
+        (c) =>
+          c.short_code === "CL" ||
+          c.short_code === "HCL" ||
+          c.payroll_treatment === "casual_leave",
+      )
+      .map((c) => c.id as string);
+    const codeWeightById = new Map<string, number>(
+      ((codes ?? []) as any[]).map((c) => [
+        c.id as string,
+        c.day_weight !== null && c.day_weight !== undefined
+          ? Number(c.day_weight)
+          : c.short_code === "HCL"
+            ? 0.5
+            : 1.0,
+      ]),
+    );
     const balanceByEmployee = new Map<
       string,
       { totalEarned: number; used: number }
     >();
     for (const b of (balanceRows ?? []) as any[]) {
-      if (clCodeId && b.code_id && b.code_id !== clCodeId) continue;
+      if (clCodeIds.length > 0 && b.code_id && !clCodeIds.includes(b.code_id))
+        continue;
       const existing = balanceByEmployee.get(b.employee_id);
       if (existing && !b.code_id) continue;
       const totalEarned =
@@ -706,16 +722,17 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     // later accruals inflate it. Compute consumption "as of the run's
     // period end" directly from approved requests dated on or before
     // `period_end`, instead of the aggregate column.
-    if (clCodeId) {
+    if (clCodeIds.length > 0) {
       const yearStart = `${runYear}-01-01`;
       const approvedClRows = await fetchAll<{
         employee_id: string;
         date: string;
+        code_id: string;
       }>((rangeFrom, rangeTo) =>
         db
           .from("leave_requests")
-          .select("employee_id, date")
-          .eq("code_id", clCodeId)
+          .select("employee_id, date, code_id")
+          .in("code_id", clCodeIds)
           .eq("status", "approved")
           .gte("date", yearStart)
           .lte("date", run.period_end)
@@ -724,7 +741,8 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       for (const row of approvedClRows) {
         const bal = balanceByEmployee.get(row.employee_id);
         if (!bal) continue;
-        bal.used += 1;
+        const weight = codeWeightById.get(row.code_id) ?? 1.0;
+        bal.used += weight;
       }
     }
 
@@ -789,7 +807,15 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       const empBalance = balanceByEmployee.get(employee.id);
       let availableLeaveBalance: number | undefined = undefined;
       if (empBalance !== undefined) {
-        const currentRunCL = codes.filter((c) => c === "CL").length;
+        const currentRunCL = codes.reduce((sum, c) => {
+          if (c === "CL") return sum + 1;
+          if (c === "HCL") return sum + 0.5;
+          const tr = codeTreatmentMap[c];
+          if (tr?.treatment === "leave_deduction") {
+            return sum + (tr.weight ?? 1.0);
+          }
+          return sum;
+        }, 0);
         availableLeaveBalance = computeAvailableLeaveBalance({
           totalEarned: empBalance.totalEarned,
           usedAsOfPeriodEnd: empBalance.used,
@@ -847,6 +873,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         payable_days: breakdown.payable_days,
         base_salary: breakdown.base_salary,
         gross_pay: breakdown.gross_pay,
+        basic_wage: breakdown.basic_wage,
+        hra: breakdown.hra,
+        special_allowance: breakdown.special_allowance,
         pan: employee.pan ?? null,
         uan: employee.uan ?? null,
         esi_number: employee.esi_number ?? null,

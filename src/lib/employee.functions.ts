@@ -74,6 +74,19 @@ export const saveEmployee = createServerFn({ method: "POST" })
       pf_capped?: boolean;
       is_esi_eligible?: boolean;
       monthly_tds?: number;
+      bank_name?: string | null;
+      bank_account_number?: string | null;
+      bank_ifsc?: string | null;
+      bank_account_holder_name?: string | null;
+      dob?: string | null;
+      gender?: string | null;
+      emergency_contact_name?: string | null;
+      emergency_contact_phone?: string | null;
+      current_address?: string | null;
+      permanent_address?: string | null;
+      classification?: string;
+      pay_frequency?: string;
+      tax_regime?: string;
     }) => {
       const name = String(input?.name ?? "").trim();
       const email = String(input?.email ?? "")
@@ -84,6 +97,31 @@ export const saveEmployee = createServerFn({ method: "POST" })
         throw new Error("A valid email is required.");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
         throw new Error("Valid join date required.");
+      if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
+        throw new Error("Valid date of birth required (YYYY-MM-DD).");
+
+      const allowedClassifications = [
+        "full_time",
+        "part_time",
+        "contractor",
+        "intern",
+        "hourly",
+      ];
+      const classification = input?.classification
+        ? String(input.classification).trim().toLowerCase()
+        : "full_time";
+      if (!allowedClassifications.includes(classification)) {
+        throw new Error(
+          `Invalid classification. Must be one of: ${allowedClassifications.join(", ")}`,
+        );
+      }
+
+      const taxRegime = input?.tax_regime
+        ? String(input.tax_regime).trim().toLowerCase()
+        : "new";
+      if (!["new", "old"].includes(taxRegime)) {
+        throw new Error("Tax regime must be either 'new' or 'old'.");
+      }
 
       return {
         id: input.id ? String(input.id) : undefined,
@@ -111,6 +149,35 @@ export const saveEmployee = createServerFn({ method: "POST" })
         pf_capped: input.pf_capped ?? true,
         is_esi_eligible: input.is_esi_eligible ?? true,
         monthly_tds: Math.max(0, Number(input.monthly_tds ?? 0)),
+        bank_name: input.bank_name ? String(input.bank_name).trim() : null,
+        bank_account_number: input.bank_account_number
+          ? String(input.bank_account_number).trim()
+          : null,
+        bank_ifsc: input.bank_ifsc
+          ? String(input.bank_ifsc).trim().toUpperCase()
+          : null,
+        bank_account_holder_name: input.bank_account_holder_name
+          ? String(input.bank_account_holder_name).trim()
+          : null,
+        dob: input.dob ? String(input.dob).trim() : null,
+        gender: input.gender ? String(input.gender).trim() : null,
+        emergency_contact_name: input.emergency_contact_name
+          ? String(input.emergency_contact_name).trim()
+          : null,
+        emergency_contact_phone: input.emergency_contact_phone
+          ? String(input.emergency_contact_phone).trim()
+          : null,
+        current_address: input.current_address
+          ? String(input.current_address).trim()
+          : null,
+        permanent_address: input.permanent_address
+          ? String(input.permanent_address).trim()
+          : null,
+        classification,
+        pay_frequency: input.pay_frequency
+          ? String(input.pay_frequency).trim().toLowerCase()
+          : "monthly",
+        tax_regime: taxRegime,
       };
     },
   )
@@ -136,6 +203,19 @@ export const saveEmployee = createServerFn({ method: "POST" })
       pf_capped: data.pf_capped,
       is_esi_eligible: data.is_esi_eligible,
       monthly_tds: data.monthly_tds,
+      bank_name: data.bank_name,
+      bank_account_number: data.bank_account_number,
+      bank_ifsc: data.bank_ifsc,
+      bank_account_holder_name: data.bank_account_holder_name,
+      dob: data.dob,
+      gender: data.gender,
+      emergency_contact_name: data.emergency_contact_name,
+      emergency_contact_phone: data.emergency_contact_phone,
+      current_address: data.current_address,
+      permanent_address: data.permanent_address,
+      classification: data.classification,
+      pay_frequency: data.pay_frequency,
+      tax_regime: data.tax_regime,
     };
 
     if (data.id) {
@@ -783,7 +863,9 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
 
     const { data, error } = await db
       .from("employees")
-      .select("id, pan, uan, esi_number, monthly_tds")
+      .select(
+        "id, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
+      )
       .order("name");
     if (error) throw new Error(error.message);
 
@@ -794,7 +876,16 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       entityType: "employee",
       entityId: null,
       metadata: {
-        fields: ["pan", "uan", "esi_number", "monthly_tds"],
+        fields: [
+          "pan",
+          "uan",
+          "esi_number",
+          "monthly_tds",
+          "bank_name",
+          "bank_account_number",
+          "bank_ifsc",
+          "bank_account_holder_name",
+        ],
         count: (data ?? []).length,
       },
     });
@@ -805,6 +896,10 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       uan: string | null;
       esi_number: string | null;
       monthly_tds: number | null;
+      bank_name: string | null;
+      bank_account_number: string | null;
+      bank_ifsc: string | null;
+      bank_account_holder_name: string | null;
     }[];
   });
 
@@ -960,4 +1055,164 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
     });
 
     return { ok: true as const, email: emp.email as string };
+  });
+
+/* ----------------------------------------------- salary history APIs (Phase 1) */
+
+export const recordSalaryRevision = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        newBaseSalary: z.number().positive("Base salary must be positive"),
+        effectiveFrom: fields.isoDate("Effective from date"),
+        reason: z.string().trim().min(1, "Reason is required").max(200),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    const { data: emp, error: empErr } = await db
+      .from("employees")
+      .select("id, name, base_salary")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+
+    if (empErr || !emp) throw new Error("Employee not found.");
+
+    const previousSalary = emp.base_salary;
+
+    // 1. Update current base salary on employees table
+    const { error: updateErr } = await db
+      .from("employees")
+      .update({ base_salary: data.newBaseSalary })
+      .eq("id", data.employeeId);
+    if (updateErr) throw new Error(updateErr.message);
+
+    // 2. Close any prior open salary record
+    await db
+      .from("employee_salary_history")
+      .update({ effective_to: data.effectiveFrom })
+      .eq("employee_id", data.employeeId)
+      .is("effective_to", null);
+
+    // 3. Insert new salary record into employee_salary_history
+    const { error: histErr } = await db.from("employee_salary_history").insert({
+      employee_id: data.employeeId,
+      effective_from: data.effectiveFrom,
+      effective_to: null,
+      base_salary: data.newBaseSalary,
+      reason: data.reason,
+      revised_by: userId,
+    });
+    if (histErr) throw new Error(histErr.message);
+
+    // 4. Record audit log
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId: userId,
+        action: "record_salary_revision",
+        entityType: "employee_salary_history",
+        entityId: data.employeeId,
+        metadata: {
+          previousSalary,
+          newBaseSalary: data.newBaseSalary,
+          effectiveFrom: data.effectiveFrom,
+          reason: data.reason,
+        },
+      },
+      { critical: true },
+    );
+
+    return { ok: true as const };
+  });
+
+export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeId: string }) => {
+    if (!input?.employeeId) throw new Error("Employee ID is required.");
+    return { employeeId: String(input.employeeId) };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const db = await admin();
+
+    // Verify permission: HR Admin or employee viewing self
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+    const isHr = roles.includes("hr_admin");
+
+    if (!isHr) {
+      const { data: myEmp } = await db
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!myEmp || myEmp.id !== data.employeeId) {
+        throw new Error(
+          "You do not have permission to view this salary history.",
+        );
+      }
+    }
+
+    const { data: history, error } = await db
+      .from("employee_salary_history")
+      .select("*")
+      .eq("employee_id", data.employeeId)
+      .order("effective_from", { ascending: false });
+
+    if (error) throw new Error(error.message);
+
+    return { history: history ?? [] };
+  });
+
+export const getSalaryAsOf = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeId: string; asOfDate: string }) => {
+    if (!input?.employeeId) throw new Error("Employee ID is required.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.asOfDate ?? ""))) {
+      throw new Error("Valid asOfDate (YYYY-MM-DD) is required.");
+    }
+    return {
+      employeeId: String(input.employeeId),
+      asOfDate: String(input.asOfDate),
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await assertHrAdmin(supabase, userId);
+    const db = await admin();
+
+    // Query salary history valid on asOfDate
+    const { data: record } = await db
+      .from("employee_salary_history")
+      .select("base_salary, effective_from, effective_to")
+      .eq("employee_id", data.employeeId)
+      .lte("effective_from", data.asOfDate)
+      .or(`effective_to.is.null,effective_to.gte.${data.asOfDate}`)
+      .order("effective_from", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (record) {
+      return { baseSalary: Number(record.base_salary) };
+    }
+
+    // Fall back to current employee base_salary
+    const { data: emp } = await db
+      .from("employees")
+      .select("base_salary")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+
+    return { baseSalary: Number(emp?.base_salary ?? 0) };
   });
