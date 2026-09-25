@@ -32,6 +32,7 @@ function psql(body: string) {
   const r = spawnSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-q"], {
     encoding: "utf8",
   });
+  if (process.env.DEBUG_OVERLAP) console.log(r.status, r.stdout, r.stderr);
   return { ok: r.status === 0, err: r.stderr };
 }
 
