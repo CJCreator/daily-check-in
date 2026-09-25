@@ -29,7 +29,6 @@ const live = !!process.env.PGHOST;
 
 function psql(body: string) {
   const r = spawnSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-q"], {
-    input: `BEGIN;\nSET LOCAL session_replication_role = origin;\n${body}\nROLLBACK;\n`,
     encoding: "utf8",
   });
   return { ok: r.status === 0, err: r.stderr };
