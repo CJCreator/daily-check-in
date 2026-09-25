@@ -29,10 +29,11 @@ describe("migrations: overlap guards exist", () => {
 const live = !!process.env.PGHOST;
 
 function psql(body: string) {
-  const r = spawnSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-q"], {
+  const file = join(tmpdir(), `overlap-${Math.random().toString(36).slice(2)}.sql`);
+  writeFileSync(file, `BEGIN;\n${body}\nROLLBACK;\n`);
+  const r = spawnSync("psql", ["-v", "ON_ERROR_STOP=1", "-X", "-q", "-f", file], {
     encoding: "utf8",
   });
-  if (process.env.DEBUG_OVERLAP) console.log(r.status, file, readFileSync(file,"utf8"), r.stderr);
   return { ok: r.status === 0, err: r.stderr };
 }
 
