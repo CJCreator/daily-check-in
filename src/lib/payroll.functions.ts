@@ -967,6 +967,7 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft")
       throw new Error("Only a draft run can be finalized.");
+    await assertNoPayPeriodConflicts(db, run.id);
     if (!run.calculated_at)
       throw new Error("Calculate the run before finalizing it.");
 
@@ -1277,6 +1278,7 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "finalized")
       throw new Error("Finalize the run before publishing it.");
+    await assertNoPayPeriodConflicts(db, run.id);
 
     const { data: payslips } = await db
       .from("payslips")
