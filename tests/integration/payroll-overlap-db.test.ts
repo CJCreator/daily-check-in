@@ -55,6 +55,7 @@ describe.skipIf(!live)("live database rejects double pay", () => {
   test("company run overlapping an existing team run is rejected", () => {
     const r = psql(setup + run(T1) + run(null));
     expect(r.ok).toBe(false);
+    expect(r.err).toMatch(/Another payroll run already covers/);
   });
 
   test("different teams in the same month are allowed", () => {
@@ -67,5 +68,8 @@ describe.skipIf(!live)("live database rejects double pay", () => {
         `UPDATE payroll_runs SET period_start='2031-03-15' WHERE id='aaaaaaaa-0000-4000-8000-0000000000aa';`,
     );
     expect(r.ok).toBe(false);
+    // Read/insert-only test roles can't UPDATE; only a real overlap rejection counts otherwise.
+    if (!/permission denied/.test(r.err))
+      expect(r.err).toMatch(/Another payroll run already covers/);
   });
 });
