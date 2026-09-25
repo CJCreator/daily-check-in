@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, AlertTriangle, Download, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, Download, ListPlus, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -32,7 +32,9 @@ import {
   formatMoney,
   PAYSLIP_DAY_COLUMNS,
   RUN_STATUS_LABEL,
+  type CustomDeductionItem,
   type PayrollRun,
+  type Payslip,
 } from "@/lib/payroll";
 import {
   calculatePayrollRun,
@@ -77,6 +79,26 @@ function PayrollRunsPage() {
   const [teamId, setTeamId] = useState("");
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [publishConfirmText, setPublishConfirmText] = useState("");
+  const [editingPayslip, setEditingPayslip] = useState<Payslip | null>(null);
+  const [customItems, setCustomItems] = useState<CustomDeductionItem[]>([]);
+
+  function openItemizedModal(payslip: Payslip) {
+    setEditingPayslip(payslip);
+    const existing = (payslip.manual_deductions as any)?.itemized_deductions;
+    if (Array.isArray(existing) && existing.length > 0) {
+      setCustomItems(existing.map((item: any) => ({ ...item })));
+    } else if (Number(payslip.deduction_other ?? 0) > 0) {
+      setCustomItems([
+        {
+          id: Math.random().toString(36).slice(2),
+          name: "Other Deductions",
+          amount: Number(payslip.deduction_other),
+        },
+      ]);
+    } else {
+      setCustomItems([]);
+    }
+  }
 
   const isHr = isHrAdmin(me?.roles ?? []);
   const selected = runs.find((r) => r.id === selectedId) ?? runs[0] ?? null;
@@ -186,11 +208,20 @@ function PayrollRunsPage() {
     mutationFn: async ({
       payslipId,
       value,
+      itemizedDeductions,
     }: {
       payslipId: string;
-      value: number;
-    }) => deduct({ data: { payslipId, deductions: value } }),
-    onMutate: async ({ payslipId, value }) => {
+      value?: number;
+      itemizedDeductions?: CustomDeductionItem[];
+    }) =>
+      deduct({
+        data: {
+          payslipId,
+          ...(value !== undefined ? { deductions: value } : {}),
+          ...(itemizedDeductions !== undefined ? { itemizedDeductions } : {}),
+        },
+      }),
+    onMutate: async ({ payslipId, value, itemizedDeductions }) => {
       const queryKey = ["payslips", "run", runId ?? "none"];
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<any[]>(queryKey);
@@ -199,12 +230,33 @@ function PayrollRunsPage() {
           queryKey,
           previous.map((p) => {
             if (p.id !== payslipId) return p;
-            const deductionValue = Math.max(0, Number(value) || 0);
+            let deductionValue = p.deductions;
+            if (itemizedDeductions !== undefined) {
+              const itemSum = itemizedDeductions.reduce(
+                (sum, it) => sum + (Number(it.amount) || 0),
+                0,
+              );
+              deductionValue =
+                Number(p.deduction_pf || 0) +
+                Number(p.deduction_esi || 0) +
+                Number(p.deduction_pt || 0) +
+                Number(p.deduction_tds || 0) +
+                itemSum;
+            } else if (value !== undefined) {
+              deductionValue = Math.max(0, Number(value) || 0);
+            }
             const net = Math.max(0, Math.round(p.gross_pay - deductionValue));
             return {
               ...p,
               deductions: deductionValue,
               net_pay: net,
+              manual_deductions: itemizedDeductions
+                ? {
+                    ...(p.manual_deductions || {}),
+                    itemized_deductions: itemizedDeductions,
+                    other: true,
+                  }
+                : p.manual_deductions,
             };
           }),
         );
@@ -647,26 +699,51 @@ function PayrollRunsPage() {
                         </td>
                         <td className="px-2 py-1.5 text-right">
                           {selected.status === "draft" ? (
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              defaultValue={payslip.deductions}
-                              onBlur={(e) => {
-                                const value = Number(e.target.value);
-                                if (value !== payslip.deductions) {
-                                  saveDeduction.mutate({
-                                    payslipId: payslip.id,
-                                    value,
-                                  });
-                                }
-                              }}
-                              className="h-7 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
-                            />
+                            <div className="flex items-center justify-end gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                defaultValue={payslip.deductions}
+                                onBlur={(e) => {
+                                  const value = Number(e.target.value);
+                                  if (value !== payslip.deductions) {
+                                    saveDeduction.mutate({
+                                      payslipId: payslip.id,
+                                      value,
+                                    });
+                                  }
+                                }}
+                                className="h-7 w-20 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                              />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                title="Itemize deductions"
+                                onClick={() => openItemizedModal(payslip)}
+                              >
+                                <ListPlus className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           ) : (
-                            <span className="tabular-nums">
-                              {formatMoney(payslip.deductions)}
-                            </span>
+                            <div className="flex items-center justify-end gap-1">
+                              <span className="tabular-nums">
+                                {formatMoney(payslip.deductions)}
+                              </span>
+                              {(((payslip.manual_deductions as any)?.itemized_deductions?.length ?? 0) > 0 ||
+                                Number(payslip.deduction_other ?? 0) > 0) && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                                  title="View itemized deductions"
+                                  onClick={() => openItemizedModal(payslip)}
+                                >
+                                  <ListPlus className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="px-2 py-1.5 text-right font-medium tabular-nums">
@@ -783,6 +860,170 @@ function PayrollRunsPage() {
             >
               Confirm &amp; Publish Run
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!editingPayslip}
+        onOpenChange={(open) => {
+          if (!open) setEditingPayslip(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Itemized Deductions</DialogTitle>
+            <DialogDescription>
+              {editingPayslip?.employee_name} — Gross Pay:{" "}
+              {formatMoney(editingPayslip?.gross_pay ?? 0)}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            <div className="rounded-md border bg-muted/30 p-2.5 text-xs space-y-1">
+              <span className="font-semibold text-muted-foreground block mb-1">
+                Statutory Deductions
+              </span>
+              <div className="grid grid-cols-2 gap-1 tabular-nums">
+                <div>PF: {formatMoney(editingPayslip?.deduction_pf ?? 0)}</div>
+                <div>ESI: {formatMoney(editingPayslip?.deduction_esi ?? 0)}</div>
+                <div>PT: {formatMoney(editingPayslip?.deduction_pt ?? 0)}</div>
+                <div>TDS: {formatMoney(editingPayslip?.deduction_tds ?? 0)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold">Custom / Other Deductions</Label>
+              {customItems.length === 0 ? (
+                <p className="text-xs text-muted-foreground italic py-1">
+                  No custom deduction items added.
+                </p>
+              ) : (
+                customItems.map((item, idx) => (
+                  <div key={item.id || idx} className="flex items-center gap-2">
+                    <Input
+                      placeholder="Deduction name (e.g. Loan, Advance)"
+                      value={item.name}
+                      disabled={selected?.status !== "draft"}
+                      onChange={(e) => {
+                        const updated = [...customItems];
+                        updated[idx] = { ...item, name: e.target.value };
+                        setCustomItems(updated);
+                      }}
+                      className="h-8 flex-1 text-xs"
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="Amount"
+                      value={item.amount || ""}
+                      disabled={selected?.status !== "draft"}
+                      onChange={(e) => {
+                        const updated = [...customItems];
+                        updated[idx] = {
+                          ...item,
+                          amount: Math.max(0, Number(e.target.value) || 0),
+                        };
+                        setCustomItems(updated);
+                      }}
+                      className="h-8 w-24 text-right text-xs tabular-nums"
+                    />
+                    {selected?.status === "draft" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => {
+                          setCustomItems(customItems.filter((_, i) => i !== idx));
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                ))
+              )}
+
+              {selected?.status === "draft" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 text-xs"
+                  onClick={() => {
+                    setCustomItems([
+                      ...customItems,
+                      {
+                        id: Math.random().toString(36).slice(2),
+                        name: "",
+                        amount: 0,
+                      },
+                    ]);
+                  }}
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  Add Deduction Item
+                </Button>
+              )}
+            </div>
+
+            <div className="mt-4 rounded-md bg-muted/50 p-2.5 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span>Itemized Subtotal:</span>
+                <span className="font-medium tabular-nums">
+                  {formatMoney(
+                    customItems.reduce((s, it) => s + (Number(it.amount) || 0), 0),
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between font-semibold border-t pt-1">
+                <span>Total Deductions:</span>
+                <span className="tabular-nums">
+                  {formatMoney(
+                    Number(editingPayslip?.deduction_pf ?? 0) +
+                      Number(editingPayslip?.deduction_esi ?? 0) +
+                      Number(editingPayslip?.deduction_pt ?? 0) +
+                      Number(editingPayslip?.deduction_tds ?? 0) +
+                      customItems.reduce((s, it) => s + (Number(it.amount) || 0), 0),
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingPayslip(null)}
+            >
+              Cancel
+            </Button>
+            {selected?.status === "draft" && (
+              <Button
+                size="sm"
+                disabled={saveDeduction.isPending}
+                onClick={async () => {
+                  if (!editingPayslip) return;
+                  for (const it of customItems) {
+                    if (!it.name.trim()) {
+                      toast.error("Every deduction item requires a name.");
+                      return;
+                    }
+                  }
+                  await saveDeduction.mutateAsync({
+                    payslipId: editingPayslip.id,
+                    itemizedDeductions: customItems,
+                  });
+                  setEditingPayslip(null);
+                  toast.success("Deductions updated");
+                }}
+              >
+                Save Deductions
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -209,6 +209,71 @@ function RuleFields({
           </Select>
         </div>
 
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-divisor`}>Pay Divisor Strategy</Label>
+          <Select
+            value={value.pay_divisor_strategy || "fixed_standard_days"}
+            onValueChange={(val) =>
+              onChange({
+                ...value,
+                pay_divisor_strategy: val as any,
+              })
+            }
+          >
+            <SelectTrigger id={`${idPrefix}-divisor`} className="h-9">
+              <SelectValue placeholder="Select divisor strategy" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fixed_standard_days">
+                Fixed Standard Days (e.g. 30)
+              </SelectItem>
+              <SelectItem value="actual_calendar_days">
+                Actual Calendar Days (28–31)
+              </SelectItem>
+              <SelectItem value="actual_working_days">
+                Actual Working Days (excl. Week-offs/Holidays)
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-cutoff`}>Payroll Cut-off Day</Label>
+          <Input
+            id={`${idPrefix}-cutoff`}
+            type="number"
+            min={0}
+            max={31}
+            step="1"
+            placeholder="0 for Month-End"
+            value={value.payroll_cutoff_day ?? 0}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                payroll_cutoff_day: Number(e.target.value),
+              })
+            }
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-hra`}>HRA Ratio (% of Basic)</Label>
+          <Input
+            id={`${idPrefix}-hra`}
+            type="number"
+            min={0}
+            max={100}
+            step="1"
+            value={value.hra_percentage ?? 40}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                hra_percentage: Number(e.target.value),
+              })
+            }
+          />
+        </div>
+
         {value.week_off_pattern === "custom" && (
           <div className="space-y-1.5 sm:col-span-3">
             {/* D12: custom week-off days are configurable in the UI and
@@ -241,6 +306,112 @@ function RuleFields({
             </div>
           </div>
         )}
+
+        <div className="space-y-1.5 sm:col-span-3 border-t pt-3">
+          <div className="flex items-center justify-between">
+            <Label>Professional Tax (PT) Slabs</Label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => {
+                const existing = value.pt_slabs ?? [];
+                onChange({
+                  ...value,
+                  pt_slabs: [
+                    ...existing,
+                    { min_gross: 0, max_gross: null, amount: 200 },
+                  ],
+                });
+              }}
+            >
+              + Add Slab
+            </Button>
+          </div>
+          {!value.pt_slabs || value.pt_slabs.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No custom slabs set. Using legacy flat PT threshold (₹{value.pt_threshold_gross}) and amount (₹{value.pt_amount}).
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {value.pt_slabs.map((slab, idx) => (
+                <div key={idx} className="flex items-center gap-2 text-sm">
+                  <div className="flex-1">
+                    <Input
+                      type="number"
+                      placeholder="Min Gross"
+                      value={slab.min_gross}
+                      onChange={(e) => {
+                        const next = [...(value.pt_slabs ?? [])];
+                        next[idx] = {
+                          min_gross: Number(e.target.value),
+                          max_gross: slab.max_gross,
+                          amount: slab.amount,
+                        };
+                        onChange({ ...value, pt_slabs: next });
+                      }}
+                    />
+                  </div>
+                  <span>to</span>
+                  <div className="flex-1">
+                    <Input
+                      type="number"
+                      placeholder="Max Gross (empty for ∞)"
+                      value={slab.max_gross ?? ""}
+                      onChange={(e) => {
+                        const next = [...(value.pt_slabs ?? [])];
+                        next[idx] = {
+                          min_gross: slab.min_gross,
+                          max_gross:
+                            e.target.value === ""
+                              ? null
+                              : Number(e.target.value),
+                          amount: slab.amount,
+                        };
+                        onChange({ ...value, pt_slabs: next });
+                      }}
+                    />
+                  </div>
+                  <span>= ₹</span>
+                  <div className="w-24">
+                    <Input
+                      type="number"
+                      placeholder="Amount"
+                      value={slab.amount}
+                      onChange={(e) => {
+                        const next = [...(value.pt_slabs ?? [])];
+                        next[idx] = {
+                          min_gross: slab.min_gross,
+                          max_gross: slab.max_gross,
+                          amount: Number(e.target.value),
+                        };
+                        onChange({ ...value, pt_slabs: next });
+                      }}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-destructive px-2"
+                    onClick={() => {
+                      const next = (value.pt_slabs ?? []).filter(
+                        (_, i) => i !== idx,
+                      );
+                      onChange({
+                        ...value,
+                        pt_slabs: next.length > 0 ? next : null,
+                      });
+                    }}
+                  >
+                    ✕
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {isOrg && (
@@ -375,6 +546,10 @@ function SalaryRulesPage() {
           value.week_off_pattern === "custom"
             ? value.custom_week_off_days
             : null,
+        payroll_cutoff_day: value.payroll_cutoff_day,
+        pay_divisor_strategy: value.pay_divisor_strategy,
+        hra_percentage: value.hra_percentage,
+        pt_slabs: value.pt_slabs,
         ...(rule.team_id === null
           ? {
               pf_rate_percentage: value.pf_rate_percentage,

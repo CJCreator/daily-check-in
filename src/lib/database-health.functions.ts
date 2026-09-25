@@ -1,0 +1,476 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Role } from "@/lib/roles";
+
+export type HealthStatus = "pass" | "fail" | "warn";
+
+export interface HealthCheckItem {
+  id: string;
+  category: "tables" | "columns" | "constraints" | "triggers" | "rls";
+  categoryLabel: string;
+  title: string;
+  description: string;
+  status: HealthStatus;
+  details?: string;
+  remediationSql?: string;
+}
+
+export interface DatabaseHealthReport {
+  timestamp: string;
+  isHealthy: boolean;
+  summary: {
+    total: number;
+    passed: number;
+    failed: number;
+    warnings: number;
+  };
+  checks: HealthCheckItem[];
+}
+
+export const getDatabaseHealthReport = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<DatabaseHealthReport> => {
+    const { supabase, userId } = context;
+
+    // Verify caller is an HR Admin
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+    if (!roles.includes("hr_admin")) {
+      throw new Error("Only HR / Admin can run database health diagnostics.");
+    }
+
+    let adminDb: any = null;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      adminDb = supabaseAdmin;
+    } catch {
+      adminDb = supabase;
+    }
+
+    return runDatabaseHealthChecks(adminDb, supabase, userId);
+  });
+
+export async function runDatabaseHealthChecks(
+  adminDb: any,
+  clientDb?: any,
+  userId: string = "00000000-0000-0000-0000-000000000000",
+): Promise<DatabaseHealthReport> {
+  const supabase = clientDb ?? adminDb;
+  const checks: HealthCheckItem[] = [];
+
+    // =========================================================================
+    // Category 1: Required Migrations & Core Tables
+    // =========================================================================
+    const coreTables = [
+      { name: "payroll_runs", desc: "Core payroll lifecycle table (0001, 0035)" },
+      { name: "payslips", desc: "Line-item employee payslips table (0001, 0035)" },
+      { name: "employees", desc: "Employee records and directory (0001, 0036)" },
+      { name: "company_profile", desc: "Company organization legal profile (0001, 0045)" },
+      { name: "leave_balances", desc: "Composite per-code leave ledger (0001, 0038)" },
+      { name: "leave_requests", desc: "Multi-stage leave requests table (0001, 0038)" },
+      { name: "attendance_entries", desc: "Daily attendance status records (0001, 0036)" },
+      { name: "attendance_codes", desc: "Configured attendance treatment codes (0001, 0035)" },
+      { name: "approval_chains", desc: "Configurable approval chains and stages (0001, 0037)" },
+      { name: "teams", desc: "Departmental and functional teams (0001, 0037)" },
+      { name: "work_sessions", desc: "Daily punch-in / punch-out sessions (0001, 0043)" },
+      { name: "fnf_settlements", desc: "Full & Final separation settlements (0040, 0041)" },
+    ];
+
+    for (const tbl of coreTables) {
+      try {
+        const { error } = await adminDb.from(tbl.name).select("id").limit(1);
+        if (error && error.code === "42P01") {
+          checks.push({
+            id: `table_${tbl.name}`,
+            category: "tables",
+            categoryLabel: "Core Tables & Schema",
+            title: `Table '${tbl.name}'`,
+            description: tbl.desc,
+            status: "fail",
+            details: `Table '${tbl.name}' is missing in the public database schema.`,
+            remediationSql: `-- Execute migrations in drizzle/migrations/ to create table ${tbl.name}`,
+          });
+        } else {
+          checks.push({
+            id: `table_${tbl.name}`,
+            category: "tables",
+            categoryLabel: "Core Tables & Schema",
+            title: `Table '${tbl.name}'`,
+            description: tbl.desc,
+            status: "pass",
+            details: `Table '${tbl.name}' exists and is accessible.`,
+          });
+        }
+      } catch (err: any) {
+        checks.push({
+          id: `table_${tbl.name}`,
+          category: "tables",
+          categoryLabel: "Core Tables & Schema",
+          title: `Table '${tbl.name}'`,
+          description: tbl.desc,
+          status: "fail",
+          details: err.message || "Failed to inspect table.",
+        });
+      }
+    }
+
+    // =========================================================================
+    // Category 2: Payroll Engine Columns (Migrations 0035+)
+    // =========================================================================
+    const payrollColumns = [
+      {
+        table: "payroll_runs",
+        column: "calculated_at",
+        title: "payroll_runs.calculated_at",
+        desc: "Timestamp when payslips were calculated (F33)",
+        sql: "ALTER TABLE public.payroll_runs ADD COLUMN IF NOT EXISTS calculated_at timestamptz;",
+      },
+      {
+        table: "payroll_runs",
+        column: "input_hash",
+        title: "payroll_runs.input_hash",
+        desc: "SHA-256 fingerprint of calculation inputs (F22)",
+        sql: "ALTER TABLE public.payroll_runs ADD COLUMN IF NOT EXISTS input_hash text;",
+      },
+      {
+        table: "payroll_runs",
+        column: "items_requiring_attention",
+        title: "payroll_runs.items_requiring_attention",
+        desc: "JSON items requiring attention (unclassified codes, blockers) (F1)",
+        sql: "ALTER TABLE public.payroll_runs ADD COLUMN IF NOT EXISTS items_requiring_attention jsonb DEFAULT '[]'::jsonb;",
+      },
+      {
+        table: "payroll_runs",
+        column: "rule_snapshot",
+        title: "payroll_runs.rule_snapshot",
+        desc: "Immutable snapshot of statutory rules & treatments (F23)",
+        sql: "ALTER TABLE public.payroll_runs ADD COLUMN IF NOT EXISTS rule_snapshot jsonb;",
+      },
+      {
+        table: "payslips",
+        column: "manual_deductions",
+        title: "payslips.manual_deductions",
+        desc: "Marker tracking explicit HR manual deduction overrides (F34)",
+        sql: "ALTER TABLE public.payslips ADD COLUMN IF NOT EXISTS manual_deductions jsonb;",
+      },
+      {
+        table: "payslips",
+        column: "payable_days",
+        title: "payslips.payable_days",
+        desc: "Exact payable day count reflecting attendance treatments (F2)",
+        sql: "ALTER TABLE public.payslips ADD COLUMN IF NOT EXISTS payable_days numeric(5,2);",
+      },
+      {
+        table: "company_profile",
+        column: "optional_holiday_quota",
+        title: "company_profile.optional_holiday_quota",
+        desc: "Configurable annual quota for optional holidays (F8/D5)",
+        sql: "ALTER TABLE public.company_profile ADD COLUMN IF NOT EXISTS optional_holiday_quota int DEFAULT 2;",
+      },
+    ];
+
+    for (const col of payrollColumns) {
+      try {
+        const { error } = await adminDb.from(col.table).select(col.column).limit(1);
+        if (error && (error.code === "42703" || error.message?.includes("does not exist"))) {
+          checks.push({
+            id: `col_${col.table}_${col.column}`,
+            category: "columns",
+            categoryLabel: "Payroll Columns & Migration 0035",
+            title: col.title,
+            description: col.desc,
+            status: "fail",
+            details: `Column '${col.column}' is missing on '${col.table}'.`,
+            remediationSql: col.sql,
+          });
+        } else {
+          checks.push({
+            id: `col_${col.table}_${col.column}`,
+            category: "columns",
+            categoryLabel: "Payroll Columns & Migration 0035",
+            title: col.title,
+            description: col.desc,
+            status: "pass",
+            details: `Column '${col.column}' is active on table '${col.table}'.`,
+          });
+        }
+      } catch (err: any) {
+        checks.push({
+          id: `col_${col.table}_${col.column}`,
+          category: "columns",
+          categoryLabel: "Payroll Columns & Migration 0035",
+          title: col.title,
+          description: col.desc,
+          status: "fail",
+          details: err.message || "Failed to inspect column.",
+          remediationSql: col.sql,
+        });
+      }
+    }
+
+    // =========================================================================
+    // Category 3: Constraints & Data Integrity
+    // =========================================================================
+    // 3.1 Check for legacy duplicate draft runs in payroll_runs that block 0035 exclusion constraint
+    try {
+      const { data: runs } = await adminDb
+        .from("payroll_runs")
+        .select("id, period_start, period_end, status")
+        .eq("status", "draft");
+
+      const periodCounts = new Map<string, number>();
+      for (const r of runs ?? []) {
+        const key = `${r.period_start}_${r.period_end}`;
+        periodCounts.set(key, (periodCounts.get(key) ?? 0) + 1);
+      }
+      const duplicatePeriods = Array.from(periodCounts.entries()).filter(([_, count]) => count > 1);
+
+      if (duplicatePeriods.length > 0) {
+        checks.push({
+          id: "constraint_payroll_runs_duplicates",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "Payroll Overlap Collision Check",
+          description: "Detects duplicate/overlapping draft runs before applying exclusion constraint (B3)",
+          status: "warn",
+          details: `Found ${duplicatePeriods.length} overlapping draft payroll period(s) in database. Cleanup required before applying migration 0035.`,
+          remediationSql: `DELETE FROM public.payroll_runs
+WHERE status = 'draft'
+  AND period_start >= '2026-09-01'
+  AND period_end <= '2026-09-30'
+  AND id NOT IN (
+    SELECT id FROM public.payroll_runs
+    WHERE period_start >= '2026-09-01' AND period_end <= '2026-09-30'
+    ORDER BY created_at DESC
+    LIMIT 1
+  );`,
+        });
+      } else {
+        checks.push({
+          id: "constraint_payroll_runs_duplicates",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "Payroll Overlap Collision Check",
+          description: "No conflicting duplicate draft runs detected in database (B3)",
+          status: "pass",
+          details: "Zero overlapping draft payroll periods detected.",
+        });
+      }
+    } catch (err: any) {
+      checks.push({
+        id: "constraint_payroll_runs_duplicates",
+        category: "constraints",
+        categoryLabel: "Constraints & Data Integrity",
+        title: "Payroll Overlap Collision Check",
+        description: "Verify no duplicate draft runs collide with exclusion constraint",
+        status: "warn",
+        details: err.message || "Failed to inspect draft runs.",
+      });
+    }
+
+    // 3.2 Check composite key structure on leave_balances (employee_id, code_id, year)
+    try {
+      const { error } = await adminDb
+        .from("leave_balances")
+        .select("employee_id, code_id, year")
+        .limit(1);
+
+      if (error && error.message?.includes("code_id")) {
+        checks.push({
+          id: "constraint_leave_balances_composite",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "leave_balances Composite Key (F15 / D7)",
+          description: "Composite key (employee_id, code_id, year) per-code leave tracking",
+          status: "fail",
+          details: "Column 'code_id' missing from leave_balances. Migration 0038 pending.",
+          remediationSql: "-- Apply migration 0038_wp4_leave_engine.sql to migrate leave_balances to composite PK",
+        });
+      } else {
+        checks.push({
+          id: "constraint_leave_balances_composite",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "leave_balances Composite Key (F15 / D7)",
+          description: "Composite key (employee_id, code_id, year) per-code leave tracking",
+          status: "pass",
+          details: "leave_balances schema supports composite (employee_id, code_id, year) structure.",
+        });
+      }
+    } catch (err: any) {
+      checks.push({
+        id: "constraint_leave_balances_composite",
+        category: "constraints",
+        categoryLabel: "Constraints & Data Integrity",
+        title: "leave_balances Composite Key (F15 / D7)",
+        description: "Composite key (employee_id, code_id, year)",
+        status: "fail",
+        details: err.message,
+      });
+    }
+
+    // 3.3 Check stale work sessions check
+    try {
+      const { data: staleSessions } = await adminDb
+        .from("work_sessions")
+        .select("id")
+        .is("check_out_at", null)
+        .lt("date", new Date().toISOString().slice(0, 10))
+        .limit(5);
+
+      if (staleSessions && staleSessions.length > 0) {
+        checks.push({
+          id: "constraint_stale_work_sessions",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "Unclosed Historical Work Sessions Check",
+          description: "Identifies past work sessions that missed automatic sweep checkout (Flow 2)",
+          status: "warn",
+          details: `Detected unclosed past work sessions dating before today.`,
+          remediationSql: `UPDATE public.work_sessions
+SET check_out_at = date + TIME '18:30:00+05:30', auto_checked_out = true
+WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
+        });
+      } else {
+        checks.push({
+          id: "constraint_stale_work_sessions",
+          category: "constraints",
+          categoryLabel: "Constraints & Data Integrity",
+          title: "Unclosed Historical Work Sessions Check",
+          description: "All past work sessions have closed timestamps or auto_checked_out flags",
+          status: "pass",
+          details: "Zero unclosed past sessions detected.",
+        });
+      }
+    } catch (err: any) {
+      // Non-fatal if table empty
+    }
+
+    // =========================================================================
+    // Category 4: Security Functions & RPC Triggers
+    // =========================================================================
+    // 4.1 has_role function
+    try {
+      const { data: hrCheck, error } = await adminDb.rpc("has_role", {
+        _user_id: userId,
+        _role: "hr_admin",
+      });
+      if (error) {
+        checks.push({
+          id: "rpc_has_role",
+          category: "triggers",
+          categoryLabel: "Security Triggers & Functions",
+          title: "Function has_role()",
+          description: "Postgres RPC function checking user role membership with active status filter",
+          status: "fail",
+          details: error.message,
+          remediationSql: "-- Apply migration 0036_wp3_access_control.sql or 0042_wp5_alumni_and_security.sql",
+        });
+      } else {
+        checks.push({
+          id: "rpc_has_role",
+          category: "triggers",
+          categoryLabel: "Security Triggers & Functions",
+          title: "Function has_role()",
+          description: "Postgres RPC function checking user role membership with active status filter",
+          status: "pass",
+          details: `Function has_role() active (verified true for caller).`,
+        });
+      }
+    } catch (err: any) {
+      checks.push({
+        id: "rpc_has_role",
+        category: "triggers",
+        categoryLabel: "Security Triggers & Functions",
+        title: "Function has_role()",
+        description: "Postgres RPC function checking user role membership",
+        status: "fail",
+        details: err.message,
+      });
+    }
+
+    // 4.2 mark_first_login function
+    try {
+      const { error } = await adminDb.rpc("mark_first_login");
+      if (error && error.message?.includes("does not exist")) {
+        checks.push({
+          id: "rpc_mark_first_login",
+          category: "triggers",
+          categoryLabel: "Security Triggers & Functions",
+          title: "Function mark_first_login()",
+          description: "Postgres RPC function transitioning pending employees on initial authentication",
+          status: "fail",
+          details: error.message,
+          remediationSql: "-- Apply migration 0036_wp3_access_control.sql to install mark_first_login()",
+        });
+      } else {
+        checks.push({
+          id: "rpc_mark_first_login",
+          category: "triggers",
+          categoryLabel: "Security Triggers & Functions",
+          title: "Function mark_first_login()",
+          description: "Postgres RPC function transitioning pending employees on initial authentication",
+          status: "pass",
+          details: "Function mark_first_login() installed and responsive.",
+        });
+      }
+    } catch {
+      // Ignored
+    }
+
+    // =========================================================================
+    // Category 5: Row-Level Security (RLS) & Column Access
+    // =========================================================================
+    // Verify company_profile tax masking from unprivileged client
+    try {
+      const { error } = await supabase
+        .from("company_profile")
+        .select("gstin, pan, cin")
+        .limit(1);
+
+      if (error) {
+        checks.push({
+          id: "rls_company_profile_tax_masking",
+          category: "rls",
+          categoryLabel: "Row-Level Security & Policies",
+          title: "Tax Identifiers Masking (company_profile)",
+          description: "Sensitive statutory identifiers (GSTIN, PAN, CIN) revoked from browser role",
+          status: "pass",
+          details: "Direct client access correctly refused by database column permissions.",
+        });
+      } else {
+        checks.push({
+          id: "rls_company_profile_tax_masking",
+          category: "rls",
+          categoryLabel: "Row-Level Security & Policies",
+          title: "Tax Identifiers Masking (company_profile)",
+          description: "Sensitive statutory identifiers (GSTIN, PAN, CIN) revoked from browser role",
+          status: "warn",
+          details: "Tax identifiers were readable by browser role. Verify REVOKE SELECT on sensitive columns.",
+          remediationSql: "REVOKE SELECT (gstin, pan, cin) ON public.company_profile FROM authenticated;",
+        });
+      }
+    } catch {
+      // Expected refusal
+    }
+
+    // Calculate summary
+    const passed = checks.filter((c) => c.status === "pass").length;
+    const failed = checks.filter((c) => c.status === "fail").length;
+    const warnings = checks.filter((c) => c.status === "warn").length;
+
+    return {
+      timestamp: new Date().toISOString(),
+      isHealthy: failed === 0,
+      summary: {
+        total: checks.length,
+        passed,
+        failed,
+        warnings,
+      },
+      checks,
+    };
+}

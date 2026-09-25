@@ -5,6 +5,7 @@ import fc from "fast-check";
 import {
   computePayslip,
   computeAvailableLeaveBalance,
+  computePeriodForMonth,
   round2,
   DEFAULT_RULE,
   toParams,
@@ -16,6 +17,8 @@ import {
   buildLeaveRulesSnapshot,
   buildCompanyProfileSnapshot,
   type RuleParams,
+  type PtSlab,
+  type CustomDeductionItem,
 } from "../../src/lib/payroll";
 
 test("Payroll: Full attendance with 22P, 4WO, 2PH, 2CL (with 2 allowance)", () => {
@@ -802,3 +805,229 @@ test("F23: a Settings edit after snapshot capture does not retroactively change 
   // ...but the run's own snapshot, captured before the edit, is unaffected.
   assert.equal(snapshotAtCreation?.other_deductions_label, "Other Deductions");
 });
+
+test("Customization: pay_divisor_strategy (fixed_standard_days, actual_calendar_days, actual_working_days)", () => {
+  // 1. fixed_standard_days (default)
+  const fixedRule: RuleParams = {
+    ...DEFAULT_RULE,
+    pay_divisor_strategy: "fixed_standard_days",
+    standard_days_per_period: 30,
+  };
+  const fixedResult = computePayslip({
+    approvedCodes: Array(15).fill("P"),
+    scopedDays: 31,
+    calendarDaysInPeriod: 31,
+    workingDaysInPeriod: 22,
+    baseSalary: 30000,
+    rule: fixedRule,
+    fullPeriod: false,
+  });
+  // 30000 * 15 / 30 = 15000
+  assert.equal(fixedResult.payable_days, 15);
+  assert.equal(fixedResult.gross_pay, 15000);
+
+  // 2. actual_calendar_days
+  const calRule: RuleParams = {
+    ...DEFAULT_RULE,
+    pay_divisor_strategy: "actual_calendar_days",
+    standard_days_per_period: 30,
+  };
+  const calResult = computePayslip({
+    approvedCodes: Array(15).fill("P"),
+    scopedDays: 31,
+    calendarDaysInPeriod: 31,
+    workingDaysInPeriod: 22,
+    baseSalary: 31000,
+    rule: calRule,
+    fullPeriod: false,
+  });
+  // 31000 * 15 / 31 = 15000
+  assert.equal(calResult.payable_days, 15);
+  assert.equal(calResult.gross_pay, 15000);
+
+  // 3. actual_working_days
+  const workRule: RuleParams = {
+    ...DEFAULT_RULE,
+    pay_divisor_strategy: "actual_working_days",
+    standard_days_per_period: 30,
+  };
+  const workResult = computePayslip({
+    approvedCodes: Array(11).fill("P"),
+    scopedDays: 31,
+    calendarDaysInPeriod: 31,
+    workingDaysInPeriod: 22,
+    baseSalary: 22000,
+    rule: workRule,
+    fullPeriod: false,
+  });
+  // 22000 * 11 / 22 = 11000
+  assert.equal(workResult.payable_days, 11);
+  assert.equal(workResult.gross_pay, 11000);
+
+  // Full attendance fullPeriod pays full base salary regardless of strategy
+  const fullResult = computePayslip({
+    approvedCodes: [
+      ...Array(22).fill("P"),
+      ...Array(8).fill("WO"),
+      "PH",
+    ],
+    scopedDays: 31,
+    calendarDaysInPeriod: 31,
+    workingDaysInPeriod: 22,
+    baseSalary: 30000,
+    rule: calRule,
+    fullPeriod: true,
+  });
+  assert.equal(fullResult.gross_pay, 30000);
+});
+
+test("Customization: hra_percentage and special_allowance breakdown", () => {
+  // Default: basic 50%, hra 40% of basic
+  const rule: RuleParams = {
+    ...DEFAULT_RULE,
+    basic_percentage: 50,
+    hra_percentage: 40,
+  };
+  const res = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 50000,
+    rule,
+    fullPeriod: true,
+  });
+  assert.equal(res.gross_pay, 50000);
+  assert.equal(res.basic_wage, 25000); // 50% of 50000
+  assert.equal(res.hra, 10000); // 40% of 25000
+  assert.equal(res.special_allowance, 15000); // 50000 - 25000 - 10000
+
+  // Custom percentages: basic 40%, hra 50% of basic
+  const customRule: RuleParams = {
+    ...DEFAULT_RULE,
+    basic_percentage: 40,
+    hra_percentage: 50,
+  };
+  const res2 = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 40000,
+    rule: customRule,
+    fullPeriod: true,
+  });
+  assert.equal(res2.gross_pay, 40000);
+  assert.equal(res2.basic_wage, 16000); // 40% of 40000
+  assert.equal(res2.hra, 8000); // 50% of 16000
+  assert.equal(res2.special_allowance, 16000); // 40000 - 16000 - 8000
+});
+
+test("Customization: pt_slabs tiered calculation and fallback", () => {
+  const slabs: PtSlab[] = [
+    { min_gross: 0, max_gross: 10000, amount: 0 },
+    { min_gross: 10001, max_gross: 20000, amount: 150 },
+    { min_gross: 20001, max_gross: null, amount: 200 },
+  ];
+  const slabRule: RuleParams = {
+    ...DEFAULT_RULE,
+    pt_slabs: slabs,
+  };
+
+  // Slab 1: gross 8000 -> PT = 0
+  const res1 = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 8000,
+    rule: slabRule,
+    fullPeriod: true,
+  });
+  assert.equal(res1.deduction_pt, 0);
+
+  // Slab 2: gross 15000 -> PT = 150
+  const res2 = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 15000,
+    rule: slabRule,
+    fullPeriod: true,
+  });
+  assert.equal(res2.deduction_pt, 150);
+
+  // Slab 3: gross 25000 -> PT = 200
+  const res3 = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 25000,
+    rule: slabRule,
+    fullPeriod: true,
+  });
+  assert.equal(res3.deduction_pt, 200);
+
+  // Fallback to legacy flat threshold when pt_slabs is null
+  const fallbackRule: RuleParams = {
+    ...DEFAULT_RULE,
+    pt_slabs: null,
+    pt_threshold_gross: 15000,
+    pt_amount: 200,
+  };
+  const resFallbackBelow = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 14000,
+    rule: fallbackRule,
+    fullPeriod: true,
+  });
+  assert.equal(resFallbackBelow.deduction_pt, 0);
+
+  const resFallbackAbove = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 16000,
+    rule: fallbackRule,
+    fullPeriod: true,
+  });
+  assert.equal(resFallbackAbove.deduction_pt, 200);
+});
+
+test("Customization: itemized_deductions aggregation into deduction_other and total_deductions", () => {
+  const items: CustomDeductionItem[] = [
+    { id: "1", name: "Salary Advance", amount: 1200 },
+    { id: "2", name: "Laptop EMI", amount: 800 },
+  ];
+  const res = computePayslip({
+    approvedCodes: Array(30).fill("P"),
+    scopedDays: 30,
+    baseSalary: 40000,
+    rule: DEFAULT_RULE,
+    fullPeriod: true,
+    manualDeductions: {
+      itemized_deductions: items,
+    },
+  });
+
+  assert.equal(res.deduction_other, 2000);
+  assert.equal(
+    res.total_deductions,
+    res.deduction_pf + res.deduction_esi + res.deduction_pt + res.deduction_tds + 2000,
+  );
+  assert.equal(res.net_pay, res.gross_pay - res.total_deductions);
+});
+
+test("Customization: computePeriodForMonth with payroll_cutoff_day", () => {
+  // Calendar month when cutoff is 0 or null
+  const cal1 = computePeriodForMonth("2026-03", 0);
+  assert.equal(cal1.from, "2026-03-01");
+  assert.equal(cal1.to, "2026-03-31");
+
+  const cal2 = computePeriodForMonth("2026-03", null);
+  assert.equal(cal2.from, "2026-03-01");
+  assert.equal(cal2.to, "2026-03-31");
+
+  // Mid-month cutoff day 25
+  const mid = computePeriodForMonth("2026-03", 25);
+  assert.equal(mid.from, "2026-02-26");
+  assert.equal(mid.to, "2026-03-25");
+
+  // Crossing year boundary (Jan cutoff day 20 -> prev month Dec)
+  const jan = computePeriodForMonth("2026-01", 20);
+  assert.equal(jan.from, "2025-12-21");
+  assert.equal(jan.to, "2026-01-20");
+});
+

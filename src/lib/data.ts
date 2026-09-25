@@ -7,7 +7,7 @@ import { monthRange } from "@/lib/month";
 
 import type { Role } from "@/lib/roles";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
-import type { PayrollRun, Payslip, SalaryRule } from "@/lib/payroll";
+import type { PayDivisorStrategy, PayrollRun, Payslip, PtSlab, SalaryRule } from "@/lib/payroll";
 
 export type { Role } from "@/lib/roles";
 export { ROLE_LABEL, resolveRoleLabel } from "@/lib/roles";
@@ -440,6 +440,11 @@ export const salaryRulesQuery = queryOptions({
       custom_week_off_days: Array.isArray(r.custom_week_off_days)
         ? r.custom_week_off_days.map((d: unknown) => Number(d))
         : null,
+      payroll_cutoff_day: num(r.payroll_cutoff_day),
+      pay_divisor_strategy:
+        (r.pay_divisor_strategy as PayDivisorStrategy | null) ?? null,
+      hra_percentage: num(r.hra_percentage),
+      pt_slabs: Array.isArray(r.pt_slabs) ? (r.pt_slabs as PtSlab[]) : null,
     }));
   },
 });
@@ -507,8 +512,18 @@ function mapPayslips(rows: any[]): Payslip[] {
     payable_days: Number(row.payable_days),
     base_salary: Number(row.base_salary),
     gross_pay: Number(row.gross_pay),
+    basic_wage: Number(row.basic_wage ?? 0),
+    hra: Number(row.hra ?? 0),
+    special_allowance: Number(row.special_allowance ?? 0),
+    deduction_pf: Number(row.deduction_pf ?? 0),
+    deduction_esi: Number(row.deduction_esi ?? 0),
+    deduction_pt: Number(row.deduction_pt ?? 0),
+    deduction_tds: Number(row.deduction_tds ?? 0),
+    deduction_other: Number(row.deduction_other ?? 0),
+    total_deductions: Number(row.total_deductions ?? row.deductions ?? 0),
     deductions: Number(row.deductions),
     net_pay: Number(row.net_pay),
+    manual_deductions: row.manual_deductions ?? null,
   }));
 }
 

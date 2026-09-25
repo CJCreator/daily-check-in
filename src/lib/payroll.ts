@@ -26,9 +26,21 @@ import {
   type CodeTreatmentMap,
   type Summary,
 } from "@/lib/attendance";
+import { monthRange } from "@/lib/month";
 
 export type WeekOffPattern =
   "five_day" | "six_day" | "alternate_saturday" | "custom";
+
+export type PayDivisorStrategy =
+  | "fixed_standard_days"
+  | "actual_calendar_days"
+  | "actual_working_days";
+
+export type PtSlab = {
+  min_gross: number;
+  max_gross: number | null;
+  amount: number;
+};
 
 export type RuleParams = {
   standard_days_per_period: number;
@@ -44,6 +56,10 @@ export type RuleParams = {
   esi_wage_ceiling: number;
   week_off_pattern: WeekOffPattern;
   custom_week_off_days: number[];
+  payroll_cutoff_day: number;
+  pay_divisor_strategy: PayDivisorStrategy;
+  hra_percentage: number;
+  pt_slabs: PtSlab[] | null;
 };
 
 export type SalaryRule = {
@@ -62,6 +78,10 @@ export type SalaryRule = {
   esi_wage_ceiling?: number | null;
   week_off_pattern?: string | null;
   custom_week_off_days?: number[] | null;
+  payroll_cutoff_day?: number | null;
+  pay_divisor_strategy?: PayDivisorStrategy | string | null;
+  hra_percentage?: number | null;
+  pt_slabs?: PtSlab[] | any;
 };
 
 export const DEFAULT_RULE: RuleParams = {
@@ -78,6 +98,10 @@ export const DEFAULT_RULE: RuleParams = {
   esi_wage_ceiling: 21000,
   week_off_pattern: "five_day",
   custom_week_off_days: [0, 6],
+  payroll_cutoff_day: 0,
+  pay_divisor_strategy: "fixed_standard_days",
+  hra_percentage: 40,
+  pt_slabs: null,
 };
 
 /** F23: attendance-code Payroll Treatment, snapshotted at run creation. */
@@ -175,6 +199,18 @@ export function toParams(
     custom_week_off_days: Array.isArray(rule?.custom_week_off_days)
       ? rule.custom_week_off_days
       : fallback.custom_week_off_days,
+    payroll_cutoff_day: Number(
+      rule?.payroll_cutoff_day ?? fallback.payroll_cutoff_day ?? 0,
+    ),
+    pay_divisor_strategy: (rule?.pay_divisor_strategy ??
+      fallback.pay_divisor_strategy ??
+      "fixed_standard_days") as PayDivisorStrategy,
+    hra_percentage: Number(
+      rule?.hra_percentage ?? fallback.hra_percentage ?? 40,
+    ),
+    pt_slabs: Array.isArray(rule?.pt_slabs)
+      ? rule.pt_slabs
+      : fallback.pt_slabs ?? null,
   };
 }
 
@@ -315,6 +351,8 @@ export type PayslipBreakdown = {
   base_salary: number;
   gross_pay: number;
   basic_wage: number;
+  hra: number;
+  special_allowance: number;
   deduction_pf: number;
   deduction_esi: number;
   deduction_pt: number;
@@ -329,12 +367,19 @@ export function round2(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
 }
 
+export type CustomDeductionItem = {
+  id: string;
+  name: string;
+  amount: number;
+};
+
 export type DeductionsOverride = {
   pf?: number;
   esi?: number;
   pt?: number;
   tds?: number;
   other?: number;
+  itemized_deductions?: CustomDeductionItem[];
 };
 
 export function computePayslip(input: {
@@ -361,6 +406,10 @@ export function computePayslip(input: {
    * the configured standard days (kept for callers/tests that don't pass it).
    */
   fullPeriod?: boolean;
+  /** Calendar days in the full period (e.g. 28-31 for actual_calendar_days divisor) */
+  calendarDaysInPeriod?: number;
+  /** Working days in the full period (e.g. excluding week-offs and holidays) */
+  workingDaysInPeriod?: number;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -393,7 +442,23 @@ export function computePayslip(input: {
   const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
 
   const baseSalary = round2(input.baseSalary || 0);
-  const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);
+
+  let divisor: number;
+  if (rule.pay_divisor_strategy === "actual_calendar_days") {
+    divisor =
+      input.calendarDaysInPeriod && input.calendarDaysInPeriod > 0
+        ? input.calendarDaysInPeriod
+        : input.scopedDays;
+  } else if (rule.pay_divisor_strategy === "actual_working_days") {
+    divisor =
+      input.workingDaysInPeriod && input.workingDaysInPeriod > 0
+        ? input.workingDaysInPeriod
+        : Math.max(1, rule.standard_days_per_period);
+  } else {
+    divisor = Math.max(1, rule.standard_days_per_period);
+  }
+  const perDay = baseSalary / Math.max(1, divisor);
+
   // Decision D1: a full calendar month always pays the full base salary,
   // whatever its length (28–31 days). Proration only applies when the
   // employee's scope within the period is shorter than the period's own
@@ -417,6 +482,8 @@ export function computePayslip(input: {
     gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
   }
   const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
+  const hra = round2((basicWage * ((rule.hra_percentage ?? 0) / 100)));
+  const specialAllowance = Math.max(0, round2(gross - basicWage - hra));
 
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
@@ -439,7 +506,16 @@ export function computePayslip(input: {
 
   // 3. Statutory Professional Tax (PT)
   let autoPt = 0;
-  if (gross >= rule.pt_threshold_gross) {
+  if (rule.pt_slabs && Array.isArray(rule.pt_slabs) && rule.pt_slabs.length > 0) {
+    const matchedSlab = rule.pt_slabs.find(
+      (s) =>
+        gross >= s.min_gross &&
+        (s.max_gross === null || s.max_gross === undefined || gross <= s.max_gross),
+    );
+    if (matchedSlab) {
+      autoPt = round2(matchedSlab.amount);
+    }
+  } else if (gross >= rule.pt_threshold_gross) {
     autoPt = round2(rule.pt_amount);
   }
 
@@ -467,6 +543,17 @@ export function computePayslip(input: {
     input.manualDeductions?.other !== undefined
       ? round2(input.manualDeductions.other)
       : 0;
+
+  const itemizedList = input.manualDeductions?.itemized_deductions;
+  if (Array.isArray(itemizedList) && itemizedList.length > 0) {
+    const itemizedSum = itemizedList.reduce(
+      (sum, item) => sum + round2(Number(item.amount || 0)),
+      0,
+    );
+    if (input.manualDeductions?.other === undefined) {
+      other = round2(itemizedSum);
+    }
+  }
 
   if (input.deductions !== undefined && input.manualDeductions === undefined) {
     // If only legacy flat deductions number was passed, allocate remainder to other
@@ -496,6 +583,8 @@ export function computePayslip(input: {
     base_salary: baseSalary,
     gross_pay: gross,
     basic_wage: basicWage,
+    hra,
+    special_allowance: specialAllowance,
     deduction_pf: pf,
     deduction_esi: esi,
     deduction_pt: pt,
@@ -519,6 +608,7 @@ export type Payslip = PayslipBreakdown & {
   esi_number: string | null;
   pdf_url: string | null;
   created_at: string;
+  manual_deductions?: Record<string, any> | null;
 };
 
 export type PayrollRun = {
@@ -590,4 +680,24 @@ export function computeAvailableLeaveBalance(params: {
     params.usedAsOfPeriodEnd - params.currentPeriodUsed,
   );
   return Math.max(0, params.totalEarned - priorUsed);
+}
+
+export function computePeriodForMonth(
+  month: string,
+  cutoffDay?: number | null,
+): { from: string; to: string } {
+  if (!cutoffDay || cutoffDay <= 0 || cutoffDay > 28) {
+    return monthRange(month);
+  }
+  const parts = month.split("-");
+  const year = parseInt(parts[0] ?? "0", 10);
+  const monthIdx = parseInt(parts[1] ?? "1", 10) - 1; // 0-based for target month
+
+  const toDate = new Date(Date.UTC(year, monthIdx, cutoffDay));
+  const to = toDate.toISOString().slice(0, 10);
+
+  const prevMonthDate = new Date(Date.UTC(year, monthIdx - 1, cutoffDay + 1));
+  const from = prevMonthDate.toISOString().slice(0, 10);
+
+  return { from, to };
 }

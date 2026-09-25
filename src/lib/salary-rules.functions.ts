@@ -11,7 +11,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
-import type { WeekOffPattern } from "@/lib/payroll";
+import type { PayDivisorStrategy, PtSlab, WeekOffPattern } from "@/lib/payroll";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -41,6 +41,12 @@ const WEEK_OFF_PATTERNS: WeekOffPattern[] = [
   "custom",
 ];
 
+const PAY_DIVISOR_STRATEGIES: PayDivisorStrategy[] = [
+  "fixed_standard_days",
+  "actual_calendar_days",
+  "actual_working_days",
+];
+
 /**
  * F41: the single validation path every write (org save, team save, add
  * override) must go through. Every numeric field is range-checked
@@ -60,6 +66,10 @@ export type SalaryRuleWritePayload = {
   esi_wage_ceiling?: number | null;
   week_off_pattern?: string | null;
   custom_week_off_days?: number[] | null;
+  payroll_cutoff_day?: number | null;
+  pay_divisor_strategy?: string | null;
+  hra_percentage?: number | null;
+  pt_slabs?: PtSlab[] | null;
 };
 
 export function validateSalaryRulePayload(
@@ -79,6 +89,10 @@ export function validateSalaryRulePayload(
     esi_wage_ceiling: esiCeiling,
     week_off_pattern: pattern,
     custom_week_off_days: customDays,
+    payroll_cutoff_day: cutoffDay,
+    pay_divisor_strategy: divisorStrategy,
+    hra_percentage: hra,
+    pt_slabs: ptSlabs,
   } = payload;
 
   if (days !== undefined && days !== null) {
@@ -138,6 +152,38 @@ export function validateSalaryRulePayload(
   } else if (customDays !== undefined && customDays !== null) {
     if (customDays.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
       throw new Error("Custom week-off days must be valid weekdays.");
+  }
+  if (cutoffDay !== undefined && cutoffDay !== null) {
+    if (!Number.isInteger(cutoffDay) || cutoffDay < 0 || cutoffDay > 31)
+      throw new Error("Payroll cut-off day must be an integer between 0 and 31.");
+  }
+  if (divisorStrategy !== undefined && divisorStrategy !== null) {
+    if (!(PAY_DIVISOR_STRATEGIES as string[]).includes(divisorStrategy))
+      throw new Error("Unrecognized pay divisor strategy.");
+  }
+  if (hra !== undefined && hra !== null) {
+    if (!(hra >= 0 && hra <= 100))
+      throw new Error("HRA percentage must be between 0% and 100%.");
+  }
+  if (ptSlabs !== undefined && ptSlabs !== null) {
+    if (!Array.isArray(ptSlabs)) {
+      throw new Error("PT slabs must be a valid array.");
+    }
+    for (const slab of ptSlabs) {
+      if (typeof slab.min_gross !== "number" || slab.min_gross < 0) {
+        throw new Error("PT slab min_gross must be a non-negative number.");
+      }
+      if (
+        slab.max_gross !== null &&
+        slab.max_gross !== undefined &&
+        (typeof slab.max_gross !== "number" || slab.max_gross < slab.min_gross)
+      ) {
+        throw new Error("PT slab max_gross must be greater than or equal to min_gross.");
+      }
+      if (typeof slab.amount !== "number" || slab.amount < 0) {
+        throw new Error("PT slab amount must be a non-negative number.");
+      }
+    }
   }
 }
 

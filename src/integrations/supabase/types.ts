@@ -1555,6 +1555,10 @@ export type Database = {
           team_id: string | null;
           updated_at: string;
           week_off_pattern: string | null;
+          payroll_cutoff_day: number | null;
+          pay_divisor_strategy: string | null;
+          hra_percentage: number | null;
+          pt_slabs: Json | null;
         };
         Insert: {
           basic_percentage?: number | null;
@@ -1574,6 +1578,10 @@ export type Database = {
           team_id?: string | null;
           updated_at?: string;
           week_off_pattern?: string | null;
+          payroll_cutoff_day?: number | null;
+          pay_divisor_strategy?: string | null;
+          hra_percentage?: number | null;
+          pt_slabs?: Json | null;
         };
         Update: {
           basic_percentage?: number | null;
@@ -1593,6 +1601,10 @@ export type Database = {
           team_id?: string | null;
           updated_at?: string;
           week_off_pattern?: string | null;
+          payroll_cutoff_day?: number | null;
+          pay_divisor_strategy?: string | null;
+          hra_percentage?: number | null;
+          pt_slabs?: Json | null;
         };
         Relationships: [
           {

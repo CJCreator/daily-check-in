@@ -8,6 +8,7 @@ import {
   buildLeaveRulesSnapshot,
   buildSnapshot,
   computeAvailableLeaveBalance,
+  computePeriodForMonth,
   computePayslip,
   isWeekOff,
   round2,
@@ -242,6 +243,8 @@ export async function computeInputFingerprint(
   return hash.digest("hex");
 }
 
+export { computePeriodForMonth };
+
 /* -------------------------------------------------------- payroll runs */
 
 export const createPayrollRun = createServerFn({ method: "POST" })
@@ -257,7 +260,44 @@ export const createPayrollRun = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { employeeId } = await requireHr(context);
     const db = await admin();
-    const { from, to } = monthRange(data.month);
+
+    const { data: rules } = await db.from("salary_rules").select("*");
+    // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
+    // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
+    const num = (v: unknown) =>
+      v === null || v === undefined ? null : Number(v);
+    const snapshot = buildSnapshot(
+      ((rules ?? []) as any[]).map((r) => ({
+        id: r.id,
+        team_id: r.team_id,
+        standard_days_per_period: num(r.standard_days_per_period),
+        cl_monthly_allowance: num(r.cl_monthly_allowance),
+        late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+        basic_percentage: num(r.basic_percentage),
+        pt_amount: num(r.pt_amount),
+        pt_threshold_gross: num(r.pt_threshold_gross),
+        max_cl_carry_forward: num(r.max_cl_carry_forward),
+        pf_rate_percentage: num(r.pf_rate_percentage),
+        pf_wage_ceiling: num(r.pf_wage_ceiling),
+        esi_rate_percentage: num(r.esi_rate_percentage),
+        esi_wage_ceiling: num(r.esi_wage_ceiling),
+        week_off_pattern: r.week_off_pattern ?? null,
+        custom_week_off_days: Array.isArray(r.custom_week_off_days)
+          ? r.custom_week_off_days.map((d: unknown) => Number(d))
+          : null,
+        payroll_cutoff_day: num(r.payroll_cutoff_day),
+        pay_divisor_strategy: r.pay_divisor_strategy ?? null,
+        hra_percentage: num(r.hra_percentage),
+        pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+      })) as SalaryRule[],
+    );
+
+    const effectiveRule =
+      data.teamId && snapshot.teams[data.teamId]
+        ? snapshot.teams[data.teamId]
+        : snapshot.org;
+    const cutoff = effectiveRule?.payroll_cutoff_day ?? 0;
+    const { from, to } = computePeriodForMonth(data.month, cutoff);
 
     // F36: a run may not be created for a period that has not ended yet —
     // publishing the running month permanently underpays, and a future
@@ -306,36 +346,6 @@ export const createPayrollRun = createServerFn({ method: "POST" })
         `An overlapping payroll run (${firstConflicting.period_start} to ${firstConflicting.period_end}) already exists for this scope.`,
       );
     }
-
-    const { data: rules } = await db.from("salary_rules").select("*");
-    // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
-    // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
-    const num = (v: unknown) =>
-      v === null || v === undefined ? null : Number(v);
-    const snapshot = buildSnapshot(
-      ((rules ?? []) as any[]).map((r) => ({
-        id: r.id,
-        team_id: r.team_id,
-        standard_days_per_period: num(r.standard_days_per_period),
-        cl_monthly_allowance: num(r.cl_monthly_allowance),
-        late_arrivals_per_lop: num(r.late_arrivals_per_lop),
-        basic_percentage: num(r.basic_percentage),
-        pt_amount: num(r.pt_amount),
-        pt_threshold_gross: num(r.pt_threshold_gross),
-        max_cl_carry_forward: num(r.max_cl_carry_forward),
-        // Statutory + calendar parameters were previously dropped from the
-        // snapshot, so every run silently used hardcoded PF/ESI defaults and a
-        // five-day week-off pattern regardless of configuration.
-        pf_rate_percentage: num(r.pf_rate_percentage),
-        pf_wage_ceiling: num(r.pf_wage_ceiling),
-        esi_rate_percentage: num(r.esi_rate_percentage),
-        esi_wage_ceiling: num(r.esi_wage_ceiling),
-        week_off_pattern: r.week_off_pattern ?? null,
-        custom_week_off_days: Array.isArray(r.custom_week_off_days)
-          ? r.custom_week_off_days.map((d: unknown) => Number(d))
-          : null,
-      })) as SalaryRule[],
-    );
 
     // F23: `rule_snapshot` previously held only `salary_rules` (org/team pay
     // params and week-off patterns via buildSnapshot above). CONTEXT.md
@@ -655,6 +665,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
           override[key] = Number(p[column]);
         }
       }
+      if (Array.isArray((marker as any)?.itemized_deductions)) {
+        (override as any).itemized_deductions = (marker as any).itemized_deductions;
+      }
       if (Object.keys(override).length > 0) {
         manualDeductionsByEmployee.set(p.employee_id as string, override);
       }
@@ -784,11 +797,25 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         });
       }
 
+      let workingDaysInPeriod = 0;
+      for (const dStr of periodDates) {
+        if (
+          !holidayDates.has(dStr) &&
+          !isWeekOff(
+            dStr,
+            employeeRule.week_off_pattern,
+            employeeRule.custom_week_off_days,
+          )
+        ) {
+          workingDaysInPeriod++;
+        }
+      }
+
       const breakdown = computePayslip({
         approvedCodes: codes,
         scopedDays,
         baseSalary: Number(employee.base_salary ?? 0),
-        rule: ruleFor(snapshot, employee.team_id),
+        rule: employeeRule,
         ...(availableLeaveBalance !== undefined
           ? { availableLeaveBalance }
           : {}),
@@ -799,6 +826,8 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         manualDeductions: prevDeductions,
         codeTreatmentMap,
         fullPeriod,
+        calendarDaysInPeriod: periodDates.length,
+        workingDaysInPeriod,
       });
 
       return {
@@ -834,9 +863,16 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         // recalculation still knows which fields are HR-owned vs. derived.
         manual_deductions:
           prevDeductions && Object.keys(prevDeductions).length > 0
-            ? Object.fromEntries(
-                Object.keys(prevDeductions).map((k) => [k, true]),
-              )
+            ? {
+                ...Object.fromEntries(
+                  Object.keys(prevDeductions)
+                    .filter((k) => k !== "itemized_deductions")
+                    .map((k) => [k, true]),
+                ),
+                ...(Array.isArray(prevDeductions.itemized_deductions)
+                  ? { itemized_deductions: prevDeductions.itemized_deductions }
+                  : {}),
+              }
             : null,
       };
     });
@@ -897,6 +933,7 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       pt?: number;
       tds?: number;
       other?: number;
+      itemizedDeductions?: Array<{ id: string; name: string; amount: number }>;
     }) => {
       if (!input?.payslipId) throw new Error("Missing payslip.");
       // F6: a deduction may never be negative.
@@ -912,6 +949,16 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
           throw new Error(`${label} cannot be negative.`);
         }
       }
+      if (Array.isArray(input.itemizedDeductions)) {
+        for (const item of input.itemizedDeductions) {
+          if (!item.name || typeof item.name !== "string") {
+            throw new Error("Itemized deduction requires a name.");
+          }
+          if (item.amount === undefined || Number(item.amount) < 0) {
+            throw new Error(`Deduction "${item.name}" cannot be negative.`);
+          }
+        }
+      }
       return {
         payslipId: String(input.payslipId),
         deductions:
@@ -924,6 +971,13 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
         tds: input.tds !== undefined ? round2(Number(input.tds)) : undefined,
         other:
           input.other !== undefined ? round2(Number(input.other)) : undefined,
+        itemizedDeductions: Array.isArray(input.itemizedDeductions)
+          ? input.itemizedDeductions.map((it) => ({
+              id: String(it.id || Math.random().toString(36).slice(2)),
+              name: String(it.name),
+              amount: round2(Number(it.amount)),
+            }))
+          : undefined,
       };
     },
   )
@@ -960,7 +1014,15 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
         ? data.other
         : Number((payslip as any).deduction_other ?? 0);
 
-    if (
+    if (data.itemizedDeductions !== undefined) {
+      const itemizedSum = data.itemizedDeductions.reduce(
+        (sum, item) => sum + item.amount,
+        0,
+      );
+      if (data.other === undefined) {
+        other = round2(itemizedSum);
+      }
+    } else if (
       data.deductions !== undefined &&
       data.pf === undefined &&
       data.esi === undefined &&
@@ -986,17 +1048,20 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
 
     // F34: remember which fields HR explicitly set so the next
     // recalculation keeps only those, not every deduction verbatim.
-    const marker: Record<string, boolean> = {
+    const marker: Record<string, any> = {
       ...(((payslip as any).manual_deductions as Record<
         string,
-        boolean
+        any
       > | null) ?? {}),
     };
     if (data.pf !== undefined) marker["pf"] = true;
     if (data.esi !== undefined) marker["esi"] = true;
     if (data.pt !== undefined) marker["pt"] = true;
     if (data.tds !== undefined) marker["tds"] = true;
-    if (
+    if (data.itemizedDeductions !== undefined) {
+      marker["itemized_deductions"] = data.itemizedDeductions;
+      marker["other"] = true;
+    } else if (
       data.other !== undefined ||
       (data.deductions !== undefined &&
         data.pf === undefined &&
@@ -1151,9 +1216,10 @@ async function renderPayslipPdf(
   payslip: any,
   teamName: string | null,
   companyProfile?: any,
+  rule?: any,
 ) {
   const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
-  const { formatMoney, PAYSLIP_DAY_COLUMNS } = await import("@/lib/payroll");
+  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } = await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
   const lines: any[] = [];
@@ -1272,6 +1338,36 @@ async function renderPayslipPdf(
     size: 10,
     indent: 8,
   });
+  if (payslip.basic_wage !== null && payslip.basic_wage !== undefined) {
+    lines.push({
+      kind: "text",
+      text: `Basic Wage${" ".repeat(14)} ₹ ${formatMoney(Number(payslip.basic_wage))}`,
+      size: 10,
+      indent: 8,
+    });
+    const hraRate = rule?.hra_percentage ?? 40;
+    const hra = round2((Number(payslip.basic_wage) * hraRate) / 100);
+    if (hra > 0) {
+      lines.push({
+        kind: "text",
+        text: `HRA${" ".repeat(21)} ₹ ${formatMoney(hra)}`,
+        size: 10,
+        indent: 8,
+      });
+    }
+    const specialAllowance = Math.max(
+      0,
+      round2(Number(payslip.gross_pay) - Number(payslip.basic_wage) - hra),
+    );
+    if (specialAllowance > 0) {
+      lines.push({
+        kind: "text",
+        text: `Special Allowance${" ".repeat(7)} ₹ ${formatMoney(specialAllowance)}`,
+        size: 10,
+        indent: 8,
+      });
+    }
+  }
 
   lines.push({ kind: "rule" });
   lines.push({
@@ -1316,7 +1412,20 @@ async function renderPayslipPdf(
       indent: 8,
     });
   }
-  if (Number(payslip.deduction_other ?? 0) > 0) {
+  const itemizedList = (payslip.manual_deductions as any)?.itemized_deductions;
+  if (Array.isArray(itemizedList) && itemizedList.length > 0) {
+    for (const item of itemizedList) {
+      if (Number(item.amount) > 0) {
+        const itemLabel = String(item.name || "Deduction").padEnd(24, " ");
+        lines.push({
+          kind: "text",
+          text: `${itemLabel} ₹ ${formatMoney(Number(item.amount))}`,
+          size: 10,
+          indent: 8,
+        });
+      }
+    }
+  } else if (Number(payslip.deduction_other ?? 0) > 0) {
     const otherLabel = (
       companyProfile?.other_deductions_label || "Other Deductions"
     ).padEnd(24, " ");
@@ -1415,10 +1524,12 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
       const chunkResults = await Promise.all(
         chunk.map(async (payslip: any) => {
           const teamId = teamOf.get(payslip.employee_id) ?? null;
+          const teamRule = ruleFor(run.rule_snapshot, teamId);
           const bytes = await renderPayslipPdf(
             payslip,
             teamId ? (teamById.get(teamId) ?? null) : null,
             profile,
+            teamRule,
           );
           const path = `${payslip.employee_id}/${run.id}.pdf`;
           const { error } = await db.storage
