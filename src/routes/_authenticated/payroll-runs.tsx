@@ -41,6 +41,7 @@ import {
   listRunBlockers,
   overrideBlocker,
   publishPayrollRun,
+  listPayPeriodConflicts,
   setPayslipDeduction,
 } from "@/lib/payroll.functions";
 
@@ -90,6 +91,14 @@ function PayrollRunsPage() {
     queryFn: async () => (runId ? blockersFn({ data: { runId } }) : []),
   });
 
+  const conflictsFn = useServerFn(listPayPeriodConflicts);
+  const { data: conflicts = [] } = useQuery({
+    queryKey: ["payroll-conflicts", runId ?? "none"],
+    enabled: !!runId && isHr && selected?.status !== "published",
+    queryFn: async () => (runId ? conflictsFn({ data: { runId } }) : []),
+  });
+  const hasConflicts = conflicts.length > 0;
+
   const create = useServerFn(createPayrollRun);
   const calculate = useServerFn(calculatePayrollRun);
   const finalize = useServerFn(finalizePayrollRun);
@@ -101,6 +110,7 @@ function PayrollRunsPage() {
     queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
     queryClient.invalidateQueries({ queryKey: ["payslips"] });
     queryClient.invalidateQueries({ queryKey: ["payroll-blockers"] });
+    queryClient.invalidateQueries({ queryKey: ["payroll-conflicts"] });
   }
 
   const createRun = useMutation({
@@ -349,6 +359,32 @@ function PayrollRunsPage() {
 
           {selected && (
             <>
+              {hasConflicts && (
+                <div
+                  role="alert"
+                  className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-foreground"
+                >
+                  <p className="font-semibold text-destructive">
+                    Overlapping pay periods — this run can't be finalized or
+                    published
+                  </p>
+                  <ul className="mt-2 space-y-1.5">
+                    {conflicts.map((c) => (
+                      <li key={c.otherRunId}>
+                        Clashes with the {c.otherStatus}{" "}
+                        {teamName(c.otherTeamId)} run ({c.otherStart} to{" "}
+                        {c.otherEnd})
+                        {c.employees.length > 0
+                          ? `: ${c.employees.map((e) => e.name).join(", ")} would be paid twice.`
+                          : " — it covers the same people and dates."}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-muted-foreground">
+                    Remove the duplicate run before continuing.
+                  </p>
+                </div>
+              )}
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <div className="mr-auto">
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
@@ -369,7 +405,9 @@ function PayrollRunsPage() {
                     <Button
                       size="sm"
                       onClick={() => action.mutate("finalize")}
-                      disabled={action.isPending || payslips.length === 0}
+                      disabled={
+                        action.isPending || payslips.length === 0 || hasConflicts
+                      }
                     >
                       Finalize payroll run
                     </Button>
@@ -379,7 +417,7 @@ function PayrollRunsPage() {
                   <Button
                     size="sm"
                     onClick={() => setPublishModalOpen(true)}
-                    disabled={action.isPending}
+                    disabled={action.isPending || hasConflicts}
                   >
                     Publish payslips
                   </Button>
