@@ -107,7 +107,8 @@ export function generatePayrollJournalEntry(params: {
 
     // Employer PF contribution: matched if employee has PF deduction
     if (pf > 0) {
-      const employerPf = Math.round(((basic * employerPfRate) / 100) * 100) / 100;
+      const employerPf =
+        Math.round(((basic * employerPfRate) / 100) * 100) / 100;
       totalEmployerPf += employerPf;
     }
 
@@ -274,9 +275,12 @@ export function generatePayrollJournalEntry(params: {
 /**
  * Validates that total debits equals total credits.
  */
-export function validateJournalEntryBalance(
-  entry: GlJournalEntryDocument,
-): { balanced: boolean; totalDebit: number; totalCredit: number; difference: number } {
+export function validateJournalEntryBalance(entry: GlJournalEntryDocument): {
+  balanced: boolean;
+  totalDebit: number;
+  totalCredit: number;
+  difference: number;
+} {
   const totalDebit =
     Math.round(
       entry.lines

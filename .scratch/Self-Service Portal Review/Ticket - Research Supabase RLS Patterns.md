@@ -3,6 +3,7 @@
 Research: **Supabase RLS best practices for multi-tenant HRIS with employee/manager/HR roles**
 
 **What we need to know**:
+
 - Recommended RLS patterns for hierarchical access (employee → manager → HR → admin)
 - Performance implications of complex policies with joins
 - `auth.uid()` vs `auth.jwt()` claims for role checks

@@ -7,7 +7,13 @@ import { monthRange } from "@/lib/month";
 
 import type { Role } from "@/lib/roles";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
-import type { PayDivisorStrategy, PayrollRun, Payslip, PtSlab, SalaryRule } from "@/lib/payroll";
+import type {
+  PayDivisorStrategy,
+  PayrollRun,
+  Payslip,
+  PtSlab,
+  SalaryRule,
+} from "@/lib/payroll";
 
 export type { Role } from "@/lib/roles";
 export { ROLE_LABEL, resolveRoleLabel } from "@/lib/roles";

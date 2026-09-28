@@ -11,6 +11,7 @@ Requirements: "Rounding rules for partial hours (e.g., 7.5h vs 7.55h)." Current:
 **Decision needed**: Where to configure rounding, when to apply (punch vs daily total), what algorithms.
 
 **Options**:
+
 - **A) Configure in `RuleParams`, apply to daily total** (recommended):
   - Add to `RuleParams`: `rounding_rule` enum ('none' | 'quarter_up' | 'quarter_down' | 'quarter_nearest' | 'six_min' | 'five_min' | 'ten_min'), `rounding_threshold_minutes` (for 'quarter_up': minutes past quarter to round up).
   - Apply in `worktime.ts`: `computeDailyWorkedMinutes(sessions, rule)` returns rounded minutes. Punch timestamps remain exact for audit.
@@ -20,6 +21,7 @@ Requirements: "Rounding rules for partial hours (e.g., 7.5h vs 7.55h)." Current:
 - **C) Per-code rounding**: Different rounding for overtime vs regular. Overcomplicated.
 
 **Constraints**:
+
 - Must not lose precision for audit (raw punches unchanged)
 - Rounding applies after break deduction, before OT split
 - Configurable per team via `salary_rules` inheritance

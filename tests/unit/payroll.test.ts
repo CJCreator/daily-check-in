@@ -866,11 +866,7 @@ test("Customization: pay_divisor_strategy (fixed_standard_days, actual_calendar_
 
   // Full attendance fullPeriod pays full base salary regardless of strategy
   const fullResult = computePayslip({
-    approvedCodes: [
-      ...Array(22).fill("P"),
-      ...Array(8).fill("WO"),
-      "PH",
-    ],
+    approvedCodes: [...Array(22).fill("P"), ...Array(8).fill("WO"), "PH"],
     scopedDays: 31,
     calendarDaysInPeriod: 31,
     workingDaysInPeriod: 22,
@@ -1005,7 +1001,11 @@ test("Customization: itemized_deductions aggregation into deduction_other and to
   assert.equal(res.deduction_other, 2000);
   assert.equal(
     res.total_deductions,
-    res.deduction_pf + res.deduction_esi + res.deduction_pt + res.deduction_tds + 2000,
+    res.deduction_pf +
+      res.deduction_esi +
+      res.deduction_pt +
+      res.deduction_tds +
+      2000,
   );
   assert.equal(res.net_pay, res.gross_pay - res.total_deductions);
 });
@@ -1030,4 +1030,3 @@ test("Customization: computePeriodForMonth with payroll_cutoff_day", () => {
   assert.equal(jan.from, "2025-12-21");
   assert.equal(jan.to, "2026-01-20");
 });
-

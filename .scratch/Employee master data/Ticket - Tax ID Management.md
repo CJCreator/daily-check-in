@@ -10,12 +10,14 @@
 ## Question
 
 How to handle tax identifiers with strict uniqueness and validation:
+
 - **PAN** (Permanent Account Number): 10-char alphanumeric, format `AAAAA9999A` — unique per employee, validated on entry
 - **UAN** (Universal Account Number): 12-digit numeric — unique, linked to EPFO
 - **ESI** (Employee State Insurance): 17-char alphanumeric — unique per employee
 - **PF Number**: Establishment-specific format — unique per employee within establishment
 
 Decisions:
+
 - Single `tax_ids` table with `type` enum vs. columns on `employees` table
 - Unique constraints: per-type unique index + composite unique on (employee_id, type) to prevent duplicate types per employee
 - Validation: regex/format checks at DB level (check constraints) and application level

@@ -98,13 +98,13 @@ erDiagram
 
 ## 2. Row-Level Security (RLS) Policy Annotations
 
-| Table | Operation | Allowed Roles | Policy Rule / Enforcement Mechanism |
-|---|---|---|---|
-| `employees` | **SELECT** (General) | Authenticated | Can view public columns (`name`, `email`, `employee_code`, `team_id`, `designation`). Self can view personal demographics. |
-| `employees` | **SELECT** (PII/Salary) | HR Admin | Direct client grants revoked; accessed strictly via `SECURITY DEFINER` server functions (`listStatutoryDetails`, `listBaseSalaries`) logging to `audit_logs`. |
-| `employees` | **UPDATE** | HR Admin | Non-HR restricted to self-update on limited non-sensitive profile columns. |
-| `employee_salary_history` | **ALL** | HR Admin | Only HR Admins can select, insert, or update revision records. Employees view own via `getEmployeeSalaryHistory`. |
-| `teams` | **SELECT** | In-Scope Roles | `public.is_admin()` OR lead of team OR member of team. |
-| `audit_logs` | **SELECT** | HR Admin | Only HR Admins can audit system events. |
-| `audit_logs` | **INSERT** | Service Role | Append-only via server functions; direct authenticated write forbidden. |
-| `audit_logs` | **UPDATE / DELETE** | **NONE** | Hard-locked via PostgreSQL triggers to ensure immutability. |
+| Table                     | Operation               | Allowed Roles  | Policy Rule / Enforcement Mechanism                                                                                                                           |
+| ------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `employees`               | **SELECT** (General)    | Authenticated  | Can view public columns (`name`, `email`, `employee_code`, `team_id`, `designation`). Self can view personal demographics.                                    |
+| `employees`               | **SELECT** (PII/Salary) | HR Admin       | Direct client grants revoked; accessed strictly via `SECURITY DEFINER` server functions (`listStatutoryDetails`, `listBaseSalaries`) logging to `audit_logs`. |
+| `employees`               | **UPDATE**              | HR Admin       | Non-HR restricted to self-update on limited non-sensitive profile columns.                                                                                    |
+| `employee_salary_history` | **ALL**                 | HR Admin       | Only HR Admins can select, insert, or update revision records. Employees view own via `getEmployeeSalaryHistory`.                                             |
+| `teams`                   | **SELECT**              | In-Scope Roles | `public.is_admin()` OR lead of team OR member of team.                                                                                                        |
+| `audit_logs`              | **SELECT**              | HR Admin       | Only HR Admins can audit system events.                                                                                                                       |
+| `audit_logs`              | **INSERT**              | Service Role   | Append-only via server functions; direct authenticated write forbidden.                                                                                       |
+| `audit_logs`              | **UPDATE / DELETE**     | **NONE**       | Hard-locked via PostgreSQL triggers to ensure immutability.                                                                                                   |

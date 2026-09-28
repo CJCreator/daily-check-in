@@ -11,7 +11,8 @@ Two systems track attendance: `attendance_entries` (day-level codes: P, CL, WO, 
 **Decision needed**: Define the reconciliation contract — when do they agree, when do they conflict, how to flag.
 
 **Options**:
-- **A) Derived attendance from punches + explicit contract** (recommended): 
+
+- **A) Derived attendance from punches + explicit contract** (recommended):
   - Rules: ≥ scheduled_hours × 0.75 → "P"; ≥ 4h → "HCL"; >0h → "P" (partial); 0h + no leave → "ABS" (absent).
   - `attendance_entries` remains source of truth for leave/holiday/week-off.
   - Reconciliation report: for each employee/day, compare `work_sessions` derived code vs `attendance_entries` code. Mismatch → flag in payroll run `items_requiring_attention`.
@@ -20,6 +21,7 @@ Two systems track attendance: `attendance_entries` (day-level codes: P, CL, WO, 
 - **C) Manual reconciliation only**: No auto-derivation; HR reviews mismatch report before payroll lock.
 
 **Constraints**:
+
 - Leave/holiday/week-off must come from `attendance_entries` (approved requests)
 - Partial day (e.g., 4h worked + 4h sick) needs both systems
 - Payroll run must surface mismatches before finalization

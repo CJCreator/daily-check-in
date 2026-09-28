@@ -10,6 +10,7 @@
 ## Question
 
 How to model time-varying employee data:
+
 - Salary changes (base salary, allowances, pay frequency) — must retain history for payslip reproducibility
 - Role/designation changes
 - Department/team/cost-center transfers
@@ -17,12 +18,14 @@ How to model time-varying employee data:
 - Employment status transitions (active → notice_period → clearance_pending → settled_and_archived)
 
 Options to evaluate:
+
 1. **Effective-dated rows** (SCD Type 2): `valid_from`, `valid_to` on each versioned table; current row has `valid_to = infinity`
 2. **Event-sourced**: Immutable event log (salary_changed, role_changed, transferred) with projections
 3. **Audit/history tables**: Separate `employee_salary_history`, `employee_org_history` etc. triggered on change
 4. **Hybrid**: Current state in main table + history table for audit
 
 Must support:
+
 - Point-in-time queries for payroll runs (what was salary on period_end?)
 - Payslip reproducibility (rule_snapshot pattern from CONTEXT.md)
 - Efficient "current state" reads for UI

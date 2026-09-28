@@ -487,13 +487,17 @@ function RequestsPage() {
 
             {startDate && startDate < getTodayInIst() && (
               <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-                <strong>Past-dated request:</strong> Company policy requires an explanatory reason note for past dates.
+                <strong>Past-dated request:</strong> Company policy requires an
+                explanatory reason note for past dates.
               </div>
             )}
 
             <div className="space-y-1">
               <Label htmlFor="req-note" className="text-xs">
-                Reason / Note {startDate && startDate < getTodayInIst() ? "(required for past dates)" : "(optional)"}
+                Reason / Note{" "}
+                {startDate && startDate < getTodayInIst()
+                  ? "(required for past dates)"
+                  : "(optional)"}
               </Label>
               <Input
                 id="req-note"

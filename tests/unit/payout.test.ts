@@ -85,9 +85,13 @@ describe("Pay Distribution & Direct Deposit Engine", () => {
       expect(lines.length).toBe(3); // header + 2 rows
 
       // Alice (< 2L) -> NEFT
-      expect(lines[1]).toContain("NEFT,123456789012,85000.00,Alice Sharma,HDFC0001234");
+      expect(lines[1]).toContain(
+        "NEFT,123456789012,85000.00,Alice Sharma,HDFC0001234",
+      );
       // Bob (>= 2L) -> RTGS
-      expect(lines[2]).toContain("RTGS,987654321098,250000.00,Bob Verma,ICIC0005678");
+      expect(lines[2]).toContain(
+        "RTGS,987654321098,250000.00,Bob Verma,ICIC0005678",
+      );
     });
   });
 

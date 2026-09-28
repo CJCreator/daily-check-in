@@ -11,6 +11,7 @@ Current: All times hardcoded to IST (`Asia/Kolkata`) in `worktime.ts` (`istInsta
 **Decision needed**: Storage, representation, and conversion strategy for global timezone support.
 
 **Options**:
+
 - **A) UTC storage + per-employee/team timezone** (recommended):
   - DB: `check_in_at`, `check_out_at`, `started_at`, `ended_at` remain `timestamptz` (always UTC).
   - New: `employees.timezone` (e.g., 'Asia/Kolkata', 'America/New_York'), `teams.timezone` (default for team). Employee wins over team.
@@ -21,6 +22,7 @@ Current: All times hardcoded to IST (`Asia/Kolkata`) in `worktime.ts` (`istInsta
 - **C) Per-session timezone**: Each punch carries timezone. Overkill; employee timezone is stable.
 
 **Constraints**:
+
 - Existing data: all `timestamptz` values are IST but stored as UTC (Postgres normalizes). Migration: assume IST for historical rows.
 - `work_shift_settings` is org-global; add `timezone` column (default 'Asia/Kolkata').
 - RLS unaffected.

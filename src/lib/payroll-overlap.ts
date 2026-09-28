@@ -66,9 +66,17 @@ export function findPayPeriodConflicts(
       for (const t of theirs) {
         if (
           m.employee_id === t.employee_id &&
-          datesOverlap(m.period_start, m.period_end, t.period_start, t.period_end)
+          datesOverlap(
+            m.period_start,
+            m.period_end,
+            t.period_start,
+            t.period_end,
+          )
         ) {
-          clashing.set(m.employee_id, m.employee_name ?? t.employee_name ?? "Employee");
+          clashing.set(
+            m.employee_id,
+            m.employee_name ?? t.employee_name ?? "Employee",
+          );
         }
       }
     }

@@ -208,9 +208,7 @@ export function calculatePayrollVariance(
 ): PayrollVarianceAnalysis {
   const grossDiff = current.totalGrossPay - prior.totalGrossPay;
   const grossPct =
-    prior.totalGrossPay > 0
-      ? (grossDiff / prior.totalGrossPay) * 100
-      : 0;
+    prior.totalGrossPay > 0 ? (grossDiff / prior.totalGrossPay) * 100 : 0;
 
   const netDiff = current.totalNetPay - prior.totalNetPay;
   const netPct =
@@ -218,9 +216,7 @@ export function calculatePayrollVariance(
 
   const hcDiff = current.totalEmployees - prior.totalEmployees;
   const hcPct =
-    prior.totalEmployees > 0
-      ? (hcDiff / prior.totalEmployees) * 100
-      : 0;
+    prior.totalEmployees > 0 ? (hcDiff / prior.totalEmployees) * 100 : 0;
 
   const pfDiff = current.totalDeductionPf - prior.totalDeductionPf;
   const tdsDiff = current.totalDeductionTds - prior.totalDeductionTds;
@@ -337,13 +333,7 @@ export function generatePtReturnCsv(
   const totalTax = records.reduce((sum, r) => sum + r.totalPt, 0);
   const totalEmployees = records.reduce((sum, r) => sum + r.employeeCount, 0);
 
-  const totalRow = [
-    "TOTAL",
-    "",
-    totalEmployees,
-    "",
-    totalTax.toFixed(2),
-  ];
+  const totalRow = ["TOTAL", "", totalEmployees, "", totalTax.toFixed(2)];
 
   return [
     headers.join(","),

@@ -464,10 +464,13 @@ export function AppShell({
           <DialogHeader>
             <DialogTitle>Session Inactivity Warning</DialogTitle>
             <DialogDescription>
-              You have been inactive. For your security, your session will automatically log out in{" "}
+              You have been inactive. For your security, your session will
+              automatically log out in{" "}
               <span className="font-semibold text-foreground">
-                {countdownSeconds ?? 60} second{(countdownSeconds ?? 60) === 1 ? "" : "s"}
-              </span>.
+                {countdownSeconds ?? 60} second
+                {(countdownSeconds ?? 60) === 1 ? "" : "s"}
+              </span>
+              .
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-row justify-end gap-2 pt-2">

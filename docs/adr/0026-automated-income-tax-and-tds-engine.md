@@ -9,6 +9,7 @@ Accepted (Supersedes ADR 0001 § TDS)
 ## Context
 
 Under ADR 0001, Tax Deducted at Source (TDS) was consciously designed as a flat, HR-maintained monthly figure (`monthly_tds`) on the `employees` record. While this reduced complexity during initial development, real payroll operations require:
+
 1. Dynamic, statutory income tax computation under Section 192 of the Indian Income Tax Act.
 2. Dual regime support: Section 115BAC (New Tax Regime) as default, and the Old Tax Regime with Chapter VI-A deductions and allowances (80C, 80D, HRA under Section 10(13A), LTA).
 3. Cumulative Year-to-Date (YTD) projection algorithms that distribute tax liability across remaining months of the fiscal year (April to March).
@@ -46,10 +47,12 @@ Under ADR 0001, Tax Deducted at Source (TDS) was consciously designed as a flat,
 ## Consequences
 
 ### Positive
+
 - Fully automated, legally compliant Indian payroll processing with zero manual spreadsheet reconciliation.
 - Prepares verified statutory datasets for Form 16 Part A and Part B generation.
 - Retains HR manual override agility for special one-off tax adjustments.
 
 ### Negative / Trade-offs
+
 - Requires maintaining cumulative fiscal year accumulators across 12 monthly payroll runs.
 - Increases computational complexity during draft payroll run generation.

@@ -37,9 +37,7 @@ export type WeekOffPattern =
   "five_day" | "six_day" | "alternate_saturday" | "custom";
 
 export type PayDivisorStrategy =
-  | "fixed_standard_days"
-  | "actual_calendar_days"
-  | "actual_working_days";
+  "fixed_standard_days" | "actual_calendar_days" | "actual_working_days";
 
 export type PtSlab = {
   min_gross: number;
@@ -239,16 +237,18 @@ export function toParams(
     ),
     pt_slabs: Array.isArray(rule?.pt_slabs)
       ? rule.pt_slabs
-      : fallback.pt_slabs ?? null,
+      : (fallback.pt_slabs ?? null),
     ot_daily_threshold_hours: Number(
-      rule?.ot_daily_threshold_hours ?? fallback.ot_daily_threshold_hours ?? 9.0,
+      rule?.ot_daily_threshold_hours ??
+        fallback.ot_daily_threshold_hours ??
+        9.0,
     ),
     ot_weekly_threshold_hours: Number(
-      rule?.ot_weekly_threshold_hours ?? fallback.ot_weekly_threshold_hours ?? 48.0,
+      rule?.ot_weekly_threshold_hours ??
+        fallback.ot_weekly_threshold_hours ??
+        48.0,
     ),
-    ot_multiplier: Number(
-      rule?.ot_multiplier ?? fallback.ot_multiplier ?? 2.0,
-    ),
+    ot_multiplier: Number(rule?.ot_multiplier ?? fallback.ot_multiplier ?? 2.0),
     night_shift_start: String(
       rule?.night_shift_start ?? fallback.night_shift_start ?? "22:00:00",
     ),
@@ -256,13 +256,17 @@ export function toParams(
       rule?.night_shift_end ?? fallback.night_shift_end ?? "06:00:00",
     ),
     night_premium_multiplier: Number(
-      rule?.night_premium_multiplier ?? fallback.night_premium_multiplier ?? 1.25,
+      rule?.night_premium_multiplier ??
+        fallback.night_premium_multiplier ??
+        1.25,
     ),
     rounding_rule: String(
       rule?.rounding_rule ?? fallback.rounding_rule ?? "quarter_nearest",
     ),
     rounding_threshold_minutes: Number(
-      rule?.rounding_threshold_minutes ?? fallback.rounding_threshold_minutes ?? 15,
+      rule?.rounding_threshold_minutes ??
+        fallback.rounding_threshold_minutes ??
+        15,
     ),
   };
 }
@@ -544,7 +548,7 @@ export function computePayslip(input: {
     gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
   }
   const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
-  const hra = round2((basicWage * ((rule.hra_percentage ?? 0) / 100)));
+  const hra = round2(basicWage * ((rule.hra_percentage ?? 0) / 100));
   const specialAllowance = Math.max(0, round2(gross - basicWage - hra));
 
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
@@ -568,11 +572,17 @@ export function computePayslip(input: {
 
   // 3. Statutory Professional Tax (PT)
   let autoPt = 0;
-  if (rule.pt_slabs && Array.isArray(rule.pt_slabs) && rule.pt_slabs.length > 0) {
+  if (
+    rule.pt_slabs &&
+    Array.isArray(rule.pt_slabs) &&
+    rule.pt_slabs.length > 0
+  ) {
     const matchedSlab = rule.pt_slabs.find(
       (s) =>
         gross >= s.min_gross &&
-        (s.max_gross === null || s.max_gross === undefined || gross <= s.max_gross),
+        (s.max_gross === null ||
+          s.max_gross === undefined ||
+          gross <= s.max_gross),
     );
     if (matchedSlab) {
       autoPt = round2(matchedSlab.amount);

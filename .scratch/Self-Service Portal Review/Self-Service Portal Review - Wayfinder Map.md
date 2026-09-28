@@ -9,6 +9,7 @@ A verification report (markdown file at `reviews/self-service-portal-review.md`)
 **Skills to consult**: `supabase-postgres-best-practices` (RLS, schema, migrations), `code-review` (standards + spec axes), `diagnosing-bugs` (if verification uncovers issues).
 
 **Standing preferences**:
+
 - Verification tickets = "How do we verify X?" + gap-analysis tickets = "What's missing vs required?"
 - Each ticket sized to one agent session (100K tokens)
 - Research tickets run AFK in parallel; grilling/prototype/task are HITL
@@ -25,11 +26,12 @@ A verification report (markdown file at `reviews/self-service-portal-review.md`)
 - **Edge Cases & Lifecycle Verified**: Concurrent leave conflict detection, zero payroll runs fallback, session timeout escalations, and offboarding lockouts.
 
 ## Status: Completed ✅
+
 All 24 review tickets resolved and verified in report [`reviews/self-service-portal-review.md`](reviews/self-service-portal-review.md).
 
 ## Not yet specified
 
-*(All verification elements completed)*
+_(All verification elements completed)_
 
 ## Out of scope
 

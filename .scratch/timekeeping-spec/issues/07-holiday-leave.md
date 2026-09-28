@@ -11,7 +11,8 @@ Requirements: "Public holidays falling within an approved leave period." Current
 **Decision needed**: When an approved leave day falls on a paid holiday, does it consume leave balance?
 
 **Options**:
-- **A) Holiday wins: leave not deducted, day becomes PH** (recommended): 
+
+- **A) Holiday wins: leave not deducted, day becomes PH** (recommended):
   - Rule: If `attendance_entries` has leave code (CL/SL/AL) on a date that is a `PH` (per `holidays` table), the leave balance is NOT decremented; attendance code for payroll is treated as `PH`.
   - Implementation: `leave_balance` accrual/consumption logic checks `holidays` table before decrementing. `computePayslip` sees `PH` code (payable, no leave balance impact).
   - Edge case: Half-day leave on holiday → full day PH, no balance deduction.
@@ -19,6 +20,7 @@ Requirements: "Public holidays falling within an approved leave period." Current
 - **C) Split by leave type**: Casual/sick leave don't deduct on holidays; annual leave does (configurable).
 
 **Constraints**:
+
 - `holidays` table exists with `date`, `type` (statutory/optional), `is_paid`
 - Leave approval workflow already creates `attendance_entries` with leave code
 - Balance consumption happens at approval time (or payroll run time per F50)

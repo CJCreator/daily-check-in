@@ -1087,7 +1087,9 @@ function EmployeesPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="ebankaccname">Beneficiary / Holder Name</Label>
+                    <Label htmlFor="ebankaccname">
+                      Beneficiary / Holder Name
+                    </Label>
                     <Input
                       id="ebankaccname"
                       value={draft.bank_account_holder_name}

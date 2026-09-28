@@ -9,6 +9,7 @@
 ## Question
 
 Create OpenAPI 3.0 spec (YAML) for Employee Master Data APIs covering:
+
 - Employee CRUD (create, read, update, soft-delete, list with filters)
 - Org structure queries (team members, reporting chain, department tree)
 - Salary history (point-in-time, history list, bulk export)
@@ -17,6 +18,7 @@ Create OpenAPI 3.0 spec (YAML) for Employee Master Data APIs covering:
 - Employment state transitions (trigger, approve, audit)
 
 **Deliverable:**
+
 - `openapi/employee-master-data.yaml` with paths, schemas, security schemes, examples
 - Reusable components for common responses (pagination, errors, audit metadata)
 - Role-based access annotations (HR/admin, manager, employee)

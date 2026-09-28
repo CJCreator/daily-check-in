@@ -37,11 +37,12 @@ A detailed specification document for the Employee Master Data module covering d
 
 ## Not yet specified
 
-*All tickets in this track have been resolved and specified.*
+_All tickets in this track have been resolved and specified._
 
 ## Tickets Created
 
 ### Grilling (HITL - design decisions)
+
 - [Employee Table Schema](Ticket%20-%20Employee%20Table%20Schema.md)
 - [Org Hierarchy Modeling](Ticket%20-%20Org%20Hierarchy%20Modeling.md)
 - [Temporal/Versioned Data Strategy](Ticket%20-%20Temporal%20Versioned%20Data%20Strategy.md)
@@ -56,17 +57,20 @@ A detailed specification document for the Employee Master Data module covering d
 - [Special Employment States](Ticket%20-%20Special%20Employment%20States.md)
 
 ### Research (AFK - external knowledge)
+
 - [HRIS Integration](Ticket%20-%20HRIS%20Integration.md) ✅ **Complete** — see `.scratch/hris-integration-research.md`
 - [Compliance Research](Ticket%20-%20Compliance%20Research.md) 🔄 **In progress** — subagent running
 
 ### Prototype (HITL - concrete artifacts)
+
 - [Schema Diagram Prototype](Ticket%20-%20Schema%20Diagram%20Prototype.md)
 - [API Contract Prototype](Ticket%20-%20API%20Contract%20Prototype.md)
 
 ### Task (manual work before decisions)
+
 - [Existing DB Schema Audit](Ticket%20-%20Existing%20DB%20Schema%20Audit.md) ✅ **Complete** — see [`.scratch/db-schema-audit.md`](../db-schema-audit.md)
 - [HRIS Test Access Provisioning](Ticket%20-%20HRIS%20Test%20Access%20Provisioning.md) — HITL (blocked by HRIS Integration research)
 
 ## Out of scope
 
-*No items ruled out of scope yet.*
+_No items ruled out of scope yet._

@@ -24,14 +24,22 @@ paths:
           in: query
           schema:
             type: string
-            enum: [active, notice_period, clearance_pending, settled_and_archived, suspended, lwop]
+            enum:
+              [
+                active,
+                notice_period,
+                clearance_pending,
+                settled_and_archived,
+                suspended,
+                lwop,
+              ]
         - name: classification
           in: query
           schema:
             type: string
             enum: [full_time, part_time, contractor, intern, hourly]
       responses:
-        '200':
+        "200":
           description: List of employees
           content:
             application/json:
@@ -41,7 +49,7 @@ paths:
                   employees:
                     type: array
                     items:
-                      $ref: '#/components/schemas/EmployeeSummary'
+                      $ref: "#/components/schemas/EmployeeSummary"
     post:
       summary: Create new employee
       description: HR Admin endpoint to provision a new employee.
@@ -52,9 +60,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateEmployeeInput'
+              $ref: "#/components/schemas/CreateEmployeeInput"
       responses:
-        '200':
+        "200":
           description: Employee created successfully
           content:
             application/json:
@@ -80,12 +88,12 @@ paths:
             type: string
             format: uuid
       responses:
-        '200':
+        "200":
           description: Detailed profile
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EmployeeProfile'
+                $ref: "#/components/schemas/EmployeeProfile"
     patch:
       summary: Update employee profile
       security:
@@ -102,9 +110,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateEmployeeInput'
+              $ref: "#/components/schemas/UpdateEmployeeInput"
       responses:
-        '200':
+        "200":
           description: Updated successfully
           content:
             application/json:
@@ -127,7 +135,7 @@ paths:
             type: string
             format: uuid
       responses:
-        '200':
+        "200":
           description: List of salary revisions
           content:
             application/json:
@@ -137,7 +145,7 @@ paths:
                   history:
                     type: array
                     items:
-                      $ref: '#/components/schemas/SalaryHistoryRecord'
+                      $ref: "#/components/schemas/SalaryHistoryRecord"
 
   /employees/{id}/salary-revision:
     post:
@@ -168,7 +176,7 @@ paths:
                 reason:
                   type: string
       responses:
-        '200':
+        "200":
           description: Salary revision committed
           content:
             application/json:
@@ -197,7 +205,7 @@ paths:
             type: string
             format: date
       responses:
-        '200':
+        "200":
           description: Effective base salary on specified date
           content:
             application/json:

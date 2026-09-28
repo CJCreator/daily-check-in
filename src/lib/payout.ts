@@ -71,7 +71,10 @@ export function validatePayoutBatch(
       });
     }
 
-    if (!item.ifscCode || !IFSC_REGEX.test(item.ifscCode.toUpperCase().trim())) {
+    if (
+      !item.ifscCode ||
+      !IFSC_REGEX.test(item.ifscCode.toUpperCase().trim())
+    ) {
       errors.push({
         employeeId: item.employeeId,
         employeeName: item.employeeName,
@@ -141,7 +144,7 @@ export function generatePayoutChecksum(items: PayoutBatchItem[]): string {
 export function sanitizeCsvField(value: string | number): string {
   let str = String(value ?? "").trim();
   // Formula injection prevention
-  if (/^[=\+\-\@\t\r]/.test(str)) {
+  if (/^[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }
   if (str.includes(",") || str.includes('"') || str.includes("\n")) {

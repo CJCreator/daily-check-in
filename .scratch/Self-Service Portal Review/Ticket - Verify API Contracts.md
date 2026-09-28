@@ -3,6 +3,7 @@
 How do we verify **API contracts for exposed endpoints: payslip retrieval, leave request submission/approval, attendance view, profile updates**?
 
 **Acceptance criteria to verify**:
+
 - Each endpoint has defined request/response schema (OpenAPI/TypeBox/Zod)
 - Versioning strategy (URL version? header? none?)
 - Authentication: Supabase JWT + RLS (no separate API keys)
@@ -11,6 +12,7 @@ How do we verify **API contracts for exposed endpoints: payslip retrieval, leave
 - Mobile app consumes same contracts (no drift)
 
 **Verification approach needed**:
+
 - Find API route files: `src/routes/api/**`
 - Check for schema validation (Zod/TypeBox)
 - Compare with mobile app client code (if in repo)

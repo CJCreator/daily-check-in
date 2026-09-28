@@ -11,6 +11,7 @@ Requirements: "wage-and-hour laws (overtime thresholds, meal/rest break rules)".
 **Decision needed**: Where to put compliance config, what's configurable, jurisdiction scope.
 
 **Options**:
+
 - **A) Extend `RuleParams` with compliance fields, Indian defaults in `DEFAULT_RULE`** (recommended):
   - Add to `RuleParams`:
     - `ot_daily_threshold_hours` (default 9) — Factories Act
@@ -30,6 +31,7 @@ Requirements: "wage-and-hour laws (overtime thresholds, meal/rest break rules)".
 - **C) Hardcode in `worktime.ts`/`payroll.ts` with constants**: Not configurable, violates "per policy rules" requirement.
 
 **Constraints**:
+
 - Sparse inheritance: team rules inherit unspecified from org
 - `DEFAULT_RULE` is the Indian baseline
 - Break enforcement: `worktime.ts` can auto-create break entry if shift > threshold and no break logged

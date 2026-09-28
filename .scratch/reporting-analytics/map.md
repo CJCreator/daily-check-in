@@ -11,6 +11,7 @@ A decision-ready specification for a secure, audit-grade Payroll Reporting & Ana
 **Domain**: HR/Payroll reporting for the existing TanStack Start + Supabase/PostgreSQL application. India-focused: INR (`en-IN`, `Asia/Kolkata` (IST), fixed operational timezone, fixed domestic currency and currency standard.
 
 **Existing architecture and constraints:
+
 - Preserve the existing payroll lifecycle and domain terms in `CONTEXT.md`.
 - Official reports use finalized/published payroll state, never unlabelled draft data.
 - Published payroll and payslips remain immutable; corrections use subsequent payroll adjustments (ADR 0013).
@@ -21,6 +22,7 @@ A decision-ready specification for a secure, audit-grade Payroll Reporting & Ana
 - External BI tools and regulatory filing portals are integration contracts in this effort, not portal implementation.
 
 **Skills every session should consult**:
+
 - `research` for statutory and external format facts
 - `grilling` and `domain-modeling` for report semantics and glossary decisions
 - `supabase-postgres-best-practices` for query, RLS, schema, and scale decisions

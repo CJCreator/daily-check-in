@@ -12,6 +12,7 @@
 Design audit trail for all modifications to sensitive employee data:
 
 **What to log:**
+
 - Salary changes (base, allowances, pay frequency) — old value, new value, changed_by, reason, timestamp
 - Bank detail changes — old masked, new masked, changed_by, timestamp
 - Tax election changes (regime, declarations) — old, new, changed_by, timestamp
@@ -21,10 +22,11 @@ Design audit trail for all modifications to sensitive employee data:
 - Bulk operations (CSV import, mass update) — each row as separate entry or summary with detail link
 
 **Decisions:**
+
 - Storage: Dedicated `audit_logs` table (append-only, partitioned by month) vs. pg_audit extension vs. event store
 - Retention: 7 years (statutory) vs. indefinite; archival strategy
 - Tamper evidence: Hash chaining (each row includes hash of previous row) or merkle tree; cryptographic signing
-- Query patterns: 
+- Query patterns:
   - Employee timeline (all changes for one employee)
   - Field-level history (all salary changes across org)
   - Compliance export (all changes in date range)

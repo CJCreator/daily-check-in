@@ -12,6 +12,7 @@
 Design event schema and delivery for downstream modules (Timekeeping, Earnings/Deductions, Tax, Direct Deposit):
 
 **Events to publish:**
+
 - `employee.created` — new hire provisioned
 - `employee.updated` — demographic, org, compensation changes
 - `employee.status_changed` — active/inactive/terminated/notice_period
@@ -22,6 +23,7 @@ Design event schema and delivery for downstream modules (Timekeeping, Earnings/D
 - `employee.exited` — offboarding initiated/completed
 
 **Decisions:**
+
 - Event format: CloudEvents spec vs. custom envelope
 - Transport: Supabase Realtime / Postgres LISTEN-NOTIFY / Kafka / HTTP webhooks
 - Delivery guarantees: at-least-once with idempotency keys vs. exactly-once

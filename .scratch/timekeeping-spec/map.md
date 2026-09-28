@@ -7,11 +7,13 @@ A complete technical specification (SPEC) for a Timekeeping module that extends 
 **Domain**: HR/Payroll — Timekeeping module for existing TanStack Start + Supabase/PostgreSQL system.
 
 **Skills every session should consult**:
+
 - `supabase-postgres-best-practices` — all schema, migration, RLS, index decisions
 - `domain-modeling` — glossary/ubiquitous language for timekeeping terms
 - `codebase-design` — deep module boundaries, interface design
 
 **Standing preferences for this effort**:
+
 - Extend existing tables (`work_sessions`, `attendance_codes`, `salary_rules`, `leave_rules`) rather than replace
 - Leverage existing RLS patterns (`can_view_employee`, `is_admin`, approval chains)
 - New tables follow existing naming: `snake_case`, UUID PKs, `created_at`/`updated_at`, RLS enabled
@@ -39,7 +41,7 @@ A complete technical specification (SPEC) for a Timekeeping module that extends 
 
 ## Not yet specified
 
-*(All issues resolved and implemented)*
+_(All issues resolved and implemented)_
 
 ## Out of scope
 

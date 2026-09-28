@@ -73,7 +73,9 @@ async function payPeriodConflictsFor(db: AdminClient, runId: string) {
   const { data: slips } = ids.length
     ? await db
         .from("payslips")
-        .select("payroll_run_id, employee_id, employee_name, period_start, period_end")
+        .select(
+          "payroll_run_id, employee_id, employee_name, period_start, period_end",
+        )
         .in("payroll_run_id", ids)
     : { data: [] };
   return findPayPeriodConflicts(run, others ?? [], slips ?? []);
@@ -100,7 +102,6 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
   });
 
 /* --------------------------------------------------------- base salary */
-
 
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -712,7 +713,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         }
       }
       if (Array.isArray((marker as any)?.itemized_deductions)) {
-        (override as any).itemized_deductions = (marker as any).itemized_deductions;
+        (override as any).itemized_deductions = (
+          marker as any
+        ).itemized_deductions;
       }
       if (Object.keys(override).length > 0) {
         manualDeductionsByEmployee.set(p.employee_id as string, override);
@@ -1124,10 +1127,8 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
     // F34: remember which fields HR explicitly set so the next
     // recalculation keeps only those, not every deduction verbatim.
     const marker: Record<string, any> = {
-      ...(((payslip as any).manual_deductions as Record<
-        string,
-        any
-      > | null) ?? {}),
+      ...(((payslip as any).manual_deductions as Record<string, any> | null) ??
+        {}),
     };
     if (data.pf !== undefined) marker["pf"] = true;
     if (data.esi !== undefined) marker["esi"] = true;
@@ -1295,7 +1296,8 @@ async function renderPayslipPdf(
   rule?: any,
 ) {
   const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
-  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } = await import("@/lib/payroll");
+  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } =
+    await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
   const lines: any[] = [];

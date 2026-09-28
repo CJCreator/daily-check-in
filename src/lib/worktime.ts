@@ -51,11 +51,7 @@ export type WorkPattern = {
   id: string;
   employee_id: string;
   pattern_type:
-    | "standard"
-    | "compressed_4x10"
-    | "compressed_9_80"
-    | "flex_core"
-    | "custom";
+    "standard" | "compressed_4x10" | "compressed_9_80" | "flex_core" | "custom";
   config: Record<string, unknown>;
   effective_from: string;
   effective_to: string | null;
@@ -499,10 +495,7 @@ export function reconcileWorkSessionsAndAttendance(
     entriesByDate.set(e.date, e.code);
   }
 
-  const allDates = new Set([
-    ...sessionsByDate.keys(),
-    ...entriesByDate.keys(),
-  ]);
+  const allDates = new Set([...sessionsByDate.keys(), ...entriesByDate.keys()]);
   const mismatches: Array<{
     date: string;
     expectedCode: string;
@@ -648,4 +641,3 @@ export function getTimekeepingSummary(params: {
     dailyBreakdown,
   };
 }
-

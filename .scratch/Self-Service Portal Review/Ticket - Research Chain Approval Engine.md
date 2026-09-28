@@ -3,6 +3,7 @@
 Research: **Chain/approval engine configuration for leave requests and bank detail changes**
 
 **What we need to know**:
+
 - `chains` table schema: stages, approvers, delegation rules
 - How manager delegation works: direct reports only? skip-level? temporary delegate?
 - Bank detail change chain: which chain code? HR-only? multi-stage?

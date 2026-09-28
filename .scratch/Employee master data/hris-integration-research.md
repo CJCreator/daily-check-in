@@ -11,35 +11,36 @@
 
 The existing `employees` table (migrations `0000`–`0007`, reflected in `src/integrations/supabase/types.ts`) stores:
 
-| Column | Type | Source-of-truth context |
-|---|---|---|
-| `id` (uuid, pk) | system-generated | internal row id |
-| `user_id` (uuid, unique) | Supabase Auth UID | links to auth user |
-| `email` | text | login / SSO |
-| `name` | text | display name |
-| `employee_code` | text | HRIS employee number; unique partial index |
-| `phone_number` | text | contact |
-| `team_id` → `teams(id)` | uuid | org assignment |
-| `join_date` | date | hire date |
-| `exit_date` | date | termination effective date |
-| `last_working_day` | date | LWD |
-| `resignation_date` | date | notice start |
-| `notice_period_days` | int | computed/derived |
-| `active` | boolean | quick active flag |
-| `status` | text | `pending` / `active` / `notice_period` / `exited` |
-| `offboarding_status` | text | `active` → `notice_period` → `clearance_pending` → `settlement_drafted` → `settled_and_archived` |
-| `base_salary` | numeric(12,2) | **column-level restricted** to hr_admin |
-| `pan` | text | **masked**; unique index |
-| `uan` | text | **masked**; unique index |
-| `esi_number` | text | **masked** |
-| `bank_name`, `bank_account_number`, `bank_ifsc`, `bank_account_holder_name` | text | **masked** |
-| `reporting_manager_id`, `skip_level_manager_id`, `hr_contact_id` | uuid → employees | hierarchy |
-| `is_pf_eligible`, `is_esi_eligible`, `pf_capped` | boolean | statutory flags |
-| `monthly_tds` | numeric | statutory |
-| `shift_start_time`, `shift_end_time` | time | attendance |
-| `created_at`, `updated_at` | timestamptz | audit |
+| Column                                                                      | Type              | Source-of-truth context                                                                          |
+| --------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| `id` (uuid, pk)                                                             | system-generated  | internal row id                                                                                  |
+| `user_id` (uuid, unique)                                                    | Supabase Auth UID | links to auth user                                                                               |
+| `email`                                                                     | text              | login / SSO                                                                                      |
+| `name`                                                                      | text              | display name                                                                                     |
+| `employee_code`                                                             | text              | HRIS employee number; unique partial index                                                       |
+| `phone_number`                                                              | text              | contact                                                                                          |
+| `team_id` → `teams(id)`                                                     | uuid              | org assignment                                                                                   |
+| `join_date`                                                                 | date              | hire date                                                                                        |
+| `exit_date`                                                                 | date              | termination effective date                                                                       |
+| `last_working_day`                                                          | date              | LWD                                                                                              |
+| `resignation_date`                                                          | date              | notice start                                                                                     |
+| `notice_period_days`                                                        | int               | computed/derived                                                                                 |
+| `active`                                                                    | boolean           | quick active flag                                                                                |
+| `status`                                                                    | text              | `pending` / `active` / `notice_period` / `exited`                                                |
+| `offboarding_status`                                                        | text              | `active` → `notice_period` → `clearance_pending` → `settlement_drafted` → `settled_and_archived` |
+| `base_salary`                                                               | numeric(12,2)     | **column-level restricted** to hr_admin                                                          |
+| `pan`                                                                       | text              | **masked**; unique index                                                                         |
+| `uan`                                                                       | text              | **masked**; unique index                                                                         |
+| `esi_number`                                                                | text              | **masked**                                                                                       |
+| `bank_name`, `bank_account_number`, `bank_ifsc`, `bank_account_holder_name` | text              | **masked**                                                                                       |
+| `reporting_manager_id`, `skip_level_manager_id`, `hr_contact_id`            | uuid → employees  | hierarchy                                                                                        |
+| `is_pf_eligible`, `is_esi_eligible`, `pf_capped`                            | boolean           | statutory flags                                                                                  |
+| `monthly_tds`                                                               | numeric           | statutory                                                                                        |
+| `shift_start_time`, `shift_end_time`                                        | time              | attendance                                                                                       |
+| `created_at`, `updated_at`                                                  | timestamptz       | audit                                                                                            |
 
 **Key constraints for integration:**
+
 - `employee_code` has a case-insensitive unique partial index — HRIS employee number must de-dup against this.
 - `pan` and `uan` use **column-level RLS privilege separation** (migration `0005`) — the service-role bypass is needed to write these.
 - `base_salary` is **column-level restricted** to `hr_admin` — integration must use the service-role client (`supabaseAdmin`).
@@ -52,15 +53,15 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 
 ### 2.1 Summary table
 
-| Platform | HQ | Market focus | Primary auth | Webhook support | Default sync cadence | Rate limits | API doc quality | Notes |
-|---|---|---|---|---|---|---|---|---|
-| **Darwinbox** | Hyderabad / SF | Enterprise (1000+) | Basic Auth + API key **or** OAuth 2.0 | Yes, via **Studio** | Batch pull via API; webhooks via Studio recipes | Not documented | Good; Postman collection | API access is request-only; needs Studio or account-manager provisioning |
-| **Keka** | Hyderabad | Mid-market to Enterprise | OAuth 2.0 (client credentials) | Yes, **Event Triggers** | Configurable triggers; real-time push | 429 `rateLimitExceeded`; 100 req/s typical | Excellent; interactive docs + Postman | Sandbox available; clearest webhook event model in Indian market |
-| **greytHR** | Bangalore | SMB to Mid-market (India) | OAuth 2.0 | **Limited** (no native employee webhooks documented) | Periodic batch pull only | Not documented | Moderate | Strongest compliance (PF/ESI/PT/TDS/LWF) auto-computed; SFTP for bulk |
-| **PeopleStrong** | Gurugram | Enterprise (500+) | API key (legacy `mesh-web-api`) **or** OAuth 2.0 | Yes, **configurable** but **hourly** cadence | 1-hour webhook interval; 24h for integrations | ~1,000 records/day via API; SFTP for >1k | Moderate | Outbound API is the push direction; SFTP preferred for scale |
-| **Zoho People** | Chennai (Zoho) | SMB to Mid-market (global) | OAuth 2.0 | Yes, workflow-based webhooks | Real-time push | Not documented | Good | Part of Zoho One ecosystem; unified field mapping via Apideck |
-| **SAP SuccessFactors** | Walldorf (Germany) | Global Enterprise | OAuth 2.0 (SAML/OIDC) | **No native webhooks** | Poll via Compound/ODATA; or Event Notification | Not documented | Comprehensive but dense | Pre-built Okta/SCIM flows; EC-as-Source pattern |
-| **Workday** | Pleasanton (US) | Global Enterprise | OAuth 2.0 Client Credentials **or** HTTP Basic | **No native webhooks** | Poll SCIM/SOAP; or Business Process notifications + Studio | Not documented | Dense; SOAP is primary surface | Termination ≠ account disable; requires separate API call |
+| Platform               | HQ                 | Market focus               | Primary auth                                     | Webhook support                                      | Default sync cadence                                       | Rate limits                                | API doc quality                       | Notes                                                                    |
+| ---------------------- | ------------------ | -------------------------- | ------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------ |
+| **Darwinbox**          | Hyderabad / SF     | Enterprise (1000+)         | Basic Auth + API key **or** OAuth 2.0            | Yes, via **Studio**                                  | Batch pull via API; webhooks via Studio recipes            | Not documented                             | Good; Postman collection              | API access is request-only; needs Studio or account-manager provisioning |
+| **Keka**               | Hyderabad          | Mid-market to Enterprise   | OAuth 2.0 (client credentials)                   | Yes, **Event Triggers**                              | Configurable triggers; real-time push                      | 429 `rateLimitExceeded`; 100 req/s typical | Excellent; interactive docs + Postman | Sandbox available; clearest webhook event model in Indian market         |
+| **greytHR**            | Bangalore          | SMB to Mid-market (India)  | OAuth 2.0                                        | **Limited** (no native employee webhooks documented) | Periodic batch pull only                                   | Not documented                             | Moderate                              | Strongest compliance (PF/ESI/PT/TDS/LWF) auto-computed; SFTP for bulk    |
+| **PeopleStrong**       | Gurugram           | Enterprise (500+)          | API key (legacy `mesh-web-api`) **or** OAuth 2.0 | Yes, **configurable** but **hourly** cadence         | 1-hour webhook interval; 24h for integrations              | ~1,000 records/day via API; SFTP for >1k   | Moderate                              | Outbound API is the push direction; SFTP preferred for scale             |
+| **Zoho People**        | Chennai (Zoho)     | SMB to Mid-market (global) | OAuth 2.0                                        | Yes, workflow-based webhooks                         | Real-time push                                             | Not documented                             | Good                                  | Part of Zoho One ecosystem; unified field mapping via Apideck            |
+| **SAP SuccessFactors** | Walldorf (Germany) | Global Enterprise          | OAuth 2.0 (SAML/OIDC)                            | **No native webhooks**                               | Poll via Compound/ODATA; or Event Notification             | Not documented                             | Comprehensive but dense               | Pre-built Okta/SCIM flows; EC-as-Source pattern                          |
+| **Workday**            | Pleasanton (US)    | Global Enterprise          | OAuth 2.0 Client Credentials **or** HTTP Basic   | **No native webhooks**                               | Poll SCIM/SOAP; or Business Process notifications + Studio | Not documented                             | Dense; SOAP is primary surface        | Termination ≠ account disable; requires separate API call                |
 
 ### 2.2 Platform-by-platform detail
 
@@ -69,16 +70,19 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 **Market position:** Series D, Gartner MQ Leader, 1,400+ customers, 4.5M employees, 130+ countries. Strong enterprise presence in India.
 
 **Authentication:** Two mechanisms:
+
 1. **Basic Auth** — username + password + `api_key` pair, generated server-side. All endpoints secured by dual-factor auth + endpoint authorization.
 2. **OAuth 2.0** — dynamic key config in the UI yields Authorization Code, Client ID, Client Secret. Token generated via Auth Token API, then used for business APIs.
 
 **API surface:**
+
 - Base: `https://{subdomain}.darwinbox.in/masterapi/employee` (Employee Master API)
 - `/importapi/add` — create pending employees (bulk)
 - `/payrollapi/ctcbreakup` — compensation/CTC data
 - `/JobsApiv2/Joblist` — recruitment/job data
 
 **Webhooks / real-time:** Webhooks are exposed through **Darwinbox Studio** (a no-code/low-code integration module). Studio provides:
+
 - Pre-packaged integrations (zero-config connector catalog)
 - Custom integration "recipes" (no-code workflows)
 - **Integration Tracker** — monitoring/analytics
@@ -101,6 +105,7 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 **Authentication:** OAuth 2.0 — Production Identity URL: `https://login.keka.com/connect/token`; Sandbox: `https://login.kekademo.com/connect/token`. API Key (client credentials grant) generates a bearer token used for all subsequent calls. Only Global Admin can generate/manage API keys.
 
 **API surface:** REST at `https://{company}.keka.com/api/v1/`. Core HR `/hris/employees` supports:
+
 - `GET /hris/employees` — list with filters (`employeeIds`, `employeeNumbers`, `inProbation`, `inNoticePeriod`, `department`, `employmentStatus`, `gender`, `workEmail`, `dateOfBirth`, `managerId`, `dateOfJoining`, etc.)
 - `POST /hris/employees` — create employee
 - `PUT /hris/employees/{id}` — update
@@ -109,6 +114,7 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 - Payroll, Leave, Attendance, Documents, Assets, Recruitment, Expense modules all have REST endpoints.
 
 **Webhooks:** Keka has a dedicated **Event Triggers** system:
+
 - Configure via UI: `Settings > Communications > Event Triggers` → `+Add Action` → `Webhook`.
 - Webhook POST includes form-encoded params: `employeeIndentifier`, `eventType`, `subDomain`.
 - JSON body carries full event details.
@@ -135,6 +141,7 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 **Authentication:** OAuth 2.0. Token endpoint: `https://Yourcompany.greythr.com/uas/v1/oauth2/client-token` (client credentials). Access token passed as `ACCESS-TOKEN` header; domain passed as `x-greythr-domain` header.
 
 **API surface:** REST at `https://api.greythr.com/`. Key endpoints:
+
 - `GET /employee/v2/employees?page={n}&size={n}` — list employees.
 - Filters: `state` (ALL, CURRENT, RESIGNED), `status`, `category.location`, `category.department`, `category.designation`, `modifiedSince`, `attendanceScheme`, `sort`.
 - Returns "complete extensions fields" per record.
@@ -157,10 +164,12 @@ The existing `employees` table (migrations `0000`–`0007`, reflected in `src/in
 **Market position:** 2005-founded, Gurugram-based. Enterprise-focused (400+ large enterprises across APAC). Part of the `Darwinbox` group after acquisitions.
 
 **Authentication:** Two paths:
+
 1. **Legacy `mesh-web-api`** — Realm ID, Integration Name, API Key, Authorization Key (configured in customer portal).
 2. **Newer OAuth 2.0** via `Integrations@peoplestrong.com`.
 
 **API surface:** REST. Three API types:
+
 - **Inbound API** — customer pushes data to PeopleStrong (e.g., attendance from biometrics).
 - **Outbound API** — PeopleStrong pushes data to customer's system (e.g., new hire info). **This is the integration-relevant direction.**
 - **Transactional API** — for transactions impacting financial/business operations.
@@ -206,12 +215,14 @@ HRIS Outbound APIs available: Employee Basic, Contact Details, Emergency Contact
 **Market position:** Global enterprise (SAP). Employee Central module is the core HR system. Prevalent in large Indian enterprises (BFSI, manufacturing).
 
 **Authentication:** OAuth 2.0. Two APIs:
+
 - **HCM Suite OData API** (default, `sf.api.version=1`)
 - **Workforce SCIM API** (`sf.api.version=2`)
 
 **API surface:** Primarily **OData v2** REST at `https://{tenant}.successfactors.com/odata/v2/`. For identity provisioning, SCIM 2.0: `GET/POST/PUT/PATCH/DELETE /Users`, `/Groups`. The **Compound Employee API** (OData) is the standard read API for employee data integration.
 
 **Webhooks:** **No native outbound webhooks.** Event-driven integration uses:
+
 - **Event Notification** — SuccessFactors can call out to a configured endpoint on select events (e.g., user created, updated, terminated) via the "Event Notification" feature (not a general webhook but a point-to-point notification framework).
 - **Okta/IdP-mediated sync** — Okta polls SuccessFactors via the Compound Employee API on a schedule and pushes to downstream apps. The standard pattern: **EC-as-Source**.
 
@@ -236,6 +247,7 @@ HRIS Outbound APIs available: Employee Basic, Contact Details, Emergency Contact
 **Authentication:** OAuth 2.0 Client Credentials (Bearer token) — server-to-server. Also HTTP Basic Auth for custom reports. Token expiry commonly 3600s; **no refresh token with client credentials** — token refresh must be implemented explicitly.
 
 **API surface:** Mix of REST (partial, growing) and **SOAP** (primary, comprehensive). Versions on rolling deprecation cycle (bi-annual releases). Key SOAP operations:
+
 - `Hire_Employee` (Staffing v43.x) — initiates hire business process
 - `Terminate_Employee` — sets termination effective date
 - `Change_Job` — for transfers/promotions
@@ -245,6 +257,7 @@ HRIS Outbound APIs available: Employee Basic, Contact Details, Emergency Contact
 REST: `GET /workers`, `GET /workers/{id}`, with `limit`/`offset` pagination.
 
 **Webhooks:** **No native outbound webhooks.** Event-driven integrations use:
+
 - **Business Process Framework** notifications
 - **Workday Studio** (integration platform)
 - **Enterprise Interface Builder (EIB)** for batch
@@ -274,36 +287,36 @@ REST: `GET /workers`, `GET /workers/{id}`, with `limit`/`offset` pagination.
 
 ### 3.1 Integration capabilities comparison
 
-| Capability | Darwinbox | Keka | greytHR | PeopleStrong | Zoho People | SAP SF | Workday |
-|---|---|---|---|---|---|---|---|
-| **Employee created event** | Studio webhook | Event Triggers | No webhooks | Hourly webhook | Workflow webhook | Event Notification | Business Process |
-| **Employee updated event** | Studio webhook | Event Triggers | No webhooks | Hourly webhook | Workflow webhook | Event Notification | Business Process |
-| **Employee terminated event** | Studio webhook | Event Trigger (exit approved) | No webhooks | Hourly webhook | Workflow webhook | Event Notification | Terminate Employee process |
-| **Employee transfer event** | Studio webhook | Event Triggers | No webhooks | Hourly webhook | Workflow webhook | Event Notification | Change Job process |
-| **Real-time push** | If Studio licensed | **Yes** (Event Triggers) | No | No (1-hour delay) | **Yes** (workflow) | No (Event Notification is limited) | No (Studio/EIB) |
-| **Scheduled batch pull** | Yes | Yes | Yes | Yes | Yes | Yes (via OData) | Yes (via SOAP/REST) |
-| **Exit date propagation** | Yes | Yes (`employment_end_date`) | Yes | Yes | Yes | Yes (`terminationDate`) | Yes (`Termination_Date`) |
-| **Access revocation trigger** | Via integration | Via integration | Via batch | Via batch | Via workflow | EC-as-Source → IdP | Separate API call needed |
-| **OAuth 2.0 support** | Yes | Yes (primary) | Yes | Yes (newer) | Yes | Yes | Yes |
-| **API key support** | Yes (Basic Auth + API key) | Yes (client credentials) | Yes (OAuth token) | Legacy API key + OAuth | Yes (authtoken) | Yes | Yes |
-| **Mutual TLS** | Not documented | Not documented | Not documented | Not documented | Not documented | Via SAP Cloud Integration | Via SAP Cloud Integration |
-| **Native outbound webhooks** | Via Studio only | **Yes** | No | Configured, hourly | Yes | No | No |
-| **Dead-letter / retry API** | Not documented | Standard HTTP retry | Not documented | Recall Failed Data API | Not documented | Not documented | Not documented |
-| **Rate limit headers** | No | Yes (429) | No | No | No | No | No |
-| **Pagination** | Yes | Yes (page-based) | Yes (page-based) | Yes | Yes | Yes (offset) | Yes (offset/startIndex) |
-| **Sandbox for dev** | Request-only | **Yes** (kekademo) | Not documented | Not documented | Not documented | Preview tenant | Sandbox (hrbp) |
-| **Self-service API access** | No (request-only) | **Yes** | Yes | Requires coordination | **Yes** | Via SAP CPI | Via partner |
+| Capability                    | Darwinbox                  | Keka                          | greytHR           | PeopleStrong           | Zoho People        | SAP SF                             | Workday                    |
+| ----------------------------- | -------------------------- | ----------------------------- | ----------------- | ---------------------- | ------------------ | ---------------------------------- | -------------------------- |
+| **Employee created event**    | Studio webhook             | Event Triggers                | No webhooks       | Hourly webhook         | Workflow webhook   | Event Notification                 | Business Process           |
+| **Employee updated event**    | Studio webhook             | Event Triggers                | No webhooks       | Hourly webhook         | Workflow webhook   | Event Notification                 | Business Process           |
+| **Employee terminated event** | Studio webhook             | Event Trigger (exit approved) | No webhooks       | Hourly webhook         | Workflow webhook   | Event Notification                 | Terminate Employee process |
+| **Employee transfer event**   | Studio webhook             | Event Triggers                | No webhooks       | Hourly webhook         | Workflow webhook   | Event Notification                 | Change Job process         |
+| **Real-time push**            | If Studio licensed         | **Yes** (Event Triggers)      | No                | No (1-hour delay)      | **Yes** (workflow) | No (Event Notification is limited) | No (Studio/EIB)            |
+| **Scheduled batch pull**      | Yes                        | Yes                           | Yes               | Yes                    | Yes                | Yes (via OData)                    | Yes (via SOAP/REST)        |
+| **Exit date propagation**     | Yes                        | Yes (`employment_end_date`)   | Yes               | Yes                    | Yes                | Yes (`terminationDate`)            | Yes (`Termination_Date`)   |
+| **Access revocation trigger** | Via integration            | Via integration               | Via batch         | Via batch              | Via workflow       | EC-as-Source → IdP                 | Separate API call needed   |
+| **OAuth 2.0 support**         | Yes                        | Yes (primary)                 | Yes               | Yes (newer)            | Yes                | Yes                                | Yes                        |
+| **API key support**           | Yes (Basic Auth + API key) | Yes (client credentials)      | Yes (OAuth token) | Legacy API key + OAuth | Yes (authtoken)    | Yes                                | Yes                        |
+| **Mutual TLS**                | Not documented             | Not documented                | Not documented    | Not documented         | Not documented     | Via SAP Cloud Integration          | Via SAP Cloud Integration  |
+| **Native outbound webhooks**  | Via Studio only            | **Yes**                       | No                | Configured, hourly     | Yes                | No                                 | No                         |
+| **Dead-letter / retry API**   | Not documented             | Standard HTTP retry           | Not documented    | Recall Failed Data API | Not documented     | Not documented                     | Not documented             |
+| **Rate limit headers**        | No                         | Yes (429)                     | No                | No                     | No                 | No                                 | No                         |
+| **Pagination**                | Yes                        | Yes (page-based)              | Yes (page-based)  | Yes                    | Yes                | Yes (offset)                       | Yes (offset/startIndex)    |
+| **Sandbox for dev**           | Request-only               | **Yes** (kekademo)            | Not documented    | Not documented         | Not documented     | Preview tenant                     | Sandbox (hrbp)             |
+| **Self-service API access**   | No (request-only)          | **Yes**                       | Yes               | Requires coordination  | **Yes**            | Via SAP CPI                        | Via partner                |
 
 ### 3.2 Integration complexity score
 
-| Factor | Darwinbox | Keka | greytHR | PeopleStrong | Zoho People | SAP SF | Workday |
-|---|---|---|---|---|---|---|---|
-| **Setup friction** | High (Studio or account manager) | Low (self-service API keys + sandbox) | Low (OAuth self-service) | High (coordinate with team) | Medium (Zoho OAuth) | Very high (consultant/partner) | Very high (complex setup) |
-| **Webhook real-time** | 2 (Studio-only) | 5 (Event Triggers, real-time) | 1 (none) | 3 (hourly only) | 4 (workflow-based) | 2 (limited Event Notification) | 1 (no native) |
-| **Data completeness** | 4 | 5 | 5 | 5 | 4 | 5 | 5 |
-| **Auth simplicity** | 3 (dual-key or OAuth) | 5 (OAuth client creds) | 4 (OAuth) | 3 (legacy key or OAuth) | 4 (OAuth) | 2 (complex OAuth scopes) | 3 (OAuth, no refresh) |
-| **De-provisioning reliability** | 3 | 4 | 3 | 3 | 4 | 4 | 2 (termination ≠ disable trap) |
-| **Overall complexity** | 3/5 | **4.5/5** | 3/5 | 3/5 | 4/5 | 2/5 | 2/5 |
+| Factor                          | Darwinbox                        | Keka                                  | greytHR                  | PeopleStrong                | Zoho People         | SAP SF                         | Workday                        |
+| ------------------------------- | -------------------------------- | ------------------------------------- | ------------------------ | --------------------------- | ------------------- | ------------------------------ | ------------------------------ |
+| **Setup friction**              | High (Studio or account manager) | Low (self-service API keys + sandbox) | Low (OAuth self-service) | High (coordinate with team) | Medium (Zoho OAuth) | Very high (consultant/partner) | Very high (complex setup)      |
+| **Webhook real-time**           | 2 (Studio-only)                  | 5 (Event Triggers, real-time)         | 1 (none)                 | 3 (hourly only)             | 4 (workflow-based)  | 2 (limited Event Notification) | 1 (no native)                  |
+| **Data completeness**           | 4                                | 5                                     | 5                        | 5                           | 4                   | 5                              | 5                              |
+| **Auth simplicity**             | 3 (dual-key or OAuth)            | 5 (OAuth client creds)                | 4 (OAuth)                | 3 (legacy key or OAuth)     | 4 (OAuth)           | 2 (complex OAuth scopes)       | 3 (OAuth, no refresh)          |
+| **De-provisioning reliability** | 3                                | 4                                     | 3                        | 3                           | 4                   | 4                              | 2 (termination ≠ disable trap) |
+| **Overall complexity**          | 3/5                              | **4.5/5**                             | 3/5                      | 3/5                         | 4/5                 | 2/5                            | 2/5                            |
 
 **Scoring:** 5 = low complexity/easy, 1 = high complexity/hard.
 
@@ -311,24 +324,24 @@ REST: `GET /workers`, `GET /workers/{id}`, with `limit`/`offset` pagination.
 
 ## 4. Field Mapping: HRIS → Codebase Employee Schema
 
-| Codebase field | Darwinbox | Keka | greytHR | PeopleStrong | Zoho People | SAP SF (Compound Emp.) | Workday (SOAP) |
-|---|---|---|---|---|---|---|---|
-| `name` | `Firstname` + `Lastname` | `first_name`, `last_name` | `first_name`, `last_name` | `first_name`, `last_name` | `First_Name`, `Last_Name` | `preferredName`, `firstName`, `lastName` | `Preferred_Name_Data` |
-| `email` | `Email` | `work_email` | `official_email` | `official_email` | `email` | `primaryEmail` | `Email_Address` (WORK) |
-| `employee_code` | `Employee ID` | `employee_number` | `employee_number` | `employee_number` | `employee_number` | `employeeId` | `Employee_ID` |
-| `phone_number` | `Personal Mobile No` | `mobile_phone` | `mobile_number` | `mobile_number` | `mobile_number` | `primaryPhone` | `Phone_Number` |
-| `join_date` | `Date of Joining` | `employment_start_date` | `joining_date` | `hired_on` | `hired_on` | `startDate` | `Start_Date` |
-| `exit_date` | Not in import API | `employment_end_date` | `last_working_day`, `relieving_date` | Exit date in HRIS API | `termination_effective_date` | `terminationDate` | `Termination_Date` |
-| `status` / `active` | `active` / `employee_status` | `employment_status` | `employee_status` | `employment_status` | `employment_status` | `employmentStatus` | `employment_status` (A=T) |
-| `base_salary` | CTC break-up API | salary fields | CTC data | Salary detail APIs | salary fields | `payComponent` (Base Pay) | Compensation data |
-| `team_id` | `department` | `department` | `department` | `department` | `department` | `division` | `Organization_Reference` |
-| `reporting_manager_id` | `reporting_manager` | `reports_to` | reporting manager | reporting manager | `reporting_to` | `manager` | `Manager_Reference` |
-| `pan` | `pan_number` | `pan` | `pan` | `pan_number` | `pan` | `nationalId` (PAN) | `National_ID` |
-| `uan` | `uan` | `uan` | `uan` | `uan` | `uan` | `nationalId` (UAN) | `National_ID` |
-| `esi_number` | `esi_number` | `esi_number` | `esi_number` | `esi_number` | `esi_number` | custom field | custom field |
-| `pf eligibility` | `is_pf_eligible` | `pf_opt_in` | `pf_eligible` | `pf_opt_in` | `pf_opt_in` | `pfEnrollee` | custom |
-| `bank_account_number` | `bank_account_number` | `bank_account_number` | `bank_account_number` | `bank_account_number` | `bank_account_number` | `bankAccountNumber` | `Bank_Account_Number` |
-| `bank_ifsc` | `bank_ifsc` | `bank_branch_ifsc` | `bank_ifsc` | `bank_ifsc` | `bank_ifsc` | custom field | custom field |
+| Codebase field         | Darwinbox                    | Keka                      | greytHR                              | PeopleStrong              | Zoho People                  | SAP SF (Compound Emp.)                   | Workday (SOAP)            |
+| ---------------------- | ---------------------------- | ------------------------- | ------------------------------------ | ------------------------- | ---------------------------- | ---------------------------------------- | ------------------------- |
+| `name`                 | `Firstname` + `Lastname`     | `first_name`, `last_name` | `first_name`, `last_name`            | `first_name`, `last_name` | `First_Name`, `Last_Name`    | `preferredName`, `firstName`, `lastName` | `Preferred_Name_Data`     |
+| `email`                | `Email`                      | `work_email`              | `official_email`                     | `official_email`          | `email`                      | `primaryEmail`                           | `Email_Address` (WORK)    |
+| `employee_code`        | `Employee ID`                | `employee_number`         | `employee_number`                    | `employee_number`         | `employee_number`            | `employeeId`                             | `Employee_ID`             |
+| `phone_number`         | `Personal Mobile No`         | `mobile_phone`            | `mobile_number`                      | `mobile_number`           | `mobile_number`              | `primaryPhone`                           | `Phone_Number`            |
+| `join_date`            | `Date of Joining`            | `employment_start_date`   | `joining_date`                       | `hired_on`                | `hired_on`                   | `startDate`                              | `Start_Date`              |
+| `exit_date`            | Not in import API            | `employment_end_date`     | `last_working_day`, `relieving_date` | Exit date in HRIS API     | `termination_effective_date` | `terminationDate`                        | `Termination_Date`        |
+| `status` / `active`    | `active` / `employee_status` | `employment_status`       | `employee_status`                    | `employment_status`       | `employment_status`          | `employmentStatus`                       | `employment_status` (A=T) |
+| `base_salary`          | CTC break-up API             | salary fields             | CTC data                             | Salary detail APIs        | salary fields                | `payComponent` (Base Pay)                | Compensation data         |
+| `team_id`              | `department`                 | `department`              | `department`                         | `department`              | `department`                 | `division`                               | `Organization_Reference`  |
+| `reporting_manager_id` | `reporting_manager`          | `reports_to`              | reporting manager                    | reporting manager         | `reporting_to`               | `manager`                                | `Manager_Reference`       |
+| `pan`                  | `pan_number`                 | `pan`                     | `pan`                                | `pan_number`              | `pan`                        | `nationalId` (PAN)                       | `National_ID`             |
+| `uan`                  | `uan`                        | `uan`                     | `uan`                                | `uan`                     | `uan`                        | `nationalId` (UAN)                       | `National_ID`             |
+| `esi_number`           | `esi_number`                 | `esi_number`              | `esi_number`                         | `esi_number`              | `esi_number`                 | custom field                             | custom field              |
+| `pf eligibility`       | `is_pf_eligible`             | `pf_opt_in`               | `pf_eligible`                        | `pf_opt_in`               | `pf_opt_in`                  | `pfEnrollee`                             | custom                    |
+| `bank_account_number`  | `bank_account_number`        | `bank_account_number`     | `bank_account_number`                | `bank_account_number`     | `bank_account_number`        | `bankAccountNumber`                      | `Bank_Account_Number`     |
+| `bank_ifsc`            | `bank_ifsc`                  | `bank_branch_ifsc`        | `bank_ifsc`                          | `bank_ifsc`               | `bank_ifsc`                  | custom field                             | custom field              |
 
 ---
 
@@ -337,6 +350,7 @@ REST: `GET /workers`, `GET /workers/{id}`, with `limit`/`offset` pagination.
 ### 5.1 Primary recommendation: **Keka**
 
 **Rationale:**
+
 1. **Self-service sandbox** — Keka provides a documented sandbox environment (`kekademo`) so integration development can start immediately without vendor coordination.
 2. **Real-time webhooks** — Keka's Event Triggers deliver real-time push for employee created/updated/terminated/exit-approved events. This aligns with the codebase's existing event-driven integration ticket (`.scratch/Ticket - Event Driven Integration.md`) that expects `employee.created`, `employee.updated`, `employee.terminated`, `employee.transferred` events.
 3. **Full data coverage** — Keka's employee object maps 1:1 to every field in the codebase's `employees` table, including statutory fields (PAN, UAN, ESI, PF), banking details, manager hierarchy, and exit data.
@@ -348,6 +362,7 @@ REST: `GET /workers`, `GET /workers/{id}`, with `limit`/`offset` pagination.
 ### 5.2 Fallback / secondary: **Darwinbox** (for enterprise customers)
 
 If the target customer uses Darwinbox (enterprise segment):
+
 - Requires either Darwinbox Studio or escalation to the account manager for API access.
 - Webhooks are Studio-only; without Studio licensed, fall back to batch polling.
 - Data coverage is comprehensive.
@@ -356,25 +371,26 @@ If the target customer uses Darwinbox (enterprise segment):
 ### 5.3 For Indian-SMB customers: **greytHR** (batch-only)
 
 If the customer is on greytHR:
+
 - No webhooks available; must poll the employee API daily using `modifiedSince` for incremental sync.
 - Strongest compliance data (PF/ESI/PT/TDS auto-computed) — useful for the codebase's statutory calculation engine.
 - Accept eventual-consistency model; reconcile on every pull.
 
 ### 5.4 Integration pattern recommendation
 
-| Decision | Recommendation |
-|---|---|
-| **Sync mode** | **Hybrid**: real-time webhooks for lifecycle events (create/update/terminate/transfer) + daily batch pull for reconciliation and full refresh. Webhooks drive immediate provisioning; batch pull catches missed events and handles bulk data completeness. |
-| **Source of truth** | **HRIS as source of truth** for master data (name, email, code, team, manager, salary, tax IDs, banking). The codebase acts as a downstream consumer. No bidirectional sync — HRIS changes always win. Exception: `employee_code` may be generated by the codebase for employees who don't have one in HRIS (generate and store back). |
-| **Conflict resolution** | Last-write-wins from HRIS on `updated_at` timestamp. If HRIS `updated_at` > local `updated_at`, apply the diff. Local-only changes (attendance, payroll overrides) are never overwritten — they live in separate tables. |
-| **De-provisioning flow** | 1. On `employee.terminated` webhook, set `exit_date` from HRIS termination date. 2. Set `last_working_day` from HRIS LWD. 3. Set `offboarding_status` → `notice_period` or `clearance_pending` depending on whether LWD is in the future/past. 4. Trigger Full & Final settlement calculation (existing `fnf_settlements` table). 5. After settlement is `settled_and_archived` and a configurable grace period passes, deactivate the Supabase Auth user. 6. Move to Alumni Vault (90-day read-only access). |
-| **Error handling** | 1. Webhook endpoint returns **200 immediately** (acknowledge receipt). 2. Persist raw payload to an `hris_webhook_events` table with `status: received`. 3. Process in background (TanStack Start server function or Supabase Edge Function). 4. On processing failure, `status: failed` + `retry_count`. 5. Retry with exponential backoff (max 5 attempts). 6. Dead-letter: events exceeding retry limit go to `status: dead_letter`; surface in an Admin UI for manual reconciliation. 7. Batch pull reconciliation: nightly job compares HRIS `modifiedSince` delta against local `updated_at` to catch missed webhooks. |
-| **Rate limits** | Implement client-side rate limiter (token bucket or fixed window) keyed by HRIS tenant. Keka returns 429 — retry with `Retry-After` or exponential backoff (1s, 2s, 4s, 8s, 16s). |
-| **Pagination** | Use page-based iteration. Keka default 100/page; greytHR default 25/page (configurable up to ~1000). Stop when `data.length < page_size`. |
-| **Auth storage** | Store OAuth tokens, API keys, and webhook secrets in **Supabase Vault** (per `.scratch/Ticket - HRIS Test Access Provisioning.md`). Never in code or `.env` files. Use `supabaseAdmin` (service role) to read Vault secrets server-side. |
-| **Transport** | Keka webhooks → **TanStack Start server route** at `/api/hris/webhook` (POST). Verify webhook signature (HMAC) if Keka supports signing. If not, verify via shared secret header. Process via `createServerFn` background task. |
-| **Idempotency** | All webhook handlers must be idempotent. Key: HRIS `employee_id` + event type + HRIS `updated_at` timestamp. Deduplicate events already processed within the dead-letter window. |
-| **Event schema** | Align with the existing event-driven integration ticket's schema: `employee.created`, `employee.updated`, `employee.status_changed`, `employee.transferred`, `employee.exited`. Publish to Supabase Realtime (Postgres changes) for downstream modules (Timekeeping, Tax, Direct Deposit). |
+| Decision                 | Recommendation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sync mode**            | **Hybrid**: real-time webhooks for lifecycle events (create/update/terminate/transfer) + daily batch pull for reconciliation and full refresh. Webhooks drive immediate provisioning; batch pull catches missed events and handles bulk data completeness.                                                                                                                                                                                                                                                                                                                                                                   |
+| **Source of truth**      | **HRIS as source of truth** for master data (name, email, code, team, manager, salary, tax IDs, banking). The codebase acts as a downstream consumer. No bidirectional sync — HRIS changes always win. Exception: `employee_code` may be generated by the codebase for employees who don't have one in HRIS (generate and store back).                                                                                                                                                                                                                                                                                       |
+| **Conflict resolution**  | Last-write-wins from HRIS on `updated_at` timestamp. If HRIS `updated_at` > local `updated_at`, apply the diff. Local-only changes (attendance, payroll overrides) are never overwritten — they live in separate tables.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **De-provisioning flow** | 1. On `employee.terminated` webhook, set `exit_date` from HRIS termination date. 2. Set `last_working_day` from HRIS LWD. 3. Set `offboarding_status` → `notice_period` or `clearance_pending` depending on whether LWD is in the future/past. 4. Trigger Full & Final settlement calculation (existing `fnf_settlements` table). 5. After settlement is `settled_and_archived` and a configurable grace period passes, deactivate the Supabase Auth user. 6. Move to Alumni Vault (90-day read-only access).                                                                                                                |
+| **Error handling**       | 1. Webhook endpoint returns **200 immediately** (acknowledge receipt). 2. Persist raw payload to an `hris_webhook_events` table with `status: received`. 3. Process in background (TanStack Start server function or Supabase Edge Function). 4. On processing failure, `status: failed` + `retry_count`. 5. Retry with exponential backoff (max 5 attempts). 6. Dead-letter: events exceeding retry limit go to `status: dead_letter`; surface in an Admin UI for manual reconciliation. 7. Batch pull reconciliation: nightly job compares HRIS `modifiedSince` delta against local `updated_at` to catch missed webhooks. |
+| **Rate limits**          | Implement client-side rate limiter (token bucket or fixed window) keyed by HRIS tenant. Keka returns 429 — retry with `Retry-After` or exponential backoff (1s, 2s, 4s, 8s, 16s).                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Pagination**           | Use page-based iteration. Keka default 100/page; greytHR default 25/page (configurable up to ~1000). Stop when `data.length < page_size`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Auth storage**         | Store OAuth tokens, API keys, and webhook secrets in **Supabase Vault** (per `.scratch/Ticket - HRIS Test Access Provisioning.md`). Never in code or `.env` files. Use `supabaseAdmin` (service role) to read Vault secrets server-side.                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Transport**            | Keka webhooks → **TanStack Start server route** at `/api/hris/webhook` (POST). Verify webhook signature (HMAC) if Keka supports signing. If not, verify via shared secret header. Process via `createServerFn` background task.                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Idempotency**          | All webhook handlers must be idempotent. Key: HRIS `employee_id` + event type + HRIS `updated_at` timestamp. Deduplicate events already processed within the dead-letter window.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Event schema**         | Align with the existing event-driven integration ticket's schema: `employee.created`, `employee.updated`, `employee.status_changed`, `employee.transferred`, `employee.exited`. Publish to Supabase Realtime (Postgres changes) for downstream modules (Timekeeping, Tax, Direct Deposit).                                                                                                                                                                                                                                                                                                                                   |
 
 ### 5.3 Implementation phases
 

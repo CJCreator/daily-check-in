@@ -11,6 +11,7 @@ Requirements: "Employees on flexible or compressed work weeks" + "mid-period joi
 **Decision needed**: Work pattern model supporting recurring schedules and mid-period transitions.
 
 **Options**:
+
 - **A) `work_patterns` table with JSON config** (recommended):
   ```sql
   CREATE TABLE work_patterns (
@@ -30,6 +31,7 @@ Requirements: "Employees on flexible or compressed work weeks" + "mid-period joi
 - **C) Team-level patterns only**: Less flexible, doesn't support individual arrangements.
 
 **Constraints**:
+
 - RLS: employee sees own, manager/HR sees team
 - `isWeekOff` in `payroll.ts` must consult pattern for custom week-offs
 - Overtime thresholds (Ticket 03) apply to pattern's scheduled hours

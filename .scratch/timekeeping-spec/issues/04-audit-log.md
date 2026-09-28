@@ -11,7 +11,8 @@ Requirements: "Ensure punch records are immutable once posted (no deletion, only
 **Decision needed**: Correction table design and approval integration.
 
 **Options**:
-- **A) `work_session_corrections` table with approval chain** (recommended): 
+
+- **A) `work_session_corrections` table with approval chain** (recommended):
   ```sql
   CREATE TABLE work_session_corrections (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -33,6 +34,7 @@ Requirements: "Ensure punch records are immutable once posted (no deletion, only
 - **C) Trigger-based audit log (`pg_audit` or custom trigger)**: Auto-log all changes to `audit_log` table. Simpler but no approval gate.
 
 **Constraints**:
+
 - Must integrate with existing `approval_chains` per team
 - RLS: only HR/manager can request/approve corrections
 - Payroll reconciliation must use corrected values (latest approved)

@@ -14,7 +14,9 @@ function createMockDb(overrides?: {
       const chain: any = {
         select: (cols: string) => {
           if (overrides?.columnErrors?.[tableName]) {
-            for (const [colName, err] of Object.entries(overrides.columnErrors[tableName])) {
+            for (const [colName, err] of Object.entries(
+              overrides.columnErrors[tableName],
+            )) {
               if (cols.includes(colName)) {
                 return {
                   limit: () => Promise.resolve({ data: null, error: err }),
@@ -25,8 +27,16 @@ function createMockDb(overrides?: {
           }
           if (overrides?.tableErrors?.[tableName]) {
             return {
-              limit: () => Promise.resolve({ data: null, error: overrides.tableErrors![tableName] }),
-              eq: () => Promise.resolve({ data: null, error: overrides.tableErrors![tableName] }),
+              limit: () =>
+                Promise.resolve({
+                  data: null,
+                  error: overrides.tableErrors![tableName],
+                }),
+              eq: () =>
+                Promise.resolve({
+                  data: null,
+                  error: overrides.tableErrors![tableName],
+                }),
             };
           }
           return chain;
@@ -42,7 +52,10 @@ function createMockDb(overrides?: {
         lt: () => chain,
         limit: () => {
           if (tableName === "work_sessions" && overrides?.staleSessions) {
-            return Promise.resolve({ data: overrides.staleSessions, error: null });
+            return Promise.resolve({
+              data: overrides.staleSessions,
+              error: null,
+            });
           }
           return Promise.resolve({ data: [{ id: "mock-1" }], error: null });
         },
@@ -66,7 +79,11 @@ describe("Database Health & Integrity Checks", () => {
     const unprivilegedClient = {
       from: (t: string) => ({
         select: (c: string) => ({
-          limit: () => Promise.resolve({ data: null, error: { message: "permission denied" } }),
+          limit: () =>
+            Promise.resolve({
+              data: null,
+              error: { message: "permission denied" },
+            }),
         }),
       }),
     };
@@ -91,10 +108,16 @@ describe("Database Health & Integrity Checks", () => {
     const mockDb = createMockDb({
       columnErrors: {
         payroll_runs: {
-          calculated_at: { code: "42703", message: 'column "calculated_at" does not exist' },
+          calculated_at: {
+            code: "42703",
+            message: 'column "calculated_at" does not exist',
+          },
         },
         payslips: {
-          manual_deductions: { code: "42703", message: 'column "manual_deductions" does not exist' },
+          manual_deductions: {
+            code: "42703",
+            message: 'column "manual_deductions" does not exist',
+          },
         },
       },
     });
@@ -126,8 +149,18 @@ describe("Database Health & Integrity Checks", () => {
   it("detects duplicate draft payroll collision blocking migration 0035 overlap constraint", async () => {
     const mockDb = createMockDb({
       duplicateRuns: [
-        { id: "run-1", period_start: "2026-09-01", period_end: "2026-09-30", status: "draft" },
-        { id: "run-2", period_start: "2026-09-01", period_end: "2026-09-30", status: "draft" },
+        {
+          id: "run-1",
+          period_start: "2026-09-01",
+          period_end: "2026-09-30",
+          status: "draft",
+        },
+        {
+          id: "run-2",
+          period_start: "2026-09-01",
+          period_end: "2026-09-30",
+          status: "draft",
+        },
       ],
     });
 
@@ -138,13 +171,19 @@ describe("Database Health & Integrity Checks", () => {
     );
     expect(overlapCheck).toBeDefined();
     expect(overlapCheck?.status).toBe("warn");
-    expect(overlapCheck?.remediationSql).toContain("DELETE FROM public.payroll_runs");
+    expect(overlapCheck?.remediationSql).toContain(
+      "DELETE FROM public.payroll_runs",
+    );
   });
 
   it("flags stale unclosed work sessions (>14 hours) with automatic checkout recommendation", async () => {
     const mockDb = createMockDb({
       staleSessions: [
-        { id: "sess-1", employee_id: "emp-1", check_in_at: "2026-09-20T09:00:00Z" },
+        {
+          id: "sess-1",
+          employee_id: "emp-1",
+          check_in_at: "2026-09-20T09:00:00Z",
+        },
       ],
     });
 
@@ -155,19 +194,26 @@ describe("Database Health & Integrity Checks", () => {
     );
     expect(staleSessionsCheck).toBeDefined();
     expect(staleSessionsCheck?.status).toBe("warn");
-    expect(staleSessionsCheck?.remediationSql).toContain("UPDATE public.work_sessions");
+    expect(staleSessionsCheck?.remediationSql).toContain(
+      "UPDATE public.work_sessions",
+    );
   });
 
   it("flags missing tables when relation does not exist (42P01)", async () => {
     const mockDb = createMockDb({
       tableErrors: {
-        fnf_settlements: { code: "42P01", message: 'relation "fnf_settlements" does not exist' },
+        fnf_settlements: {
+          code: "42P01",
+          message: 'relation "fnf_settlements" does not exist',
+        },
       },
     });
 
     const report = await runDatabaseHealthChecks(mockDb, mockDb);
 
-    const fnfCheck = report.checks.find((c) => c.id === "table_fnf_settlements");
+    const fnfCheck = report.checks.find(
+      (c) => c.id === "table_fnf_settlements",
+    );
     expect(fnfCheck).toBeDefined();
     expect(fnfCheck?.status).toBe("fail");
     expect(fnfCheck?.remediationSql).toContain("fnf_settlements");

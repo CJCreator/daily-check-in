@@ -11,6 +11,7 @@
 Investigate HRIS/onboarding system integration patterns for automated provisioning and de-provisioning:
 
 **Research needed:**
+
 - Common HRIS platforms in Indian market (Darwinbox, Keka, Zoho People, greytHR, PeopleStrong, SAP SuccessFactors, Workday)
 - Webhook/event APIs they expose: employee.created, employee.updated, employee.terminated, employee.transferred
 - Data payloads: which fields are provided, format, reliability

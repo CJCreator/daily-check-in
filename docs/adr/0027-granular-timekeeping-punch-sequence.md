@@ -9,6 +9,7 @@ Accepted
 ## Context
 
 The initial attendance time-tracking model assumed a single check-in and check-out per employee per day, enforced by a unique constraint on `work_sessions(employee_id, date)`. While break intervals were supported via child table `work_breaks`, real operational scenarios require:
+
 1. Multi-punch capability per day (split shifts, mid-day offsite travel, partial returns).
 2. Preservation of existing UI (`WorkClock.tsx`) and database bindings without breaking existing client queries.
 3. Strict immutability of time-tracking records: punches cannot be deleted or directly updated once posted.
@@ -34,10 +35,12 @@ The initial attendance time-tracking model assumed a single check-in and check-o
 ## Consequences
 
 ### Positive
+
 - Minimizes migration risk by extending the battle-tested `work_sessions` structure rather than introducing a redundant `punches` table.
 - Enables split shifts and granular multi-punch tracking while maintaining backwards compatibility for existing single-punch queries.
 - Guarantees wage-and-hour compliance auditability through immutable correction logs.
 
 ### Negative / Trade-offs
+
 - Queries calculating daily worked time must perform a `SUM(worked_minutes) GROUP BY employee_id, date` instead of reading a single row.
 - `WorkClock.tsx` widget UI requires updating to render multiple punch intervals within the current shift view.

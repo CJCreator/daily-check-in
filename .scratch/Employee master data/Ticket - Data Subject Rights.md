@@ -12,6 +12,7 @@
 Design workflows for data subject rights requests:
 
 **Access/Export (Right to Access / Data Portability):**
+
 - Employee self-service: "Download my data" button → generates JSON/CSV with all personal data, attendance, payslips, leave, audit trail
 - HR-admin: Bulk export for any employee
 - Format: Machine-readable (JSON) + human-readable (PDF summary)
@@ -19,6 +20,7 @@ Design workflows for data subject rights requests:
 - Timeline: Respond within 30 days (GDPR) / 45 days (CCPA)
 
 **Deletion/Anonymization (Right to Erasure / Right to be Forgotten):**
+
 - Trigger: Employee request after exit + statutory retention period expired
 - What can be deleted: PII, contact, address, bank details, tax IDs
 - What must be retained: Payroll records (statutory 7 years), audit logs (tamper-evident), compliance exports
@@ -26,12 +28,14 @@ Design workflows for data subject rights requests:
 - Cascade: Soft-delete employee record; anonymize in dependent tables; mark audit log entries as "subject_anonymized"
 
 **Correction (Right to Rectification):**
+
 - Self-service for contact, address, bank details (with approval for bank/tax changes)
 - HR-admin correction for any field with audit trail
 - Validation: Same as create (format, uniqueness for tax IDs)
 - Notification: Downstream modules notified of corrections via events
 
 **Decisions:**
+
 - Automation level: Self-service portal vs. HR-admin ticket workflow
 - Verification: Identity proof required for deletion requests
 - Audit: All rights requests logged with requestor, decision, timeline, data scope

@@ -10,15 +10,17 @@
 ## Question
 
 Define PII encryption and masking strategy for sensitive fields:
+
 - **Fields**: DOB, contact (phone, email), address, bank details (account #, IFSC), tax IDs (PAN, UAN, ESI, PF), salary
 
 **Decisions:**
-- **Encryption at rest**: 
+
+- **Encryption at rest**:
   - Option A: Column-level encryption (pgcrypto) with per-column keys
   - Option B: Application-level encryption (encrypt before insert, decrypt on read)
   - Option C: Transparent Data Encryption (TDE) at storage layer (Supabase managed)
 - **Key management**: KMS (AWS/GCP/Azure) vs. Supabase Vault vs. app-managed
-- **Masking in UI**: 
+- **Masking in UI**:
   - PAN: `AAAAA****A` (show first 5, last 1)
   - UAN: `**********12` (show last 2)
   - Bank account: `****1234` (show last 4)

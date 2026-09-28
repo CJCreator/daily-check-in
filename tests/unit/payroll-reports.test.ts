@@ -138,10 +138,14 @@ describe("Payroll Reporting & Analytics Engine", () => {
       // Anomalies expected: Gross shift > 15% and Headcount shift > 5
       expect(variance.anomalies.length).toBeGreaterThanOrEqual(2);
       expect(
-        variance.anomalies.some((a) => a.includes("Gross remuneration shifted")),
+        variance.anomalies.some((a) =>
+          a.includes("Gross remuneration shifted"),
+        ),
       ).toBe(true);
       expect(
-        variance.anomalies.some((a) => a.includes("Headcount changed significantly")),
+        variance.anomalies.some((a) =>
+          a.includes("Headcount changed significantly"),
+        ),
       ).toBe(true);
     });
   });
@@ -157,7 +161,7 @@ describe("Payroll Reporting & Analytics Engine", () => {
           epsWages: 15000,
           edliWages: 15000,
           eeShare: 1800, // 12% of 15k
-          erShare: 550,  // 3.67% of 15k
+          erShare: 550, // 3.67% of 15k
           epsShare: 1250, // 8.33% of 15k
           ncpDays: 2,
           refundOfAdvances: 0,
@@ -174,11 +178,11 @@ describe("Payroll Reporting & Analytics Engine", () => {
       expect(fields[3]).toBe("15000"); // EPF
       expect(fields[4]).toBe("15000"); // EPS
       expect(fields[5]).toBe("15000"); // EDLI
-      expect(fields[6]).toBe("1800");  // EE Share
-      expect(fields[7]).toBe("1250");  // EPS Share
-      expect(fields[8]).toBe("550");   // ER Share
-      expect(fields[9]).toBe("2");     // NCP Days
-      expect(fields[10]).toBe("0");    // Refund
+      expect(fields[6]).toBe("1800"); // EE Share
+      expect(fields[7]).toBe("1250"); // EPS Share
+      expect(fields[8]).toBe("550"); // ER Share
+      expect(fields[9]).toBe("2"); // NCP Days
+      expect(fields[10]).toBe("0"); // Refund
     });
 
     it("strips special delimiter characters from member name", () => {
@@ -280,7 +284,9 @@ describe("Payroll Reporting & Analytics Engine", () => {
       const csv = generateForm24QCsv("2026-2027", "Q1", records);
       const lines = csv.split("\r\n");
 
-      expect(lines[0]).toContain("Form 24Q Annexure-II Report - FY 2026-2027 - Quarter Q1");
+      expect(lines[0]).toContain(
+        "Form 24Q Annexure-II Report - FY 2026-2027 - Quarter Q1",
+      );
       expect(lines[1]).toContain("PAN of Employee");
       expect(lines[2]).toContain("ABCDE1234F");
       expect(lines[2]).toContain("Aditi Rao");

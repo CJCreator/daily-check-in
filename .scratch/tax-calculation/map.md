@@ -28,6 +28,7 @@ An automated income tax computation engine integrated into the payroll run lifec
 - [Does Automated TDS Override ADR 0001?](issues/07-adr0001-reversal.md): CLOSED. ADR 0001 reversed in favor of dynamic Section 192 cumulative TDS projection engine. `monthly_tds` retained strictly as an optional HR manual override.
 
 ## Status: Completed ✅
+
 All tax calculation and Form 16 specification issues resolved and implemented.
 
 - Arrears or bonus pushing an employee into a higher tax slab (cumulative vs. non-cumulative TDS treatment).

@@ -239,7 +239,9 @@ describe("Dynamic Income Tax & TDS Engine (FY 2025-26)", () => {
       expect(form16.partA.employer.tan).toBe("ABCD12345E");
       expect(form16.partA.summaryOfTaxDeducted.totalTaxDeducted).toBe(97500);
       expect(form16.partB.grossSalary.totalGross).toBe(1500000);
-      expect(form16.partB.deductionsUnderSection16.standardDeduction).toBe(75000);
+      expect(form16.partB.deductionsUnderSection16.standardDeduction).toBe(
+        75000,
+      );
       expect(form16.partB.deductionsUnderSection16.professionalTax).toBe(2400);
       expect(form16.partB.totalTaxableIncome).toBe(1425000);
       expect(form16.partB.netTaxPayable).toBe(97500);

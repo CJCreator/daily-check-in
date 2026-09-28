@@ -11,26 +11,31 @@ Requirements: "Feeds the Earnings & Deductions Engine with hours, attendance cod
 **Decision needed**: Define the `TimekeepingSummary` type that aggregates everything payroll needs, replacing/adjoining current input.
 
 **Options**:
+
 - **A) New `TimekeepingSummary` type passed to `computePayslip`** (recommended):
   ```ts
   type TimekeepingSummary = {
     // Attendance summary (from attendance_entries)
     attendanceSummary: Summary; // existing type from attendance.ts
-    approvedCodes: string[];    // for backward compat
-    
+    approvedCodes: string[]; // for backward compat
+
     // Hours summary (from work_sessions)
-    regularHours: number;       // rounded, within scheduled
-    overtimeHours: number;      // daily + weekly OT
-    nightHours: number;         // hours in night window
-    scheduledHours: number;     // per work_pattern
-    
+    regularHours: number; // rounded, within scheduled
+    overtimeHours: number; // daily + weekly OT
+    nightHours: number; // hours in night window
+    scheduledHours: number; // per work_pattern
+
     // Leave usage (from leave_balances + attendance_entries)
     leaveUsed: Record<string, number>; // code -> days consumed this period
     leaveBalances: Record<string, number>; // code -> balance as of period end
-    
+
     // Reconciliation flags
-    mismatches: Array<{ date: string; expectedCode: string; actualCode: string }>;
-    
+    mismatches: Array<{
+      date: string;
+      expectedCode: string;
+      actualCode: string;
+    }>;
+
     // Period metadata
     periodStart: string;
     periodEnd: string;
@@ -44,6 +49,7 @@ Requirements: "Feeds the Earnings & Deductions Engine with hours, attendance cod
 - **C) Separate payroll input function**: `computePayslipFromTimekeeping(summary, rule, baseSalary)`. Cleaner break but more refactor.
 
 **Constraints**:
+
 - Must not break existing payroll runs (snapshot `rule_snapshot` includes code treatments)
 - `leaveUsed` must respect F50 (balance as of period end)
 - `mismatches` feed `payroll_run.items_requiring_attention`

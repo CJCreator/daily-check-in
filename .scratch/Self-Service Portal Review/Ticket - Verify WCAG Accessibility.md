@@ -3,6 +3,7 @@
 How do we verify **WCAG accessibility compliance**?
 
 **Acceptance criteria to verify**:
+
 - Target level: AA (standard) or AAA?
 - Automated testing: axe-core integrated in CI?
 - Manual testing: keyboard navigation, screen reader (NVDA/JAWS), zoom 200%
@@ -13,6 +14,7 @@ How do we verify **WCAG accessibility compliance**?
 - Skip links, landmarks
 
 **Verification approach needed**:
+
 - `tests/a11y/accessibility.spec.ts` — existing tests?
 - CI pipeline: `npm run test:a11y` or similar
 - Component library (Radix UI / shadcn) — baseline accessibility

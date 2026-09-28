@@ -71,12 +71,16 @@ function SystemHealthPage() {
   const { data: me } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);
 
-  const [activeTab, setActiveTab] = useState<"sweeps" | "balances" | "db-health">("sweeps");
+  const [activeTab, setActiveTab] = useState<
+    "sweeps" | "balances" | "db-health"
+  >("sweeps");
   const [selectedYear, setSelectedYear] = useState<number>(
     getCurrentYearInIst(),
   );
   const [dbCategoryFilter, setDbCategoryFilter] = useState<string>("all");
-  const [dbStatusFilter, setDbStatusFilter] = useState<"all" | "attention" | "passed">("all");
+  const [dbStatusFilter, setDbStatusFilter] = useState<
+    "all" | "attention" | "passed"
+  >("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Database health diagnostics query
@@ -728,7 +732,9 @@ function SystemHealthPage() {
                     <option value="all">All Categories</option>
                     <option value="tables">Core Tables &amp; Schema</option>
                     <option value="columns">Payroll Engine Columns</option>
-                    <option value="constraints">Constraints &amp; Integrity</option>
+                    <option value="constraints">
+                      Constraints &amp; Integrity
+                    </option>
                     <option value="triggers">Functions &amp; Triggers</option>
                     <option value="rls">Row-Level Security (RLS)</option>
                   </select>
@@ -786,7 +792,8 @@ function SystemHealthPage() {
                     .filter((c) => {
                       if (dbStatusFilter === "attention")
                         return c.status === "fail" || c.status === "warn";
-                      if (dbStatusFilter === "passed") return c.status === "pass";
+                      if (dbStatusFilter === "passed")
+                        return c.status === "pass";
                       return true;
                     }).length
                 }{" "}
@@ -820,7 +827,8 @@ function SystemHealthPage() {
                     .filter((c) => {
                       if (dbStatusFilter === "attention")
                         return c.status === "fail" || c.status === "warn";
-                      if (dbStatusFilter === "passed") return c.status === "pass";
+                      if (dbStatusFilter === "passed")
+                        return c.status === "pass";
                       return true;
                     })
                     .map((item) => (

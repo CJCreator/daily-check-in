@@ -10,6 +10,7 @@
 ## Question
 
 What is the exact schema for the `employees` table (or equivalent) covering:
+
 - Core demographics: name, DOB, gender, contact, address
 - Employment: join date, exit date, status (active/inactive/terminated), classification (full-time, part-time, contractor, hourly/salaried)
 - Compensation: base salary, pay frequency, salary versioning/timestamping
@@ -20,6 +21,7 @@ What is the exact schema for the `employees` table (or equivalent) covering:
 - Soft delete / archive strategy for exited employees
 
 Constraints to decide:
+
 - Which fields are mandatory vs optional at create vs. at payroll cutoff
 - Unique constraints and indexes (especially tax IDs)
 - Foreign key relationships to departments, teams, designations, managers

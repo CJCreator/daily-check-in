@@ -3,6 +3,7 @@
 How do we verify **notification system integration (email/SMS) for portal events**?
 
 **Acceptance criteria to verify**:
+
 - Leave request submitted → employee + manager notified
 - Leave request approved/rejected → employee notified
 - Payslip published → employee notified
@@ -13,6 +14,7 @@ How do we verify **notification system integration (email/SMS) for portal events
 - Unsubscribe / preference management
 
 **Verification approach needed**:
+
 - `notify.server.ts`, `notify-email.functions.ts`, `email-templates.ts`
 - Supabase Edge Functions or external provider (SendGrid, Twilio?)
 - Template rendering test with sample data

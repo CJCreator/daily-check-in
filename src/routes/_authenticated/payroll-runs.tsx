@@ -1,7 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, AlertTriangle, Download, ListPlus, Plus, Sparkles, Trash2 } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  Download,
+  ListPlus,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -463,7 +471,9 @@ function PayrollRunsPage() {
                       size="sm"
                       onClick={() => action.mutate("finalize")}
                       disabled={
-                        action.isPending || payslips.length === 0 || hasConflicts
+                        action.isPending ||
+                        payslips.length === 0 ||
+                        hasConflicts
                       }
                     >
                       Finalize payroll run
@@ -591,9 +601,16 @@ function PayrollRunsPage() {
                             `Salary for ${period}`,
                           ];
                         });
-                        const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+                        const ws = XLSX.utils.aoa_to_sheet([
+                          header,
+                          ...dataRows,
+                        ]);
                         const wb = XLSX.utils.book_new();
-                        XLSX.utils.book_append_sheet(wb, ws, "Bank Payout Batch");
+                        XLSX.utils.book_append_sheet(
+                          wb,
+                          ws,
+                          "Bank Payout Batch",
+                        );
                         XLSX.writeFile(wb, `bank_payout_${period}.xlsx`);
                         toast.success("Bank payout batch file generated");
                       } catch (err: any) {
@@ -797,14 +814,30 @@ function PayrollRunsPage() {
                       </th>
                       {viewMode === "detailed" ? (
                         <>
-                          <th className="px-2 py-2 text-right font-medium">Basic</th>
-                          <th className="px-2 py-2 text-right font-medium">HRA</th>
-                          <th className="px-2 py-2 text-right font-medium">Special</th>
-                          <th className="px-2 py-2 text-right font-medium">PF</th>
-                          <th className="px-2 py-2 text-right font-medium">ESI</th>
-                          <th className="px-2 py-2 text-right font-medium">PT</th>
-                          <th className="px-2 py-2 text-right font-medium">TDS</th>
-                          <th className="px-2 py-2 text-right font-medium">Other</th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            Basic
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            HRA
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            Special
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            PF
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            ESI
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            PT
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            TDS
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            Other
+                          </th>
                           <th className="px-2 py-2 text-right font-medium">
                             Total Ded.
                           </th>
@@ -899,7 +932,8 @@ function PayrollRunsPage() {
                               <span className="tabular-nums">
                                 {formatMoney(payslip.deductions)}
                               </span>
-                              {(((payslip.manual_deductions as any)?.itemized_deductions?.length ?? 0) > 0 ||
+                              {(((payslip.manual_deductions as any)
+                                ?.itemized_deductions?.length ?? 0) > 0 ||
                                 Number(payslip.deduction_other ?? 0) > 0) && (
                                 <Button
                                   variant="ghost"
@@ -1124,14 +1158,20 @@ function PayrollRunsPage() {
               </span>
               <div className="grid grid-cols-2 gap-1 tabular-nums">
                 <div>PF: {formatMoney(editingPayslip?.deduction_pf ?? 0)}</div>
-                <div>ESI: {formatMoney(editingPayslip?.deduction_esi ?? 0)}</div>
+                <div>
+                  ESI: {formatMoney(editingPayslip?.deduction_esi ?? 0)}
+                </div>
                 <div>PT: {formatMoney(editingPayslip?.deduction_pt ?? 0)}</div>
-                <div>TDS: {formatMoney(editingPayslip?.deduction_tds ?? 0)}</div>
+                <div>
+                  TDS: {formatMoney(editingPayslip?.deduction_tds ?? 0)}
+                </div>
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-semibold">Custom / Other Deductions</Label>
+              <Label className="text-xs font-semibold">
+                Custom / Other Deductions
+              </Label>
               {customItems.length === 0 ? (
                 <p className="text-xs text-muted-foreground italic py-1">
                   No custom deduction items added.
@@ -1174,7 +1214,9 @@ function PayrollRunsPage() {
                         size="sm"
                         className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
                         onClick={() => {
-                          setCustomItems(customItems.filter((_, i) => i !== idx));
+                          setCustomItems(
+                            customItems.filter((_, i) => i !== idx),
+                          );
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1212,7 +1254,10 @@ function PayrollRunsPage() {
                 <span>Itemized Subtotal:</span>
                 <span className="font-medium tabular-nums">
                   {formatMoney(
-                    customItems.reduce((s, it) => s + (Number(it.amount) || 0), 0),
+                    customItems.reduce(
+                      (s, it) => s + (Number(it.amount) || 0),
+                      0,
+                    ),
                   )}
                 </span>
               </div>
@@ -1224,7 +1269,10 @@ function PayrollRunsPage() {
                       Number(editingPayslip?.deduction_esi ?? 0) +
                       Number(editingPayslip?.deduction_pt ?? 0) +
                       Number(editingPayslip?.deduction_tds ?? 0) +
-                      customItems.reduce((s, it) => s + (Number(it.amount) || 0), 0),
+                      customItems.reduce(
+                        (s, it) => s + (Number(it.amount) || 0),
+                        0,
+                      ),
                   )}
                 </span>
               </div>

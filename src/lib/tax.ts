@@ -180,13 +180,28 @@ export function calculateAnnualIncomeTax(params: {
     }
 
     // 2. Chapter VI-A Deductions
-    const sec80C = Math.min(150000, Math.max(0, declarations?.section_80c ?? 0));
-    const sec80D = Math.min(100000, Math.max(0, declarations?.section_80d ?? 0));
-    const sec80Ccd1b = Math.min(50000, Math.max(0, declarations?.section_80ccd_1b ?? 0));
+    const sec80C = Math.min(
+      150000,
+      Math.max(0, declarations?.section_80c ?? 0),
+    );
+    const sec80D = Math.min(
+      100000,
+      Math.max(0, declarations?.section_80d ?? 0),
+    );
+    const sec80Ccd1b = Math.min(
+      50000,
+      Math.max(0, declarations?.section_80ccd_1b ?? 0),
+    );
     const sec80E = Math.max(0, declarations?.section_80e ?? 0);
     const sec80G = Math.max(0, declarations?.section_80g ?? 0);
-    const sec80TTA = Math.min(10000, Math.max(0, declarations?.section_80tta ?? 0));
-    const sec24B = Math.min(200000, Math.max(0, declarations?.section_24b ?? 0));
+    const sec80TTA = Math.min(
+      10000,
+      Math.max(0, declarations?.section_80tta ?? 0),
+    );
+    const sec24B = Math.min(
+      200000,
+      Math.max(0, declarations?.section_24b ?? 0),
+    );
     const other = Math.max(0, declarations?.other_exemptions ?? 0);
 
     chapterViA =
@@ -202,8 +217,12 @@ export function calculateAnnualIncomeTax(params: {
 
   // Employer NPS (§80CCD(2)) is available in BOTH regimes (capped at 14% of basic)
   const cappedEmployerNps = Math.min(annualBasicWage * 0.14, employerNps);
-  const totalDeductions = stdDeduction + hraExemption + chapterViA + cappedEmployerNps;
-  const netTaxableIncome = Math.max(0, Math.round(grossSalary - totalDeductions));
+  const totalDeductions =
+    stdDeduction + hraExemption + chapterViA + cappedEmployerNps;
+  const netTaxableIncome = Math.max(
+    0,
+    Math.round(grossSalary - totalDeductions),
+  );
 
   // Slab tax computation
   const slabs =
@@ -228,7 +247,11 @@ export function calculateAnnualIncomeTax(params: {
   }
 
   const taxAfterRebate = Math.max(0, slabTax - rebate87A);
-  const surcharge = calculateSurcharge(netTaxableIncome, taxAfterRebate, regime);
+  const surcharge = calculateSurcharge(
+    netTaxableIncome,
+    taxAfterRebate,
+    regime,
+  );
   const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
   const totalAnnualTax = taxAfterRebate + surcharge + cess;
 
@@ -281,8 +304,7 @@ export function calculateProjectedMonthlyTds(params: {
 
   // Annualize projected gross income:
   // Actual YTD earnings + (current month's gross * remaining months)
-  const projectedAnnualGross =
-    ytdGross + currentMonthGross * monthsRemaining;
+  const projectedAnnualGross = ytdGross + currentMonthGross * monthsRemaining;
 
   const basicMonthly =
     basicWageMonthly !== undefined ? basicWageMonthly : currentMonthGross * 0.5;
@@ -449,21 +471,17 @@ export function generateForm16Data(params: {
       ? Math.min(50000, declarations?.section_80ccd_1b ?? 0)
       : 0;
   const sec80CCD2 = Math.min(ytdBasic * 0.14, employerNps);
-  const sec80E = employee.regime === "old" ? (declarations?.section_80e ?? 0) : 0;
-  const sec80G = employee.regime === "old" ? (declarations?.section_80g ?? 0) : 0;
+  const sec80E =
+    employee.regime === "old" ? (declarations?.section_80e ?? 0) : 0;
+  const sec80G =
+    employee.regime === "old" ? (declarations?.section_80g ?? 0) : 0;
   const sec80TTA =
     employee.regime === "old"
       ? Math.min(10000, declarations?.section_80tta ?? 0)
       : 0;
 
   const totalChapterVIA =
-    sec80C +
-    sec80D +
-    sec80CCD1B +
-    sec80CCD2 +
-    sec80E +
-    sec80G +
-    sec80TTA;
+    sec80C + sec80D + sec80CCD1B + sec80CCD2 + sec80E + sec80G + sec80TTA;
 
   const incomeChargeable = Math.max(
     0,

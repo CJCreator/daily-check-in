@@ -3,6 +3,7 @@
 Research: **Current notification system architecture and provider integration**
 
 **What we need to know**:
+
 - Which provider(s): SendGrid, Resend, Twilio, Supabase Edge Functions?
 - Email template system: React Email, MJML, raw HTML?
 - SMS provider and fallback logic

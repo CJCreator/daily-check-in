@@ -11,6 +11,7 @@ Requirements: "Missing punches requiring manager override or manual hours entry.
 **Decision needed**: Detection, flagging, and resolution workflow for missing/incomplete punches.
 
 **Options**:
+
 - **A) Flag in `work_sessions` + auto-create ABS attendance + manager resolves** (recommended):
   - Detection: Cron job (or trigger) after shift end + grace period: if no `work_sessions` row for employee/date (and not week-off/holiday/leave), insert `work_sessions` row with `check_in_at = NULL`, `check_out_at = NULL`, `missing_punch_flag = true`, `status = 'missing'`.
   - Auto-create `attendance_entries` with code `ABS` (Absent, `payroll_treatment = 'unpaid_loss_of_pay'`, requires_approval = true).
@@ -23,6 +24,7 @@ Requirements: "Missing punches requiring manager override or manual hours entry.
 - **C) Employee self-declare**: Employee sees missing punch badge, submits explanation. Manager approves.
 
 **Constraints**:
+
 - Must not create `ABS` on week-offs, paid holidays, approved leave days
 - Grace period configurable in `salary_rules` (e.g., `missing_punch_grace_hours` default 2)
 - RLS: employee sees own missing punches; manager/HR sees team

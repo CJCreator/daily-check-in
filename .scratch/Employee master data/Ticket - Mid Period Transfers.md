@@ -12,12 +12,14 @@
 Define rules for employee transfers between departments/cost-centers mid-pay-period:
 
 **Scenarios:**
+
 - Transfer effective date falls within a payroll period (e.g., 15th of month, period is 1st-30th)
 - Transfer between departments with different cost centers
 - Transfer between teams with different Team Leads/Managers
 - Transfer with concurrent salary change
 
 **Decisions:**
+
 - **Proration**: Split payable days by department based on effective date
   - Option A: Pro-rate salary by days in each department
   - Option B: Full period salary charged to new department (simpler, but distorts cost center reporting)

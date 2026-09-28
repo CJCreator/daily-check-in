@@ -3,6 +3,7 @@
 How do we verify **session timeouts and privilege escalation protection**?
 
 **Acceptance criteria to verify**:
+
 - Session timeout: configured value (15min? 30min? 8hrs?)
 - Sliding expiration (activity resets) vs absolute
 - Warning before expiry (toast/modal at 5min, 1min)
@@ -11,6 +12,7 @@ How do we verify **session timeouts and privilege escalation protection**?
 - Concurrent session limit? (one per device? per user?)
 
 **Verification approach needed**:
+
 - `auth-middleware.ts`, `security.ts`, Supabase Auth config
 - JWT expiry settings in Supabase dashboard
 - Frontend: `useAuth` hook, token refresh logic

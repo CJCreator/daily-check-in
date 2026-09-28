@@ -12,10 +12,11 @@
 Design duplicate detection and merge workflows for employee records and tax IDs:
 
 **Duplicate employee records:**
+
 - Detection triggers: Same PAN, same UAN, same phone+email, same name+DOB fuzzy match
 - On create: Blocking validation with "Potential duplicate found" UI showing matched records
 - On bulk import: Quarantine suspected duplicates for review
-- Merge workflow: 
+- Merge workflow:
   - Choose surviving record (primary)
   - Consolidate: attendance history, leave balances, payslips, audit logs
   - Reassign: team membership, approval chains, manager assignments
@@ -23,8 +24,9 @@ Design duplicate detection and merge workflows for employee records and tax IDs:
   - Event: `employee.merged` published for downstream consumers
 
 **Tax ID collisions:**
+
 - PAN/UAN/ESI/PF already exists on another employee
-- Scenarios: 
+- Scenarios:
   - Data entry error (typo in PAN)
   - Employee rehired — same PAN, new employee record
   - Contractor → full-time conversion — same tax IDs
@@ -33,6 +35,7 @@ Design duplicate detection and merge workflows for employee records and tax IDs:
   - Or: Enforce 1:1 at DB level; rehire uses same employee record with new `employment_tenure` row
 
 **Decisions:**
+
 - Real-time blocking vs. async detection with review queue
 - Merge UI: Side-by-side comparison, field-level conflict resolution
 - Referential integrity: Foreign keys to `employees` — how to handle during merge (deferrable constraints? soft delete?)

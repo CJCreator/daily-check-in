@@ -20,6 +20,7 @@ The application currently has **32 active tables** and **47 historical migration
 ### 2.1 Table: `public.employees`
 
 #### Current DDL Snapshot
+
 ```sql
 CREATE TABLE public.employees (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -61,20 +62,22 @@ CREATE TABLE public.employees (
 ```
 
 #### Identified Gaps
-| Category | Missing Element | Required DDL / Design Impact |
-|---|---|---|
-| **Demographics** | DOB, Gender, Emergency Contacts, Addresses | Add `dob DATE`, `gender TEXT`, `emergency_contact_name TEXT`, `emergency_contact_phone TEXT`, `current_address TEXT`, `permanent_address TEXT`. |
-| **Classification** | Employment Type & Pay Frequency | Add `classification TEXT NOT NULL DEFAULT 'full_time'` (`full_time`, `part_time`, `contractor`, `intern`, `hourly`), `pay_frequency TEXT DEFAULT 'monthly'`. |
-| **Tax Regime** | Regime Election & Window | Add `tax_regime TEXT NOT NULL DEFAULT 'new'` (`new` vs `old`), `tax_regime_declared_at TIMESTAMPTZ`. |
-| **Security / Vault** | Encryption at rest for PII | Bank accounts, PAN, and salary currently stored as plaintext; requires column-level encryption (`pgcrypto` / Supabase Vault) or strict server-function isolation. |
-| **Temporal Data** | Historical Salary & Transfers | Single `base_salary` column lacks versioning; requires `employee_salary_history` and `employee_assignments` child tables. |
-| **Soft Deletion** | Deletion / Archival strategy | Needs `deleted_at TIMESTAMPTZ` and `is_archived BOOLEAN DEFAULT false`. |
+
+| Category             | Missing Element                            | Required DDL / Design Impact                                                                                                                                      |
+| -------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Demographics**     | DOB, Gender, Emergency Contacts, Addresses | Add `dob DATE`, `gender TEXT`, `emergency_contact_name TEXT`, `emergency_contact_phone TEXT`, `current_address TEXT`, `permanent_address TEXT`.                   |
+| **Classification**   | Employment Type & Pay Frequency            | Add `classification TEXT NOT NULL DEFAULT 'full_time'` (`full_time`, `part_time`, `contractor`, `intern`, `hourly`), `pay_frequency TEXT DEFAULT 'monthly'`.      |
+| **Tax Regime**       | Regime Election & Window                   | Add `tax_regime TEXT NOT NULL DEFAULT 'new'` (`new` vs `old`), `tax_regime_declared_at TIMESTAMPTZ`.                                                              |
+| **Security / Vault** | Encryption at rest for PII                 | Bank accounts, PAN, and salary currently stored as plaintext; requires column-level encryption (`pgcrypto` / Supabase Vault) or strict server-function isolation. |
+| **Temporal Data**    | Historical Salary & Transfers              | Single `base_salary` column lacks versioning; requires `employee_salary_history` and `employee_assignments` child tables.                                         |
+| **Soft Deletion**    | Deletion / Archival strategy               | Needs `deleted_at TIMESTAMPTZ` and `is_archived BOOLEAN DEFAULT false`.                                                                                           |
 
 ---
 
 ### 2.2 Table: `public.work_sessions` & `public.work_breaks`
 
 #### Current DDL Snapshot
+
 ```sql
 CREATE TABLE public.work_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -93,17 +96,19 @@ CREATE TABLE public.work_sessions (
 ```
 
 #### Identified Gaps
-| Missing Element | Required DDL / Design Impact |
-|---|---|
+
+| Missing Element         | Required DDL / Design Impact                                                                                                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Multi-Punch Support** | Unique constraint `(employee_id, date)` blocks split shifts and multiple punches per day. Must add `punch_sequence INTEGER NOT NULL DEFAULT 1` and update constraint to `(employee_id, date, punch_sequence)` (Option A confirmed). |
-| **Missing Punch Flags** | Missing check-out relies solely on `auto_checked_out`. Requires explicit `is_missing_punch BOOLEAN DEFAULT false` and `exception_resolved BOOLEAN DEFAULT false`. |
-| **Correction Audit** | Direct edits to `work_sessions` are not tracked. Requires dedicated `work_session_corrections` table for immutable correction workflows. |
+| **Missing Punch Flags** | Missing check-out relies solely on `auto_checked_out`. Requires explicit `is_missing_punch BOOLEAN DEFAULT false` and `exception_resolved BOOLEAN DEFAULT false`.                                                                   |
+| **Correction Audit**    | Direct edits to `work_sessions` are not tracked. Requires dedicated `work_session_corrections` table for immutable correction workflows.                                                                                            |
 
 ---
 
 ### 2.3 Table: `public.salary_rules`
 
 #### Current DDL Snapshot
+
 ```sql
 CREATE TABLE public.salary_rules (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -131,17 +136,19 @@ CREATE TABLE public.salary_rules (
 ```
 
 #### Identified Gaps
-| Missing Element | Required DDL / Design Impact |
-|---|---|
+
+| Missing Element              | Required DDL / Design Impact                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Overtime & Night Premium** | No parameters for overtime thresholds or premiums. Add `overtime_daily_threshold_hours NUMERIC DEFAULT 9.0`, `overtime_weekly_threshold_hours NUMERIC DEFAULT 48.0`, `overtime_rate_multiplier NUMERIC DEFAULT 2.0`, `night_premium_multiplier NUMERIC DEFAULT 1.25`, `night_window_start TIME DEFAULT '22:00:00'`, `night_window_end TIME DEFAULT '06:00:00'`. |
-| **Rounding Rules** | Partial hour rounding configuration missing. Add `rounding_interval_minutes INTEGER DEFAULT 15`, `rounding_strategy TEXT DEFAULT 'nearest'` (`nearest`, `floor`, `ceil`). |
-| **Income Tax Slabs** | Slabs are currently missing from DB. Slabs should either be stored in `salary_rules` or in a dedicated `tax_slabs` table. |
+| **Rounding Rules**           | Partial hour rounding configuration missing. Add `rounding_interval_minutes INTEGER DEFAULT 15`, `rounding_strategy TEXT DEFAULT 'nearest'` (`nearest`, `floor`, `ceil`).                                                                                                                                                                                       |
+| **Income Tax Slabs**         | Slabs are currently missing from DB. Slabs should either be stored in `salary_rules` or in a dedicated `tax_slabs` table.                                                                                                                                                                                                                                       |
 
 ---
 
 ### 2.4 Table: `public.payslips` & `public.payroll_runs`
 
 #### Current DDL Snapshot
+
 ```sql
 CREATE TABLE public.payroll_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -188,25 +195,26 @@ CREATE TABLE public.payslips (
 ```
 
 #### Identified Gaps
-| Missing Element | Required DDL / Design Impact |
-|---|---|
+
+| Missing Element                      | Required DDL / Design Impact                                                                                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Overtime & Differential Earnings** | Payslips lack granular fields for overtime and night pay. Add `overtime_hours NUMERIC DEFAULT 0`, `overtime_earnings NUMERIC DEFAULT 0`, `night_hours NUMERIC DEFAULT 0`, `night_earnings NUMERIC DEFAULT 0`. |
-| **Tax Regime Snapshot** | Payslips must snapshot the tax regime applied during calculation. Add `tax_regime TEXT DEFAULT 'new'`. |
-| **YTD Accumulators** | No YTD tracking for Form 16 / tax calculation. Add `ytd_gross_pay NUMERIC DEFAULT 0`, `ytd_tax_deducted NUMERIC DEFAULT 0`. |
-| **Direct Deposit Payout Link** | No link to banking disbursement batches. Add `payout_batch_id UUID REFERENCES public.payout_batches(id)`. |
+| **Tax Regime Snapshot**              | Payslips must snapshot the tax regime applied during calculation. Add `tax_regime TEXT DEFAULT 'new'`.                                                                                                        |
+| **YTD Accumulators**                 | No YTD tracking for Form 16 / tax calculation. Add `ytd_gross_pay NUMERIC DEFAULT 0`, `ytd_tax_deducted NUMERIC DEFAULT 0`.                                                                                   |
+| **Direct Deposit Payout Link**       | No link to banking disbursement batches. Add `payout_batch_id UUID REFERENCES public.payout_batches(id)`.                                                                                                     |
 
 ---
 
 ## 3. Migration Complexity & Risk Assessment
 
-| Table / Subsystem | Complexity | Risk Factors | Recommended Strategy |
-|---|:---:|---|---|
-| `employees` | **High** | Core dependency across all modules; RLS column-level grants already modified multiple times (0029, 0038). | **Expand-Contract**: Add nullable/defaulted columns first, backfill data, then apply strict NOT NULL and format checks. |
-| `work_sessions` | **Medium** | Unique constraint modification from `(employee_id, date)` to `(employee_id, date, punch_sequence)` will invalidate legacy assumption of 1 row per day. | **Expand-Contract**: Add `punch_sequence DEFAULT 1`, update constraint, update query functions to aggregate daily total minutes. |
-| `salary_rules` | **Low** | Standalone rule configuration table with org-wide default row (`team_id IS NULL`). | **Direct Alteration**: Add columns with defaults (`DEFAULT 9.0`, `DEFAULT 2.0`, etc.) and update `DEFAULT_RULE` constants. |
-| `payroll_runs` & `payslips` | **Medium** | Historical published payslips must remain 100% immutable (ADR 0013). | **Additive Migration**: Add new columns with `DEFAULT 0` or `DEFAULT NULL`. Do not alter existing published records. |
-| `tax_accumulators` (New) | **Low** | Net-new table structure scoped to `(employee_id, fiscal_year)`. | **New DDL**: Clean creation with primary key, foreign keys, and RLS. |
-| `payout_batches` (New) | **Low** | Net-new banking disbursement and GL integration tables. | **New DDL**: Clean creation with four-eyes sign-off triggers. |
+| Table / Subsystem           | Complexity | Risk Factors                                                                                                                                           | Recommended Strategy                                                                                                             |
+| --------------------------- | :--------: | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `employees`                 |  **High**  | Core dependency across all modules; RLS column-level grants already modified multiple times (0029, 0038).                                              | **Expand-Contract**: Add nullable/defaulted columns first, backfill data, then apply strict NOT NULL and format checks.          |
+| `work_sessions`             | **Medium** | Unique constraint modification from `(employee_id, date)` to `(employee_id, date, punch_sequence)` will invalidate legacy assumption of 1 row per day. | **Expand-Contract**: Add `punch_sequence DEFAULT 1`, update constraint, update query functions to aggregate daily total minutes. |
+| `salary_rules`              |  **Low**   | Standalone rule configuration table with org-wide default row (`team_id IS NULL`).                                                                     | **Direct Alteration**: Add columns with defaults (`DEFAULT 9.0`, `DEFAULT 2.0`, etc.) and update `DEFAULT_RULE` constants.       |
+| `payroll_runs` & `payslips` | **Medium** | Historical published payslips must remain 100% immutable (ADR 0013).                                                                                   | **Additive Migration**: Add new columns with `DEFAULT 0` or `DEFAULT NULL`. Do not alter existing published records.             |
+| `tax_accumulators` (New)    |  **Low**   | Net-new table structure scoped to `(employee_id, fiscal_year)`.                                                                                        | **New DDL**: Clean creation with primary key, foreign keys, and RLS.                                                             |
+| `payout_batches` (New)      |  **Low**   | Net-new banking disbursement and GL integration tables.                                                                                                | **New DDL**: Clean creation with four-eyes sign-off triggers.                                                                    |
 
 ---
 

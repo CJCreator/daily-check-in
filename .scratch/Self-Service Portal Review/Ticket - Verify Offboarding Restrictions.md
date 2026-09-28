@@ -3,6 +3,7 @@
 How do we verify **employees on extended leave/offboarding with restricted portal access**?
 
 **Acceptance criteria to verify**:
+
 - Extended leave (maternity, sabbatical, medical): portal read-only? full access?
 - Offboarding (notice period): can view past payslips, submit final claims?
 - Alumni (post-exit): portal access to past payslips + settlement letter only
@@ -10,6 +11,7 @@ How do we verify **employees on extended leave/offboarding with restricted porta
 - `employees.offboarding_status` and `alumni_access_active` flags respected
 
 **Verification approach needed**:
+
 - `employees` table: `offboarding_status`, `alumni_access_active`, `last_working_day`
 - RLS policies referencing these flags
 - `fnf.functions.ts` (full and final settlement) portal access

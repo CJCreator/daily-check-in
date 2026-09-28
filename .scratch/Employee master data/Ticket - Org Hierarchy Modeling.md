@@ -10,6 +10,7 @@
 ## Question
 
 How should organizational hierarchy be modeled to support:
+
 - Departments (cost centers) with optional parent-child relationships
 - Teams with Team Lead (1:1) and Manager (1:many) assignments per CONTEXT.md topology
 - Designations/roles with pay-band or grade associations
@@ -18,6 +19,7 @@ How should organizational hierarchy be modeled to support:
 - Historical org structure for point-in-time queries (e.g., "who was this employee's manager in Jan 2025?")
 
 Decisions needed:
+
 - Single `departments` table with self-referential parent_id vs. separate hierarchy table
 - Team Lead and Manager as separate roles on `teams` table vs. separate assignment tables
 - Designation as a lookup table with grade/pay-band metadata

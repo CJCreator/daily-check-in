@@ -331,7 +331,8 @@ function RuleFields({
           </div>
           {!value.pt_slabs || value.pt_slabs.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No custom slabs set. Using legacy flat PT threshold (₹{value.pt_threshold_gross}) and amount (₹{value.pt_amount}).
+              No custom slabs set. Using legacy flat PT threshold (₹
+              {value.pt_threshold_gross}) and amount (₹{value.pt_amount}).
             </p>
           ) : (
             <div className="space-y-2">

@@ -155,7 +155,9 @@ export function validateSalaryRulePayload(
   }
   if (cutoffDay !== undefined && cutoffDay !== null) {
     if (!Number.isInteger(cutoffDay) || cutoffDay < 0 || cutoffDay > 31)
-      throw new Error("Payroll cut-off day must be an integer between 0 and 31.");
+      throw new Error(
+        "Payroll cut-off day must be an integer between 0 and 31.",
+      );
   }
   if (divisorStrategy !== undefined && divisorStrategy !== null) {
     if (!(PAY_DIVISOR_STRATEGIES as string[]).includes(divisorStrategy))
@@ -178,7 +180,9 @@ export function validateSalaryRulePayload(
         slab.max_gross !== undefined &&
         (typeof slab.max_gross !== "number" || slab.max_gross < slab.min_gross)
       ) {
-        throw new Error("PT slab max_gross must be greater than or equal to min_gross.");
+        throw new Error(
+          "PT slab max_gross must be greater than or equal to min_gross.",
+        );
       }
       if (typeof slab.amount !== "number" || slab.amount < 0) {
         throw new Error("PT slab amount must be a non-negative number.");

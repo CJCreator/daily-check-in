@@ -12,6 +12,7 @@
 Model special employment states and their payroll/attendance impact:
 
 **States to model:**
+
 1. **Leave Without Pay (LWP)** — approved extended leave beyond balance; no payable days, no accruals
 2. **Suspension** — disciplinary; attendance locked, no payable days, may accrue leave depending on policy
 3. **Long-Term Disability (LTD)** — medical; reduced payable days, statutory protections, insurance integration
@@ -20,6 +21,7 @@ Model special employment states and their payroll/attendance impact:
 6. **Sabbatical** — approved extended break; unpaid, role held, benefits may continue
 
 **Decisions:**
+
 - **State machine**: Single `employment_status` enum vs. separate `employment_state` table with effective dates
 - **Transitions**: Allowed transitions (active → notice_period → clearance_pending → settled_and_archived; active ↔ LWP; active → suspension → active/terminated)
 - **Payroll impact per state**:
@@ -27,7 +29,7 @@ Model special employment states and their payroll/attendance impact:
   - Statutory deductions (PF/ESI on reduced wages?)
   - Leave accrual (continues / pauses / pro-rata)
   - Bonus/allowance eligibility
-- **Attendance**: 
+- **Attendance**:
   - LWP/Suspension/LTD: Self check-in disabled; manager override only
   - Notice period: Self check-in enabled until LWD
   - Garden leave: Self check-in disabled; marked as "Garden Leave" automatically
