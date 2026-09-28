@@ -54,7 +54,53 @@ function dayCount(from: string, to: string): number {
   return Math.round((end - start) / 86_400_000) + 1;
 }
 
+/* ------------------------------------------------ pay-period overlaps */
+
+async function payPeriodConflictsFor(db: AdminClient, runId: string) {
+  const { findPayPeriodConflicts } = await import("@/lib/payroll-overlap");
+  const { data: run } = await db
+    .from("payroll_runs")
+    .select("id, period_start, period_end, team_id, status")
+    .eq("id", runId)
+    .maybeSingle();
+  if (!run) return [];
+  const { data: others } = await db
+    .from("payroll_runs")
+    .select("id, period_start, period_end, team_id, status")
+    .lte("period_start", run.period_end)
+    .gte("period_end", run.period_start);
+  const ids = (others ?? []).map((r) => r.id);
+  const { data: slips } = ids.length
+    ? await db
+        .from("payslips")
+        .select("payroll_run_id, employee_id, employee_name, period_start, period_end")
+        .in("payroll_run_id", ids)
+    : { data: [] };
+  return findPayPeriodConflicts(run, others ?? [], slips ?? []);
+}
+
+async function assertNoPayPeriodConflicts(db: AdminClient, runId: string) {
+  const conflicts = await payPeriodConflictsFor(db, runId);
+  if (conflicts.length) {
+    const { describeConflicts } = await import("@/lib/payroll-overlap");
+    throw new Error(describeConflicts(conflicts));
+  }
+}
+
+/** HR-only: conflicting pay periods for a run, shown before finalize/publish. */
+export const listPayPeriodConflicts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing run.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    return payPeriodConflictsFor(await admin(), data.runId);
+  });
+
 /* --------------------------------------------------------- base salary */
+
 
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1131,6 +1177,7 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "draft")
       throw new Error("Only a draft run can be finalized.");
+    await assertNoPayPeriodConflicts(db, run.id);
     if (!run.calculated_at)
       throw new Error("Calculate the run before finalizing it.");
 
@@ -1514,6 +1561,7 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     const run = await loadRun(db, data.runId);
     if (run.status !== "finalized")
       throw new Error("Finalize the run before publishing it.");
+    await assertNoPayPeriodConflicts(db, run.id);
 
     const { data: payslips } = await db
       .from("payslips")

@@ -302,6 +302,76 @@
       "when": 1789712500000,
       "tag": "0042_wp5_offboarding_lifecycle_and_work_session_lockout",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1789712600000,
+      "tag": "0043_teams_department",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1789712700000,
+      "tag": "0044_work_sessions_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1789712800000,
+      "tag": "0045_company_logo_branding_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1789712900000,
+      "tag": "0046_payroll_customization",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1789713000000,
+      "tag": "0047_payslip_breakdown_and_bank_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1789713100000,
+      "tag": "0048_employee_master_data_expansion",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1789713200000,
+      "tag": "0049_granular_timekeeping_and_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1789713300000,
+      "tag": "0050_income_tax_and_tds_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1789713400000,
+      "tag": "0051_pay_distribution_and_general_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1790308243359,
+      "tag": "0052_payroll_cross_scope_overlap_guard",
+      "breakpoints": true
     }
   ]
 }
