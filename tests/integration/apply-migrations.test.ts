@@ -127,19 +127,26 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
   });
 });
 
-const testDbUrl =
-  process.env["TEST_DATABASE_URL"] ||
-  process.env["LOVABLE_DB_MIGRATION_URL"] ||
-  process.env["DATABASE_URL"];
+// Deliberately TEST_DATABASE_URL only. This test runs every migration, so it must
+// never fall back to a general DATABASE_URL that could point at a real database.
+const testDbUrl = process.env["TEST_DATABASE_URL"];
 
 describe.skipIf(!testDbUrl)(
-  "Live Migration Execution (TEST_DATABASE_URL / DATABASE_URL)",
+  "Live Migration Execution (TEST_DATABASE_URL)",
   () => {
     it("applies all migrations sequentially without errors", async () => {
       const { default: postgres } = await import("postgres");
       const sqlClient = postgres(testDbUrl!, { max: 1 });
 
       try {
+        // A bare Supabase Postgres image has no `storage` schema (the Storage service
+        // creates it). The shim is IF NOT EXISTS, so it is a no-op on a full stack.
+        await sqlClient.unsafe(
+          readFileSync(
+            join(root, "tests", "fixtures", "storage-schema-shim.sql"),
+            "utf8",
+          ),
+        );
         for (const file of migrationFiles) {
           const sql = readFileSync(join(migrationsDir, file), "utf8");
           // Execute each migration file

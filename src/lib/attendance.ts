@@ -5,11 +5,19 @@ import { daysInMonth, isoDate } from "./month";
  * payable-days formula. Change the rules here and every screen follows.
  */
 
-export type PayrollTreatment =
-  | "paid_working"
-  | "paid_non_working"
-  | "unpaid_loss_of_pay"
-  | "leave_deduction";
+/**
+ * The only payroll treatments the payroll engine understands. A code whose treatment is not in
+ * this list is paid as loss of pay, so migrations and settings must never introduce another
+ * value (tests/unit/migration-payroll-treatments.test.ts enforces it for migrations).
+ */
+export const PAYROLL_TREATMENTS = [
+  "paid_working",
+  "paid_non_working",
+  "unpaid_loss_of_pay",
+  "leave_deduction",
+] as const;
+
+export type PayrollTreatment = (typeof PAYROLL_TREATMENTS)[number];
 
 export type AttendanceCode = {
   id: string;

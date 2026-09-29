@@ -35,3 +35,8 @@ As the administrative configuration surface expands beyond attendance codes and 
 - Legal entity integrity and Central statutory compliance are protected from fragmented team-level deviations.
 - Historical payroll runs and published payslips are completely shielded from subsequent policy changes.
 - Operational management is cleanly separated from corporate policy administration.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0004 (`rule_snapshot`) and the immutability triggers on published payroll. From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** Published payroll runs and payslips are immutable in the database; 0058 extends the same principle to disbursed payout batches and posted ledger entries (ADR 0029).

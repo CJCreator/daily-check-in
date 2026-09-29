@@ -42,3 +42,8 @@ Prior to disbursing final dues, organizations conduct departmental clearances (I
 ### Negative / Trade-offs
 
 - Clearance checkpoints require administrative updating before F&F can be finalized.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0019 (`clearance_checkpoints_catalog`, `fnf_clearances`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** The finalise-time clearance gate in `src/lib/fnf.functions.ts`; who can see clearances is pinned by `tests/integration/real-db-fnf-notifications-access.test.ts`.

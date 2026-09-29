@@ -1,44 +1,50 @@
-import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+/**
+ * UI test: HR bulk onboarding screen. Renders against mocked Supabase responses, so it checks the
+ * screen and its controls, not the validation and commit logic (see the bulk-onboarding unit and
+ * server-function tests). The upload is not exercised: it would call a server function.
+ */
+import {
+  authenticateAs,
+  expect,
+  openScreen,
+  test,
+} from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 2: Bulk Employee Onboarding Workflow", () => {
-  test("HR downloads template, uploads valid + invalid row, views preview, and commits valid row only", async ({
+test.describe("HR: bulk onboarding", () => {
+  test("shows the template downloads, the upload control and the rules for the file", async ({
     page,
   }) => {
-    // 1. Authenticate as HR Admin
     await authenticateAs(page, "hrAdmin");
-    await page.goto("/employees/bulk-upload");
-    await expect(page).toHaveURL(/\/employees\/bulk-upload/);
+    const screen = await openScreen(
+      page,
+      "/employees/bulk-upload",
+      "Bulk onboarding",
+    );
 
-    // 2. Verify download template button is accessible
-    const downloadBtn = page.getByRole("button", {
-      name: /Download Template|Template/i,
-    });
-    await expect(downloadBtn).toBeVisible();
-
-    // 3. Prepare mock upload file with 1 valid row and 1 invalid row
-    const fileInput = page.locator('input[type="file"]');
-    if (await fileInput.count()) {
-      // Simulate file upload
-      await fileInput.setInputFiles({
-        name: "employees_sample.xlsx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        buffer: Buffer.from("mock-binary-xlsx-data"),
-      });
-    }
-
-    // 4. Verify preview grid or upload interface is visible
     await expect(
-      page.getByRole("button", { name: /Upload/i }).first(),
+      page.getByRole("button", { name: "Download template" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "CSV version" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Upload filled file" }),
     ).toBeVisible();
 
-    // 5. Commit valid row only
-    const commitBtn = page.getByRole("button", {
-      name: /Commit Valid|Add Employees|Save/i,
-    });
-    if (await commitBtn.isVisible()) {
-      await commitBtn.click();
-    }
+    // The rules HR needs before filling the file in.
+    await expect(
+      page.getByText(/Name, Email and Employee ID are required/),
+    ).toBeVisible();
+    await expect(page.getByText(/Role must be one of/)).toBeVisible();
+
+    screen.assertNoPageErrors();
+  });
+
+  test("links back to the employee roster", async ({ page }) => {
+    await authenticateAs(page, "hrAdmin");
+    await openScreen(page, "/employees/bulk-upload", "Bulk onboarding");
+    await expect(
+      page.getByRole("main").getByRole("link", { name: "Employees" }),
+    ).toHaveAttribute("href", "/employees");
   });
 });

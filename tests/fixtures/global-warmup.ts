@@ -1,0 +1,54 @@
+/**
+ * Playwright global setup: visit every route once, as a role that can reach it, so the dev server has
+ * compiled them before any test runs. On a cold dev server the first visit to a route waits while Vite
+ * compiles it (19 s for /requests); without this the first test to touch each route timed out, and axe
+ * scanned the loading skeleton instead of the page.
+ *
+ * Best effort: a route that fails to warm is left for its own test to report.
+ */
+import { chromium, type FullConfig } from "@playwright/test";
+
+import { authenticateAs, waitForScreen } from "./playwright-fixtures";
+
+const ROUTES_BY_ROLE = {
+  employee: ["/home", "/mark", "/requests", "/my-payslips", "/profile"],
+  teamLead: ["/home", "/report", "/approvals"],
+  hrAdmin: [
+    "/home",
+    "/employees",
+    "/employees/bulk-upload",
+    "/employees/offboarding",
+    "/codes",
+    "/payroll-runs",
+    "/salary-rules",
+    "/holidays",
+    "/work-hours",
+    "/system-health",
+    "/chains",
+    "/settings/organization",
+    "/onboard",
+  ],
+} as const;
+
+export default async function globalWarmup(config: FullConfig) {
+  const baseURL = config.projects[0]?.use.baseURL ?? "http://localhost:8080";
+  const browser = await chromium.launch();
+  try {
+    for (const [role, paths] of Object.entries(ROUTES_BY_ROLE)) {
+      const context = await browser.newContext({ baseURL });
+      const page = await context.newPage();
+      await authenticateAs(page, role as keyof typeof ROUTES_BY_ROLE);
+      for (const path of paths) {
+        try {
+          await page.goto(path, { timeout: 120_000 });
+          await waitForScreen(page, 120_000);
+        } catch {
+          // Reported by the test that needs the route.
+        }
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}

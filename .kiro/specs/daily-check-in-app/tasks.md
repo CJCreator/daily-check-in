@@ -2,7 +2,28 @@
 
 ## Implementation Overview
 
-This task list tracks the implementation of the Daily Check-In application based on the audited design and requirements documents. All 33 tasks across the 9 implementation groups have been fully implemented, verified against database migrations and RLS policies, and audited through automated unit and property-based test suites.
+This task list tracks the implementation of the Daily Check-In application based on the audited design and requirements documents. All 33 tasks across the 9 implementation groups were written and tested in this repository.
+
+> **Status legend and corrections (2026-09-29).** `[x]` here means **written and tested in the
+> repository**. It does **not** mean applied to production: the 2026-09-17 audit found migrations
+> that existed only as files, and this document had treated a file's existence as deployment.
+> Whether a migration is live is checked by `scripts/verify-production.sql`, and every finding's
+> status and evidence is in `docs/AUDIT-LEDGER.md`.
+>
+> Two acceptance criteria below were never true and are corrected here:
+>
+> - **Task 9.1** lists "Database migrations executed", "Monitoring and logging setup" and a completed
+>   production deployment. None of these can be confirmed from the repository; they are owner checks
+>   (`verify-production.sql`, the System Health "Scheduled jobs" panel).
+> - **Task 9.2** lists "Rollback scripts for each migration". There are none: migrations are
+>   forward-only, and recovery is by backup and restore (`docs/runbooks/backup-restore.md`, exercised by
+>   `scripts/dr-drill.ts`).
+>
+> **Definition of done for any change that touches the schema:** the migration replays from an empty
+> database (`tests/integration/apply-migrations.test.ts`), the real-Postgres suites pass
+> (`tests/integration/real-db-*.test.ts`, which also check every table for row-level security, every
+> function for anonymous access, and the backup lists), `bun run test:coverage` passes, and the
+> relevant rows of `scripts/verify-production.sql` pass in production.
 
 ## Task Dependency Graph
 

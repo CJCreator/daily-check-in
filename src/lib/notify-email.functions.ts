@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { renderEmail, type EmailTemplateKey } from "@/lib/email-templates";
+import { isTransientAuthError, retryTransient } from "@/lib/retry";
 
 type SendInput = {
   employeeIds: string[];
@@ -94,12 +95,14 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
           skipped.push({ name: person.name, reason: "already signed in" });
           continue;
         }
-        const invite = await supabaseAdmin.auth.admin.inviteUserByEmail(
-          person.email,
-          {
-            data: { name: person.name },
-            redirectTo: data.redirectTo,
-          },
+        // The mail provider behind Auth fails briefly now and then; retry those, not a rejected address.
+        const invite = await retryTransient(
+          () =>
+            supabaseAdmin.auth.admin.inviteUserByEmail(person.email, {
+              data: { name: person.name },
+              redirectTo: data.redirectTo,
+            }),
+          { isTransient: isTransientAuthError },
         );
         failure = invite.error?.message ?? null;
       } else {

@@ -12,15 +12,18 @@ import * as path from "node:path";
 import type { BackupManifest } from "./backup-db";
 
 /**
- * Dependency-ordered tables for foreign key integrity
+ * Dependency-ordered tables for foreign key integrity: every table comes after the tables it
+ * references. Columns that reference *forward* (a cycle, or a self-reference) are listed in
+ * DEFERRED_RESTORE_COLUMNS and restored in a second pass. tests/integration/real-db-backup-coverage
+ * checks this order against the live schema, so a new table or foreign key cannot slip past it.
  */
 export const RESTORE_TABLE_ORDER = [
   "app_config",
   "company_profile",
   "company_holidays",
-  "salary_rules",
   "attendance_codes",
   "teams",
+  "salary_rules",
   "employees",
   "user_roles",
   "manager_teams",
@@ -30,10 +33,10 @@ export const RESTORE_TABLE_ORDER = [
   "work_shift_settings",
   "fnf_settings",
   "clearance_checkpoints_catalog",
-  "attendance_entries",
   "work_sessions",
   "work_breaks",
   "leave_requests",
+  "attendance_entries",
   "leave_request_events",
   "leave_balances",
   "leave_accrual_log",
@@ -51,11 +54,90 @@ export const RESTORE_TABLE_ORDER = [
   "bulk_upload_rows",
   "cron_secrets",
   "cron_job_runs",
+  "employee_salary_history",
+  "employee_tax_declarations",
+  "gl_journal_entries",
+  "gl_journal_lines",
+  "payout_batches",
+  "payout_transactions",
+  "payroll_ytd_accumulators",
+  "work_patterns",
+  "work_session_corrections",
 ] as const;
+
+/**
+ * Tables whose rows the migrations themselves create (default team, attendance codes, rules, ...),
+ * with the column that identifies a row. A freshly migrated database already holds these under new
+ * ids, so upserting the backup's rows would collide with their unique keys, and other tables'
+ * references would point at ids that do not exist. They are reconciled instead: rows the backup
+ * does not contain are removed, then the backup's rows are written.
+ */
+export const SEEDED_CONFIG_TABLES: Record<string, string> = {
+  attendance_codes: "id",
+  clearance_checkpoints_catalog: "id",
+  company_profile: "id",
+  cron_secrets: "name",
+  fnf_settings: "id",
+  leave_rules: "id",
+  notification_templates: "id",
+  salary_rules: "id",
+  teams: "id",
+  work_shift_settings: "id",
+};
+
+/**
+ * Foreign-key columns that cannot be satisfied in table order: teams and employees reference each
+ * other, and employees reference their managers. They are written as NULL first and filled in once
+ * every table is present.
+ */
+export const DEFERRED_RESTORE_COLUMNS: Record<string, string[]> = {
+  teams: ["lead_employee_id"],
+  employees: ["reporting_manager_id", "skip_level_manager_id", "hr_contact_id"],
+};
+
+type Row = Record<string, unknown>;
+
+/**
+ * The row as it is first inserted. Two tables have database rules (migration 0058) that refuse to
+ * create a row already in its final state, so it is written as a draft and completed in the second
+ * pass: a journal entry is posted only after its lines exist and balance, and a payout batch is
+ * approved or disbursed only after its transfers are in.
+ */
+export function firstPassRow(table: string, row: Row): Row {
+  const out: Row = { ...row };
+  for (const column of DEFERRED_RESTORE_COLUMNS[table] ?? []) {
+    if (column in out) out[column] = null;
+  }
+  if (table === "gl_journal_entries" && row["is_posted"]) {
+    out["is_posted"] = false;
+    out["posted_at"] = null;
+    out["posted_by"] = null;
+  }
+  if (
+    table === "payout_batches" &&
+    (row["status"] === "approved" || row["status"] === "disbursed")
+  ) {
+    out["status"] = "draft";
+    out["approved_by"] = null;
+    out["disbursed_at"] = null;
+  }
+  return out;
+}
+
+/** Whether the row differs from its first-pass form, i.e. needs completing in the second pass. */
+export function needsSecondPass(table: string, row: Row): boolean {
+  const first = firstPassRow(table, row);
+  return Object.keys(row).some((key) => first[key] !== row[key]);
+}
 
 export interface RestoreOptions {
   client: SupabaseClient<any, any, any>;
   backupDir: string;
+  /**
+   * A restore is for an empty database. By default it refuses to run when any business table
+   * already holds rows, because upserting a backup over live data can silently overwrite it.
+   */
+  allowNonEmpty?: boolean;
 }
 
 export interface RestoreResult {
@@ -67,7 +149,7 @@ export interface RestoreResult {
 export async function executeRestore(
   options: RestoreOptions,
 ): Promise<RestoreResult> {
-  const { client, backupDir } = options;
+  const { client, backupDir, allowNonEmpty = false } = options;
 
   const manifestPath = path.join(backupDir, "manifest.json");
   if (!fs.existsSync(manifestPath)) {
@@ -101,6 +183,69 @@ export async function executeRestore(
   const summary: Record<string, number> = {};
   let totalRowsRestored = 0;
 
+  const manifestTables = Object.keys(manifest.tables);
+  const readRows = (table: string): Row[] => {
+    const meta = manifest.tables[table]!;
+    return JSON.parse(
+      fs.readFileSync(
+        path.join(backupDir, meta.file || `${table}.json`),
+        "utf-8",
+      ),
+    );
+  };
+
+  // Phase 1b: refuse to write over live data. Seeded configuration tables are expected to hold
+  // rows (the migrations put them there); everything else must be empty.
+  if (!allowNonEmpty) {
+    const occupied: string[] = [];
+    for (const table of manifestTables) {
+      if (table in SEEDED_CONFIG_TABLES) continue;
+      const res = await client
+        .from(table)
+        .select("*", { count: "exact", head: true });
+      if (res.error) {
+        throw new Error(
+          `Could not inspect ${table} before restoring: ${res.error.message}`,
+        );
+      }
+      if ((res.count ?? 0) > 0) occupied.push(`${table} (${res.count})`);
+    }
+    if (occupied.length > 0) {
+      throw new Error(
+        `Refusing to restore over existing data in: ${occupied.join(", ")}. ` +
+          `A restore is for an empty database; pass allowNonEmpty to override.`,
+      );
+    }
+  }
+
+  // Phase 1c: reconcile migration-seeded configuration with the backup's.
+  for (const [table, key] of Object.entries(SEEDED_CONFIG_TABLES)) {
+    if (!(table in manifest.tables)) continue;
+    const backedUp = readRows(table);
+    if (backedUp.length === 0) continue;
+    const keep = new Set(backedUp.map((r) => String(r[key])));
+    const existing = await client.from(table).select(key);
+    if (existing.error) {
+      throw new Error(
+        `Could not read seeded rows of ${table}: ${existing.error.message}`,
+      );
+    }
+    const stale = ((existing.data ?? []) as Row[])
+      .map((r) => r[key] as string | number)
+      .filter((value) => !keep.has(String(value)));
+    for (let i = 0; i < stale.length; i += 100) {
+      const res = await client
+        .from(table)
+        .delete()
+        .in(key, stale.slice(i, i + 100));
+      if (res.error) {
+        throw new Error(
+          `Could not replace seeded rows of ${table}: ${res.error.message}`,
+        );
+      }
+    }
+  }
+
   // Phase 2: Insert data in dependency order
   // Collect any remaining tables in manifest not explicitly in RESTORE_TABLE_ORDER
   const orderedTables = [
@@ -113,9 +258,7 @@ export async function executeRestore(
   for (const table of orderedTables) {
     const meta = manifest.tables[table];
     const filePath = path.join(backupDir, meta.file || `${table}.json`);
-    const rows: Record<string, unknown>[] = JSON.parse(
-      fs.readFileSync(filePath, "utf-8"),
-    );
+    const rows: Row[] = readRows(table);
 
     if (rows.length === 0) {
       summary[table] = 0;
@@ -125,7 +268,9 @@ export async function executeRestore(
     // Insert or upsert in batches of 500
     const BATCH_SIZE = 500;
     for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-      const batch = rows.slice(i, i + BATCH_SIZE);
+      const batch = rows
+        .slice(i, i + BATCH_SIZE)
+        .map((row) => firstPassRow(table, row));
       const res = await client.from(table).upsert(batch);
       if (res.error) {
         throw new Error(
@@ -154,6 +299,29 @@ export async function executeRestore(
 
     summary[table] = rows.length;
     totalRowsRestored += rows.length;
+  }
+
+  // Phase 3: complete the rows that could not be written in their final form the first time.
+  // An UPDATE of just the deferred columns, not an upsert: an upsert's insert half would present the
+  // finished row (a posted journal entry) to the database's create-time rules again.
+  for (const table of orderedTables) {
+    for (const row of readRows(table)) {
+      if (!needsSecondPass(table, row)) continue;
+      const first = firstPassRow(table, row);
+      const patch: Row = {};
+      for (const key of Object.keys(row)) {
+        if (first[key] !== row[key]) patch[key] = row[key];
+      }
+      const res = await client
+        .from(table)
+        .update(patch)
+        .eq("id", row["id"] as string);
+      if (res.error) {
+        throw new Error(
+          `Failed to complete row ${String(row["id"])} of ${table}: ${res.error.message}`,
+        );
+      }
+    }
   }
 
   return {

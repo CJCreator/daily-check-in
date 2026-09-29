@@ -27,3 +27,8 @@ During the expansion of administrative self-service capabilities, whether curren
 - All financial amounts across the application, payslips, registers, and salary rules are guaranteed to represent Indian Rupees.
 - No administrative configuration is required or exposed for currency or timezone, reducing configuration surface area and potential human error.
 - Future multi-currency expansion, if ever required for foreign subsidiaries, would require a dedicated multi-currency conversion architecture rather than superficial cosmetic symbol replacement.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration none (an application convention, no schema). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** Nothing to apply in the database.

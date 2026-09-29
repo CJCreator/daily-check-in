@@ -31,3 +31,8 @@ In the initial implementation, `WO` (Week Off) was seeded simply as an ordinary 
 - Employees are not required to log in or record check-ins on non-working days.
 - Payroll generation correctly distinguishes between legitimate un-marked working day absences (LOP) and standard week-offs without manual backfill.
 - Teams with non-standard working weeks (such as 6-day work weeks) can configure their schedule without code changes.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0018 (`week_off_pattern`, `custom_week_off_days`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** `isWeekOff` in `src/lib/payroll.ts`; the week-off patterns and the comp-off credit rule are exercised in `tests/unit/money-modules-coverage.test.ts`.

@@ -1,5 +1,5 @@
 import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+import { authenticateAs, waitForScreen } from "../fixtures/playwright-fixtures";
 import AxeBuilder from "@axe-core/playwright";
 
 test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-7, F31)", () => {
@@ -84,6 +84,41 @@ test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-
       name: "HR Admin Company Holidays",
       role: "hrAdmin" as const,
     },
+    {
+      path: "/employees/bulk-upload",
+      name: "HR Admin Bulk Onboarding",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/employees/offboarding",
+      name: "HR Admin Offboarding",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/chains",
+      name: "HR Admin Approval Chains",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/work-hours",
+      name: "HR Admin Work Hours",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/system-health",
+      name: "HR Admin System Health",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/settings/organization",
+      name: "HR Admin Organization Settings",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/onboard",
+      name: "HR Admin Onboard Employee",
+      role: "hrAdmin" as const,
+    },
   ];
 
   for (const screen of screens) {
@@ -93,8 +128,9 @@ test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-
       await authenticateAs(page, screen.role);
       await page.goto(screen.path);
 
-      // Wait for main content to stabilize
-      await page.locator("main").first().waitFor({ state: "visible" });
+      // Wait for the screen itself. The loading skeleton also has a <main>, so waiting for "main"
+      // alone lets axe scan the placeholder instead of the page.
+      await waitForScreen(page);
 
       const accessibilityScanResults = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -115,10 +151,13 @@ test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-
   }) => {
     await authenticateAs(page, "manager");
     await page.goto("/approvals");
-    await page.locator("main").first().waitFor({ state: "visible" });
+    await waitForScreen(page);
 
-    // Start tabbing through interactive elements
+    // The first stop for a keyboard user must be the skip link, and it must be visible when focused.
     await page.keyboard.press("Tab");
+    const skipLink = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skipLink).toBeFocused();
+    await expect(skipLink).toBeVisible();
 
     let focusCount = 0;
     const maxTabs = 20;
@@ -145,4 +184,55 @@ test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-
 
     expect(focusCount).toBeGreaterThanOrEqual(1);
   });
+});
+
+/**
+ * The design audit (P1-P3) worried that status colours and dashboard tints fail contrast in dark
+ * mode. Light mode is scanned above; this scans the busiest screens with the dark theme on.
+ */
+test.describe("Accessibility: dark theme (WCAG 2.1 AA colour contrast)", () => {
+  const screens = [
+    { path: "/home", name: "Employee Home", role: "employee" as const },
+    { path: "/requests", name: "Employee Requests", role: "employee" as const },
+    { path: "/approvals", name: "Manager Approvals", role: "manager" as const },
+    { path: "/report", name: "Team Lead Report", role: "teamLead" as const },
+    {
+      path: "/payroll-runs",
+      name: "HR Payroll Runs",
+      role: "hrAdmin" as const,
+    },
+    { path: "/work-hours", name: "HR Work Hours", role: "hrAdmin" as const },
+    {
+      path: "/system-health",
+      name: "HR System Health",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/employees/offboarding",
+      name: "HR Offboarding",
+      role: "hrAdmin" as const,
+    },
+  ];
+
+  for (const screen of screens) {
+    test(`${screen.name} (${screen.path}) has no serious or critical violations in dark mode`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+      await authenticateAs(page, screen.role);
+      await page.goto(screen.path);
+      await waitForScreen(page);
+      // Prove the dark theme is what is being scanned.
+      await expect(page.locator("html")).toHaveClass("dark");
+
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      const severe = results.violations.filter(
+        (v) => v.impact === "serious" || v.impact === "critical",
+      );
+      expect(severe).toEqual([]);
+    });
+  }
 });

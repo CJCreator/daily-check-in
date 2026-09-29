@@ -636,7 +636,10 @@ export function HrWorkHoursDashboard() {
               value={departmentFilter}
               onValueChange={setDepartmentFilter}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger
+                aria-label="Filter by department"
+                className="h-8 text-xs"
+              >
                 <SelectValue placeholder="Department" />
               </SelectTrigger>
               <SelectContent>
@@ -658,7 +661,10 @@ export function HrWorkHoursDashboard() {
 
           <div className="w-44">
             <Select value={teamFilter} onValueChange={setTeamFilter}>
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger
+                aria-label="Filter by team"
+                className="h-8 text-xs"
+              >
                 <SelectValue placeholder="Team" />
               </SelectTrigger>
               <SelectContent>
@@ -676,7 +682,10 @@ export function HrWorkHoursDashboard() {
 
           <div className="w-40">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger
+                aria-label="Filter by live status"
+                className="h-8 text-xs"
+              >
                 <SelectValue placeholder="Live Status" />
               </SelectTrigger>
               <SelectContent>

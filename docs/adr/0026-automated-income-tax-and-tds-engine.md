@@ -56,3 +56,25 @@ Under ADR 0001, Tax Deducted at Source (TDS) was consciously designed as a flat,
 
 - Requires maintaining cumulative fiscal year accumulators across 12 monthly payroll runs.
 - Increases computational complexity during draft payroll run generation.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0050 (`employee_tax_declarations`, `payroll_ytd_accumulators`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** `tests/unit/tax.test.ts` and `tests/unit/tax-engine-invariants.test.ts` (surcharge relief, monotonicity, 87A boundary, monthly TDS sums to the annual liability). Access to the tax tables was corrected by 0054 (N6).
+- **Caveat:** Not modelled: senior-citizen exemption limits, the Section 288A and 288B rounding to ten rupees, and eligibility caps on Section 80G. See the addendum below.
+
+## Addendum (2026-09-29): corrections found by audit
+
+A property-based review of `src/lib/tax.ts` found and fixed two departures from the rules it implements:
+
+1. **Surcharge marginal relief.** The function's own comment promised it; it was not implemented, so a taxable
+   income just over ₹50 lakh, ₹1 crore or ₹2 crore (₹5 crore in the old regime) paid more extra tax than the extra
+   rupees earned. Total tax plus surcharge is now capped at the tax and surcharge payable at the threshold plus
+   the income above it.
+2. **Employer NPS cap.** Section 80CCD(2) allows 14% of basic under the new regime but 10% under the old regime
+   for a private employer. The engine used 14% for both.
+
+Known simplifications that remain, and are not defects to be found again: senior-citizen and very-senior-citizen
+exemption limits in the old regime are not modelled; tax and taxable income are not rounded to the nearest ten
+rupees (Sections 288A and 288B); donation deductions (80G) are taken as declared, with HR verifying eligibility.
+`tests/unit/tax-engine-invariants.test.ts` pins the corrected behaviour.

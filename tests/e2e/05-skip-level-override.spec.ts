@@ -1,30 +1,40 @@
-import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+/**
+ * UI test: what a skip-level manager can reach. The override itself, its audit trail and its notice to
+ * intermediate managers are server behaviour (see the skip-level unit tests and the real-database
+ * write matrix); this checks the screens a skip-level manager gets. It renders against mocked
+ * Supabase responses.
+ */
+import {
+  authenticateAs,
+  expect,
+  openScreen,
+  test,
+} from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 5: Skip-Level Manager Out-of-Band Override", () => {
-  test("Skip-level override works independently of normal route and is visibly distinguished in UI", async ({
-    page,
-  }) => {
-    // 1. Authenticate as Skip-Level Manager (Sunita Verma)
+test.describe("Skip-level manager: reachable screens", () => {
+  test("can open the approvals queue", async ({ page }) => {
     await authenticateAs(page, "skipLevelManager");
-    await page.goto("/approvals");
-    await expect(page).toHaveURL(/\/approvals/);
+    const screen = await openScreen(page, "/approvals", "Approvals");
 
-    // 2. Verify Approvals queue is accessible to skip-level manager
+    await expect(page.getByText("[Manager]")).toBeVisible();
     await expect(
-      page.locator("text=Approvals").or(page.locator("text=Pending")).first(),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Waiting for your decision",
+      }),
     ).toBeVisible();
 
-    // 3. Skip-level action should have a distinct label / badge
-    const overrideBtn = page
-      .getByRole("button", { name: /Override|Skip-Level|Approve/i })
-      .first();
-    if (await overrideBtn.isVisible()) {
-      await overrideBtn.click();
-    }
+    screen.assertNoPageErrors();
+  });
 
-    // 4. In Request History, verify skip_level_override tag is displayed
-    await page.goto("/report");
-    await expect(page).toHaveURL(/\/report/);
+  test("can open the attendance report", async ({ page }) => {
+    await authenticateAs(page, "skipLevelManager");
+    const screen = await openScreen(page, "/report", "Attendance Report");
+
+    await expect(
+      page.getByRole("grid", { name: "Monthly attendance matrix" }),
+    ).toBeVisible();
+
+    screen.assertNoPageErrors();
   });
 });

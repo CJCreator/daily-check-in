@@ -1,4 +1,4 @@
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 import { AUTH_FIXTURES } from "./auth-fixtures";
 import type { Role } from "@/lib/roles";
 
@@ -226,6 +226,31 @@ export async function authenticateAs(
         });
       }
 
+      if (url.includes("/rest/v1/leave_balances")) {
+        // Own balance only, as row-level security would return it: 1 carried + 4 accrued - 2 used.
+        const year = Number(
+          new Date()
+            .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+            .slice(0, 4),
+        );
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: { ...corsHeaders, "content-range": "0-0/1" },
+          body: JSON.stringify([
+            {
+              id: "balance-cl",
+              employee_id: session.employeeId,
+              code_id: "code-cl",
+              year,
+              carried_forward_days: 1,
+              accrued_days: 4,
+              used_days: 2,
+            },
+          ]),
+        });
+      }
+
       if (url.includes("/rest/v1/teams")) {
         return route.fulfill({
           status: 200,
@@ -299,4 +324,39 @@ export const test = base.extend<{
   },
 });
 
-export { expect } from "@playwright/test";
+/**
+ * Waits until the screen behind the route is actually showing. While a route loads, the app renders
+ * a skeleton that also has a <main>, so "main is visible" is true for a page that has not appeared
+ * yet; a test (or an axe scan) run at that moment would be checking the placeholder.
+ */
+export async function waitForScreen(page: Page, timeout = 60_000) {
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(
+        '[data-testid="authenticated-pending-skeleton"]',
+      ) && (document.querySelector("main")?.innerText ?? "").trim().length > 20,
+    undefined,
+    { timeout },
+  );
+}
+
+/**
+ * Opens a screen, waits for it to render and for its level-one heading. Returns a check that no
+ * uncaught exception was thrown while it was on screen.
+ */
+export async function openScreen(
+  page: Page,
+  path: string,
+  heading: string | RegExp,
+) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(path);
+  await waitForScreen(page);
+  await expect(
+    page.getByRole("heading", { level: 1, name: heading }),
+  ).toBeVisible();
+  return { assertNoPageErrors: () => expect(errors).toEqual([]) };
+}
+
+export { expect };

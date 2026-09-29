@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -33,67 +35,23 @@ test("External Integrations: Zoho Cliq webhook failure degrades gracefully witho
   }
 });
 
-test("External Integrations: Email send retry and failure logging simulation", async () => {
-  interface EmailTask {
-    recipient: string;
-    attempts: number;
-    maxRetries: number;
-    status: "pending" | "sent" | "failed";
-    lastError?: string;
-  }
-
-  const emailQueue: EmailTask[] = [];
-
-  async function dispatchEmail(
-    task: EmailTask,
-    mockSender: () => Promise<boolean>,
-  ): Promise<void> {
-    while (task.attempts < task.maxRetries && task.status !== "sent") {
-      task.attempts++;
-      try {
-        const success = await mockSender();
-        if (success) {
-          task.status = "sent";
-          return;
-        }
-      } catch (err: any) {
-        task.lastError = err.message;
-      }
-    }
-    task.status = "failed";
-  }
-
-  // 1. Transient failure succeeds on retry
-  let attemptCount = 0;
-  const transientTask: EmailTask = {
-    recipient: "emp@test.com",
-    attempts: 0,
-    maxRetries: 3,
-    status: "pending",
-  };
-
-  await dispatchEmail(transientTask, async () => {
-    attemptCount++;
-    if (attemptCount < 2) throw new Error("Connection reset by peer");
-    return true;
-  });
-
-  assert.equal(transientTask.status, "sent");
-  assert.equal(transientTask.attempts, 2);
-
-  // 2. Persistent failure exhausts retries and is recorded as 'failed' rather than dropped silently
-  const persistentTask: EmailTask = {
-    recipient: "unreachable@test.com",
-    attempts: 0,
-    maxRetries: 3,
-    status: "pending",
-  };
-
-  await dispatchEmail(persistentTask, async () => {
-    throw new Error("SMTP 550 Mailbox unavailable");
-  });
-
-  assert.equal(persistentTask.status, "failed");
-  assert.equal(persistentTask.attempts, 3);
-  assert.equal(persistentTask.lastError, "SMTP 550 Mailbox unavailable");
+test("External Integrations: outbound email goes through the retry helper", () => {
+  // The previous version of this test defined its own retry loop and asserted on that, which proved
+  // nothing about the application (audit N11). The behaviour of the real helper is covered in
+  // tests/unit/retry.test.ts; this only guards that the invite email call actually uses it.
+  const source = readFileSync(
+    join(
+      import.meta.dir,
+      "..",
+      "..",
+      "src",
+      "lib",
+      "notify-email.functions.ts",
+    ),
+    "utf8",
+  );
+  const invite =
+    /retryTransient\(\s*\(\)\s*=>\s*supabaseAdmin\.auth\.admin\.inviteUserByEmail/;
+  assert.match(source, invite);
+  assert.ok(source.includes("isTransientAuthError"));
 });

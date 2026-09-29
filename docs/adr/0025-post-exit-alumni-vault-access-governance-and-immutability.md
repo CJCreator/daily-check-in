@@ -37,3 +37,8 @@ Once an employee departs and their F&F settlement is finalized:
 ### Negative / Trade-offs
 
 - Ex-employees retain active authentication tokens for 90 days, requiring tight RLS query scoping.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0019, 0042 (`alumni_access_active`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** The 90-day window (F14) and the rule that an employee sees only their own **settled** settlement, never a colleague's: `tests/integration/real-db-fnf-notifications-access.test.ts`. Sign-in is disabled at settlement (`ban_duration`, `src/lib/fnf.functions.ts`).

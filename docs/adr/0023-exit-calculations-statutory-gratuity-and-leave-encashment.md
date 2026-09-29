@@ -56,3 +56,9 @@ Different organizations apply distinct corporate policies (e.g. encashing only o
 ### Negative / Trade-offs
 
 - Requires YTD aggregation across all past monthly runs in the active financial year.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0019. From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** `src/lib/fnf.ts` (100% line coverage) and the F&F invariant property tests.
+- **Caveat:** If TDS alone exceeds the gross settlement the shortfall is dropped rather than raised as a recovery demand. This awaits an owner decision (ledger item B10).

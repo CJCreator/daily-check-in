@@ -5,9 +5,7 @@
  *    checks the database rejects overlapping runs and payslips.
  */
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = join(import.meta.dir, "..", "..", "drizzle", "migrations");
@@ -26,22 +24,30 @@ describe("migrations: overlap guards exist", () => {
   });
 });
 
-const live = !!process.env.PGHOST;
+// Same gate and client as the other real-database tests: no psql binary, no separate PGHOST.
+const live = !!process.env["TEST_DATABASE_URL"];
 
-function psql(body: string) {
-  const file = join(
-    tmpdir(),
-    `overlap-${Math.random().toString(36).slice(2)}.sql`,
-  );
-  writeFileSync(file, `BEGIN;\n${body}\nROLLBACK;\n`);
-  const r = spawnSync(
-    "psql",
-    ["-v", "ON_ERROR_STOP=1", "-X", "-q", "-f", file],
-    {
-      encoding: "utf8",
-    },
-  );
-  return { ok: r.status === 0, err: r.stderr };
+class Rollback extends Error {}
+
+/** Runs the statements in one transaction that is always rolled back. */
+async function psql(body: string): Promise<{ ok: boolean; err: string }> {
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(process.env["TEST_DATABASE_URL"]!, {
+    max: 1,
+    onnotice: () => {},
+  });
+  try {
+    await sql.begin(async (tx: any) => {
+      await tx.unsafe(body);
+      throw new Rollback();
+    });
+    return { ok: true, err: "" };
+  } catch (e: any) {
+    if (e instanceof Rollback) return { ok: true, err: "" };
+    return { ok: false, err: String(e?.message ?? e) };
+  } finally {
+    await sql.end();
+  }
 }
 
 const T1 = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -58,24 +64,26 @@ const run = (
   `INSERT INTO payroll_runs(id,period_start,period_end,team_id,status,rule_snapshot) VALUES (${id},'${s}','${e}',${team ? `'${team}'` : "NULL"},'draft','{}');`;
 
 describe.skipIf(!live)("live database rejects double pay", () => {
-  test("team run overlapping a company run is rejected", () => {
-    const r = psql(setup + run(null) + run(T1, "2031-03-10", "2031-03-20"));
+  test("team run overlapping a company run is rejected", async () => {
+    const r = await psql(
+      setup + run(null) + run(T1, "2031-03-10", "2031-03-20"),
+    );
     expect(r.ok).toBe(false);
     expect(r.err).toMatch(/Another payroll run already covers/);
   });
 
-  test("company run overlapping an existing team run is rejected", () => {
-    const r = psql(setup + run(T1) + run(null));
+  test("company run overlapping an existing team run is rejected", async () => {
+    const r = await psql(setup + run(T1) + run(null));
     expect(r.ok).toBe(false);
     expect(r.err).toMatch(/Another payroll run already covers/);
   });
 
-  test("different teams in the same month are allowed", () => {
-    expect(psql(setup + run(T1) + run(T2)).ok).toBe(true);
+  test("different teams in the same month are allowed", async () => {
+    expect((await psql(setup + run(T1) + run(T2))).ok).toBe(true);
   });
 
-  test("moving a retained run onto overlapping dates is rejected", () => {
-    const r = psql(
+  test("moving a retained run onto overlapping dates is rejected", async () => {
+    const r = await psql(
       setup +
         run(null) +
         run(

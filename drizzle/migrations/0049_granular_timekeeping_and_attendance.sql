@@ -99,17 +99,18 @@ ALTER TABLE public.salary_rules
   ADD COLUMN IF NOT EXISTS rounding_rule TEXT DEFAULT 'quarter_nearest',
   ADD COLUMN IF NOT EXISTS rounding_threshold_minutes INTEGER DEFAULT 15;
 
--- 5. Unified Attendance Codes for Sick, Annual, and Unpaid Leave
-INSERT INTO public.attendance_codes (code, label, day_weight, treatment, self_punchable, is_active, color)
+-- 5. Attendance codes for Sick, Annual and Unpaid Leave, and Absent
+--
+-- Columns are the real ones on attendance_codes (short_code, payroll_treatment, archived); an
+-- earlier draft of this statement used code / treatment / is_active, which do not exist, so the
+-- migration could not be replayed. Treatments follow the convention already in use: paid leave
+-- that draws a balance is 'leave_deduction' (as SL is configured today), and 'paid_leave' is not
+-- a treatment payroll recognises. DO NOTHING rather than DO UPDATE so re-running this never
+-- overwrites a label, weight or treatment HR has customised, nor un-archives a retired code.
+INSERT INTO public.attendance_codes (short_code, label, day_weight, payroll_treatment, self_punchable, archived, color)
 VALUES
-  ('SL', 'Sick Leave', 1.0, 'paid_leave', false, true, '#ef4444'),
-  ('AL', 'Annual Leave', 1.0, 'paid_leave', false, true, '#3b82f6'),
-  ('UL', 'Unpaid Leave', 1.0, 'unpaid_loss_of_pay', false, true, '#6b7280'),
-  ('ABS', 'Absent', 1.0, 'unpaid_loss_of_pay', false, true, '#dc2626')
-ON CONFLICT (code) DO UPDATE
-SET
-  label = EXCLUDED.label,
-  day_weight = EXCLUDED.day_weight,
-  treatment = EXCLUDED.treatment,
-  self_punchable = EXCLUDED.self_punchable,
-  is_active = EXCLUDED.is_active;
+  ('SL', 'Sick Leave', 1.0, 'leave_deduction', false, false, '#ef4444'),
+  ('AL', 'Annual Leave', 1.0, 'leave_deduction', false, false, '#3b82f6'),
+  ('UL', 'Unpaid Leave', 1.0, 'unpaid_loss_of_pay', false, false, '#6b7280'),
+  ('ABS', 'Absent', 1.0, 'unpaid_loss_of_pay', false, false, '#dc2626')
+ON CONFLICT (short_code) DO NOTHING;

@@ -30,3 +30,8 @@ ADR 0010 established cumulative annual leave balances, but coupled all accrual a
 - Multi-code leave balances are tracked accurately with annual rollover and lapse enforcement per leave category.
 - Comp-off consumption is grounded in verified attendance on non-working days.
 - Remote work policies are observable and auditable without rigid operational lockouts.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0018 (`leave_rules`), 0039 (balances keyed by leave type, idempotent accrual), 0040 (comp-off de-duplication). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** `tests/unit/wp4-leave-engine.test.ts`, `tests/unit/money-modules-coverage.test.ts`; monthly accrual and annual rollover run from the `pg_cron` schedules of 0039 and are visible in System Health (N8).

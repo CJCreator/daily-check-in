@@ -45,3 +45,9 @@ Prior to this decision, exiting employees had an `exit_date` field on the `emplo
 ### Negative / Trade-offs
 
 - Requires dedicated settlement UI and isolated database tables alongside standard monthly payroll runs.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0019 (`fnf_settlements`, `fnf_clearances`), 0042 (lifecycle and work-session lockout). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** `tests/unit/fnf*.test.ts`; the `notice_period` to `clearance_pending` step is now automatic (`src/lib/offboarding.server.ts`, `tests/unit/offboarding-advance.test.ts`, migration 0057); re-initiating never moves someone back out of `settlement_drafted`.
+- **Caveat:** Finalising is refused while any clearance is pending (`src/lib/fnf.functions.ts`); drafting is allowed so the numbers can be seen, by design.

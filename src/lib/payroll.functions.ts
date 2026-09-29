@@ -16,15 +16,12 @@ import {
   type RuleSnapshot,
   type SalaryRule,
 } from "@/lib/payroll";
-import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
+import {
+  PAYROLL_TREATMENTS,
+  type CodeTreatmentMap,
+  type PayrollTreatment,
+} from "@/lib/attendance";
 import type { Role } from "@/lib/roles";
-
-const VALID_TREATMENTS: PayrollTreatment[] = [
-  "paid_working",
-  "paid_non_working",
-  "unpaid_loss_of_pay",
-  "leave_deduction",
-];
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -614,7 +611,10 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         c.day_weight !== null && c.day_weight !== undefined
           ? Number(c.day_weight)
           : undefined;
-      if (treatment && (VALID_TREATMENTS as string[]).includes(treatment)) {
+      if (
+        treatment &&
+        (PAYROLL_TREATMENTS as readonly string[]).includes(treatment)
+      ) {
         codeTreatmentMap[shortCode] = {
           treatment: treatment as PayrollTreatment,
           ...(weight !== undefined ? { weight } : {}),

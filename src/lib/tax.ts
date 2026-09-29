@@ -123,25 +123,57 @@ export function calculateProgressiveTax(
 }
 
 /**
+ * Surcharge brackets, ascending. A bracket applies to taxable income *above* its threshold. The new
+ * regime caps the rate at 25%; the old regime adds 37% above ₹5Cr.
+ */
+const SURCHARGE_BRACKETS: Record<TaxRegime, { above: number; rate: number }[]> =
+  {
+    new: [
+      { above: 5_000_000, rate: 0.1 },
+      { above: 10_000_000, rate: 0.15 },
+      { above: 20_000_000, rate: 0.25 },
+    ],
+    old: [
+      { above: 5_000_000, rate: 0.1 },
+      { above: 10_000_000, rate: 0.15 },
+      { above: 20_000_000, rate: 0.25 },
+      { above: 50_000_000, rate: 0.37 },
+    ],
+  };
+
+/**
  * Calculates Surcharge with marginal relief.
+ *
+ * Marginal relief: for income just over a bracket threshold, tax plus surcharge may not exceed the
+ * tax plus surcharge payable at the threshold, plus the income earned above it. Without it, one extra
+ * rupee of income could cost thousands in surcharge.
  */
 export function calculateSurcharge(
   taxableIncome: number,
   tax: number,
   regime: TaxRegime,
 ): number {
-  if (taxableIncome <= 5000000 || tax <= 0) return 0;
-
-  let rate = 0;
-  if (taxableIncome > 20000000) {
-    rate = regime === "new" ? 0.25 : taxableIncome > 50000000 ? 0.37 : 0.25;
-  } else if (taxableIncome > 10000000) {
-    rate = 0.15;
-  } else if (taxableIncome > 5000000) {
-    rate = 0.1;
+  if (taxableIncome <= SURCHARGE_BRACKETS[regime][0]!.above || tax <= 0) {
+    return 0;
   }
 
-  return Math.round(tax * rate);
+  const brackets = SURCHARGE_BRACKETS[regime];
+  let index = 0;
+  for (let i = 0; i < brackets.length; i++) {
+    if (taxableIncome > brackets[i]!.above) index = i;
+  }
+  const { above, rate } = brackets[index]!;
+  const previousRate = index > 0 ? brackets[index - 1]!.rate : 0;
+
+  // Above ₹50L no Section 87A rebate applies, so slab tax at the threshold is the tax there.
+  const slabs =
+    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const totalAtThreshold =
+    calculateProgressiveTax(above, slabs) * (1 + previousRate);
+  const cap = totalAtThreshold + (taxableIncome - above);
+
+  const total = Math.min(tax * (1 + rate), cap);
+  return Math.max(0, Math.round(total - tax));
 }
 
 /**
@@ -215,8 +247,13 @@ export function calculateAnnualIncomeTax(params: {
       other;
   }
 
-  // Employer NPS (§80CCD(2)) is available in BOTH regimes (capped at 14% of basic)
-  const cappedEmployerNps = Math.min(annualBasicWage * 0.14, employerNps);
+  // Employer NPS (§80CCD(2)) is available in both regimes, capped at a share of basic: 14% under the
+  // new regime (Finance Act 2024), 10% under the old regime for a private employer.
+  const employerNpsCap = regime === "new" ? 0.14 : 0.1;
+  const cappedEmployerNps = Math.min(
+    annualBasicWage * employerNpsCap,
+    employerNps,
+  );
   const totalDeductions =
     stdDeduction + hraExemption + chapterViA + cappedEmployerNps;
   const netTaxableIncome = Math.max(

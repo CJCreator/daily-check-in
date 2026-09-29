@@ -44,3 +44,8 @@ The initial attendance time-tracking model assumed a single check-in and check-o
 
 - Queries calculating daily worked time must perform a `SUM(worked_minutes) GROUP BY employee_id, date` instead of reading a single row.
 - `WorkClock.tsx` widget UI requires updating to render multiple punch intervals within the current shift view.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0049 (`work_session_corrections`, `work_patterns`, punch columns). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** Migration 0049 could not be applied as first written (wrong column names in its attendance-code seed); it was repaired in place (N1) and `tests/unit/migration-payroll-treatments.test.ts` guards the treatment values it and later migrations write.

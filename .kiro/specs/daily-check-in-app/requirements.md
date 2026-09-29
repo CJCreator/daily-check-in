@@ -286,11 +286,13 @@ The system provides comprehensive workforce management capabilities including:
 
 ## Open Questions
 
-1. Should there be integration with existing HRMS or accounting systems?
-2. What is the expected volume of concurrent users during peak payroll periods?
-3. Are there specific state-level Professional Tax variations that need configuration?
-4. What backup and disaster recovery requirements exist beyond statutory retention?
-5. Should the system support biometric or physical attendance device integration?
+Answered as of 2026-09-29, from the code as built. Anything marked **still open** needs an owner decision.
+
+1. **Integration with existing HRMS or accounting systems?** Not integrated. Notifications can be mirrored to Zoho Cliq (ADR 0008). Payroll can produce a bank payout file and a general-ledger journal entry (migration 0051, `src/lib/payout.ts`, `src/lib/gl.ts`); these are library and schema features that the interface does not yet drive. HRIS integration was researched (`.scratch/Employee master data/`) and not built. **Still open** whether an integration is wanted.
+2. **Peak concurrent users during payroll?** Not measured. `tests/perf` holds in-process micro-benchmarks of pure functions only; they measure no screen, server or database latency. **Still open**: needs a load test against a deployed environment.
+3. **State-level Professional Tax variation?** `salary_rules` carries a flat `pt_amount` with a gross threshold, and a `pt_slabs` column that the payroll engine accepts (`src/lib/payroll.ts`). Statutory PT slabs per state are configuration, not built-in tables. **Still open** whether HR needs shipped state defaults.
+4. **Backup and disaster recovery beyond statutory retention?** Answered: a logical export and restore (`scripts/backup-db.ts`, `scripts/restore-db.ts`) covering every table, a recovery drill (`scripts/dr-drill.ts`, last passed 2026-09-29), and the runbook `docs/runbooks/backup-restore.md`, which also states the assumptions (Supabase Auth must survive; Storage files are not exported). The platform's own daily backups and point-in-time recovery should stay enabled. **Still open**: the off-site destination for scheduled exports.
+5. **Biometric or physical attendance devices?** No device integration. Granular punches (check in, breaks, check out) are recorded from the web interface, with correction and audit workflows (migration 0049, ADR 0027).
 
 ## Dependencies
 

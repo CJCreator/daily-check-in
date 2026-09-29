@@ -1,51 +1,66 @@
-import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+/**
+ * UI test: the employee's first screens.
+ *
+ * Every call to Supabase is answered by tests/fixtures/playwright-fixtures.ts, not a real backend, so
+ * these tests prove that the screens render, show the right controls for the role and stay free of
+ * page errors. They do not prove business behaviour (punching in, leave logic): that is covered by
+ * the unit, integration and real-database suites. Nothing here clicks a control that would call a
+ * server function.
+ */
+import {
+  authenticateAs,
+  expect,
+  openScreen,
+  test,
+} from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 1: New Employee Onboarding & First Attendance", () => {
-  test("New employee: onboarded -> first login -> sets password -> marks first day's attendance -> summary reflects", async ({
+test.describe("Employee: home and requests", () => {
+  test("home shows the punch controls and the recent-days matrix", async ({
     page,
   }) => {
-    // 1. Authenticate with invite session and visit password setup invitation link
     await authenticateAs(page, "employee");
-    await page.goto("/set-password#access_token=mock_invite_token&type=invite");
+    const screen = await openScreen(page, "/home", "My Day");
 
-    // Expect password setup form
     await expect(
-      page
-        .locator("text=Set your password")
-        .or(page.locator("text=Welcome"))
-        .first(),
-    )
-      .toBeVisible({ timeout: 5000 })
-      .catch(() => {});
+      page.getByRole("button", { name: /Check In: Office/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Remote \(WFH\)/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Rolling 10-Day Attendance Matrix"),
+    ).toBeVisible();
 
-    const passwordInput = page.locator('input[type="password"]').first();
-    if (await passwordInput.isVisible()) {
-      await passwordInput.fill("ComplexP@ssw0rd!2026");
-      const submitBtn = page
-        .locator('button[type="submit"], button:has-text("Save")')
-        .first();
-      if (await submitBtn.isEnabled({ timeout: 2000 }).catch(() => false)) {
-        await submitBtn.click();
-      }
-    }
+    screen.assertNoPageErrors();
+  });
 
-    // 2. Visit Home screen
-    await page.goto("/home");
-    await expect(page).toHaveURL(/\/home/);
+  test("the home shortcut to request history opens My Requests", async ({
+    page,
+  }) => {
+    await authenticateAs(page, "employee");
+    await openScreen(page, "/home", "My Day");
 
-    // 3. Verify 1-tap attendance marking buttons exist on Home cockpit
-    const presentBtn = page.getByRole("button", { name: /Present/i }).first();
-    await expect(presentBtn).toBeVisible();
-
-    // 4. Tap 'Present'
-    await presentBtn.click();
-
-    // 5. Verify confirmation status reflects Present attendance
-    await expect(page.getByText(/Marked|Present|Today/i).first()).toBeVisible();
-
-    // 6. Navigate to My Requests / Attendance Summary and verify recorded entry
-    await page.goto("/requests");
+    await page.getByRole("link", { name: "View workflow history" }).click();
     await expect(page).toHaveURL(/\/requests/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "My Requests" }),
+    ).toBeVisible();
+  });
+
+  test("an employee sees only their own navigation, not HR screens", async ({
+    page,
+  }) => {
+    await authenticateAs(page, "employee");
+    await openScreen(page, "/home", "My Day");
+
+    const nav = page.getByRole("banner");
+    await expect(nav.getByRole("link", { name: "Check In" })).toBeVisible();
+    // (Not /Payroll/: the brand link reads "Attendance & Payroll".)
+    await expect(nav.getByRole("link", { name: "Payroll Runs" })).toHaveCount(
+      0,
+    );
+    await expect(nav.getByRole("link", { name: "Salary Rules" })).toHaveCount(
+      0,
+    );
   });
 });

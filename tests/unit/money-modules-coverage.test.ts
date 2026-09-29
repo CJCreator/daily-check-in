@@ -1,0 +1,589 @@
+/**
+ * Behavioural tests for the failure and edge paths of the two money-adjacent
+ * server modules that the audit's coverage gate covers: leave-balance.server.ts
+ * and chain-flow.server.ts. Each test asserts an outcome someone would care
+ * about (no double credit, no self-approval, no silent overwrite), not a line.
+ */
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { InMemoryTestDatabase } from "../fixtures/test-db";
+import {
+  accrueMonthlyLeaveBalances,
+  creditCompOffIfEligible,
+  getOrInitializeLeaveBalance,
+  recordLeaveConsumption,
+  restoreLeaveConsumption,
+  rolloverAnnualBalances,
+} from "@/lib/leave-balance.server";
+import {
+  findActionableStage,
+  sweepApprovalTimeouts,
+} from "@/lib/chain-flow.server";
+
+const CL = "code-cl";
+const TEN_DAYS_AGO = () => new Date(Date.now() - 10 * 86_400_000).toISOString();
+
+/** Wrap a client so that `from(table)` has the given methods replaced. */
+function overriding(
+  client: any,
+  table: string,
+  overrides: Record<string, (...args: any[]) => any>,
+) {
+  return {
+    ...client,
+    from(name: string) {
+      const q = client.from(name);
+      if (name === table) Object.assign(q, overrides);
+      return q;
+    },
+  };
+}
+
+/** A query stub whose conditional update never matches a row (lost race). */
+function neverMatchingUpdate() {
+  const chain: any = {
+    eq: () => chain,
+    select: async () => ({ data: [], error: null }),
+  };
+  return () => chain;
+}
+
+const failingInsert =
+  (code: string, message = "boom") =>
+  async () => ({
+    data: null,
+    error: { code, message },
+  });
+
+describe("leave balance: concurrent-write safety", () => {
+  it("gives up loudly when consumption can never be recorded, rather than dropping the deduction", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    const client = overriding(db.createClient(), "leave_balances", {
+      update: neverMatchingUpdate(),
+    });
+
+    await expect(
+      recordLeaveConsumption(client, "e1", 2026, 1, CL),
+    ).rejects.toThrow(/Concurrent modification.*record leave consumption/);
+  });
+
+  it("gives up loudly when a restore can never be applied", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    const client = overriding(db.createClient(), "leave_balances", {
+      update: neverMatchingUpdate(),
+    });
+
+    await expect(
+      restoreLeaveConsumption(client, "e1", 2026, 1, CL),
+    ).rejects.toThrow(/Concurrent modification.*restore leave consumption/);
+  });
+
+  it("refuses to initialise a balance without a leave code", async () => {
+    const db = new InMemoryTestDatabase();
+    await expect(
+      getOrInitializeLeaveBalance(db.createClient(), "e1", 2026, ""),
+    ).rejects.toThrow(/requires a codeId/);
+  });
+});
+
+describe("leave rollover", () => {
+  function seed() {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    db.tables.leave_rules = [
+      { id: "r1", code_id: CL, team_id: null, max_carry_forward: 3 },
+    ];
+    db.tables.leave_balances = [
+      {
+        id: "b1",
+        employee_id: "e1",
+        code_id: CL,
+        year: 2025,
+        carried_forward_days: 0,
+        accrued_days: 10,
+        used_days: 2,
+      },
+    ];
+    return db;
+  }
+
+  it("carries forward only up to the cap and never overwrites an existing target year", async () => {
+    const db = seed();
+    const client = db.createClient();
+
+    const first = await rolloverAnnualBalances(client, 2025, 2026);
+    expect(first.processed).toBe(1);
+    const rolled = db.tables.leave_balances.find((b: any) => b.year === 2026);
+    expect(rolled.carried_forward_days).toBe(3); // 8 left, capped at 3
+
+    // Simulate accrual having posted to 2026, then a late re-run of rollover.
+    rolled.accrued_days = 4;
+    const second = await rolloverAnnualBalances(client, 2025, 2026);
+    expect(second.processed).toBe(0);
+    expect(
+      db.tables.leave_balances.find((b: any) => b.year === 2026).accrued_days,
+    ).toBe(4);
+  });
+
+  it("surfaces a real insert failure instead of reporting the employee as processed", async () => {
+    const db = seed();
+    const client = overriding(db.createClient(), "leave_balances", {
+      insert: failingInsert("XX000", "disk full"),
+    });
+
+    await expect(rolloverAnnualBalances(client, 2025, 2026)).rejects.toThrow(
+      "disk full",
+    );
+  });
+
+  it("treats a unique-violation from a concurrent run as success", async () => {
+    const db = seed();
+    const client = overriding(db.createClient(), "leave_balances", {
+      insert: failingInsert("23505", "duplicate"),
+    });
+
+    const res = await rolloverAnnualBalances(client, 2025, 2026);
+    expect(res.processed).toBe(1);
+  });
+});
+
+describe("monthly accrual guards", () => {
+  it.each([0, 13, 1.5, Number.NaN])("rejects month %p", async (month) => {
+    const db = new InMemoryTestDatabase();
+    await expect(
+      accrueMonthlyLeaveBalances(db.createClient(), 2026, month),
+    ).rejects.toThrow(/month 1-12/);
+  });
+
+  it("does nothing when there are no active employees", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "gone", active: false, team_id: null }];
+    const res = await accrueMonthlyLeaveBalances(db.createClient(), 2026, 6);
+    expect(res).toEqual({ processed: 0, skipped: 0 });
+  });
+
+  it("counts a slot already claimed by a concurrent run as skipped, not credited", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    db.tables.leave_rules = [
+      {
+        id: "r1",
+        code_id: CL,
+        team_id: null,
+        monthly_allowance: 1,
+        annual_quota: 12,
+        max_carry_forward: 3,
+      },
+    ];
+    const client = overriding(db.createClient(), "leave_accrual_log", {
+      insert: failingInsert("23505"),
+    });
+
+    const res = await accrueMonthlyLeaveBalances(client, 2026, 6);
+    expect(res).toEqual({ processed: 0, skipped: 1 });
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+
+  it("stops rather than credit when the accrual log cannot be written", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    db.tables.leave_rules = [
+      {
+        id: "r1",
+        code_id: CL,
+        team_id: null,
+        monthly_allowance: 1,
+        annual_quota: null,
+        max_carry_forward: 3,
+      },
+    ];
+    const client = overriding(db.createClient(), "leave_accrual_log", {
+      insert: failingInsert("XX000", "log unavailable"),
+    });
+
+    await expect(accrueMonthlyLeaveBalances(client, 2026, 6)).rejects.toThrow(
+      "log unavailable",
+    );
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+
+  it("caps accrual at the annual quota", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    db.tables.leave_rules = [
+      {
+        id: "r1",
+        code_id: CL,
+        team_id: null,
+        monthly_allowance: 5,
+        annual_quota: 8,
+        max_carry_forward: 3,
+      },
+    ];
+    const client = db.createClient();
+    await accrueMonthlyLeaveBalances(client, 2026, 1);
+    await accrueMonthlyLeaveBalances(client, 2026, 2);
+    const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
+    expect(bal.accrued_days).toBe(8); // 5 + 5 capped at 8
+  });
+});
+
+describe("monthly accrual without leave_rules (salary_rules CL fallback)", () => {
+  function seed(salaryRules: any[], withClCode = true) {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [{ id: "e1", active: true, team_id: null }];
+    db.tables.attendance_codes = withClCode
+      ? [{ id: CL, short_code: "CL", label: "Casual Leave" }]
+      : [];
+    db.tables.salary_rules = salaryRules;
+    return db;
+  }
+
+  it("credits the org rule's CL allowance once per month", async () => {
+    const db = seed([{ id: "s1", team_id: null, cl_monthly_allowance: 2 }]);
+    const client = db.createClient();
+
+    expect(await accrueMonthlyLeaveBalances(client, 2026, 3)).toEqual({
+      processed: 1,
+      skipped: 0,
+    });
+    expect(await accrueMonthlyLeaveBalances(client, 2026, 3)).toEqual({
+      processed: 0,
+      skipped: 1,
+    });
+    const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
+    expect(bal.accrued_days).toBe(2);
+  });
+
+  it("defaults to one day a month when no org rule exists", async () => {
+    const db = seed([]);
+    const client = db.createClient();
+    await accrueMonthlyLeaveBalances(client, 2026, 3);
+    const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
+    expect(bal.accrued_days).toBe(1);
+  });
+
+  it("credits nothing when there is no CL code to credit", async () => {
+    const db = seed([], false);
+    const res = await accrueMonthlyLeaveBalances(db.createClient(), 2026, 3);
+    expect(res).toEqual({ processed: 0, skipped: 0 });
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+});
+
+describe("comp-off credit: week-off resolution from salary rules", () => {
+  function seed(rule: Record<string, unknown> | null) {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [
+      { id: "e1", user_id: "u1", active: true, team_id: null },
+    ];
+    db.tables.attendance_codes = [
+      { id: "p", short_code: "P", payroll_treatment: "paid_working" },
+      {
+        id: "ccl",
+        short_code: "CCL",
+        payroll_treatment: "leave_deduction",
+        is_comp_off_credit_target: true,
+      },
+    ];
+    db.tables.company_holidays = [];
+    db.tables.salary_rules = rule ? [{ id: "s1", team_id: null, ...rule }] : [];
+    return db;
+  }
+  const SATURDAY = "2026-01-24";
+  const SUNDAY = "2026-01-25";
+
+  it("credits Saturday work on a five-day week", async () => {
+    const db = seed({ week_off_pattern: "five_day" });
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: SATURDAY,
+      codeShortCode: "P",
+    });
+    expect(res.credited).toBe(true);
+  });
+
+  it("does not credit Saturday work on a six-day week — it is an ordinary workday", async () => {
+    const db = seed({ week_off_pattern: "six_day" });
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: SATURDAY,
+      codeShortCode: "P",
+    });
+    expect(res).toEqual({ credited: false, reason: "regular_workday" });
+  });
+
+  it("still credits Sunday work on a six-day week", async () => {
+    const db = seed({ week_off_pattern: "six_day" });
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: SUNDAY,
+      codeShortCode: "P",
+    });
+    expect(res.credited).toBe(true);
+  });
+
+  it("honours custom week-off days from the rule", async () => {
+    const db = seed({
+      week_off_pattern: "custom",
+      custom_week_off_days: ["5"], // Friday, as a numeric string
+    });
+    const friday = "2026-01-23";
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: friday,
+      codeShortCode: "P",
+    });
+    expect(res.credited).toBe(true);
+  });
+
+  it("falls back to the default week-off pattern when the rule leaves it unset", async () => {
+    const db = seed({ week_off_pattern: null, custom_week_off_days: null });
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: SUNDAY,
+      codeShortCode: "P",
+    });
+    expect(res.credited).toBe(true);
+  });
+
+  it("surfaces an unexpected failure claiming the credit instead of crediting anyway", async () => {
+    const db = seed(null);
+    const client = overriding(db.createClient(), "comp_off_credits", {
+      insert: failingInsert("XX000", "claim failed"),
+    });
+    await expect(
+      creditCompOffIfEligible(client, {
+        employeeId: "e1",
+        date: SUNDAY,
+        codeShortCode: "P",
+      }),
+    ).rejects.toThrow("claim failed");
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+});
+
+describe("approval chain flow", () => {
+  afterEach(() => {
+    // spies are restored per-test where created
+  });
+
+  function baseDb() {
+    const db = new InMemoryTestDatabase();
+    db.tables.teams = [{ id: "t1", name: "Alpha", lead_employee_id: "lead" }];
+    db.tables.employees = [
+      { id: "req", user_id: "u-req", active: true, team_id: "t1" },
+      { id: "lead", user_id: "u-lead", active: true, team_id: "t1" },
+    ];
+    db.tables.attendance_codes = [{ id: CL, short_code: "CL" }];
+    return db;
+  }
+
+  it("flags owner review when the requester is the only HR admin, instead of skipping the stage", async () => {
+    const db = baseDb();
+    db.tables.user_roles = [{ user_id: "u-req", role: "hr_admin" }];
+    const stages = [
+      {
+        id: "s1",
+        stage_order: 1,
+        approver_role: "hr_admin",
+        timeout_days: null,
+      },
+    ] as any;
+
+    const res = await findActionableStage(db.createClient(), stages, 1, "req");
+    expect(res.stage).toBeNull();
+    expect(res.needsOwnerReview).toBe(true);
+  });
+
+  it("escalates a request with no approval route to HR exactly once", async () => {
+    const db = baseDb();
+    db.tables.user_roles = [{ user_id: "u-hr", role: "hr_admin" }];
+    db.tables.leave_requests = [
+      {
+        id: "r1",
+        employee_id: "req",
+        date: "2026-09-01",
+        chain_id: null,
+        status: "pending",
+        stage_entered_at: TEN_DAYS_AGO(),
+      },
+    ];
+    const client = db.createClient();
+
+    expect(await sweepApprovalTimeouts(client)).toBe(1);
+    expect(
+      db.tables.leave_request_events.filter(
+        (e: any) => e.action === "escalated_to_admin",
+      ).length,
+    ).toBe(1);
+    expect(db.tables.notifications.some((n: any) => n.user_id === "u-hr")).toBe(
+      true,
+    );
+
+    expect(await sweepApprovalTimeouts(client)).toBe(0);
+    expect(
+      db.tables.leave_request_events.filter(
+        (e: any) => e.action === "escalated_to_admin",
+      ).length,
+    ).toBe(1);
+  });
+
+  it("still records the escalation when no HR admin exists to notify", async () => {
+    const db = baseDb();
+    db.tables.leave_requests = [
+      {
+        id: "r1",
+        employee_id: "req",
+        date: "2026-09-01",
+        chain_id: null,
+        status: "pending",
+        stage_entered_at: TEN_DAYS_AGO(),
+      },
+    ];
+    expect(await sweepApprovalTimeouts(db.createClient())).toBe(1);
+    expect(db.tables.notifications.length).toBe(0);
+  });
+
+  it("never auto-approves a request whose only HR approver is the requester", async () => {
+    const db = baseDb();
+    db.tables.user_roles = [{ user_id: "u-req", role: "hr_admin" }];
+    db.tables.approval_chain_stages = [
+      {
+        id: "s1",
+        chain_id: "c1",
+        stage_order: 1,
+        approver_role: "hr_admin",
+        timeout_days: 1,
+      },
+    ];
+    db.tables.leave_requests = [
+      {
+        id: "r1",
+        employee_id: "req",
+        date: "2026-09-01",
+        code_id: CL,
+        chain_id: "c1",
+        current_stage: 1,
+        stage_entered_at: TEN_DAYS_AGO(),
+        status: "pending",
+      },
+    ];
+
+    expect(await sweepApprovalTimeouts(db.createClient())).toBe(0);
+    expect(db.tables.leave_requests[0].status).toBe("pending");
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+
+  it("reverts to pending if the balance deduction fails after auto-approval", async () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const db = baseDb();
+      db.tables.approval_chain_stages = [
+        {
+          id: "s1",
+          chain_id: "c1",
+          stage_order: 1,
+          approver_role: "team_lead",
+          timeout_days: 1,
+        },
+      ];
+      db.tables.leave_requests = [
+        {
+          id: "r1",
+          employee_id: "req",
+          date: "2026-09-01",
+          code_id: null, // makes the ledger refuse: balances are per code
+          chain_id: "c1",
+          current_stage: 1,
+          stage_entered_at: TEN_DAYS_AGO(),
+          status: "pending",
+        },
+      ];
+
+      await sweepApprovalTimeouts(db.createClient());
+
+      expect(db.tables.leave_requests[0].status).toBe("pending");
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  /**
+   * A concurrent decision lands between the sweep claiming a stage and moving
+   * the request on. The sweep must not overwrite it.
+   */
+  function racing(db: InMemoryTestDatabase, mutate: (row: any) => void) {
+    const client: any = db.createClient();
+    return {
+      ...client,
+      from(table: string) {
+        const q = client.from(table);
+        if (table !== "leave_request_events") return q;
+        const insert = q.insert.bind(q);
+        q.insert = (values: any) => {
+          const out = insert(values);
+          if (!Array.isArray(values) && values.action === "auto_approved") {
+            mutate(db.tables.leave_requests[0]);
+          }
+          return out;
+        };
+        return q;
+      },
+    };
+  }
+
+  function timedOutRequest(db: InMemoryTestDatabase, stages: any[]) {
+    db.tables.approval_chain_stages = stages.map((s, i) => ({
+      id: `s${i + 1}`,
+      chain_id: "c1",
+      stage_order: i + 1,
+      ...s,
+    }));
+    db.tables.leave_requests = [
+      {
+        id: "r1",
+        employee_id: "req",
+        date: "2026-09-01",
+        code_id: CL,
+        chain_id: "c1",
+        current_stage: 1,
+        stage_entered_at: TEN_DAYS_AGO(),
+        status: "pending",
+      },
+    ];
+  }
+
+  it("does not overwrite a decision made concurrently on the final stage", async () => {
+    const db = baseDb();
+    timedOutRequest(db, [{ approver_role: "team_lead", timeout_days: 1 }]);
+
+    await sweepApprovalTimeouts(
+      racing(db, (row) => {
+        row.status = "rejected";
+      }),
+    );
+
+    expect(db.tables.leave_requests[0].status).toBe("rejected");
+    expect(db.tables.leave_balances.length).toBe(0);
+  });
+
+  it("does not move a request on if it was decided concurrently mid-chain", async () => {
+    const db = baseDb();
+    db.tables.user_roles = [{ user_id: "u-hr", role: "hr_admin" }];
+    timedOutRequest(db, [
+      { approver_role: "team_lead", timeout_days: 1 },
+      { approver_role: "hr_admin", timeout_days: null },
+    ]);
+
+    await sweepApprovalTimeouts(
+      racing(db, (row) => {
+        row.current_stage = 99;
+      }),
+    );
+
+    expect(db.tables.leave_requests[0].current_stage).toBe(99);
+  });
+});

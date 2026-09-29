@@ -1,45 +1,55 @@
-import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+/**
+ * UI test: the team lead's attendance report. Which days a lead may edit, and the past-date and
+ * payroll-period locks, are enforced in the database (can_edit_attendance) and covered by the
+ * real-database policy tests and the attendance-override unit tests. This checks the report screen and
+ * its controls for the role. It renders against mocked Supabase responses and does not edit a cell.
+ */
+import {
+  authenticateAs,
+  expect,
+  openScreen,
+  test,
+} from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 7: Team Lead Past Attendance Editing (Requirement 4.3)", () => {
-  test("Team Lead edits a past attendance record for direct report in Report view and confirms update", async ({
+test.describe("Team lead: attendance report", () => {
+  test("shows the team filter, month navigation, exports and the attendance grid", async ({
     page,
   }) => {
-    // 1. Authenticate as Team Lead (Priya Patel)
     await authenticateAs(page, "teamLead");
-    await page.goto("/report");
-    await expect(page).toHaveURL(/\/report/);
+    const screen = await openScreen(page, "/report", "Attendance Report");
 
-    // 2. Verify team members in Team Alpha are displayed in report grid
+    await expect(page.getByText("[Team Lead]")).toBeVisible();
     await expect(
-      page
-        .locator("text=Report")
-        .or(page.locator("text=Attendance"))
-        .or(page.locator("text=Aarav Sharma"))
-        .first(),
+      page.getByRole("textbox", { name: "Search employee" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Filter by team" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Previous month" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Next month" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "CSV" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Excel" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Bulk edit" })).toBeVisible();
+    await expect(
+      page.getByRole("grid", { name: "Monthly attendance matrix" }),
     ).toBeVisible();
 
-    // 3. Edit past date record directly inline in Report grid
-    const cell = page
-      .locator("td, div[role='gridcell']")
-      .filter({ hasText: /P|CL|WO|—/ })
-      .first();
-    if (await cell.isVisible()) {
-      await cell.click();
+    screen.assertNoPageErrors();
+  });
 
-      const codeSelect = page.locator("select, [role='combobox']").first();
-      if (await codeSelect.isVisible()) {
-        await codeSelect.click();
-      }
-    }
+  test("the month controls move the grid to another month", async ({
+    page,
+  }) => {
+    await authenticateAs(page, "teamLead");
+    await openScreen(page, "/report", "Attendance Report");
 
-    // 4. Verify updated attendance status is reflected in Report totals
-    await expect(
-      page
-        .locator("text=Present")
-        .or(page.locator("text=Updated"))
-        .or(page.locator("text=Report"))
-        .first(),
-    ).toBeVisible();
+    const grid = page.getByRole("grid", { name: "Monthly attendance matrix" });
+    const before = await grid.locator("caption").innerText();
+    await page.getByRole("button", { name: "Previous month" }).click();
+    await expect(grid.locator("caption")).not.toHaveText(before);
   });
 });

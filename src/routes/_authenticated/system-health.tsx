@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScheduledJobsHealth } from "@/components/ScheduledJobsHealth";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import {
   cronRunsQuery,
@@ -272,6 +273,8 @@ function SystemHealthPage() {
             )}
           </div>
         </div>
+
+        <ScheduledJobsHealth />
 
         {activeTab === "sweeps" && (
           <div className="space-y-4">

@@ -21,3 +21,20 @@ Administrative capabilities (payroll runs, salary configurations, employee manag
 - Mutations modifying `user_roles` or deactivating employees must check that at least one other active `hr_admin` exists before proceeding.
 - A new script `scripts/grant-admin.ts` provides a secure, deterministic command for promoting an employee to `hr_admin`.
 - `docs/runbooks/admin-recovery.md` documents both the script usage and manual SQL fallback steps.
+
+## Addendum (2026-09-29): first-sign-up bootstrap
+
+The guardrails above stop the application from removing the last HR admin. They do not cover the
+database trigger that creates accounts, `handle_new_user()` on `auth.users`, which has three
+behaviours (pinned by `tests/integration/real-db-signup-closed.test.ts`, run against real Postgres):
+
+1. **Roles exist** (normal operation): a sign-up is accepted only for someone HR has already
+   onboarded. The employee record is linked to the new account and no role is granted. Anyone
+   else is refused with "Sign-ups are closed."
+2. **`user_roles` is completely empty**: the first sign-up becomes `hr_admin`. This is the
+   intended bootstrap for a brand-new database.
+3. **Consequence**: if `user_roles` were ever emptied out-of-band (manual SQL, a bad restore),
+   the next person to sign up would become the administrator. The application cannot cause this,
+   because the zero-admin guardrail keeps at least one admin, so it needs direct database access.
+   After any restore or manual edit of `user_roles`, check the table is not empty before
+   re-opening sign-in (see `docs/runbooks/backup-restore.md`).

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
+import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
 import { RequestHistory } from "@/components/RequestHistory";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import {
 import {
   codesQuery,
   employeesQuery,
+  leaveBalancesQuery,
   meQuery,
   myRequestsQuery,
 } from "@/lib/data";
@@ -63,6 +65,7 @@ function RequestsPage() {
   const { data: me } = useQuery(meQuery);
   const employeeId = me?.employee?.id;
   const { data: codes = [] } = useQuery(codesQuery);
+  const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
 
@@ -201,6 +204,12 @@ function RequestsPage() {
         </Button>
       }
     >
+      <LeaveBalanceSummary
+        balances={balances}
+        codes={codes}
+        year={Number(getTodayInIst().slice(0, 4))}
+      />
+
       {/* Automated Quick-Leave Presets Deck */}
       <div className="mb-4 rounded-md border border-primary/20 bg-card p-4 shadow-xs space-y-3">
         <div className="flex items-center justify-between">

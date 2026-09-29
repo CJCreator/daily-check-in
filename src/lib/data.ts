@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { AttendanceCode, AttendanceEntry } from "@/lib/attendance";
+import { SCHEDULED_JOBS, type JobRun } from "@/lib/cron-health";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthRange } from "@/lib/month";
 
@@ -605,6 +606,38 @@ export const latestCronRunQuery = queryOptions({
   },
 });
 
+/**
+ * Latest run and latest success of every scheduled job. One small query per job and kind, rather
+ * than "the latest 50 rows", which the hourly work-session sweep alone would crowd out within
+ * two days, hiding the daily, monthly and annual jobs.
+ */
+export const scheduledJobRunsQuery = queryOptions({
+  queryKey: ["cron-scheduled-job-runs"],
+  queryFn: async (): Promise<JobRun[]> => {
+    const columns = "job_name, status, started_at, error_message";
+    const results = await Promise.all(
+      SCHEDULED_JOBS.flatMap((job) => [
+        supabase
+          .from("cron_job_runs")
+          .select(columns)
+          .eq("job_name", job.name)
+          .order("started_at", { ascending: false })
+          .limit(1),
+        supabase
+          .from("cron_job_runs")
+          .select(columns)
+          .eq("job_name", job.name)
+          .eq("status", "success")
+          .order("started_at", { ascending: false })
+          .limit(1),
+      ]),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw failed.error;
+    return results.flatMap((r) => (r.data ?? []) as JobRun[]);
+  },
+});
+
 export const cronRunsQuery = queryOptions({
   queryKey: ["cron-runs"],
   queryFn: async (): Promise<CronRun[]> => {
@@ -621,6 +654,7 @@ export const cronRunsQuery = queryOptions({
 export type LeaveBalance = {
   id: string;
   employee_id: string;
+  code_id?: string | null;
   year: number;
   carried_forward_days: number;
   accrued_days: number;

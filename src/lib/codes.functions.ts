@@ -11,7 +11,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { PayrollTreatment } from "@/lib/attendance";
+import { PAYROLL_TREATMENTS } from "@/lib/attendance";
 import type { Role } from "@/lib/roles";
 import { validateChain } from "@/lib/approval";
 
@@ -37,13 +37,6 @@ async function requireHr(context: any) {
   }
 }
 
-const PAYROLL_TREATMENTS: PayrollTreatment[] = [
-  "paid_working",
-  "paid_non_working",
-  "unpaid_loss_of_pay",
-  "leave_deduction",
-];
-
 const codePayloadSchema = z.object({
   id: z.string().uuid().optional(),
   short_code: z.string().min(1, "Short code is required").max(10),
@@ -52,9 +45,7 @@ const codePayloadSchema = z.object({
   requires_approval: z.boolean(),
   archived: z.boolean().optional().default(false),
   sort_order: z.number().int().optional().default(0),
-  payroll_treatment: z
-    .enum(PAYROLL_TREATMENTS as [string, ...string[]])
-    .optional(),
+  payroll_treatment: z.enum(PAYROLL_TREATMENTS).optional(),
   self_punchable: z.boolean().optional(),
 });
 

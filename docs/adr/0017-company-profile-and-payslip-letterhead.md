@@ -33,3 +33,8 @@ Additionally, the application runtime utilizes a custom, zero-dependency A4 PDF 
 - HR Admins can self-serve all company letterhead details without developer assistance.
 - Payslips generated upon publishing automatically feature legally compliant corporate and tax identification numbers.
 - The serverless PDF generation remains lightweight and free of native binary image processing dependencies.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0018 (`company_profile`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** Tax identifiers on `company_profile` are not readable by browser roles: `tests/integration/real-db-policies.test.ts` (migration text and live grants).

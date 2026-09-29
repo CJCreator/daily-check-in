@@ -1,3 +1,9 @@
+> STATUS 2026-09-29: this audit's findings were re-verified against the code and with axe-core; the outcome for each of
+> P1-P5 and items 1-15 is in docs/AUDIT-LEDGER.md (section C). Summary: P4 (prototype code) and P5 (axe unexecuted) are
+> resolved; P3 (colour-only signalling) is resolved (StatusChip has a default icon per intent); P1 and P2 (palette
+> conformance) were checked with 25 light and 8 dark axe scans and produced no violations, and the token migration is a
+> deferred cosmetic item. The text below is unchanged, as the record of what was found.
+
 # Comprehensive Redesign Audit — Attendance & Payroll
 
 **Repository:** `daily-check-in` (TanStack Start + React 19 + Tailwind CSS v4 + Supabase)  

@@ -617,7 +617,11 @@ function MarkPage() {
                     "flex aspect-square w-full min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
                     !code && "bg-background hover:bg-muted/50",
                     code && neutralCellClass(state),
-                    future && !code && "opacity-50 border-dashed bg-muted/20",
+                    // Future days stay clickable (they open the planning dialog), so they are dimmed with
+                    // the muted text colour, which meets 4.5:1, not with element opacity, which does not.
+                    future &&
+                      !code &&
+                      "text-muted-foreground border-dashed bg-muted/20",
                     isToday &&
                       !code &&
                       "border-primary font-semibold ring-1 ring-primary/40",

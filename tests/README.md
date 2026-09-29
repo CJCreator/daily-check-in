@@ -64,16 +64,16 @@ npm test
 
 ### Run Specific Test Tiers
 
-| Tier                              | Command                    | Target Duration  | Description                                                                                                   |
-| --------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Unit Tests (`unit`)**           | `bun run test:unit`        | `< 1 second`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                 |
-| **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`    | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions   |
-| **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`    | Live Postgres/Supabase instance (when `TEST_DATABASE_URL` is set) verifying migrations & real DB RLS policies |
-| **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                   |
-| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `< 4 seconds`    | Reports coverage across `src/lib/*.ts` and enforces **>=80% line coverage** for core money/approval modules   |
-| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                                 |
-| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                      |
-| **Full Suite**                    | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                              |
+| Tier                              | Command                    | Target Duration  | Description                                                                                                                          |
+| --------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Unit Tests (`unit`)**           | `bun run test:unit`        | `< 1 second`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                                        |
+| **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`    | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions                          |
+| **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`    | Live Postgres (when `TEST_DATABASE_URL` is set): migrations replay, column grants, RLS. See below.                                   |
+| **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                                          |
+| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `< 10 seconds`   | Enforces **>=90% line coverage** on `payroll.ts`, `leave-balance.server.ts`, `chain-flow.server.ts` (80% on `fnf.ts`, `approval.ts`) |
+| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                                                        |
+| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                                             |
+| **Full Suite**                    | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                                                     |
 
 ---
 
@@ -130,11 +130,45 @@ Use `authenticateAs(page, 'hrAdmin')` in Playwright or `db.createClient(AUTH_FIX
 
 ---
 
+## Real-Postgres tests
+
+`tests/integration/apply-migrations.test.ts`, `real-db-policies.test.ts`, `real-db-column-security.test.ts`
+and `payroll-overlap-db.test.ts` skip themselves unless a database is configured. To run them:
+
+```bash
+# 1. A throwaway Supabase-flavoured Postgres (do NOT reuse your local Supabase dev database).
+docker run -d --name kiro-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432   public.ecr.aws/supabase/postgres:17.6.1.064
+
+# 2. Replay every migration from scratch onto the empty database, then run the access tests.
+export TEST_DATABASE_URL="postgresql://supabase_admin:postgres@127.0.0.1:54329/postgres"
+bun test tests/integration/apply-migrations.test.ts
+bun test tests/integration/real-db-policies.test.ts tests/integration/real-db-column-security.test.ts
+```
+
+- The migration replay **mutates** the database and cannot be repeated on the same one — recreate the
+  container between runs. The access tests do not: each assertion seeds its own fixtures inside a
+  transaction and rolls it back.
+- The connection must be able to `SET ROLE authenticated | anon | service_role` and insert into
+  `auth.users`, hence `supabase_admin` rather than `postgres` on this image.
+- `tests/fixtures/storage-schema-shim.sql` supplies the two `storage` tables a bare image lacks. It is
+  `IF NOT EXISTS` throughout, so it is a no-op against a full Supabase stack.
+- Fixtures set `request.jwt.claim.sub` as well as `request.jwt.claims`; on some images `auth.uid()` reads
+  only the former, and a NULL uid would make every row-level check pass vacuously.
+
+---
+
 ## Continuous Integration (CI)
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` enforces:
+`.github/workflows/ci.yml` defines three jobs. It was removed once (commit `7d0c7e0`) because the push
+token lacked the `workflow` scope, so it only runs once that file has been pushed with a token that has it.
 
-1. **On Every Commit**: Fast unit test tier completes in **< 30 seconds**.
-2. **Business-Logic Coverage Gate**: Fails if `payroll.ts`, `leave-balance.server.ts`, or `chain-flow.server.ts` drops below **90% coverage** (currently at **100% / 100% / 98%**).
-3. **On Pull Requests**: Integration, performance, E2E, and accessibility tests execute against a freshly seeded environment.
-4. **Flaky Test Quarantine**: Any test annotated with `@flaky` or `@quarantine` is isolated in a separate non-blocking project to prevent pipeline stalls.
+1. **`unit`** — `bun run test:coverage` (unit + in-memory integration, then the coverage gate above) and
+   `bun run test:perf`.
+2. **`real-postgres`** — replays all migrations onto a Supabase Postgres service container, then runs the
+   real-database access tests.
+3. **`browser`** — Playwright E2E and axe-core scans. **Non-blocking** (`continue-on-error`): the journeys
+   run against a mocked Supabase (`tests/fixtures/playwright-fixtures.ts`), not a real backend, and several
+   specs currently fail on stale locators.
+
+Any test annotated `@flaky` or `@quarantine` runs in a separate project (`quarantine` in
+`playwright.config.ts`).

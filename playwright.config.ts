@@ -7,7 +7,12 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   testMatch: ["**/*.spec.ts"],
-  timeout: 45_000,
+  // The dev server compiles each route the first time it is visited (19 s for /requests), so the
+  // first navigation of a run used to time out and axe scanned the loading skeleton. Visit every
+  // route once, best-effort, before the tests start.
+  globalSetup: "./tests/fixtures/global-warmup.ts",
+  // Headroom for the dev server under four parallel workers; a screen renders in about 2 s when idle.
+  timeout: 90_000,
   expect: {
     timeout: 15_000,
   },
@@ -44,6 +49,6 @@ export default defineConfig({
     command: "bun run dev",
     port: 8080,
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 120_000,
   },
 });

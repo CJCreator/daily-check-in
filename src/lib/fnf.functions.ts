@@ -384,8 +384,12 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
 
     const { getTodayInIst } = await import("@/lib/timezone");
     const todayStr = getTodayInIst();
-    const newStatus =
-      data.last_working_day > todayStr ? "notice_period" : "clearance_pending";
+    const { nextOffboardingStatus } = await import("@/lib/offboarding.server");
+    const newStatus = nextOffboardingStatus(
+      existingEmp.offboarding_status,
+      data.last_working_day,
+      todayStr,
+    );
 
     // 1. Update employee record
     const { error: empErr } = await db

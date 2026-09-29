@@ -1,39 +1,44 @@
-import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+/**
+ * UI test: the HR safety-net view of the approvals queue. Stage skipping and escalation are server
+ * behaviour (chain-flow, covered by unit tests, including the "requester is the only HR admin" case);
+ * this checks that HR reaches the queue, sees the escalation explanation, and gets a role-labelled
+ * screen. It renders against mocked Supabase responses.
+ */
+import {
+  authenticateAs,
+  expect,
+  openScreen,
+  test,
+} from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 4: Stage Skip & HR Escalation Safety Net", () => {
-  test("Stage with no active approver skips automatically and escalates to HR with audit history", async ({
+test.describe("HR: approvals safety net", () => {
+  test("HR admin reaches the approvals queue, labelled for their role", async ({
     page,
   }) => {
-    // 1. HR Admin visits approvals queue to inspect escalated requests
     await authenticateAs(page, "hrAdmin");
-    await page.goto("/approvals");
-    await expect(page).toHaveURL(/\/approvals/);
+    const screen = await openScreen(page, "/approvals", "Approvals");
 
-    // 2. Look for requests escalated or routed directly to HR safety net
+    await expect(page.getByText("[HR / Admin]")).toBeVisible();
     await expect(
-      page
-        .locator("text=Approvals")
-        .or(page.locator("text=Escalated"))
-        .or(page.locator("text=Pending"))
-        .first(),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Waiting for your decision",
+      }),
     ).toBeVisible();
 
-    // 3. Inspect request history panel
-    const viewHistoryBtn = page
-      .getByRole("button", { name: /History|Details|Audit/i })
-      .first();
-    if (await viewHistoryBtn.isVisible()) {
-      await viewHistoryBtn.click();
-      // Should display skip or auto-progression events in the audit log
-      await expect(
-        page
-          .locator("text=Skipped")
-          .or(page.locator("text=Escalated"))
-          .or(page.locator("text=Safety Net")),
-      )
-        .toBeVisible({ timeout: 5000 })
-        .catch(() => {});
-    }
+    screen.assertNoPageErrors();
+  });
+
+  test("the screen explains that an unavailable approver escalates after the timeout", async ({
+    page,
+  }) => {
+    await authenticateAs(page, "hrAdmin");
+    await openScreen(page, "/approvals", "Approvals");
+
+    await expect(
+      page.getByText(
+        /If an approver is unavailable, the request escalates after the configured timeout/,
+      ),
+    ).toBeVisible();
   });
 });

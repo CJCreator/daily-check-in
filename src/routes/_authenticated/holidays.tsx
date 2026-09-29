@@ -250,7 +250,10 @@ function HolidaysPage() {
               value={String(selectedYear)}
               onValueChange={(val) => setSelectedYear(Number(val))}
             >
-              <SelectTrigger className="h-8 w-24 text-xs font-medium">
+              <SelectTrigger
+                aria-label="Holiday year"
+                className="h-8 w-24 text-xs font-medium"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

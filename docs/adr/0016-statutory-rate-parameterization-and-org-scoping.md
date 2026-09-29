@@ -28,3 +28,8 @@ ADR 0001 intentionally hardcoded standard statutory rates for PF (12% of basic w
 - HR/Admin can update statutory rates and caps directly via the `/salary-rules` settings screen.
 - Existing and past payroll runs remain strictly protected because `payroll_runs` snapshots all rule parameters into `rule_snapshot` at run creation time.
 - Professional Tax remains configurable per team, while PF and ESI remain unified across the organization.
+
+## Implementation status (2026-09-29)
+
+- **Applied in:** migration 0018 (statutory columns on `salary_rules`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
+- **Verified by:** The run snapshot copies every rule column (F1, `src/lib/payroll.functions.ts`), so the parameterised rates are what payslips use.
