@@ -1,0 +1,1 @@
+COMMENT ON TABLE public.employees IS 'Employee master record. Schema caught up through migration 0059.';
