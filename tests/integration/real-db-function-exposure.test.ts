@@ -19,6 +19,9 @@ const ANON_ALLOWED = ["signup_open"];
 describe.skipIf(!testDbUrl)(
   "real Postgres: function execute privileges",
   () => {
+    // Functions that belong to an extension (btree_gist puts ~200 in public) are excluded: on a hosted
+    // database they are owned by a superuser, so the migration role cannot change them, and they are not
+    // the application's own surface. Every function the application defines is still covered.
     test("anonymous users can execute only the allow-listed public functions", async () => {
       const rows = await asRole(
         "service_role",
@@ -27,6 +30,9 @@ describe.skipIf(!testDbUrl)(
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND p.prokind = 'f'
           AND has_function_privilege('anon', p.oid, 'EXECUTE')
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
         ORDER BY 1`,
       );
       const names = [...new Set(rows.map((r: any) => r.proname as string))];

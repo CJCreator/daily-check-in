@@ -41,9 +41,13 @@ shift_end_time)` only, no `INSERT` or `DELETE`. `audit_logs`: `SELECT` only. No 
    finance role. Where managers legitimately need to see their own people's data (work patterns,
    corrections) the policy says so with `can_view_employee()`, which is scoped to their teams (0054).
 3. **Functions are private by default.** `EXECUTE` is revoked from `PUBLIC` and `anon` on every function
-   in `public`, granted to `authenticated` (policies call these helpers) and `service_role`. The only
-   anonymous function is `signup_open()`. Scheduler functions are service-role only, and
-   `trigger_scheduled_route()` accepts only `/api/public/cron/<name>` paths (0056).
+   the application defines in `public`, granted to `authenticated` (policies call these helpers) and
+   `service_role`. The only anonymous function is `signup_open()`. Scheduler functions are service-role
+   only, and `trigger_scheduled_route()` accepts only `/api/public/cron/<name>` paths (0056). Functions that
+   belong to an extension (`btree_gist` puts about 200 in `public`) are left alone, by 0056, by check B04 and
+   by the exposure test: on a hosted database a superuser owns them, so the migration role cannot revoke
+   from them, and they are not the application's surface. Found when the production catch-up script was
+   rehearsed as a non-superuser (`scripts/prod-catch-up-0039-0059.sql`).
 4. **The guarantee is tested against real Postgres, at two levels.** Targeted tests as each role
    (`real-db-write-matrix`, `real-db-read-matrix`, `real-db-finance-access`,
    `real-db-fnf-notifications-access`, `real-db-column-security`, `real-db-function-exposure`) and

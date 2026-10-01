@@ -88,11 +88,11 @@ script) gates several Resolved rows in practice.
 
 ### Residual
 
-| ID  | Item                                 | Status              | Evidence / next step                                                                                                                        |
-| --- | ------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| O4  | Manual `monthly_tds`                 | Verified stale      | Superseded by ADR 0026 and migration 0050; the engine is covered by N12.                                                                    |
-| R1  | Scheduled jobs running in production | **Owner action**    | Tooling done (N8). Apply 0053–0059, run `scripts/verify-production.sql`, then deploy and set `app_config.app_base_url`, then check C05–C10. |
-| R6  | Email retry and dead-letter view     | Resolved / Deferred | Retry: N11. A dead-letter _view_ is deferred; failures are stored as `failed` in `notification_emails_sent` and shown to the sender.        |
+| ID  | Item                                 | Status              | Evidence / next step                                                                                                                                                                        |
+| --- | ------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O4  | Manual `monthly_tds`                 | Verified stale      | Superseded by ADR 0026 and migration 0050; the engine is covered by N12.                                                                                                                    |
+| R1  | Scheduled jobs running in production | **Owner action**    | Tooling done (N8). Production is behind (section G). Apply 0039–0051 and 0053–0059, run `scripts/verify-production.sql`, then deploy and set `app_config.app_base_url`, then check C05–C10. |
+| R6  | Email retry and dead-letter view     | Resolved / Deferred | Retry: N11. A dead-letter _view_ is deferred; failures are stored as `failed` in `notification_emails_sent` and shown to the sender.                                                        |
 
 ---
 
@@ -239,15 +239,50 @@ Its header now carries the corrections; this table records each claim that did n
 
 ## F. Owner actions and decisions, in order
 
-1. **Apply migrations 0053–0059 to production**, and 0049 as repaired if it has not run. Migration files in git are not deployment.
-2. **Run `scripts/verify-production.sql`** in the Supabase SQL editor. Every PASS/FAIL row should read PASS. Send the table back; this ledger's production-dependent rows are updated from it.
+1. **Bring production up to date: apply migrations 0039–0051, then 0053–0059, in that order.** The 2026-09-29 check (section G) found production is missing 0039–0051 as well as 0053–0059; only 0052 is present. 0049 goes in as repaired. `scripts/prod-catch-up-0039-0059.sql` does this in one all-or-nothing transaction, with a preflight and a postflight that abort it; it was rehearsed on a database rebuilt to production's state and reached 31 PASS, 14 INFO, 0 FAIL. Take a backup first, and apply everything through 0056 in one sitting: 0039 creates `app_config` and `trigger_scheduled_route`, and 0056 is what locks them down. If production is migrated with drizzle's migrator, do not trust it to catch up: it compares only the newest recorded timestamp, and 0052's journal timestamp (2026-09-25) is later than 0039–0051's (2026-09-18), so it would skip them. Migration files in git are not deployment.
+2. **Run `scripts/verify-production.sql` again** in the Supabase SQL editor. Every PASS/FAIL row should read PASS. Send the table back; this ledger's production-dependent rows are updated from it.
 3. **Only then deploy and set `app_config.app_base_url`.** Setting it before 0056 would have armed N7. Then confirm rows in `cron_job_runs` for all five jobs (`scripts/verify-production.sql` C05–C10) and 200 with the token, 401 without, on `/api/public/cron/work-sessions`.
 4. **Push `.github/workflows/ci.yml`** with a token that has the `workflow` scope (removed once, commit `7d0c7e0`), and confirm `unit`, `real-postgres` and `browser` are green on GitHub.
 5. **Decide B10:** when TDS alone exceeds a settlement, record the shortfall explicitly and include it in the recovery demand (recommended), or keep dropping it. It is a statutory and product call.
 6. **Choose the off-site destination** for scheduled backups, and schedule `scripts/backup-db.ts` (encrypt first; see the runbook).
 7. **Optional:** a real-backend smoke test for the browser suite; push alerts for missed jobs; a dead-letter view for failed emails; a load test in a deployed environment.
 
-## G. Keeping this true
+## G. Production check, 2026-09-29
+
+`scripts/verify-production.sql` was run in the Supabase SQL editor on the production database (export taken
+16:12). It returned 45 rows: **9 PASS, 22 FAIL, 14 INFO**. Sections A to E describe the repository; this is what
+production looked like the same day. It is a snapshot: the rows below stay true only until the migrations in
+section F are applied and the script is run again.
+
+| Finding                                       | Rows                                                       | What it means                                                                                                                                                                                                                            |
+| --------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Migrations 0039–0051 are not applied; 0052 is | A04–A13 FAIL, A14 PASS; C02 and D03 error (tables missing) | Leave accrual and `app_config`, comp-off, bank and personal columns, salary history, work patterns, tax tables, payout and ledger tables, the `branding` bucket and the SL/AL/UL/ABS codes are absent.                                   |
+| Migrations 0053–0059 are not applied          | A15–A22, B04, B05, C04                                     | The exposures in the next table are live.                                                                                                                                                                                                |
+| Migration tracking                            | A23, A24                                                   | Drizzle's newest recorded entry is 0052's timestamp (2026-09-25); no `supabase_migrations` table exists. The tracker's full list decides how to catch up (section F, step 1).                                                            |
+| Passing                                       | A01–A03, A14, B01–B03, C01, D01                            | `audit_logs`, payroll freshness and input hash, the overlap guard, no readable sensitive employee columns, row-level security everywhere, no anonymous or PUBLIC row policies, `pg_cron` and `pg_net`, no unknown attendance treatments. |
+| Informational                                 | B06, D02, D04, D05                                         | 3 `hr_admin` accounts (N4 is not a concern); 1 payslip with zero net pay (legacy finding A4, correct in the data); 11 audit-log rows; no notice-period backlog.                                                                          |
+
+**Exposures that are live in production today** (fixed in the repository, waiting on migrations 0053–0056):
+
+- Signed-in users can write `audit_logs` (A15), and `anon` and `authenticated` hold `TRUNCATE` on every public table
+  (B05). The Supabase REST API does not expose `TRUNCATE`, so reaching it needs a direct database connection as
+  those roles, but the safety net is missing (N3).
+- `is_admin()` still counts managers (A16), and signed-in users hold direct insert and delete on `employees` and
+  update on `join_date` (A17, A18). Any policy that relies on `is_admin()` treats managers as admins (N5, N6).
+- Anonymous users can execute the public functions (B04), including helpers such as `has_role` and `is_admin` and
+  the maintenance function `purge_stale_bulk_uploads`. About 200 of the names listed are `btree_gist` helpers that
+  live in `public` because 0035 creates the extension without a schema. They belong to the extension and are owned
+  by a superuser, so a migration role cannot revoke from them; 0056 and check B04 now leave extension-owned
+  functions out and cover every function the application defines. The cron-token
+  redirect at the heart of N7 is **not** present, because `trigger_scheduled_route` and `app_config` do not exist
+  yet (A19, C02). That protection ends when 0039 is applied, which is why 0056 must follow it in the same sitting.
+
+**Scheduled jobs in production** (R1): three `pg_cron` jobs exist (`approval-timeout-sweep`,
+`purge-stale-bulk-uploads`, `work-session-sweep`). None has run in the last 24 hours (C10); `approval_timeouts`
+last succeeded on 2026-09-19 and `work_sessions` has never run (C05, C06). Only two of the five jobs have a token
+in `cron_secrets` (C04). Leave accrual, leave rollover and offboarding advance cannot run until 0039 and 0057 are in.
+
+## H. Keeping this true
 
 | What stops it drifting                                                                  | Where                                                                                                       |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
