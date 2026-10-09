@@ -33,6 +33,7 @@ import { Route as AuthenticatedEmployeesBulkSalariesRouteImport } from './routes
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
 import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
 import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings_.organization'
+import { Route as ApiPublicHealthRouteImport } from './routes/api/public/health'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
 import { Route as ApiPublicCronLeaveAccrualRouteImport } from './routes/api/public/cron/leave-accrual'
 import { Route as ApiPublicCronLeaveRolloverRouteImport } from './routes/api/public/cron/leave-rollover'
@@ -165,6 +166,11 @@ const AuthenticatedSettingsOrganizationRoute =
     path: '/settings/organization',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicHealthRoute = ApiPublicHealthRouteImport.update({
+  id: '/api/public/health',
+  path: '/api/public/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCronApprovalTimeoutsRoute =
   ApiPublicCronApprovalTimeoutsRouteImport.update({
     id: '/api/public/cron/approval-timeouts',
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -250,6 +257,7 @@ export interface FileRoutesByTo {
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -282,6 +290,7 @@ export interface FileRoutesById {
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/_authenticated/settings_/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -314,6 +323,7 @@ export interface FileRouteTypes {
     | '/employees/bulk-upload'
     | '/employees/offboarding'
     | '/settings/organization'
+    | '/api/public/health'
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -344,6 +354,7 @@ export interface FileRouteTypes {
     | '/employees/bulk-upload'
     | '/employees/offboarding'
     | '/settings/organization'
+    | '/api/public/health'
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -375,6 +386,7 @@ export interface FileRouteTypes {
     | '/_authenticated/employees_/bulk-upload'
     | '/_authenticated/employees_/offboarding'
     | '/_authenticated/settings_/organization'
+    | '/api/public/health'
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -387,6 +399,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   SetPasswordRoute: typeof SetPasswordRoute
+  ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
   ApiPublicCronLeaveAccrualRoute: typeof ApiPublicCronLeaveAccrualRoute
   ApiPublicCronLeaveRolloverRoute: typeof ApiPublicCronLeaveRolloverRoute
@@ -564,6 +577,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsOrganizationRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/health': {
+      id: '/api/public/health'
+      path: '/api/public/health'
+      fullPath: '/api/public/health'
+      preLoaderRoute: typeof ApiPublicHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/approval-timeouts': {
       id: '/api/public/cron/approval-timeouts'
       path: '/api/public/cron/approval-timeouts'
@@ -659,6 +679,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   SetPasswordRoute: SetPasswordRoute,
+  ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
   ApiPublicCronLeaveAccrualRoute: ApiPublicCronLeaveAccrualRoute,
   ApiPublicCronLeaveRolloverRoute: ApiPublicCronLeaveRolloverRoute,
