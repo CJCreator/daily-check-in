@@ -99,7 +99,7 @@ export function HeroVisual() {
 
       {/* floating payslip */}
       <div
-        className="lp-hero-in absolute -bottom-8 -left-4 w-52 sm:-left-10"
+        className="lp-hero-in absolute -bottom-14 -left-2 w-52 sm:-left-12"
         style={{ animationDelay: "600ms" }}
       >
         <div className="lp-float rounded-lg border bg-card p-3.5 shadow-lg shadow-primary/10">
