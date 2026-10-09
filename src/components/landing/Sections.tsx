@@ -1,15 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  BarChart3,
   CalendarCheck,
+  CalendarDays,
   Clock,
-  FileText,
-  GitBranch,
   Lock,
-
-  Users,
-  Wallet,
-  Archive,
+  MapPin,
   ScrollText,
+  Users,
   EyeOff,
 } from "lucide-react";
 import { useCountUp, useReveal } from "./useReveal";
@@ -62,21 +60,21 @@ function Reveal({
 }
 
 /* ---------------- Trust ticker ---------------- */
-const STATUTES = [
-  "Provident Fund",
-  "ESI",
-  "Professional Tax",
-  "TDS projection",
-  "Loss of Pay",
-  "Gratuity",
-  "Full & Final",
-  "Leave encashment",
+const CAPABILITIES = [
+  "Self-marking attendance",
+  "Smart work clock",
+  "Break deductions",
+  "10-hour daily cap",
+  "Work-from-home codes",
   "Holiday calendar",
+  "Locked periods",
+  "Team reports",
+  "Role-based access",
   "Audit trail",
 ];
 
 export function TrustTicker() {
-  const items = [...STATUTES, ...STATUTES];
+  const items = [...CAPABILITIES, ...CAPABILITIES];
   return (
     <div className="relative overflow-hidden border-y bg-card/60 py-4">
       <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 bg-gradient-to-r from-background to-transparent" />
@@ -109,24 +107,24 @@ const FEATURES = [
     body: "Check in, take breaks, check out. Hours capped at 10 a day, breaks deducted automatically.",
   },
   {
-    icon: GitBranch,
-    title: "Leave approval chains",
-    body: "Team lead, then manager — with skip-level override and a full audit of every step.",
+    icon: MapPin,
+    title: "Office or work from home",
+    body: "Every day carries a clear mode — office, work from home or on the move — chosen when marking.",
   },
   {
-    icon: Wallet,
-    title: "Payroll runs",
-    body: "Draft, finalise, publish. Overlapping runs are blocked so no one is ever paid twice.",
+    icon: BarChart3,
+    title: "Colour-coded reports",
+    body: "A month grid HR and team leads can read at a glance, with bulk edits that are always logged.",
   },
   {
-    icon: FileText,
-    title: "Private PDF payslips",
-    body: "Branded payslips with your letterhead, visible only to the employee and HR.",
+    icon: CalendarDays,
+    title: "Holidays & week-offs",
+    body: "Company holidays and weekly offs are configured once and applied to everyone automatically.",
   },
   {
-    icon: Archive,
-    title: "Alumni vault",
-    body: "Leavers keep read-only access to their settlement and documents after exit.",
+    icon: ScrollText,
+    title: "Complete audit trail",
+    body: "Manual edits, overrides and approvals are recorded with who, what and when.",
   },
 ];
 
@@ -136,8 +134,8 @@ export function FeatureGrid() {
       <div className="mx-auto max-w-6xl px-6">
         <SectionHeading
           eyebrow="Everything in one place"
-          title="The full employee day, from punch to payslip"
-          body="Six connected modules that share one source of truth — no spreadsheets passed around, no numbers re-typed."
+          title="The full workday, from punch to report"
+          body="Six connected modules that share one source of truth — no spreadsheets passed around, no hours re-typed."
         />
         <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((f, i) => (
@@ -164,9 +162,9 @@ export function FeatureGrid() {
 /* ---------------- How it works ---------------- */
 const STEPS = [
   { n: "01", title: "Punch", body: "Employees check in and mark the day." },
-  { n: "02", title: "Approve", body: "Leave flows through the approval chain." },
-  { n: "03", title: "Report", body: "HR reviews the colour-coded month grid." },
-  { n: "04", title: "Pay", body: "One click turns attendance into payslips." },
+  { n: "02", title: "Track", body: "Breaks are deducted; hours cap at 10 a day." },
+  { n: "03", title: "Review", body: "Team leads and HR audit the colour-coded grid." },
+  { n: "04", title: "Lock", body: "Finalised periods are locked for good." },
 ];
 
 export function HowItWorks() {
@@ -176,8 +174,8 @@ export function HowItWorks() {
       <div className="mx-auto max-w-6xl px-6">
         <SectionHeading
           eyebrow="How it works"
-          title="Four steps. Every month. No surprises."
-          body="Each step feeds the next automatically, so the payroll you publish matches the attendance your team marked."
+          title="Four steps. Every day. No surprises."
+          body="Each step feeds the next, so the record HR reviews is exactly what the team marked."
         />
         <div ref={ref} className="relative mt-16">
           <div
@@ -212,7 +210,7 @@ export function HowItWorks() {
   );
 }
 
-/* ---------------- Payroll highlight ---------------- */
+/* ---------------- Work-hours highlight ---------------- */
 function Stat({
   label,
   value,
@@ -239,34 +237,30 @@ function Stat({
   );
 }
 
-export function PayrollHighlight() {
+export function HoursHighlight() {
   const { ref, visible } = useReveal(0.3);
-  const gross = useCountUp(68400, visible);
-  const pf = useCountUp(4104, visible);
-  const lop = useCountUp(2280, visible);
-  const net = useCountUp(61816, visible);
   return (
-    <section id="payroll" className="scroll-mt-20 py-24">
+    <section id="hours" className="scroll-mt-20 py-24">
       <div
         ref={ref}
         className="mx-auto grid max-w-6xl items-center gap-14 px-6 lg:grid-cols-2"
       >
         <div className={`lp-reveal ${visible ? "is-visible" : ""}`}>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-            Statutory payroll
+            Work hours
           </p>
           <h2 className="mt-3 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            Indian payroll rules, calculated the same way every time
+            Every hour accounted for, without the timesheet chase
           </h2>
           <p className="mt-4 text-base text-muted-foreground">
-            Loss of pay from attendance, PF at 12% up to the wage cap, ESI
-            below the threshold, slab-based professional tax and projected TDS
-            — all from settings HR controls.
+            Check-in and check-out times, break deductions and the 10-hour
+            daily cap are recorded automatically. HR sees the same ledger the
+            employee sees — no re-typing, no rounding disputes.
           </p>
           <div className="mt-10 grid grid-cols-3 gap-6">
-            <Stat label="PF contribution" value={12} suffix="%" active={visible} />
             <Stat label="Daily hours cap" value={10} suffix="h" active={visible} />
-            <Stat label="Double payments" value={0} active={visible} />
+            <Stat label="Lunch minutes deducted" value={45} suffix="m" active={visible} />
+            <Stat label="Edits without an audit trail" value={0} active={visible} />
           </div>
         </div>
 
@@ -277,24 +271,23 @@ export function PayrollHighlight() {
           <div className="lp-card-lift rounded-xl border bg-card p-6 shadow-xl shadow-primary/5">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-foreground">
-                Priya Raman · September
+                Aarav Shah · Today
               </p>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                Published
+                On time
               </span>
             </div>
             <dl className="mt-5 space-y-3 text-sm tabular-nums">
-              <Line label="Gross earnings" value={`₹${gross.toLocaleString("en-IN")}`} />
-              <Line label="Loss of pay (1 day)" value={`−₹${lop.toLocaleString("en-IN")}`} />
-              <Line label="Provident Fund (12%)" value={`−₹${pf.toLocaleString("en-IN")}`} />
-              <Line label="Professional tax" value="−₹200" />
+              <Line label="Checked in" value="09:28" />
+              <Line label="Lunch break" value="12:45 – 13:30 (−45m)" />
+              <Line label="Mode" value="Work from home" />
             </dl>
             <div className="mt-5 flex items-baseline justify-between border-t pt-4">
               <span className="text-sm font-medium text-muted-foreground">
-                Net pay
+                Net hours
               </span>
               <span className="text-2xl font-semibold tabular-nums text-primary">
-                ₹{net.toLocaleString("en-IN")}
+                7h 52m
               </span>
             </div>
           </div>
@@ -317,8 +310,8 @@ function Line({ label, value }: { label: string; value: string }) {
 const SECURITY = [
   { icon: Users, title: "Four clear roles", body: "Employee, Team Lead, Manager and HR Admin — each sees only what they need." },
   { icon: Lock, title: "Row-level access", body: "Every record is protected in the database itself, not just hidden on screen." },
-  { icon: EyeOff, title: "Protected salary data", body: "Base salary, PAN and bank details are readable only by HR, with every view logged." },
-  { icon: ScrollText, title: "Complete audit trail", body: "Overrides, approvals and salary changes are recorded with who, what and when." },
+  { icon: EyeOff, title: "Protected personal data", body: "Personal details are readable only by HR, with every view logged." },
+  { icon: ScrollText, title: "Complete audit trail", body: "Overrides, manual edits and approvals are recorded with who, what and when." },
 ];
 
 export function SecuritySection() {
@@ -328,7 +321,7 @@ export function SecuritySection() {
         <SectionHeading
           eyebrow="Security & roles"
           title="Built for the data you can't afford to leak"
-          body="Payroll is sensitive. Access is denied by default and opened only where a role genuinely needs it."
+          body="Attendance data is personal. Access is denied by default and opened only where a role genuinely needs it."
         />
         <div className="mt-14 grid gap-4 sm:grid-cols-2">
           {SECURITY.map((s, i) => (
@@ -386,5 +379,3 @@ export function SystemStatus() {
     </span>
   );
 }
-
-
