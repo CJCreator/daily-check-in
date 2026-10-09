@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarCheck } from "lucide-react";
 
 import logo from "@/assets/logo.png";
 import logoMark from "@/assets/logo-mark.png";
@@ -9,7 +9,7 @@ import { HeroVisual } from "@/components/landing/HeroVisual";
 import {
   FeatureGrid,
   HowItWorks,
-  PayrollHighlight,
+  HoursHighlight,
   SecuritySection,
   SystemStatus,
   TrustTicker,
@@ -18,17 +18,17 @@ import {
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CheckInDaily — Attendance, leave & payroll in one workspace" },
+      { title: "CheckInDaily — Attendance tracking for your team" },
       {
         name: "description",
         content:
-          "Self-marked attendance, leave approval chains and statutory Indian payroll with private payslips — one calm workspace for your whole team.",
+          "Self-marked attendance, a smart work clock and role-scoped reports — one calm workspace for your whole team.",
       },
-      { property: "og:title", content: "CheckInDaily — Attendance to payslip" },
+      { property: "og:title", content: "CheckInDaily — Attendance to report" },
       {
         property: "og:description",
         content:
-          "Attendance, leave approvals and statutory payroll (PF, ESI, PT, TDS) in one secure workspace.",
+          "Self-marked attendance, work clock and colour-coded team reports in one secure workspace.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/")({
 const NAV = [
   { href: "#features", label: "Features" },
   { href: "#workflow", label: "Workflow" },
-  { href: "#payroll", label: "Payroll" },
+  { href: "#hours", label: "Hours" },
   { href: "#security", label: "Security" },
 ];
 
@@ -123,23 +123,23 @@ function LandingPage() {
               className="lp-hero-in inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 text-xs font-medium text-primary"
               style={{ animationDelay: "0ms" }}
             >
-              <ShieldCheck className="size-3.5" />
-              FY 2025-26 statutory-ready
+              <CalendarCheck className="size-3.5" />
+              Phase 1 · Attendance tracking
             </span>
             <h1
               className="lp-hero-in mt-6 text-4xl font-semibold leading-[1.05] tracking-tight text-foreground sm:text-5xl lg:text-6xl"
               style={{ animationDelay: "90ms" }}
             >
-              Attendance, leave and payroll —{" "}
-              <span className="text-primary">one calm workspace.</span>
+              Attendance your team can trust —{" "}
+              <span className="text-primary">marked once a day.</span>
             </h1>
             <p
               className="lp-hero-in mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground"
               style={{ animationDelay: "180ms" }}
             >
-              Your team marks the day, leave moves through clear approvals, and
-              payroll turns it all into accurate, private payslips. No
-              spreadsheets. No double payments.
+              Employees check in, mark the day and watch their hours add up —
+              breaks deducted, a 10-hour cap enforced, every edit audited.
+              No spreadsheets. No chasing the grid.
             </p>
             <div
               className="lp-hero-in mt-9 flex flex-wrap gap-3"
@@ -164,9 +164,9 @@ function LandingPage() {
               style={{ animationDelay: "360ms" }}
             >
               {[
-                ["4", "Role-based views"],
+                ["1", "Tap to check in"],
                 ["10h", "Daily hours cap"],
-                ["0", "Double payments"],
+                ["0", "Unlogged edits"],
               ].map(([v, l]) => (
                 <div key={l}>
                   <dt className="text-2xl font-semibold tabular-nums text-foreground">
@@ -184,7 +184,7 @@ function LandingPage() {
       <TrustTicker />
       <FeatureGrid />
       <HowItWorks />
-      <PayrollHighlight />
+      <HoursHighlight />
       <SecuritySection />
 
       {/* CTA band */}
@@ -207,11 +207,11 @@ function LandingPage() {
               className="lp-float relative mx-auto size-14 brightness-0 invert"
             />
             <h2 className="relative mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">
-              Ready for a calmer month-end?
+              Ready for a calmer workday?
             </h2>
             <p className="relative mx-auto mt-4 max-w-xl text-base opacity-85">
-              Sign in to mark today's attendance, approve pending leave or run
-              this month's payroll.
+              Sign in to check in, mark today's attendance and watch your
+              hours add up.
             </p>
             <Link
               to={primaryTo}

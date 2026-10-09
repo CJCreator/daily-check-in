@@ -1,6 +1,6 @@
 /**
- * Animated product visual for the landing hero: a punch ring, a filling
- * attendance grid and a floating payslip card. Pure CSS/SVG, token colors.
+ * Animated product visual for the landing hero: a filling attendance grid,
+ * a live work-clock ring and a floating check-in card. Pure CSS/SVG, tokens.
  */
 const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -97,28 +97,33 @@ export function HeroVisual() {
         </div>
       </div>
 
-      {/* floating payslip */}
+      {/* floating check-in card */}
       <div
         className="lp-hero-in absolute -bottom-14 -left-2 w-52 sm:-left-12"
         style={{ animationDelay: "600ms" }}
       >
         <div className="lp-float rounded-lg border bg-card p-3.5 shadow-lg shadow-primary/10">
-          <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            Payslip · Sep 2026
-          </p>
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              Today
+            </p>
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary">
+              On time
+            </span>
+          </div>
           <div className="mt-2 space-y-1 text-[11px] tabular-nums">
-            <Row label="Gross" value="₹68,400" />
-            <Row label="PF (12%)" value="−₹4,104" />
-            <Row label="PT" value="−₹200" />
+            <Row label="Checked in" value="09:28" />
+            <Row label="Mode" value="Work from home" />
+            <Row label="Break" value="−45m" />
           </div>
           <div className="mt-2 flex justify-between border-t pt-2 text-xs font-semibold tabular-nums text-foreground">
-            <span>Net pay</span>
-            <span className="text-primary">₹64,096</span>
+            <span>Net hours</span>
+            <span className="text-primary">7h 52m</span>
           </div>
         </div>
       </div>
 
-      {/* floating approval chip */}
+      {/* floating presence chip */}
       <div
         className="lp-hero-in absolute -top-5 -right-2 sm:-right-8"
         style={{ animationDelay: "850ms" }}
@@ -128,7 +133,7 @@ export function HeroVisual() {
           style={{ animationDelay: "1.2s" }}
         >
           <span className="size-1.5 rounded-full bg-primary" />
-          Leave approved · Stage 2
+          Team present · 42 of 45
         </div>
       </div>
     </div>
