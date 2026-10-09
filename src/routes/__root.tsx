@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { HealthGate } from "@/components/HealthGate";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -161,15 +162,17 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <ErrorBoundary
-        boundaryName="RootApplicationBoundary"
-        onReset={() => {
-          queryClient.invalidateQueries();
-          router.invalidate();
-        }}
-      >
-        <Outlet />
-      </ErrorBoundary>
+      <HealthGate>
+        <ErrorBoundary
+          boundaryName="RootApplicationBoundary"
+          onReset={() => {
+            queryClient.invalidateQueries();
+            router.invalidate();
+          }}
+        >
+          <Outlet />
+        </ErrorBoundary>
+      </HealthGate>
       <Toaster />
     </QueryClientProvider>
   );
