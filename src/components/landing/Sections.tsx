@@ -5,7 +5,7 @@ import {
   FileText,
   GitBranch,
   Lock,
-  ShieldCheck,
+
   Users,
   Wallet,
   Archive,
@@ -387,4 +387,4 @@ export function SystemStatus() {
   );
 }
 
-export { ShieldCheck };
+
