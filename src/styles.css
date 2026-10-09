@@ -181,3 +181,107 @@
     }
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Landing page motion system
+ * CSS-first keyframes; the useReveal hook toggles .is-visible on scroll.
+ * All of it is neutralised by the reduced-motion block above.
+ * ------------------------------------------------------------------------ */
+
+@keyframes lp-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lp-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes lp-ring-sweep {
+  from {
+    stroke-dashoffset: 264;
+  }
+  to {
+    stroke-dashoffset: 42;
+  }
+}
+
+@keyframes lp-cell-pulse {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes lp-ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes lp-draw-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.lp-reveal {
+  opacity: 0;
+}
+
+.lp-reveal.is-visible {
+  animation: lp-fade-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lp-hero-in {
+  opacity: 0;
+  animation: lp-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lp-float {
+  animation: lp-float 5s ease-in-out infinite;
+}
+
+.lp-card-lift {
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s;
+}
+
+.lp-card-lift:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 12px 32px -12px color-mix(in oklab, var(--primary) 22%, transparent),
+    0 2px 8px -2px color-mix(in oklab, var(--foreground) 8%, transparent);
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--border));
+}
+
+.lp-ticker-track {
+  animation: lp-ticker 28s linear infinite;
+}
+
+.lp-ticker-track:hover {
+  animation-play-state: paused;
+}
