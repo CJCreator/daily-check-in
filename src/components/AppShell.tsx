@@ -1,3 +1,4 @@
+import logoMark from "@/assets/logo-mark.png";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LogOut, Menu, User, X } from "lucide-react";
