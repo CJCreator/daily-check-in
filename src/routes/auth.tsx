@@ -126,9 +126,13 @@ function AuthPage() {
               onError={() => setLogoFailed(true)}
             />
           ) : (
-            <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
-              AP
-            </span>
+            <img
+              src={logoMark}
+              alt=""
+              width={816}
+              height={816}
+              className="size-7 object-contain select-none dark:brightness-0 dark:invert"
+            />
           )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
             {profile?.brand_name ||

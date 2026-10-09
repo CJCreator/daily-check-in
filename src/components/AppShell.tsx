@@ -270,9 +270,13 @@ export function AppShell({
                   onError={() => setLogoFailed(true)}
                 />
               ) : (
-                <span className="flex size-5 items-center justify-center rounded bg-primary text-[11px] font-bold text-primary-foreground select-none">
-                  AP
-                </span>
+                <img
+                  src={logoMark}
+                  alt=""
+                  width={816}
+                  height={816}
+                  className="size-6 object-contain select-none dark:brightness-0 dark:invert"
+                />
               )}
               <span className="hidden whitespace-nowrap sm:inline">
                 Attendance &amp; Payroll
