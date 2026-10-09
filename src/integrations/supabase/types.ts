@@ -2452,6 +2452,7 @@ export type Database = {
       }
       can_view_request: { Args: { _request_id: string }; Returns: boolean }
       current_employee_id: { Args: never; Returns: string }
+      current_employee_team_id: { Args: never; Returns: string }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
