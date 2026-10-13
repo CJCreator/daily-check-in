@@ -30,14 +30,18 @@ A decision-ready specification for a secure, audit-grade Payroll Reporting & Ana
 
 ## Decisions so far
 
-<!-- The index is populated only when child tickets are resolved. -->
+- [01: Run Summary & FY Aggregation](issues/01-run-summary-and-fy-aggregation.md): CLOSED. Generates audit-grade finalized run summaries with Indian FY tagging (`2026-2027`), gross component breakdowns, and employer contribution totals.
+- [02: Variance & Anomaly Detection](issues/02-variance-and-anomaly-detection.md): CLOSED. Evaluates month-over-month remuneration deltas, headcount swings, and flags anomalies (>15% gross change, >5 headcount swing, zero TDS on high gross).
+- [03: Statutory Export Formats](issues/03-statutory-export-formats.md): CLOSED. Formats EPFO ECR (`#~#`), ESIC CSV, Karnataka PT Form 5 CSV, and Form 24Q Annexure-II CSV with spreadsheet formula injection protection.
+- [04: Reporting Architecture & Data Mart](issues/04-reporting-architecture-and-data-mart.md): CLOSED. Architectural decisions resolved:
+  1. **On-Demand Queries:** Analytics run on-demand directly over indexed PostgreSQL finalized runs and accumulators; no heavyweight materialized views required.
+  2. **Export-File Obligations:** System obligations terminate at compliant, downloadable statutory export files rather than direct machine-to-machine government portal integrations.
+  3. **Legacy History:** Pre-cutover payroll archives remain in external storage; reporting begins from system cutover date.
+  4. **No Data Mart:** PostgreSQL with RLS and compound indexes satisfies all analytical performance requirements without a separate OLAP mart.
 
 ## Not yet specified
 
-- Whether executive dashboards need precomputed aggregates/materialized views or can use on-demand queries; this depends on the scale and API decisions.
-- Whether external regulatory filing is a first-release delivery obligation or only a documented export/API boundary after the statutory research lands.
-- How pre-cutover payroll history participates in trend reports, if at all; the current system has a hard monthly cutover and external legacy archives.
-- Whether a separate reporting data mart is justified after the canonical report contract, access model, and volume targets are known.
+_All architectural decisions and reporting contracts are resolved and specified._
 
 ## Out of scope
 

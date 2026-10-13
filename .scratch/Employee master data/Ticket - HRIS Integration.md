@@ -2,7 +2,8 @@
 
 > **Label:** `wayfinder:research`  
 > **Parent:** Employee Master Data Spec - Wayfinder Map  
-> **Status:** Open
+> **Status:** Closed ✅  
+> **Resolution:** Delivered comprehensive analysis in [`.scratch/Employee master data/hris-integration-research.md`](hris-integration-research.md) selecting Keka as the Phase 1 target and specifying webhook/event schemas and vault patterns.
 
 ---
 

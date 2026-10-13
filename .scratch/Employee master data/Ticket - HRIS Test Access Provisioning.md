@@ -26,5 +26,6 @@ Provision test/sandbox access to target HRIS platform(s) for integration develop
 - Field mapping table: HRIS field → Employee Master Data field
 - Gaps identified where HRIS doesn't provide required fields
 
-**Assignee:** Human (HITL) — requires vendor coordination and credential management
-**Blocked by:** HRIS Integration research ticket (need to know which platform first)
+**Assignee:** Human (HITL) — requires Keka vendor portal coordination and API sandbox credential provisioning into Supabase Vault  
+**Blocked by:** None (Target identified as Keka in `hris-integration-research.md`; ready for human admin action)  
+**Status Note:** Handed off to Human Administrator per Stage 1 runbook.

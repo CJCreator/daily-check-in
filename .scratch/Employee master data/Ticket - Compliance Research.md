@@ -2,7 +2,8 @@
 
 > **Label:** `wayfinder:research`  
 > **Parent:** Employee Master Data Spec - Wayfinder Map  
-> **Status:** Open
+> **Status:** Closed ✅  
+> **Resolution:** Delivered statutory synthesis in [`.scratch/Employee master data/compliance-research.md`](compliance-research.md) covering Code on Wages 2019, EPF & MP Act 1952, ESI Act 1948, Karnataka PT, IT Act (FY 2025-26 slabs), and DPDP Act 2023.
 
 ---
 

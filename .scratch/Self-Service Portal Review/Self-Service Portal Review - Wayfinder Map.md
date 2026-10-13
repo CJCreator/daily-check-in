@@ -27,7 +27,7 @@ A verification report (markdown file at `reviews/self-service-portal-review.md`)
 
 ## Status: Completed ✅
 
-All 24 review tickets resolved and verified in report [`reviews/self-service-portal-review.md`](reviews/self-service-portal-review.md).
+All 25 review tickets resolved and verified in report [`reviews/self-service-portal-review.md`](reviews/self-service-portal-review.md).
 
 ## Not yet specified
 

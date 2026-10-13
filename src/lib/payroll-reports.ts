@@ -64,7 +64,7 @@ export type EsicReturnRecord = {
   totalMonthlyWages: number;
   employeeContribution: number; // 0.75%
   employerContribution: number; // 3.25%
-  reasonForZeroWorkingDays?: string;
+  reasonForZeroWorkingDays?: string | undefined;
 };
 
 export type PtReturnRecord = {

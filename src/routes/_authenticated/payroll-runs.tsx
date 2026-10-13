@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   Download,
+  FileText,
   ListPlus,
   Plus,
   Sparkles,
@@ -25,6 +26,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDays } from "@/lib/attendance";
@@ -55,6 +64,13 @@ import {
   setPayslipDeduction,
 } from "@/lib/payroll.functions";
 import { listStatutoryDetails } from "@/lib/employee.functions";
+import {
+  exportEpfEcrFn,
+  exportEsicReturnFn,
+  exportPtReturnFn,
+  exportForm24QFn,
+  exportPayrollRunSummaryFn,
+} from "@/lib/payroll-reports.functions";
 
 export const Route = createFileRoute("/_authenticated/payroll-runs")({
   head: () => ({
@@ -139,6 +155,70 @@ function PayrollRunsPage() {
   const override = useServerFn(overrideBlocker);
   const deduct = useServerFn(setPayslipDeduction);
   const listStatutory = useServerFn(listStatutoryDetails);
+  const exportEpf = useServerFn(exportEpfEcrFn);
+  const exportEsic = useServerFn(exportEsicReturnFn);
+  const exportPt = useServerFn(exportPtReturnFn);
+  const exportForm24Q = useServerFn(exportForm24QFn);
+  const exportSummary = useServerFn(exportPayrollRunSummaryFn);
+  const [isExportingReport, setIsExportingReport] = useState(false);
+
+  function downloadTextFile(
+    content: string,
+    filename: string,
+    mimeType = "text/plain;charset=utf-8",
+  ) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleExportReport(
+    type: "ecr" | "esic" | "pt" | "form24q" | "summary",
+  ) {
+    if (!selected) return;
+    try {
+      setIsExportingReport(true);
+      if (type === "ecr") {
+        const res = await exportEpf({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/plain;charset=utf-8");
+        toast.success(`Exported EPFO ECR (${res.recordCount} records)`);
+      } else if (type === "esic") {
+        const res = await exportEsic({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(`Exported ESIC Return (${res.recordCount} records)`);
+      } else if (type === "pt") {
+        const res = await exportPt({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(
+          `Exported Karnataka PT Form 5 (${res.recordCount} records)`,
+        );
+      } else if (type === "form24q") {
+        const res = await exportForm24Q({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(
+          `Exported Form 24Q Annexure-II (${res.recordCount} records)`,
+        );
+      } else if (type === "summary") {
+        const res = await exportSummary({ data: { runId: selected.id } });
+        downloadTextFile(
+          JSON.stringify(res, null, 2),
+          `run_summary_${selected.period_start.slice(0, 7)}.json`,
+          "application/json",
+        );
+        toast.success("Exported Run Financial Summary");
+      }
+    } catch (err: any) {
+      toast.error(`Export failed: ${err.message}`);
+    } finally {
+      setIsExportingReport(false);
+    }
+  }
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
@@ -625,6 +705,56 @@ function PayrollRunsPage() {
                     <Download className="mr-1.5 size-4" /> Export Bank Payout
                   </Button>
                 )}
+
+                {selected &&
+                  (selected.status === "finalized" ||
+                    selected.status === "published") &&
+                  payslips.length > 0 && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isExportingReport}
+                        >
+                          <FileText className="mr-1.5 size-4" /> Statutory
+                          Reports
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-56">
+                        <DropdownMenuLabel>
+                          Compliance Returns
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => handleExportReport("ecr")}
+                        >
+                          EPFO ECR Text (#~#)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleExportReport("esic")}
+                        >
+                          ESIC Return (CSV)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleExportReport("pt")}
+                        >
+                          Karnataka PT Form 5 (CSV)
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleExportReport("form24q")}
+                        >
+                          Form 24Q Annexure-II (CSV)
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => handleExportReport("summary")}
+                        >
+                          Run Audit Summary (JSON)
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
               </div>
 
               {selected.status === "draft" && blockers.length > 0 && (

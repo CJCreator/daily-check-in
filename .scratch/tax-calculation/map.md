@@ -26,15 +26,12 @@ An automated income tax computation engine integrated into the payroll run lifec
 - [Tax Regime Election and Exemption Declaration Data Model](issues/05-tax-regime-election-model.md): CLOSED. Option A selected — `tax_regime` on employees (default 'new'), `employee_tax_declarations` table for Chapter VI-A & HRA declarations with verification lifecycle.
 - [TDS Module Integration with Payroll Run Lifecycle](issues/06-payroll-lifecycle-integration.md): CLOSED. Option A selected — Dynamic TDS calculates during draft runs, locks permanently at run finalization, YTD accumulated in `payroll_ytd_accumulators`, manual override preserved in `manual_deductions.tds`.
 - [Does Automated TDS Override ADR 0001?](issues/07-adr0001-reversal.md): CLOSED. ADR 0001 reversed in favor of dynamic Section 192 cumulative TDS projection engine. `monthly_tds` retained strictly as an optional HR manual override.
+- [Tax Edge Cases](issues/08-tax-edge-cases.md): CLOSED. Documented Section 192 bonus/arrears smoothing, NRI withholding defaults, and 7th-of-month statutory deposit operational notifications.
+- [TDS Settlement Shortfall](issues/09-tds-settlement-shortfall-b10.md): CLOSED. Adopted Audit Ledger Item B10 protocol: final settlement take-home pay is hard-floored at ₹0, and residual tax shortfall is recorded as an explicit recovery demand item.
 
 ## Status: Completed ✅
 
-All tax calculation and Form 16 specification issues resolved and implemented.
-
-- Arrears or bonus pushing an employee into a higher tax slab (cumulative vs. non-cumulative TDS treatment).
-- Year-end adjustments and supplementary TDS filings beyond monthly projection.
-- Non-resident employee tax rules (depends on whether the org employs NRIs).
-- TDS deposit deadline automation (e.g., 7th of next month) — may be a follow-up.
+All tax calculation, Form 16, and settlement edge cases are fully resolved and implemented.
 
 ## Out of scope
 

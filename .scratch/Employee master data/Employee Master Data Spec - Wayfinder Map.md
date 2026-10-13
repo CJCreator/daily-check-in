@@ -58,8 +58,8 @@ _All tickets in this track have been resolved and specified._
 
 ### Research (AFK - external knowledge)
 
-- [HRIS Integration](Ticket%20-%20HRIS%20Integration.md) ✅ **Complete** — see `.scratch/hris-integration-research.md`
-- [Compliance Research](Ticket%20-%20Compliance%20Research.md) 🔄 **In progress** — subagent running
+- [HRIS Integration](Ticket%20-%20HRIS%20Integration.md) ✅ **Complete** — see `hris-integration-research.md`
+- [Compliance Research](Ticket%20-%20Compliance%20Research.md) ✅ **Complete** — see `compliance-research.md`
 
 ### Prototype (HITL - concrete artifacts)
 
@@ -69,7 +69,7 @@ _All tickets in this track have been resolved and specified._
 ### Task (manual work before decisions)
 
 - [Existing DB Schema Audit](Ticket%20-%20Existing%20DB%20Schema%20Audit.md) ✅ **Complete** — see [`.scratch/db-schema-audit.md`](../db-schema-audit.md)
-- [HRIS Test Access Provisioning](Ticket%20-%20HRIS%20Test%20Access%20Provisioning.md) — HITL (blocked by HRIS Integration research)
+- [HRIS Test Access Provisioning](Ticket%20-%20HRIS%20Test%20Access%20Provisioning.md) — 👤 **Assigned to Human (HITL)** (unblocked, target Keka)
 
 ## Out of scope
 

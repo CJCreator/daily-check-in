@@ -12,7 +12,7 @@ export function HeroVisual() {
 
       {/* main card: attendance grid */}
       <div
-        className="lp-hero-in relative rounded-xl border bg-card p-5 shadow-xl shadow-primary/10"
+        className="lp-hero-in relative rounded-md border bg-card p-5 shadow-sm"
         style={{ animationDelay: "250ms" }}
       >
         <div className="flex items-center justify-between">
@@ -24,7 +24,7 @@ export function HeroVisual() {
               October 2026
             </p>
           </div>
-          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
             Live
           </span>
         </div>
@@ -33,7 +33,7 @@ export function HeroVisual() {
           {DAYS.map((d, i) => (
             <span
               key={i}
-              className="text-center text-[10px] font-medium text-muted-foreground"
+              className="text-center text-[11px] font-medium text-muted-foreground"
             >
               {d}
             </span>
@@ -102,12 +102,12 @@ export function HeroVisual() {
         className="lp-hero-in absolute -bottom-14 -left-2 w-52 sm:-left-12"
         style={{ animationDelay: "600ms" }}
       >
-        <div className="lp-float rounded-lg border bg-card p-3.5 shadow-lg shadow-primary/10">
+        <div className="lp-float rounded-md border bg-card p-3.5 shadow-sm">
           <div className="flex items-center justify-between">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               Today
             </p>
-            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary">
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
               On time
             </span>
           </div>
@@ -129,7 +129,7 @@ export function HeroVisual() {
         style={{ animationDelay: "850ms" }}
       >
         <div
-          className="lp-float flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-foreground shadow-md"
+          className="lp-float flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-[11px] font-medium text-foreground shadow-sm"
           style={{ animationDelay: "1.2s" }}
         >
           <span className="size-1.5 rounded-full bg-primary" />

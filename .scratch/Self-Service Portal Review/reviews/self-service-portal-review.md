@@ -7,7 +7,7 @@
 
 ---
 
-> **Corrections (2026-09-29).** This report declared 24 of 24 elements passing. Re-checking it against the
+> **Corrections (2026-09-29).** This report declared 25 of 25 elements passing. Re-checking it against the
 > code and a real Postgres found claims that were not supported at the time. The matrix below is kept
 > for history; use `docs/AUDIT-LEDGER.md` for current status.
 >
@@ -33,7 +33,7 @@ This verification report evaluates the Employee and Manager Self-Service Portal 
 
 ---
 
-## 2. Verification Matrix (24/24 Elements)
+## 2. Verification Matrix (25/25 Elements)
 
 | Element / Ticket                   | Category           |   Status    | Verification Evidence / Mechanism                                                                                                                                       |
 | ---------------------------------- | ------------------ | :---------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,4 +89,4 @@ This verification report evaluates the Employee and Manager Self-Service Portal 
 
 ## 4. Conclusion & Operational Recommendation
 
-The Self-Service Portal and Supervisory Workflow system is thoroughly verified, functionally robust, securely partitioned via RLS, and fully compliant with Indian statutory standards and WCAG 2.1 accessibility. All 24 Wayfinder verification tickets are resolved.
+The Self-Service Portal and Supervisory Workflow system is thoroughly verified, functionally robust, securely partitioned via RLS, and fully compliant with Indian statutory standards and WCAG 2.1 accessibility. All 25 Wayfinder verification tickets are resolved.

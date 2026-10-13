@@ -1,0 +1,371 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Role } from "@/lib/roles";
+import {
+  generatePayrollRunSummary,
+  generateEpfEcrFile,
+  generateEsicReturnCsv,
+  generatePtReturnCsv,
+  generateForm24QCsv,
+  type EpfEcrRecord,
+  type EsicReturnRecord,
+  type PtReturnRecord,
+  type Form24QRecord,
+  type PayrollRunSummaryReport,
+} from "@/lib/payroll-reports";
+
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
+async function admin(): Promise<AdminClient> {
+  const mod = await import("@/integrations/supabase/client.server");
+  return mod.supabaseAdmin;
+}
+
+async function requireHr(context: any) {
+  const { supabase, userId } = context;
+  const [{ data: roleRows }] = await Promise.all([
+    supabase.from("user_roles").select("role").eq("user_id", userId),
+  ]);
+  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
+  if (!roles.includes("hr_admin")) {
+    throw new Error("Only HR / Admin can export statutory reports.");
+  }
+}
+
+/**
+ * Server function: Generates financial audit summary report of a payroll run.
+ */
+export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing runId parameter.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }): Promise<PayrollRunSummaryReport> => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: run, error: runErr } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, status, finalized_at")
+      .eq("id", data.runId)
+      .single();
+    if (runErr || !run) throw new Error("Payroll run not found.");
+
+    const { data: payslips, error: pErr } = await db
+      .from("payslips")
+      .select(
+        "gross_pay, basic_wage, hra, special_allowance, net_pay, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other",
+      )
+      .eq("payroll_run_id", data.runId);
+    if (pErr || !payslips) throw new Error("Failed to load payslips for run.");
+
+    return generatePayrollRunSummary({
+      payrollRunId: run.id,
+      periodStart: run.period_start,
+      periodEnd: run.period_end,
+      status: run.status,
+      finalizedAt: run.finalized_at,
+      payslips: payslips.map((p) => ({
+        gross_pay: Number(p.gross_pay || 0),
+        basic_wage: Number(p.basic_wage || 0),
+        hra: Number(p.hra || 0),
+        special_allowance: Number(p.special_allowance || 0),
+        net_pay: Number(p.net_pay || 0),
+        deduction_pf: Number(p.deduction_pf || 0),
+        deduction_esi: Number(p.deduction_esi || 0),
+        deduction_pt: Number(p.deduction_pt || 0),
+        deduction_tds: Number(p.deduction_tds || 0),
+        deduction_other: Number(p.deduction_other || 0),
+      })),
+    });
+  });
+
+/**
+ * Server function: Generates EPFO Electronic Challan cum Return (ECR #~# text).
+ */
+export const exportEpfEcrFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing runId parameter.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: run, error: runErr } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, status")
+      .eq("id", data.runId)
+      .single();
+    if (runErr || !run) throw new Error("Payroll run not found.");
+
+    const { data: payslips, error: pErr } = await db
+      .from("payslips")
+      .select(
+        "id, employee_id, employee_name, gross_pay, basic_wage, deduction_pf, loss_of_pay_days, uan",
+      )
+      .eq("payroll_run_id", data.runId);
+    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+
+    const empIds = [
+      ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),
+    ];
+    const { data: emps } = empIds.length
+      ? await db
+          .from("employees")
+          .select("id, name, uan, pf_capped")
+          .in("id", empIds)
+      : { data: [] };
+    const empMap = new Map((emps || []).map((e) => [e.id, e]));
+
+    const records: EpfEcrRecord[] = payslips.map((p) => {
+      const emp = empMap.get(p.employee_id);
+      const uan = p.uan || emp?.uan || "000000000000";
+      const memberName = p.employee_name || emp?.name || "EMPLOYEE";
+      const gross = Math.round(Number(p.gross_pay || 0));
+      const basic = Math.round(Number(p.basic_wage || 0));
+      const pfWage = emp?.pf_capped === false ? basic : Math.min(basic, 15000);
+      const epsWage = Math.min(basic, 15000);
+      const eeShare = Math.round(Number(p.deduction_pf || 0));
+      const epsShare = Math.round((epsWage * 8.33) / 100);
+      const erShare = Math.max(0, eeShare - epsShare);
+      const ncp = Math.max(0, Number(p.loss_of_pay_days ?? 0));
+
+      return {
+        uan: String(uan),
+        memberName,
+        grossWages: gross,
+        epfWages: pfWage,
+        epsWages: epsWage,
+        edliWages: epsWage,
+        eeShare,
+        epsShare,
+        erShare,
+        ncpDays: ncp,
+        refundOfAdvances: 0,
+      };
+    });
+
+    const content = generateEpfEcrFile(records);
+    const filename = `epfo_ecr_${run.period_start.slice(0, 7)}.txt`;
+    return { content, filename, recordCount: records.length };
+  });
+
+/**
+ * Server function: Generates ESIC Monthly Contribution Return CSV.
+ */
+export const exportEsicReturnFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing runId parameter.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: run, error: runErr } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, status")
+      .eq("id", data.runId)
+      .single();
+    if (runErr || !run) throw new Error("Payroll run not found.");
+
+    const { data: payslips, error: pErr } = await db
+      .from("payslips")
+      .select(
+        "id, employee_id, employee_name, gross_pay, deduction_esi, payable_days, esi_number",
+      )
+      .eq("payroll_run_id", data.runId);
+    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+
+    const empIds = [
+      ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),
+    ];
+    const { data: emps } = empIds.length
+      ? await db
+          .from("employees")
+          .select("id, name, esi_number, is_esi_eligible")
+          .in("id", empIds)
+      : { data: [] };
+    const empMap = new Map((emps || []).map((e) => [e.id, e]));
+
+    const records: EsicReturnRecord[] = payslips
+      .filter((p) => {
+        const emp = empMap.get(p.employee_id);
+        const esiDed = Number(p.deduction_esi || 0);
+        return (
+          esiDed > 0 ||
+          emp?.is_esi_eligible ||
+          Number(p.gross_pay || 0) <= 21000
+        );
+      })
+      .map((p) => {
+        const emp = empMap.get(p.employee_id);
+        const ipNumber = p.esi_number || emp?.esi_number || "00000000000000000";
+        const ipName = p.employee_name || emp?.name || "EMPLOYEE";
+        const paidDays = Number(p.payable_days || 0);
+        const gross = Number(p.gross_pay || 0);
+        const eeContrib = Number(p.deduction_esi || 0);
+        const erContrib = Math.round(((gross * 3.25) / 100) * 100) / 100;
+
+        return {
+          ipNumber: String(ipNumber),
+          ipName,
+          paidDays,
+          totalMonthlyWages: gross,
+          employeeContribution: eeContrib,
+          employerContribution: erContrib,
+          reasonForZeroWorkingDays:
+            paidDays === 0 ? "Loss of pay / Leave" : undefined,
+        };
+      });
+
+    const content = generateEsicReturnCsv(records);
+    const filename = `esic_return_${run.period_start.slice(0, 7)}.csv`;
+    return { content, filename, recordCount: records.length };
+  });
+
+/**
+ * Server function: Generates Karnataka Professional Tax Form 5 Summary CSV.
+ */
+export const exportPtReturnFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing runId parameter.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: run, error: runErr } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, status")
+      .eq("id", data.runId)
+      .single();
+    if (runErr || !run) throw new Error("Payroll run not found.");
+
+    const { data: payslips, error: pErr } = await db
+      .from("payslips")
+      .select("gross_pay, deduction_pt")
+      .eq("payroll_run_id", data.runId);
+    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+
+    const slabAbove15k = {
+      slabRange: "Gross >= INR 15,000",
+      employeeCount: 0,
+      ptRate: 200,
+      totalPt: 0,
+    };
+    const slabBelow15k = {
+      slabRange: "Gross < INR 15,000",
+      employeeCount: 0,
+      ptRate: 0,
+      totalPt: 0,
+    };
+
+    for (const p of payslips) {
+      const pt = Number(p.deduction_pt || 0);
+      const gross = Number(p.gross_pay || 0);
+      if (pt > 0 || gross >= 15000) {
+        slabAbove15k.employeeCount++;
+        slabAbove15k.totalPt += pt;
+      } else {
+        slabBelow15k.employeeCount++;
+      }
+    }
+
+    const records: PtReturnRecord[] = [slabBelow15k, slabAbove15k].filter(
+      (s) => s.employeeCount > 0,
+    );
+    const monthStr = run.period_start.slice(0, 7);
+    const content = generatePtReturnCsv(monthStr, records);
+    const filename = `karnataka_pt_form5_${monthStr}.csv`;
+    return { content, filename, recordCount: records.length };
+  });
+
+/**
+ * Server function: Generates Form 24Q Annexure-II TDS Return CSV.
+ */
+export const exportForm24QFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing runId parameter.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+
+    const { data: run, error: runErr } = await db
+      .from("payroll_runs")
+      .select("id, period_start, period_end, status")
+      .eq("id", data.runId)
+      .single();
+    if (runErr || !run) throw new Error("Payroll run not found.");
+
+    const { data: payslips, error: pErr } = await db
+      .from("payslips")
+      .select(
+        "id, employee_id, employee_name, gross_pay, deduction_pf, deduction_pt, deduction_tds, pan",
+      )
+      .eq("payroll_run_id", data.runId);
+    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+
+    const empIds = [
+      ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),
+    ];
+    const { data: emps } = empIds.length
+      ? await db.from("employees").select("id, name, pan").in("id", empIds)
+      : { data: [] };
+    const empMap = new Map((emps || []).map((e) => [e.id, e]));
+
+    const year = parseInt(run.period_start.slice(0, 4), 10);
+    const month = parseInt(run.period_start.slice(5, 7), 10);
+    const fyStart = month >= 4 ? year : year - 1;
+    const financialYear = `${fyStart}-${fyStart + 1}`;
+    const quarter =
+      month >= 4 && month <= 6
+        ? "Q1"
+        : month >= 7 && month <= 9
+          ? "Q2"
+          : month >= 10 && month <= 12
+            ? "Q3"
+            : "Q4";
+
+    const records: Form24QRecord[] = payslips.map((p) => {
+      const emp = empMap.get(p.employee_id);
+      const pan = p.pan || emp?.pan || "PANNOTAVBL";
+      const employeeName = p.employee_name || emp?.name || "EMPLOYEE";
+      const grossSalary = Number(p.gross_pay || 0);
+      const pt = Number(p.deduction_pt || 0);
+      const pf = Number(p.deduction_pf || 0);
+      const tds = Number(p.deduction_tds || 0);
+      const stdDeduction = 6250; // monthly std deduction proportion (75k / 12)
+      const section16Deductions = pt + stdDeduction;
+      const chapterViaDeductions = pf;
+      const taxableIncome = Math.max(
+        0,
+        grossSalary - section16Deductions - chapterViaDeductions,
+      );
+
+      return {
+        pan: String(pan),
+        employeeName,
+        grossSalary,
+        section16Deductions,
+        chapterViaDeductions,
+        taxableIncome,
+        tdsDeducted: tds,
+      };
+    });
+
+    const content = generateForm24QCsv(financialYear, quarter, records);
+    const filename = `form24q_${financialYear}_${quarter}_${run.period_start.slice(0, 7)}.csv`;
+    return { content, filename, recordCount: records.length };
+  });

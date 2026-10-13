@@ -76,7 +76,11 @@ function LandingPage() {
         className={`sticky top-0 z-50 border-b transition-all duration-300 ${scrolled ? "border-border bg-background/80 backdrop-blur-lg" : "border-transparent bg-transparent"}`}
       >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <a href="#top" className="flex items-center" aria-label="CheckInDaily home">
+          <a
+            href="#top"
+            className="flex items-center"
+            aria-label="CheckInDaily home"
+          >
             <img
               src={logo}
               alt="CheckInDaily"
@@ -138,8 +142,8 @@ function LandingPage() {
               style={{ animationDelay: "180ms" }}
             >
               Employees check in, mark the day and watch their hours add up —
-              breaks deducted, a 10-hour cap enforced, every edit audited.
-              No spreadsheets. No chasing the grid.
+              breaks deducted, a 10-hour cap enforced, every edit audited. No
+              spreadsheets. No chasing the grid.
             </p>
             <div
               className="lp-hero-in mt-9 flex flex-wrap gap-3"
@@ -147,7 +151,7 @@ function LandingPage() {
             >
               <Link
                 to={primaryTo}
-                className="group inline-flex h-11 items-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30 active:translate-y-0"
+                className="group inline-flex h-11 items-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 active:translate-y-0"
               >
                 {primaryLabel}
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
@@ -190,7 +194,7 @@ function LandingPage() {
       {/* CTA band */}
       <section className="py-24">
         <div className="mx-auto max-w-6xl px-6">
-          <div className="relative overflow-hidden rounded-2xl bg-primary px-8 py-16 text-center text-primary-foreground sm:px-16">
+          <div className="relative overflow-hidden rounded-md bg-primary px-8 py-16 text-center text-primary-foreground sm:px-16">
             <div
               className="pointer-events-none absolute inset-0 opacity-20"
               style={{
@@ -210,8 +214,8 @@ function LandingPage() {
               Ready for a calmer workday?
             </h2>
             <p className="relative mx-auto mt-4 max-w-xl text-base opacity-85">
-              Sign in to check in, mark today's attendance and watch your
-              hours add up.
+              Sign in to check in, mark today's attendance and watch your hours
+              add up.
             </p>
             <Link
               to={primaryTo}

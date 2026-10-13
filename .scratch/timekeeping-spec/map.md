@@ -38,10 +38,12 @@ A complete technical specification (SPEC) for a Timekeeping module that extends 
 - [TimekeepingSummary API Contract](issues/10-payroll-api.md): CLOSED ✅ Option A selected — Defined `TimekeepingSummary` type and implemented `getTimekeepingSummary(...)` in `src/lib/worktime.ts` aggregating regular hours, overtime hours, night hours, scheduled hours, leave usage, mismatches, and working days for the Earnings & Deductions Engine.
 - [Missing Punch Handling](issues/11-missing-punches.md): CLOSED ✅ Option A selected — Added `is_missing_punch` and `exception_resolved` columns to `work_sessions`, seeded `ABS` (Absent) code in `attendance_codes`, and flagged zero-hour sessions for manager review and resolution.
 - [Compliance Configuration](issues/12-compliance.md): CLOSED ✅ Option A selected — Configured statutory Indian compliance defaults in `DEFAULT_RULE` (Factories Act: 9h daily, 48h weekly, double-rate OT multiplier 2.0x, night shift window 22:00–06:00), allowing team-level overrides in `salary_rules`.
+- [Workclock Multi-Punch Frontend Widget](issues/13-workclock-multi-punch-ui.md): CLOSED ✅ Specified interactive multi-punch frontend widget extending `src/components/WorkClock.tsx` with sequential daily punches, live duration meters, and break controls.
+- [Attendance & Punch Correction Dialog](issues/14-attendance-correction-modal-ui.md): CLOSED ✅ Specified employee and supervisor punch correction dialog interfacing with immutable `work_session_corrections` table and manager review in `/team`.
 
 ## Not yet specified
 
-_(All issues resolved and implemented)_
+_(All issues and UI follow-ups resolved and specified)_
 
 ## Out of scope
 

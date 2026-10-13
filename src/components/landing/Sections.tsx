@@ -77,8 +77,6 @@ export function TrustTicker() {
   const items = [...CAPABILITIES, ...CAPABILITIES];
   return (
     <div className="relative overflow-hidden border-y bg-card/60 py-4">
-      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 bg-gradient-to-r from-background to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-background to-transparent" />
       <div className="lp-ticker-track flex w-max gap-10">
         {items.map((s, i) => (
           <span
@@ -140,8 +138,8 @@ export function FeatureGrid() {
         <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((f, i) => (
             <Reveal key={f.title} delay={i * 80}>
-              <div className="lp-card-lift group h-full rounded-xl border bg-card p-6">
-                <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+              <div className="lp-card-lift group h-full rounded-md border bg-card p-6">
+                <div className="flex size-10 items-center justify-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                   <f.icon className="size-5" />
                 </div>
                 <h3 className="mt-5 text-base font-semibold text-foreground">
@@ -162,8 +160,16 @@ export function FeatureGrid() {
 /* ---------------- How it works ---------------- */
 const STEPS = [
   { n: "01", title: "Punch", body: "Employees check in and mark the day." },
-  { n: "02", title: "Track", body: "Breaks are deducted; hours cap at 10 a day." },
-  { n: "03", title: "Review", body: "Team leads and HR audit the colour-coded grid." },
+  {
+    n: "02",
+    title: "Track",
+    body: "Breaks are deducted; hours cap at 10 a day.",
+  },
+  {
+    n: "03",
+    title: "Review",
+    body: "Team leads and HR audit the colour-coded grid.",
+  },
   { n: "04", title: "Lock", body: "Finalised periods are locked for good." },
 ];
 
@@ -253,14 +259,28 @@ export function HoursHighlight() {
             Every hour accounted for, without the timesheet chase
           </h2>
           <p className="mt-4 text-base text-muted-foreground">
-            Check-in and check-out times, break deductions and the 10-hour
-            daily cap are recorded automatically. HR sees the same ledger the
-            employee sees — no re-typing, no rounding disputes.
+            Check-in and check-out times, break deductions and the 10-hour daily
+            cap are recorded automatically. HR sees the same ledger the employee
+            sees — no re-typing, no rounding disputes.
           </p>
           <div className="mt-10 grid grid-cols-3 gap-6">
-            <Stat label="Daily hours cap" value={10} suffix="h" active={visible} />
-            <Stat label="Lunch minutes deducted" value={45} suffix="m" active={visible} />
-            <Stat label="Edits without an audit trail" value={0} active={visible} />
+            <Stat
+              label="Daily hours cap"
+              value={10}
+              suffix="h"
+              active={visible}
+            />
+            <Stat
+              label="Lunch minutes deducted"
+              value={45}
+              suffix="m"
+              active={visible}
+            />
+            <Stat
+              label="Edits without an audit trail"
+              value={0}
+              active={visible}
+            />
           </div>
         </div>
 
@@ -268,7 +288,7 @@ export function HoursHighlight() {
           className={`lp-reveal ${visible ? "is-visible" : ""}`}
           style={{ animationDelay: "200ms" }}
         >
-          <div className="lp-card-lift rounded-xl border bg-card p-6 shadow-xl shadow-primary/5">
+          <div className="lp-card-lift rounded-md border bg-card p-6 shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-foreground">
                 Aarav Shah · Today
@@ -308,10 +328,26 @@ function Line({ label, value }: { label: string; value: string }) {
 
 /* ---------------- Security ---------------- */
 const SECURITY = [
-  { icon: Users, title: "Four clear roles", body: "Employee, Team Lead, Manager and HR Admin — each sees only what they need." },
-  { icon: Lock, title: "Row-level access", body: "Every record is protected in the database itself, not just hidden on screen." },
-  { icon: EyeOff, title: "Protected personal data", body: "Personal details are readable only by HR, with every view logged." },
-  { icon: ScrollText, title: "Complete audit trail", body: "Overrides, manual edits and approvals are recorded with who, what and when." },
+  {
+    icon: Users,
+    title: "Four clear roles",
+    body: "Employee, Team Lead, Manager and HR Admin — each sees only what they need.",
+  },
+  {
+    icon: Lock,
+    title: "Row-level access",
+    body: "Every record is protected in the database itself, not just hidden on screen.",
+  },
+  {
+    icon: EyeOff,
+    title: "Protected personal data",
+    body: "Personal details are readable only by HR, with every view logged.",
+  },
+  {
+    icon: ScrollText,
+    title: "Complete audit trail",
+    body: "Overrides, manual edits and approvals are recorded with who, what and when.",
+  },
 ];
 
 export function SecuritySection() {
@@ -326,8 +362,8 @@ export function SecuritySection() {
         <div className="mt-14 grid gap-4 sm:grid-cols-2">
           {SECURITY.map((s, i) => (
             <Reveal key={s.title} delay={i * 90}>
-              <div className="lp-card-lift flex h-full gap-4 rounded-xl border bg-card p-6">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <div className="lp-card-lift flex h-full gap-4 rounded-md border bg-card p-6">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                   <s.icon className="size-5" />
                 </div>
                 <div>
