@@ -4,6 +4,7 @@
  */
 
 import type { ChainStage } from "@/lib/approval";
+import { approverRoleForStage } from "@/lib/approval-authority";
 import type { Role } from "@/lib/roles";
 
 type Db = any;
@@ -151,9 +152,10 @@ export async function stageApproverUserIds(
   targetEmployeeId: string,
 ): Promise<string[]> {
   const targetUserId = await employeeUserId(db, targetEmployeeId);
+  const approverRole = approverRoleForStage(stage);
 
   let approverIds: string[] = [];
-  if (stage.approver_role === "hr_admin") {
+  if (approverRole === "hr_admin") {
     approverIds = await usersWithRole(db, "hr_admin");
   } else {
     const { data: target } = await db
@@ -163,15 +165,25 @@ export async function stageApproverUserIds(
       .maybeSingle();
     if (!target?.team_id) return [];
 
-    if (stage.approver_role === "team_lead") {
-      const { data: team } = await db
-        .from("teams")
-        .select("lead_employee_id")
-        .eq("id", target.team_id)
-        .maybeSingle();
-      approverIds = team?.lead_employee_id
-        ? await userIdsForEmployees(db, [team.lead_employee_id])
-        : [];
+    if (approverRole === "team_lead") {
+      const [{ data: team }, { data: links }] = await Promise.all([
+        db
+          .from("teams")
+          .select("lead_employee_id")
+          .eq("id", target.team_id)
+          .maybeSingle(),
+        db
+          .from("manager_teams")
+          .select("manager_employee_id")
+          .eq("team_id", target.team_id),
+      ]);
+      const managerIds = (
+        (links ?? []) as { manager_employee_id: string }[]
+      ).map((link) => link.manager_employee_id);
+      approverIds = await userIdsForEmployees(db, [
+        ...(team?.lead_employee_id ? [team.lead_employee_id] : []),
+        ...managerIds,
+      ]);
     } else {
       const { data: links } = await db
         .from("manager_teams")

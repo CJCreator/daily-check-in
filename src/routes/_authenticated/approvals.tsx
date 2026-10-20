@@ -32,6 +32,7 @@ import {
   resolveVisibleStatus,
   type CoverageConflictContext,
 } from "@/lib/approval";
+import { canActorActOnStage } from "@/lib/approval-authority";
 import {
   batchDecideLeaveRequests,
   decideLeaveRequest,
@@ -185,26 +186,23 @@ function ApprovalsPage() {
 
   const waiting = useMemo(() => {
     const rawWaiting = requestsAwaiting(requests, chains, roles, myEmployeeId);
-    if (roles.includes("hr_admin")) return rawWaiting;
 
-    // Filter by team ownership to match canActOnStage server-side authority
     return rawWaiting.filter(({ request, stage }) => {
-      const targetEmp = employeeById.get(request.employee_id);
-      if (!targetEmp?.team_id) return false;
-
-      if (stage.approver_role === "manager") {
-        return (
-          roles.includes("manager") && managedTeamIds.has(targetEmp.team_id)
-        );
-      }
-      if (stage.approver_role === "team_lead") {
-        const isLead =
-          roles.includes("team_lead") && leadTeamIds.has(targetEmp.team_id);
-        const isManager =
-          roles.includes("manager") && managedTeamIds.has(targetEmp.team_id);
-        return isLead || isManager;
-      }
-      return false;
+      const targetTeamId =
+        employeeById.get(request.employee_id)?.team_id ?? null;
+      return canActorActOnStage(
+        stage,
+        { employeeId: myEmployeeId ?? "", roles },
+        {
+          targetTeamId,
+          isTeamLeadOfTeam: targetTeamId
+            ? leadTeamIds.has(targetTeamId)
+            : false,
+          isManagerOfTeam: targetTeamId
+            ? managedTeamIds.has(targetTeamId)
+            : false,
+        },
+      );
     });
   }, [
     requests,

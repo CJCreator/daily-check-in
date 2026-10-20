@@ -62,6 +62,10 @@ _Avoid_: Year-end reset, carryover sweep, leave lapse
 The operational restriction limiting employee self-attendance logging strictly to the current calendar date in Asia/Kolkata.
 _Avoid_: Backdated entry, retrospective check-in
 
+**Work Session**:
+A contiguous attendance interval opened by a check-in and closed by a check-out, with its own breaks and derived gross, break and net minutes; an employee may have several in a day for split shifts.
+_Avoid_: Time log, timesheet row, punch aggregate
+
 **Week-Off Pattern**:
 The recurring weekly non-working schedule (such as 5-day week, 6-day week, alternate Saturdays, or custom days) configured in salary rules at the organization level with optional team-level overrides.
 _Avoid_: Weekend rule, shift roster

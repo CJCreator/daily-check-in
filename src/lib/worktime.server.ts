@@ -8,12 +8,11 @@
 import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
 import {
-  cappedWorkedMinutes,
   DEFAULT_SHIFT,
+  deriveWorkSession,
   grossMinutes,
   istInstant,
   shortTime,
-  totalBreakMinutes,
 } from "@/lib/worktime";
 
 type Db = any;
@@ -67,13 +66,14 @@ async function autoCheckOutSession(
         .eq("id", b.id);
     }
   }
-  const breakTotal = totalBreakMinutes(allBreaks as any, checkOutAt);
-  const workedMinutes = cappedWorkedMinutes(
-    session.check_in_at,
-    checkOutAt,
+  const derived = deriveWorkSession(
+    { ...session, check_out_at: checkOutAt.toISOString() },
+    allBreaks as any,
     maxDailyHours,
-    breakTotal,
+    checkOutAt,
   );
+  const breakTotal = derived.breakMinutes;
+  const workedMinutes = derived.netMinutes;
 
   await db
     .from("work_sessions")

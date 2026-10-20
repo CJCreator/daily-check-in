@@ -1,0 +1,130 @@
+/**
+ * Payroll Run lifecycle — which actions a run allows at each point, and the
+ * fingerprint of everything its payslip numbers depend on.
+ */
+
+export type PayrollRunLike = {
+  status: string;
+  calculated_at?: string | null;
+};
+
+export type PayrollRunAction =
+  "calculate" | "set_deduction" | "override_blocker" | "finalize" | "publish";
+
+/**
+ * Throws the one message the screen should show when the action is not valid
+ * for the run's current state. Callers never repeat status checks themselves.
+ */
+export function assertPayrollRunAction(
+  run: PayrollRunLike,
+  action: PayrollRunAction,
+): void {
+  switch (action) {
+    case "calculate":
+      if (run.status !== "draft")
+        throw new Error("Only a draft run can be recalculated.");
+      return;
+    case "set_deduction":
+      if (run.status !== "draft") throw new Error("This run is locked.");
+      return;
+    case "override_blocker":
+      if (run.status !== "draft")
+        throw new Error("Only a draft run can be changed.");
+      return;
+    case "finalize":
+      if (run.status !== "draft")
+        throw new Error("Only a draft run can be finalized.");
+      return;
+    case "publish":
+      if (run.status !== "finalized")
+        throw new Error("Finalize the run before publishing it.");
+      return;
+  }
+}
+
+export function assertPayrollRunCalculated(run: PayrollRunLike): void {
+  if (!run.calculated_at)
+    throw new Error("Calculate the run before finalizing it.");
+}
+
+/**
+ * F22: a fingerprint of everything a payslip's numbers are derived from
+ * (approved attendance, the statutory/salary fields on each scoped employee,
+ * the mandatory-holiday calendar for the period, the configured Payroll
+ * Treatment/day-weight of every attendance code, and the `leave_rules`
+ * table). Computed at calculate time and stored on `payroll_runs.input_hash`;
+ * finalize recomputes it fresh and refuses to proceed if it no longer matches.
+ */
+export async function computeInputFingerprint(
+  entries: {
+    employee_id: string;
+    date: string;
+    code_id: string;
+    approval_state: string;
+    updated_at: string;
+  }[],
+  employees: any[],
+  holidayDates: string[],
+  codeTreatments: {
+    id: string;
+    short_code?: string | null;
+    payroll_treatment: string | null;
+    day_weight: number | string | null;
+  }[] = [],
+  leaveRules: {
+    code_id: string;
+    team_id: string | null;
+    monthly_allowance?: number | string | null;
+    annual_quota?: number | string | null;
+    max_carry_forward?: number | string | null;
+  }[] = [],
+): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  const entryFingerprint = entries
+    .map(
+      (e) =>
+        `${e.employee_id}|${e.date}|${e.code_id}|${e.approval_state}|${e.updated_at}`,
+    )
+    .sort()
+    .join("\n");
+  const employeeFingerprint = employees
+    .map((e) =>
+      [
+        e.id,
+        e.base_salary,
+        e.is_pf_eligible,
+        e.pf_capped,
+        e.is_esi_eligible,
+        e.monthly_tds,
+        e.join_date,
+        e.exit_date,
+        e.team_id,
+      ].join("|"),
+    )
+    .sort()
+    .join("\n");
+  const holidayFingerprint = [...holidayDates].sort().join(",");
+  const codeTreatmentFingerprint = codeTreatments
+    .map((c) => `${c.id}|${c.payroll_treatment ?? ""}|${c.day_weight ?? ""}`)
+    .sort()
+    .join("\n");
+  const leaveRuleFingerprint = leaveRules
+    .map(
+      (r) =>
+        `${r.code_id}|${r.team_id ?? ""}|${r.monthly_allowance ?? ""}|${r.annual_quota ?? ""}|${r.max_carry_forward ?? ""}`,
+    )
+    .sort()
+    .join("\n");
+
+  const hash = createHash("sha256");
+  hash.update(entryFingerprint);
+  hash.update("\u0000");
+  hash.update(employeeFingerprint);
+  hash.update("\u0000");
+  hash.update(holidayFingerprint);
+  hash.update("\u0000");
+  hash.update(codeTreatmentFingerprint);
+  hash.update("\u0000");
+  hash.update(leaveRuleFingerprint);
+  return hash.digest("hex");
+}

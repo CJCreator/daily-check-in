@@ -4,8 +4,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import { getTodayInIst } from "@/lib/timezone";
 import {
-  cappedWorkedMinutes,
   DEFAULT_SHIFT,
+  deriveWorkSession,
   grossMinutes,
   totalBreakMinutes,
   type BreakKind,
@@ -290,8 +290,6 @@ export async function checkOutWorkSessionCore(
     .select("*")
     .eq("session_id", session.id);
 
-  const breakTotal = totalBreakMinutes(allBreaks ?? [], nowIso);
-
   const { data: settingsRow } = await db
     .from("work_shift_settings")
     .select("max_daily_hours")
@@ -302,12 +300,9 @@ export async function checkOutWorkSessionCore(
     settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours,
   );
 
-  const worked = cappedWorkedMinutes(
-    session.check_in_at,
-    nowIso,
-    maxHours,
-    breakTotal,
-  );
+  const derived = deriveWorkSession(session, allBreaks ?? [], maxHours, nowIso);
+  const breakTotal = derived.breakMinutes;
+  const worked = derived.netMinutes;
 
   const { error: sessionErr } = await db
     .from("work_sessions")

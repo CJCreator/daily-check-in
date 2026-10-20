@@ -9,8 +9,8 @@ import { meQuery } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
-  cappedWorkedMinutes,
   DEFAULT_SHIFT,
+  deriveWorkSession,
   effectiveShift,
   formatMinutes,
   grossMinutes,
@@ -18,7 +18,6 @@ import {
   shiftSettingsQuery,
   shortTime,
   myWorkSessionQuery,
-  totalBreakMinutes,
   workBreaksQuery,
   type BreakKind,
 } from "@/lib/worktime";
@@ -118,16 +117,11 @@ export function WorkClock() {
   if (!employeeId || isAlumni) return null;
 
   const nowIso = new Date().toISOString();
-  const endRef = session?.check_out_at ?? nowIso;
-  const breakTotal = session ? totalBreakMinutes(breaks, endRef) : 0;
-  const netMinutes = session
-    ? cappedWorkedMinutes(
-        session.check_in_at,
-        endRef,
-        settings.max_daily_hours,
-        breakTotal,
-      )
-    : 0;
+  const derived = session
+    ? deriveWorkSession(session, breaks, settings.max_daily_hours, nowIso)
+    : null;
+  const breakTotal = derived?.breakMinutes ?? 0;
+  const netMinutes = derived?.netMinutes ?? 0;
 
   return (
     <div className="mb-4 rounded-md border bg-card p-4">

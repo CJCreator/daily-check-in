@@ -22,6 +22,13 @@ import {
   type PayrollTreatment,
 } from "@/lib/attendance";
 import type { Role } from "@/lib/roles";
+import {
+  assertPayrollRunAction,
+  assertPayrollRunCalculated,
+  computeInputFingerprint,
+} from "@/lib/payroll-run";
+
+export { computeInputFingerprint };
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -191,100 +198,6 @@ async function blockersFor(
 ) {
   const mod = await import("@/lib/blockers.server");
   return mod.runBlockers(db, run, preloadedEmployees);
-}
-
-/**
- * F22: a fingerprint of everything a payslip's numbers are derived from
- * (approved attendance, the statutory/salary fields on each scoped
- * employee, the mandatory-holiday calendar for the period, the configured
- * Payroll Treatment/day-weight of every attendance code, and the
- * `leave_rules` table). Computed at calculate time and stored on
- * `payroll_runs.input_hash`; finalize recomputes it fresh and refuses to
- * proceed if it no longer matches — catching deletions (which `updated_at`
- * misses entirely) as well as salary/join/exit/holiday changes, and now
- * also a code-treatment edit (Codes screen) or a leave-rule edit (Leave
- * Rules screen) made after calculation but before finalize.
- */
-export async function computeInputFingerprint(
-  entries: {
-    employee_id: string;
-    date: string;
-    code_id: string;
-    approval_state: string;
-    updated_at: string;
-  }[],
-  employees: any[],
-  holidayDates: string[],
-  codeTreatments: {
-    id: string;
-    short_code?: string | null;
-    payroll_treatment: string | null;
-    day_weight: number | string | null;
-  }[] = [],
-  leaveRules: {
-    code_id: string;
-    team_id: string | null;
-    monthly_allowance?: number | string | null;
-    annual_quota?: number | string | null;
-    max_carry_forward?: number | string | null;
-  }[] = [],
-): Promise<string> {
-  const { createHash } = await import("node:crypto");
-  const entryFingerprint = entries
-    .map(
-      (e) =>
-        `${e.employee_id}|${e.date}|${e.code_id}|${e.approval_state}|${e.updated_at}`,
-    )
-    .sort()
-    .join("\n");
-  const employeeFingerprint = employees
-    .map((e) =>
-      [
-        e.id,
-        e.base_salary,
-        e.is_pf_eligible,
-        e.pf_capped,
-        e.is_esi_eligible,
-        e.monthly_tds,
-        e.join_date,
-        e.exit_date,
-        e.team_id,
-      ].join("|"),
-    )
-    .sort()
-    .join("\n");
-  const holidayFingerprint = [...holidayDates].sort().join(",");
-  // F22: HR can change a code's Payroll Treatment (Codes screen) between
-  // calculate and finalize, which changes the payslip numbers on the next
-  // recalculation without touching a single attendance_entries row —
-  // undetectable by the entry/employee/holiday fingerprints alone.
-  const codeTreatmentFingerprint = codeTreatments
-    .map((c) => `${c.id}|${c.payroll_treatment ?? ""}|${c.day_weight ?? ""}`)
-    .sort()
-    .join("\n");
-  // F22: `leave_rules` (per-code/team monthly allowance, annual quota,
-  // carry-forward cap) is snapshotted into rule_snapshot at run *creation*
-  // but can still be edited afterwards on the Leave Rules screen; treat any
-  // such edit the same as a salary-rule edit — stale until recalculated.
-  const leaveRuleFingerprint = leaveRules
-    .map(
-      (r) =>
-        `${r.code_id}|${r.team_id ?? ""}|${r.monthly_allowance ?? ""}|${r.annual_quota ?? ""}|${r.max_carry_forward ?? ""}`,
-    )
-    .sort()
-    .join("\n");
-
-  const hash = createHash("sha256");
-  hash.update(entryFingerprint);
-  hash.update("\u0000");
-  hash.update(employeeFingerprint);
-  hash.update("\u0000");
-  hash.update(holidayFingerprint);
-  hash.update("\u0000");
-  hash.update(codeTreatmentFingerprint);
-  hash.update("\u0000");
-  hash.update(leaveRuleFingerprint);
-  return hash.digest("hex");
 }
 
 export { computePeriodForMonth };
@@ -492,8 +405,7 @@ export const overrideBlocker = createServerFn({ method: "POST" })
     const { employeeId } = await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft")
-      throw new Error("Only a draft run can be changed.");
+    assertPayrollRunAction(run, "override_blocker");
 
     if (data.kind === "missing_salary" && data.employeeId) {
       // F50: upsert on the run+employee unique index (migration 0015)
@@ -537,8 +449,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft")
-      throw new Error("Only a draft run can be recalculated.");
+    assertPayrollRunAction(run, "calculate");
 
     const employees = await scopeEmployees(
       db,
@@ -1069,7 +980,7 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!payslip) throw new Error("Payslip not found.");
     const run = await loadRun(db, (payslip as any).payroll_run_id);
-    if (run.status !== "draft") throw new Error("This run is locked.");
+    assertPayrollRunAction(run, "set_deduction");
 
     const pf =
       data.pf !== undefined
@@ -1176,11 +1087,9 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "draft")
-      throw new Error("Only a draft run can be finalized.");
+    assertPayrollRunAction(run, "finalize");
     await assertNoPayPeriodConflicts(db, run.id);
-    if (!run.calculated_at)
-      throw new Error("Calculate the run before finalizing it.");
+    assertPayrollRunCalculated(run);
 
     // F36: the running month may never be finalized/published — it
     // permanently underpays once the month is still in progress.
@@ -1561,8 +1470,7 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     await requireHr(context);
     const db = await admin();
     const run = await loadRun(db, data.runId);
-    if (run.status !== "finalized")
-      throw new Error("Finalize the run before publishing it.");
+    assertPayrollRunAction(run, "publish");
     await assertNoPayPeriodConflicts(db, run.id);
 
     const { data: payslips } = await db

@@ -148,6 +148,55 @@ export function cappedWorkedMinutes(
   return Math.min(net, Math.round(maxDailyHours * 60));
 }
 
+export type DerivedWorkSession = {
+  grossMinutes: number;
+  breakMinutes: number;
+  netMinutes: number;
+  isOpen: boolean;
+  isComplete: boolean;
+  endAt: string | Date;
+};
+
+/**
+ * One derivation for every screen that shows a Work Session's hours. A closed
+ * session trusts its stored net minutes; an open one is capped live.
+ */
+export function deriveWorkSession(
+  session: WorkSession,
+  breaks: WorkBreak[] = [],
+  maxDailyHours = DEFAULT_SHIFT.max_daily_hours,
+  now: string | Date = new Date(),
+): DerivedWorkSession {
+  const endAt = session.check_out_at ?? now;
+  const liveBreakMinutes = totalBreakMinutes(breaks, endAt);
+  const complete = Boolean(session.check_out_at);
+  const base = {
+    grossMinutes: grossMinutes(session.check_in_at, endAt),
+    endAt,
+    isOpen: !complete,
+    isComplete: complete,
+  };
+
+  if (complete && session.worked_minutes != null) {
+    return {
+      ...base,
+      breakMinutes: session.break_minutes ?? liveBreakMinutes,
+      netMinutes: Math.max(0, session.worked_minutes),
+    };
+  }
+
+  return {
+    ...base,
+    breakMinutes: liveBreakMinutes,
+    netMinutes: cappedWorkedMinutes(
+      session.check_in_at,
+      endAt,
+      maxDailyHours,
+      liveBreakMinutes,
+    ),
+  };
+}
+
 /** 512 → "8h 32m" */
 export function formatMinutes(minutes: number | null | undefined): string {
   if (!minutes || minutes <= 0) return "0h 00m";

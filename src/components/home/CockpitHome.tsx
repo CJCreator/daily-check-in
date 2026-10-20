@@ -56,13 +56,13 @@ import { getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
   DEFAULT_SHIFT,
+  deriveWorkSession,
   effectiveShift,
   formatMinutes,
   grossMinutes,
   istInstant,
   shiftSettingsQuery,
   shortTime,
-  totalBreakMinutes,
   workBreaksQuery,
   myWorkSessionQuery,
   type BreakKind,
@@ -249,13 +249,12 @@ export function CockpitHome() {
   }, [monthEntries, codeById, today]);
 
   // Shift progress calculation
-  const totalBreaks = totalBreakMinutes(breaks);
-  const isDone = Boolean(session?.check_out_at);
-  const workedMins = session?.check_in_at
-    ? isDone
-      ? (session.worked_minutes ?? 0)
-      : Math.max(0, grossMinutes(session.check_in_at, new Date()) - totalBreaks)
-    : 0;
+  const derivedWork = session
+    ? deriveWorkSession(session, breaks, settings.max_daily_hours)
+    : null;
+  const isDone = derivedWork?.isComplete ?? false;
+  const workedMins = derivedWork?.netMinutes ?? 0;
+  const totalBreaks = derivedWork?.breakMinutes ?? 0;
   const targetMins = useMemo(() => {
     const startDt = istInstant(today, shift.start);
     let endDt = istInstant(today, shift.end);

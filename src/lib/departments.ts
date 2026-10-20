@@ -1,9 +1,8 @@
 import type { Employee, Team } from "@/lib/data";
 import { isWeekOff } from "@/lib/payroll";
 import {
-  cappedWorkedMinutes,
+  deriveWorkSession,
   formatMinutes,
-  grossMinutes,
   totalBreakMinutes,
   type ShiftSettings,
   type WorkBreak,
@@ -276,21 +275,16 @@ export function buildDailyHoursDashboard({
     const lunchMinutes = totalBreakMinutes(lunchBreaks, endRef);
     const combinedBreakMinutes = breakMinutes + lunchMinutes;
 
-    let workedMinutes = 0;
-    let gross = 0;
-
-    if (session) {
-      gross = grossMinutes(session.check_in_at, endRef);
-      workedMinutes =
-        session.worked_minutes != null
-          ? session.worked_minutes
-          : cappedWorkedMinutes(
-              session.check_in_at,
-              endRef,
-              settings.max_daily_hours,
-              combinedBreakMinutes,
-            );
-    }
+    const derived = session
+      ? deriveWorkSession(
+          session,
+          sessionBreaks,
+          settings.max_daily_hours,
+          endRef,
+        )
+      : null;
+    const workedMinutes = derived?.netMinutes ?? 0;
+    const gross = derived?.grossMinutes ?? 0;
 
     // Determine live status
     const ongoingBreak = sessionBreaks.find((b) => !b.ended_at) ?? null;

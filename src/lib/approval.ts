@@ -5,6 +5,10 @@
  */
 
 import type { Role } from "@/lib/roles";
+import {
+  isStepInForStage,
+  stageRoleMatchesActor,
+} from "@/lib/approval-authority";
 
 export type RequestStatus = "pending" | "approved" | "rejected" | "withdrawn";
 export type VisibleStatus = "applied" | "approved" | "rejected" | "withdrawn";
@@ -193,7 +197,6 @@ export function requestsAwaiting<T extends AwaitableRequest>(
   const chainById = new Map(chains.map((c) => [c.id, c]));
   const result: { request: T; stage: ChainStage; isStepIn?: boolean }[] = [];
   const isHr = roles.includes("hr_admin");
-  const isManager = roles.includes("manager");
 
   for (const request of requests) {
     if (request.status !== "pending") continue;
@@ -220,11 +223,9 @@ export function requestsAwaiting<T extends AwaitableRequest>(
       continue;
     }
 
-    if (roles.includes(stage.approver_role)) {
+    if (stageRoleMatchesActor(stage, roles)) {
       result.push({ request, stage, isStepIn: false });
-    } else if (isManager && stage.approver_role === "team_lead") {
-      result.push({ request, stage, isStepIn: true });
-    } else if (isHr) {
+    } else if (isStepInForStage(stage, roles)) {
       result.push({ request, stage, isStepIn: true });
     }
   }
