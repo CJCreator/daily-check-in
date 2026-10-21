@@ -141,7 +141,7 @@ Every `tests/integration/real-db-*.test.ts` file plus `apply-migrations.test.ts`
 
 ```bash
 # 1. A throwaway Supabase-flavoured Postgres (do NOT reuse your local Supabase dev database).
-docker run -d --name kiro-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 public.ecr.aws/supabase/postgres:17.6.1.064
+docker run -d --name kiro-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 supabase/postgres:17.6.1.178
 
 # 2. Replay every migration from scratch onto the empty database, then run the access tests.
 export TEST_DATABASE_URL="postgresql://supabase_admin:postgres@127.0.0.1:54329/postgres"
@@ -163,16 +163,24 @@ bun test tests/integration/real-db-*.test.ts tests/integration/payroll-overlap-d
 
 ## Continuous Integration (CI)
 
-`.github/workflows/ci.yml` defines three jobs. It was removed twice (commits `7d0c7e0`, `7628560`)
-because the push token lacked the `workflow` scope; pushing changes to it needs a token or GitHub App
-with that scope. Everything below passes locally.
+`.github/workflows/ci.yml` defines three jobs. It had been removed twice (commits `7d0c7e0`, `7628560`)
+because the push token lacked the `workflow` scope; it is restored and the token in use now has that
+scope.
 
 1. **`unit`** — lint, typecheck, `bun run test:coverage` (unit + in-memory integration, then the coverage
-   gate above) and `bun run test:perf`.
-2. **`real-postgres`** — replays all migrations onto a Supabase Postgres service container, then runs the
-   real-database access tests and `scripts/verify-production.sql`.
+   gate above) and `bun run test:perf`. Tests that build calendar dates also run under an explicit
+   non-UTC timezone (`tests/unit/f40-optional-holiday.test.ts`) because GitHub's runners are not UTC.
+2. **`real-postgres`** — starts `supabase/postgres:17.6.1.178` with `docker run`, trying
+   `mirror.gcr.io` first because anonymous pulls from `public.ecr.aws` are rate-limited
+   (`toomanyrequests: Data limit exceeded`). Then replays all migrations and runs the real-database
+   access tests plus `scripts/verify-production.sql`.
 3. **`browser`** — production build, Playwright E2E (21 journeys) and axe-core scans (33 checks), blocking.
-   Every Supabase call is answered by `tests/fixtures/playwright-fixtures.ts`, not a real backend.
+   Every Supabase call is answered by `tests/fixtures/playwright-fixtures.ts`, not a real backend. The
+   job inherits the committed `.env` (public URL, publishable key and project id only) and must not
+   override those variables: Vite gives the file precedence, so an override makes the app look up its
+   session under one storage key while the fixture seeds another, and every screen redirects to
+   `/auth`. The global warmup is capped at eight minutes and logs each route, so a broken auth fixture
+   fails the job instead of holding it until the 30-minute timeout.
 
 ### Browser tests fail on page errors
 

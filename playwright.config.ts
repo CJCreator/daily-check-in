@@ -29,6 +29,9 @@ export default defineConfig({
 
   use: {
     baseURL: process.env.BASE_URL || "http://localhost:8080",
+    // The product is IST-only; pin the browser clock zone so a developer's machine and CI agree
+    // on what "today" is.
+    timezoneId: "Asia/Kolkata",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
