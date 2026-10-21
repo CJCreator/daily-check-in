@@ -28,8 +28,6 @@ import {
   computeInputFingerprint,
 } from "@/lib/payroll-run";
 
-export { computeInputFingerprint };
-
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { computeInputFingerprint } from "@/lib/payroll.functions";
+import { computeInputFingerprint } from "@/lib/payroll-run";
 
 // F22: the finalize freshness check hashes everything a payslip's numbers
 // are derived from. Before this fix the hash only covered attendance
