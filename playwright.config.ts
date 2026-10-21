@@ -19,7 +19,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // Two workers keeps the full E2E + a11y run inside the CI job budget on a 2-core runner while
+  // still exercising the app under concurrency, as four local workers do.
+  workers: process.env.CI ? 2 : undefined,
   reporter: [
     ["list"],
     ["html", { outputFolder: "playwright-report", open: "never" }],

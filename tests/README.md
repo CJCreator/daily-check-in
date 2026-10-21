@@ -16,7 +16,11 @@ tests/
 │   ├── teardown.ts                     # Database reset & state cleanup
 │   ├── time-control.ts                 # Time simulation (Asia/Kolkata) & direct cron job triggers
 │   ├── auth-fixtures.ts                # Pre-authenticated role sessions (tokens & contexts)
-│   └── playwright-fixtures.ts          # Playwright test extensions with session injection
+│   ├── playwright-fixtures.ts          # Playwright test extensions: session injection + error guard
+│   ├── global-warmup.ts                # Visits every route once so the first test is not a cold compile
+│   ├── isolate-env.ts                  # bun test preload: blocks live Supabase credentials
+│   ├── real-db.ts                      # Real-Postgres connection + per-test transaction rollback
+│   └── storage-schema-shim.sql         # Minimal storage schema for a bare Postgres image
 │
 ├── unit/                               # Fastest Tier (<30s total) — Pure Business Logic
 │   ├── payroll.test.ts                 # Payroll formulas, PF/ESI/PT, LOP, Property 1 (fast-check)
@@ -66,14 +70,14 @@ npm test
 
 | Tier                              | Command                    | Target Duration  | Description                                                                                                                          |
 | --------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Unit Tests (`unit`)**           | `bun run test:unit`        | `< 1 second`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                                        |
+| **Unit Tests (`unit`)**           | `bun run test:unit`        | `~7 seconds`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                                        |
 | **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`    | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions                          |
 | **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`    | Live Postgres (when `TEST_DATABASE_URL` is set): migrations replay, column grants, RLS. See below.                                   |
 | **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                                          |
-| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `< 10 seconds`   | Enforces **>=90% line coverage** on `payroll.ts`, `leave-balance.server.ts`, `chain-flow.server.ts` (80% on `fnf.ts`, `approval.ts`) |
-| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~30-60 seconds` | Playwright real-browser flows covering complete employee and admin lifecycles                                                        |
-| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~15-30 seconds` | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                                             |
-| **Full Suite**                    | `bun run test:all`         | `~1-2 minutes`   | Executes all test tiers from unit to browser E2E                                                                                     |
+| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `~15 seconds`    | Enforces **>=90% line coverage** on `payroll.ts`, `leave-balance.server.ts`, `chain-flow.server.ts` (80% on `fnf.ts`, `approval.ts`) |
+| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~3 minutes`     | Playwright real-browser flows covering complete employee and admin lifecycles                                                        |
+| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~3-4 minutes`   | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                                             |
+| **Full Suite**                    | `bun run test:all`         | `~7 minutes`     | Executes all test tiers from unit to browser E2E                                                                                     |
 
 ---
 
@@ -132,17 +136,17 @@ Use `authenticateAs(page, 'hrAdmin')` in Playwright or `db.createClient(AUTH_FIX
 
 ## Real-Postgres tests
 
-`tests/integration/apply-migrations.test.ts`, `real-db-policies.test.ts`, `real-db-column-security.test.ts`
-and `payroll-overlap-db.test.ts` skip themselves unless a database is configured. To run them:
+Every `tests/integration/real-db-*.test.ts` file plus `apply-migrations.test.ts` and
+`payroll-overlap-db.test.ts` skips itself unless a database is configured. To run them:
 
 ```bash
 # 1. A throwaway Supabase-flavoured Postgres (do NOT reuse your local Supabase dev database).
-docker run -d --name kiro-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432   public.ecr.aws/supabase/postgres:17.6.1.064
+docker run -d --name kiro-test-pg -e POSTGRES_PASSWORD=postgres -p 54329:5432 public.ecr.aws/supabase/postgres:17.6.1.064
 
 # 2. Replay every migration from scratch onto the empty database, then run the access tests.
 export TEST_DATABASE_URL="postgresql://supabase_admin:postgres@127.0.0.1:54329/postgres"
 bun test tests/integration/apply-migrations.test.ts
-bun test tests/integration/real-db-policies.test.ts tests/integration/real-db-column-security.test.ts
+bun test tests/integration/real-db-*.test.ts tests/integration/payroll-overlap-db.test.ts
 ```
 
 - The migration replay **mutates** the database and cannot be repeated on the same one — recreate the
@@ -159,16 +163,28 @@ bun test tests/integration/real-db-policies.test.ts tests/integration/real-db-co
 
 ## Continuous Integration (CI)
 
-`.github/workflows/ci.yml` defines three jobs. It was removed once (commit `7d0c7e0`) because the push
-token lacked the `workflow` scope, so it only runs once that file has been pushed with a token that has it.
+`.github/workflows/ci.yml` defines three jobs. It was removed twice (commits `7d0c7e0`, `7628560`)
+because the push token lacked the `workflow` scope; pushing changes to it needs a token or GitHub App
+with that scope. Everything below passes locally.
 
-1. **`unit`** — `bun run test:coverage` (unit + in-memory integration, then the coverage gate above) and
-   `bun run test:perf`.
+1. **`unit`** — lint, typecheck, `bun run test:coverage` (unit + in-memory integration, then the coverage
+   gate above) and `bun run test:perf`.
 2. **`real-postgres`** — replays all migrations onto a Supabase Postgres service container, then runs the
-   real-database access tests.
-3. **`browser`** — Playwright E2E and axe-core scans. **Non-blocking** (`continue-on-error`): the journeys
-   run against a mocked Supabase (`tests/fixtures/playwright-fixtures.ts`), not a real backend, and several
-   specs currently fail on stale locators.
+   real-database access tests and `scripts/verify-production.sql`.
+3. **`browser`** — production build, Playwright E2E (21 journeys) and axe-core scans (33 checks), blocking.
+   Every Supabase call is answered by `tests/fixtures/playwright-fixtures.ts`, not a real backend.
+
+### Browser tests fail on page errors
+
+The `test` exported by `tests/fixtures/playwright-fixtures.ts` includes an automatic fixture that fails a
+test if its page throws an uncaught exception or logs `console.error`. This caught a TanStack Router
+dev warning (`Can't perform a React state update on a component that hasn't mounted yet`) that no
+assertion was checking. The fix was installing `node_modules` from the committed `bun.lock`: the lock
+pins `@tanstack/react-router` 1.170.41, whose reworked `Transitioner` no longer sets state on a fiber
+that has not mounted, while the local `node_modules` was still on 1.170.18.
+
+Keep `IGNORED_BROWSER_ERRORS` empty unless an upstream bug genuinely cannot be fixed here, and record
+the upstream issue in a comment so the entry can be deleted when it lands.
 
 Any test annotated `@flaky` or `@quarantine` runs in a separate project (`quarantine` in
-`playwright.config.ts`).
+`playwright.config.ts`) instead of the blocking suite.

@@ -312,9 +312,43 @@ export async function authenticateAs(
   );
 }
 
+/**
+ * Browser errors that are proven to be outside the app's control. Keep this empty unless an
+ * upstream bug genuinely cannot be fixed here; add the upstream issue link in the comment so the
+ * entry can be removed once it lands. Everything else must fail the test: an uncaught exception or
+ * a React error is a user-facing failure even when the screen still renders.
+ */
+const IGNORED_BROWSER_ERRORS: RegExp[] = [];
+
 export const test = base.extend<{
   authenticatedPage: (role: keyof typeof AUTH_FIXTURES) => Promise<Page>;
+  browserErrorGuard: void;
 }>({
+  // Auto fixture: every test importing this `test` fails if the page logged an error. This is what
+  // caught the router's "state update on a component that hasn't mounted yet" warning, which the
+  // browser console reported but no assertion checked.
+  browserErrorGuard: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      const record = (kind: string, text: string) => {
+        if (IGNORED_BROWSER_ERRORS.some((pattern) => pattern.test(text)))
+          return;
+        errors.push(`${kind}: ${text}`);
+      };
+      page.on("pageerror", (error) => record("pageerror", error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error") record("console.error", message.text());
+      });
+
+      await use();
+
+      expect(
+        errors,
+        `the page logged ${errors.length} error(s) during the test`,
+      ).toEqual([]);
+    },
+    { auto: true },
+  ],
   authenticatedPage: async ({ page }, use) => {
     const fn = async (role: keyof typeof AUTH_FIXTURES) => {
       await authenticateAs(page, role);
