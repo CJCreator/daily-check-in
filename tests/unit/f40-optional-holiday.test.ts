@@ -1,4 +1,11 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  setSystemTime,
+} from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
 import {
@@ -22,6 +29,12 @@ describe("F40: optional holiday claims go through approval and a configurable qu
   };
 
   beforeEach(async () => {
+    // Freeze the clock before the October holiday so the default claims are
+    // future-dated. Without this the suite changes behaviour once the wall
+    // clock passes OPT_HOLIDAY_DATE: submitLeaveRequestRangeCore prefixes
+    // past-dated notes with "[Past-dated] " and the assertions below shift.
+    setSystemTime(new Date("2026-10-01T06:00:00.000Z"));
+
     db = new InMemoryTestDatabase();
     await seedDatabase(db);
     client = db.createClient();
@@ -43,6 +56,8 @@ describe("F40: optional holiday claims go through approval and a configurable qu
     // "always through the approval chain, never auto-approved" fix.
   });
 
+  afterEach(() => setSystemTime());
+
   it("routes the claim through the normal approval chain instead of auto-approving", async () => {
     const res = await claimOptionalHolidayCore({
       holidayId: OPT_HOLIDAY_ID,
@@ -61,6 +76,27 @@ describe("F40: optional holiday claims go through approval and a configurable qu
 
   it("refuses a second claim on the same date", async () => {
     await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+
+    await expect(
+      claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context }),
+    ).rejects.toThrow(/already claimed/i);
+  });
+
+  it("still counts a past-dated claim that the router prefixed with [Past-dated]", async () => {
+    // Regression: submitLeaveRequestRangeCore rewrites a past-dated note to
+    // "[Past-dated] Optional Holiday: ...", but the quota and duplicate
+    // checks only matched notes that began with "Optional Holiday:", so a
+    // past claim vanished from both.
+    setSystemTime(new Date("2026-11-15T06:00:00.000Z"));
+
+    await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+
+    const claims = await getMyOptionalHolidayClaimsCore({
+      year: 2026,
+      context,
+    });
+    expect(claims.claimedDates).toEqual([OPT_HOLIDAY_DATE]);
+    expect(claims.remainingQuota).toBe(1);
 
     await expect(
       claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context }),
@@ -136,8 +172,8 @@ describe("F40: optional holiday claims go through approval and a configurable qu
   });
 
   it("refuses a past-dated claim once a payslip already covers that period", async () => {
-    // Real "today" in this test run is 2026-09-22 or later; pick a holiday
-    // date safely in the past (May 2026) so the past-dated branch fires.
+    // The frozen clock is 2026-10-01, so May 2026 is safely in the past and
+    // the past-dated branch fires.
     const pastHolidayId = "hol-opt-past";
     db.tables.company_holidays = [
       ...db.tables.company_holidays,

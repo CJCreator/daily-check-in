@@ -246,6 +246,19 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
 // on an optional-holiday date (the old quota counted a plain "P" too).
 const OPTIONAL_HOLIDAY_CLAIM_PREFIX = "Optional Holiday:";
 
+// submitLeaveRequestRangeCore prefixes a past-dated request's note with
+// "[Past-dated] ". Treat that (and any other leading "[tag] " marker) as
+// transparent, otherwise past claims disappear from the quota and duplicate
+// checks below.
+function isOptionalHolidayClaimNote(note: unknown): boolean {
+  return (
+    typeof note === "string" &&
+    note
+      .replace(/^(?:\[[^\]]*\]\s*)*/, "")
+      .startsWith(OPTIONAL_HOLIDAY_CLAIM_PREFIX)
+  );
+}
+
 async function resolveOptionalHolidayQuota(db: AdminClient): Promise<number> {
   const { data } = await db
     .from("company_profile")
@@ -335,8 +348,7 @@ export async function claimOptionalHolidayCore({
     .lte("date", `${holiday.year}-12-31`);
   const claims = (yearRequests ?? []).filter(
     (r: any) =>
-      typeof r.note === "string" &&
-      r.note.startsWith(OPTIONAL_HOLIDAY_CLAIM_PREFIX) &&
+      isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
       r.status !== "withdrawn",
   );
@@ -415,8 +427,7 @@ export async function getMyOptionalHolidayClaimsCore({
 
   const active = (yearRequests ?? []).filter(
     (r: any) =>
-      typeof r.note === "string" &&
-      r.note.startsWith(OPTIONAL_HOLIDAY_CLAIM_PREFIX) &&
+      isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
       r.status !== "withdrawn",
   );
