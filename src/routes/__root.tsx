@@ -13,7 +13,6 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { HealthGate } from "@/components/HealthGate";
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -86,17 +85,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "Attendance & Payroll — Operations" },
+        { title: "CheckInDaily — Attendance, leave and payroll" },
+        { name: "color-scheme", content: "light dark" },
         {
           name: "description",
           content:
-            "Internal attendance tracking, leave requests, and monthly payroll operations.",
+            "Attendance, leave, approvals and payroll in one daily record for Indian teams.",
         },
-        { property: "og:title", content: "Attendance & Payroll" },
+        { property: "og:title", content: "CheckInDaily" },
         {
           property: "og:description",
           content:
-            "Internal attendance tracking, leave requests, and monthly payroll operations.",
+            "Attendance, leave, approvals and payroll in one daily record for Indian teams.",
         },
         { property: "og:type", content: "website" },
       ],
@@ -106,6 +106,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           href: appCss,
         },
         { rel: "icon", href: "/favicon.png", type: "image/png" },
+        { rel: "apple-touch-icon", href: "/favicon.png" },
+        {
+          rel: "preload",
+          href: "/fonts/inter-latin-var.woff2",
+          as: "font",
+          type: "font/woff2",
+          crossOrigin: "anonymous",
+        },
       ],
     }),
     shellComponent: RootShell,
@@ -162,17 +170,15 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <HealthGate>
-        <ErrorBoundary
-          boundaryName="RootApplicationBoundary"
-          onReset={() => {
-            queryClient.invalidateQueries();
-            router.invalidate();
-          }}
-        >
-          <Outlet />
-        </ErrorBoundary>
-      </HealthGate>
+      <ErrorBoundary
+        boundaryName="RootApplicationBoundary"
+        onReset={() => {
+          queryClient.invalidateQueries();
+          router.invalidate();
+        }}
+      >
+        <Outlet />
+      </ErrorBoundary>
       <Toaster />
     </QueryClientProvider>
   );

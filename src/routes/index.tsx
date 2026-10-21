@@ -1,252 +1,189 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ArrowRight, CalendarCheck } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 
-import logo from "@/assets/logo.png";
-import logoMark from "@/assets/logo-mark.png";
-import { supabase } from "@/integrations/supabase/client";
-import { HeroVisual } from "@/components/landing/HeroVisual";
 import {
-  FeatureGrid,
-  HowItWorks,
-  HoursHighlight,
-  SecuritySection,
-  SystemStatus,
-  TrustTicker,
-} from "@/components/landing/Sections";
+  DemoSection,
+  FactStrip,
+  Faq,
+  LandingFooter,
+  ProductBento,
+  RolePaths,
+  Rollout,
+  SecurityLedger,
+} from "@/components/landing/LandingSections";
+import { LandingHeader } from "@/components/landing/LandingHeader";
+import { TodayPanel } from "@/components/landing/TodayPanel";
+import { LANDING_FAQS } from "@/components/landing/faqs";
+import { useSignedIn } from "@/components/landing/useSignedIn";
+import { absoluteUrl, getSiteUrl } from "@/lib/site";
+
+const PAGE_DESCRIPTION =
+  "CheckInDaily keeps attendance, leave, approvals, and payroll inputs on one daily record for Indian teams. See the daily flow before you commit.";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "CheckInDaily — Attendance tracking for your team" },
-      {
-        name: "description",
-        content:
-          "Self-marked attendance, a smart work clock and role-scoped reports — one calm workspace for your whole team.",
-      },
-      { property: "og:title", content: "CheckInDaily — Attendance to report" },
-      {
-        property: "og:description",
-        content:
-          "Self-marked attendance, work clock and colour-coded team reports in one secure workspace.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () => {
+    const siteUrl = getSiteUrl();
+    const ogImage = absoluteUrl("/og-image.png");
+    const links = siteUrl ? [{ rel: "canonical", href: `${siteUrl}/` }] : [];
+
+    return {
+      meta: [
+        { title: "CheckInDaily — Attendance, leave and payroll" },
+        { name: "description", content: PAGE_DESCRIPTION },
+        { property: "og:title", content: "CheckInDaily" },
+        { property: "og:description", content: PAGE_DESCRIPTION },
+        { property: "og:type", content: "website" },
+        { property: "og:image", content: ogImage },
+        { property: "og:image:width", content: "1200" },
+        { property: "og:image:height", content: "630" },
+        {
+          property: "og:image:alt",
+          content:
+            "CheckInDaily — attendance, leave and payroll in one daily record.",
+        },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: "CheckInDaily" },
+        { name: "twitter:description", content: PAGE_DESCRIPTION },
+        { name: "twitter:image", content: ogImage },
+      ],
+      links,
+    };
+  },
   component: LandingPage,
 });
 
-const NAV = [
-  { href: "#features", label: "Features" },
-  { href: "#workflow", label: "Workflow" },
-  { href: "#hours", label: "Hours" },
-  { href: "#security", label: "Security" },
-];
-
-function useSignedIn() {
-  const [signedIn, setSignedIn] = useState(false);
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) =>
-      setSignedIn(!!s),
-    );
-    return () => data.subscription.unsubscribe();
-  }, []);
-  return signedIn;
-}
-
 function LandingPage() {
   const signedIn = useSignedIn();
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 8);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, []);
-
-  const primaryTo = signedIn ? "/home" : "/auth";
-  const primaryLabel = signedIn ? "Launch workspace" : "Get started";
+  const jsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        name: "CheckInDaily",
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        inLanguage: "en-IN",
+        description:
+          "Attendance, leave, approvals, and payroll inputs on one daily record for Indian teams.",
+        featureList: [
+          "Daily attendance and breaks",
+          "Leave requests and approvals",
+          "Attendance and payroll reports",
+          "Payroll inputs and published-month locking",
+          "Role-based access and audit trails",
+        ],
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: LANDING_FAQS.map((faq) => ({
+          "@type": "Question",
+          name: faq.question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: faq.answer,
+          },
+        })),
+      },
+    ],
+  }).replace(/</g, "\\u003c");
 
   return (
-    <div className="min-h-screen scroll-smooth bg-background text-foreground">
-      {/* Header */}
-      <header
-        className={`sticky top-0 z-50 border-b transition-all duration-300 ${scrolled ? "border-border bg-background/80 backdrop-blur-lg" : "border-transparent bg-transparent"}`}
+    <div
+      id="top"
+      className="min-h-screen scroll-smooth bg-background text-foreground"
+    >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-primary-foreground"
       >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <a
-            href="#top"
-            className="flex items-center"
-            aria-label="CheckInDaily home"
-          >
-            <img
-              src={logo}
-              alt="CheckInDaily"
-              width={1152}
-              height={576}
-              className="h-11 w-auto dark:brightness-0 dark:invert"
-            />
-          </a>
-          <nav className="hidden items-center gap-1 md:flex">
-            {NAV.map((n) => (
-              <a
-                key={n.href}
-                href={n.href}
-                className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {n.label}
-              </a>
-            ))}
-          </nav>
-          <Link
-            to={primaryTo}
-            className="inline-flex h-9 items-center rounded-md border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            {signedIn ? "Open app" : "Sign in"}
-          </Link>
-        </div>
-      </header>
+        Skip to content
+      </a>
 
-      {/* Hero */}
-      <section id="top" className="relative overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.5]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 0)",
-            backgroundSize: "24px 24px",
-            maskImage:
-              "radial-gradient(ellipse 70% 60% at 50% 30%, black, transparent)",
-          }}
+      <LandingHeader />
+
+      <main id="main-content" tabIndex={-1} className="outline-none">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLd }}
         />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-6 pt-16 pb-28 lg:grid-cols-[1.05fr_1fr] lg:pt-24">
-          <div>
-            <span
-              className="lp-hero-in inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 text-xs font-medium text-primary"
-              style={{ animationDelay: "0ms" }}
-            >
-              <CalendarCheck className="size-3.5" />
-              Phase 1 · Attendance tracking
-            </span>
-            <h1
-              className="lp-hero-in mt-6 text-4xl font-semibold leading-[1.05] tracking-tight text-foreground sm:text-5xl lg:text-6xl"
-              style={{ animationDelay: "90ms" }}
-            >
-              Attendance your team can trust —{" "}
-              <span className="text-primary">marked once a day.</span>
-            </h1>
-            <p
-              className="lp-hero-in mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground"
-              style={{ animationDelay: "180ms" }}
-            >
-              Employees check in, mark the day and watch their hours add up —
-              breaks deducted, a 10-hour cap enforced, every edit audited. No
-              spreadsheets. No chasing the grid.
-            </p>
-            <div
-              className="lp-hero-in mt-9 flex flex-wrap gap-3"
-              style={{ animationDelay: "270ms" }}
-            >
-              <Link
-                to={primaryTo}
-                className="group inline-flex h-11 items-center gap-2 rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 active:translate-y-0"
-              >
-                {primaryLabel}
-                <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-              <a
-                href="#workflow"
-                className="inline-flex h-11 items-center rounded-md border bg-card px-6 text-sm font-semibold text-foreground transition-colors hover:border-primary/40"
-              >
-                See how it works
-              </a>
+
+        <section className="border-b">
+          <div className="mx-auto grid max-w-[1180px] items-center gap-12 px-4 py-20 sm:px-6 sm:py-24 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:py-28">
+            <div>
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-primary">
+                Daily attendance and payroll operations
+              </p>
+              <h1 className="mt-5 max-w-[14ch] text-4xl font-semibold leading-[0.98] tracking-[-0.045em] text-balance sm:text-5xl lg:text-[4.25rem]">
+                Every day accounted for. Every payroll ready.
+              </h1>
+              <p className="mt-6 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                CheckInDaily keeps attendance, leave, approvals, and payroll
+                inputs on one daily record — so month-end starts with facts, not
+                a reconstruction.
+              </p>
+
+              <div className="mt-8 flex flex-col gap-2 sm:flex-row sm:items-center">
+                {signedIn ? (
+                  <Link
+                    to="/home"
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  >
+                    Open workspace
+                    <ArrowRight className="size-4" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <a
+                    href="#demo"
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  >
+                    Request a demo
+                    <ArrowRight className="size-4" aria-hidden="true" />
+                  </a>
+                )}
+                <Link
+                  to="/auth"
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-md border px-5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  {signedIn ? "Sign in to another workspace" : "Sign in"}
+                </Link>
+              </div>
+
+              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
+                {[
+                  "No biometrics",
+                  "RLS on every table",
+                  "Published payroll stays locked",
+                ].map((item) => (
+                  <li key={item} className="flex items-center gap-1.5">
+                    <Check
+                      className="size-3.5 text-primary"
+                      aria-hidden="true"
+                    />
+                    {item}
+                  </li>
+                ))}
+              </ul>
             </div>
-            <dl
-              className="lp-hero-in mt-12 grid max-w-md grid-cols-3 gap-6 border-t pt-6"
-              style={{ animationDelay: "360ms" }}
-            >
-              {[
-                ["1", "Tap to check in"],
-                ["10h", "Daily hours cap"],
-                ["0", "Unlogged edits"],
-              ].map(([v, l]) => (
-                <div key={l}>
-                  <dt className="text-2xl font-semibold tabular-nums text-foreground">
-                    {v}
-                  </dt>
-                  <dd className="mt-0.5 text-xs text-muted-foreground">{l}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <HeroVisual />
-        </div>
-      </section>
 
-      <TrustTicker />
-      <FeatureGrid />
-      <HowItWorks />
-      <HoursHighlight />
-      <SecuritySection />
-
-      {/* CTA band */}
-      <section className="py-24">
-        <div className="mx-auto max-w-6xl px-6">
-          <div className="relative overflow-hidden rounded-md bg-primary px-8 py-16 text-center text-primary-foreground sm:px-16">
-            <div
-              className="pointer-events-none absolute inset-0 opacity-20"
-              style={{
-                backgroundImage:
-                  "radial-gradient(circle at 20% 20%, var(--primary-foreground), transparent 40%), radial-gradient(circle at 80% 80%, var(--primary-foreground), transparent 35%)",
-              }}
-            />
-            <img
-              src={logoMark}
-              alt=""
-              width={816}
-              height={816}
-              loading="lazy"
-              className="lp-float relative mx-auto size-14 brightness-0 invert"
-            />
-            <h2 className="relative mt-6 text-3xl font-semibold tracking-tight sm:text-4xl">
-              Ready for a calmer workday?
-            </h2>
-            <p className="relative mx-auto mt-4 max-w-xl text-base opacity-85">
-              Sign in to check in, mark today's attendance and watch your hours
-              add up.
-            </p>
-            <Link
-              to={primaryTo}
-              className="group relative mt-8 inline-flex h-11 items-center gap-2 rounded-md bg-background px-6 text-sm font-semibold text-foreground transition-transform hover:-translate-y-0.5"
-            >
-              {primaryLabel}
-              <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-            </Link>
+            <div>
+              <TodayPanel />
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                A representative view of the daily record.
+              </p>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Footer */}
-      <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 py-8 sm:flex-row">
-          <div className="flex items-center gap-3">
-            <img
-              src={logoMark}
-              alt=""
-              width={816}
-              height={816}
-              loading="lazy"
-              className="size-6"
-            />
-            <span className="text-sm text-muted-foreground">
-              © {new Date().getFullYear()} CheckInDaily · Internal workspace
-            </span>
-          </div>
-          <SystemStatus />
-        </div>
-      </footer>
+        <FactStrip />
+        <ProductBento />
+        <Rollout />
+        <RolePaths />
+        <SecurityLedger />
+        <Faq />
+        <DemoSection />
+      </main>
+
+      <LandingFooter />
     </div>
   );
 }

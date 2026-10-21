@@ -49,6 +49,7 @@ export const RESTORE_TABLE_ORDER = [
   "notification_templates",
   "notifications",
   "notification_emails_sent",
+  "demo_requests",
   "audit_logs",
   "bulk_upload_batches",
   "bulk_upload_rows",

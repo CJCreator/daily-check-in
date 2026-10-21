@@ -1,10 +1,11 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { companyProfileQuery } from "@/lib/data";
 
+import logoMark from "@/assets/logo-mark-cropped.png";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,18 +16,19 @@ export const Route = createFileRoute("/set-password")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Set your password — Attendance Tracker" },
+      { title: "Set your password — CheckInDaily" },
       {
         name: "description",
-        content: "Choose a password for your attendance account and sign in.",
+        content: "Choose a password for your CheckInDaily account.",
       },
+      { name: "robots", content: "noindex,nofollow" },
       {
         property: "og:title",
-        content: "Set your password — Attendance Tracker",
+        content: "Set your password — CheckInDaily",
       },
       {
         property: "og:description",
-        content: "Choose a password for your attendance account.",
+        content: "Choose a password for your CheckInDaily account.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -85,8 +87,14 @@ function SetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
+      <Link
+        to="/"
+        className="mb-4 inline-flex min-h-[44px] items-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Back to CheckInDaily
+      </Link>
+      <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
           {profile?.logo_url && !logoFailed ? (
             <img
@@ -96,9 +104,13 @@ function SetPasswordPage() {
               onError={() => setLogoFailed(true)}
             />
           ) : (
-            <span className="flex size-6 items-center justify-center rounded bg-primary text-xs font-bold text-primary-foreground select-none">
-              AP
-            </span>
+            <img
+              src={logoMark}
+              alt=""
+              width={618}
+              height={611}
+              className="size-7 object-contain select-none dark:brightness-0 dark:invert"
+            />
           )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
             Set your password
@@ -127,7 +139,7 @@ function SetPasswordPage() {
             {busy ? "Please wait…" : "Save password"}
           </Button>
         </form>
-      </div>
+      </main>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
+import { HealthGate } from "@/components/HealthGate";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { canReachPath } from "@/lib/nav";
 
@@ -50,8 +51,16 @@ export const Route = createFileRoute("/_authenticated")({
 
     return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
   },
-  component: () => <Outlet />,
+  component: AuthenticatedLayout,
 });
+
+function AuthenticatedLayout() {
+  return (
+    <HealthGate>
+      <Outlet />
+    </HealthGate>
+  );
+}
 
 function AuthenticatedPendingSkeleton() {
   return (

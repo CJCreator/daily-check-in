@@ -1,5 +1,5 @@
-import logoMark from "@/assets/logo-mark.png";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import logoMark from "@/assets/logo-mark-cropped.png";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -17,12 +17,13 @@ export const Route = createFileRoute("/auth")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Sign in — Attendance Tracker" },
+      { title: "Sign in — CheckInDaily" },
       {
         name: "description",
         content: "Sign in to mark your attendance or review team reports.",
       },
-      { property: "og:title", content: "Sign in — Attendance Tracker" },
+      { name: "robots", content: "noindex,nofollow" },
+      { property: "og:title", content: "Sign in — CheckInDaily" },
       {
         property: "og:description",
         content: "Sign in to mark attendance or review team reports.",
@@ -44,6 +45,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const { data: signupOpen = false } = useQuery(signupOpenQuery);
   const { data: profile } = useQuery(companyProfileQuery);
+  const hasCustomBrand = Boolean(profile?.logo_url) && !logoFailed;
 
   useEffect(() => {
     if (!signupOpen && mode === "signup") setMode("signin");
@@ -116,10 +118,16 @@ function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
+      <Link
+        to="/"
+        className="mb-4 inline-flex min-h-[44px] items-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        Back to CheckInDaily
+      </Link>
+      <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
-          {profile?.logo_url && !logoFailed ? (
+          {hasCustomBrand && profile?.logo_url ? (
             <img
               src={profile.logo_url}
               alt=""
@@ -130,15 +138,15 @@ function AuthPage() {
             <img
               src={logoMark}
               alt=""
-              width={816}
-              height={816}
+              width={618}
+              height={611}
               className="size-7 object-contain select-none dark:brightness-0 dark:invert"
             />
           )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
-            {profile?.brand_name ||
-              profile?.legal_name ||
-              "Attendance & Payroll"}
+            {hasCustomBrand
+              ? profile?.brand_name || profile?.legal_name || "CheckInDaily"
+              : "CheckInDaily"}
           </h1>
         </div>
         <p className="mt-1.5 text-xs text-muted-foreground">
@@ -249,6 +257,16 @@ function AuthPage() {
             invitation.
           </p>
         )}
+      </main>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>New to CheckInDaily?</span>
+        <Link
+          to="/"
+          hash="demo"
+          className="inline-flex min-h-[44px] items-center font-medium text-foreground underline-offset-2 hover:underline"
+        >
+          Request a demo
+        </Link>
       </div>
     </div>
   );

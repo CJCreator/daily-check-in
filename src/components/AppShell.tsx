@@ -1,4 +1,4 @@
-import logoMark from "@/assets/logo-mark.png";
+import logoMark from "@/assets/logo-mark-cropped.png";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LogOut, Menu, User, X } from "lucide-react";
@@ -274,8 +274,8 @@ export function AppShell({
                 <img
                   src={logoMark}
                   alt=""
-                  width={816}
-                  height={816}
+                  width={618}
+                  height={611}
                   className="size-6 object-contain select-none dark:brightness-0 dark:invert"
                 />
               )}
