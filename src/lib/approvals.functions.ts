@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { pickChain, validateChain } from "@/lib/approval";
-import { isoDate } from "@/lib/month";
 import type { Role } from "@/lib/roles";
 import {
   assertValidOverrideDate,
@@ -23,6 +22,7 @@ import {
   supersedeLeaveRequest,
 } from "@/lib/attendance-correction.server";
 import { isAttendanceCorrector } from "@/lib/attendance-correction";
+import { addDaysIso } from "@/lib/timezone";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -108,12 +108,12 @@ export async function submitLeaveRequestRangeCore({
     );
   }
 
-  const cur = new Date(startDate);
-  const end = new Date(endDate);
+  // Step through the calendar dates as strings. Parsing "YYYY-MM-DD" gives
+  // UTC midnight, so formatting it with local getters returned the previous
+  // day on servers west of UTC and shifted every request by a day.
   const dates: string[] = [];
-  while (cur <= end) {
-    dates.push(isoDate(cur));
-    cur.setDate(cur.getDate() + 1);
+  for (let d = startDate; d <= endDate; d = addDaysIso(d, 1)) {
+    dates.push(d);
   }
 
   if (dates.length === 0) throw new Error("No dates in range.");

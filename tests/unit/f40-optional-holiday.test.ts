@@ -103,6 +103,26 @@ describe("F40: optional holiday claims go through approval and a configurable qu
     ).rejects.toThrow(/already claimed/i);
   });
 
+  it("stores the claim on the holiday's calendar date on any server timezone", async () => {
+    // Regression: the date range was built by formatting a UTC-midnight Date
+    // with local getters, so a server west of UTC stored the claim one day
+    // early (CI runs there). The stored date must not depend on the host TZ.
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const res = await claimOptionalHolidayCore({
+        holidayId: OPT_HOLIDAY_ID,
+        context,
+      });
+      const request = db.tables.leave_requests.find(
+        (r: any) => r.id === (res as any).requestId,
+      );
+      expect(request.date).toBe(OPT_HOLIDAY_DATE);
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
   it("enforces the configured quota (default 2) and stops after it's reached", async () => {
     const extraHolidays = ["2026-11-03", "2026-12-08"].map((date, i) => ({
       id: `hol-extra-${i}`,
