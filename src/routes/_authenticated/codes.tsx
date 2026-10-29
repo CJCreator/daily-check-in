@@ -35,6 +35,7 @@ import {
   toggleArchiveAttendanceCode,
 } from "@/lib/codes.functions";
 import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
+import { holdsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/codes")({
   head: () => ({
@@ -82,7 +83,7 @@ const BLANK: Draft = {
 function CodesPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const isHr = me?.roles.includes("hr_admin") ?? false;
+  const isHr = holdsAtLeast(me?.roles ?? [], "policies.manage", "org");
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: usage = {} } = useQuery(codeUsageQuery(codes.map((c) => c.id)));
   const [draft, setDraft] = useState<Draft | null>(null);

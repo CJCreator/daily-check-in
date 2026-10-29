@@ -63,6 +63,7 @@ import {
   HR_ADMIN_IDLE_TIMEOUT_MS,
   MANAGER_IDLE_TIMEOUT_MS,
 } from "@/lib/security";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { currentMonthKey } from "@/lib/month";
 import { myWorkSessionQuery } from "@/lib/worktime";
@@ -135,14 +136,12 @@ export function AppShell({
   });
   const manageHubs = getManageHubs(roles);
   const canApprove =
-    roles.includes("team_lead") ||
-    roles.includes("manager") ||
-    roles.includes("hr_admin") ||
-    skipLevelOverride;
+    holdsAtLeast(roles, "request.approve", "team") || skipLevelOverride;
 
-  const isHr = roles.includes("hr_admin");
+  const isHr = holdsAtLeast(roles, "people.edit", "org");
   const isManagerOrLead =
-    roles.includes("manager") || roles.includes("team_lead");
+    roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
+    roleGrantsAtLeast(roles, "team_lead", "request.approve", "team");
   const timeoutMs = isHr
     ? HR_ADMIN_IDLE_TIMEOUT_MS
     : isManagerOrLead

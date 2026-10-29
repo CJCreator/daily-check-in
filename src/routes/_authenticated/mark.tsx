@@ -52,6 +52,7 @@ import {
   shiftMonth,
 } from "@/lib/month";
 import { type Role } from "@/lib/roles";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import {
   deriveWorkSession,
@@ -111,9 +112,10 @@ function MarkPage() {
   const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
 
-  const isManagement = roles.some((r) =>
-    ["hr_admin", "manager", "team_lead"].includes(r),
-  );
+  const isManagement =
+    holdsAtLeast(roles, "attendance.correct", "org") ||
+    roleGrantsAtLeast(roles, "manager", "attendance.correct", "managed") ||
+    roleGrantsAtLeast(roles, "team_lead", "attendance.correct", "team");
   const employeeId =
     isManagement && search.employeeId ? search.employeeId : me?.employee?.id;
 

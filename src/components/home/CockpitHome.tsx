@@ -84,6 +84,7 @@ import {
   resolveStartDayMode,
   shouldShowAutoCheckoutNotice,
 } from "@/lib/home-bootstrap";
+import { holdsAtLeast } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -113,9 +114,7 @@ export function CockpitHome() {
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
 
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
-  const isApprover = roles.some((r: string) =>
-    ["hr_admin", "manager", "team_lead"].includes(r),
-  );
+  const isApprover = holdsAtLeast(roles, "request.approve", "team");
   const { data: scopedRequests = [] } = useQuery({
     ...scopedRequestsQuery,
     enabled: isApprover,

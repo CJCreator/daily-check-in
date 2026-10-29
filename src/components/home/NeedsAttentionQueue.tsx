@@ -41,6 +41,7 @@ import {
 } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
+import { holdsAtLeast } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 interface NeedsAttentionQueueProps {
@@ -66,7 +67,7 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
 
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const myEmployeeId = me?.employee?.id ?? null;
-  const isHrAdmin = roles.includes("hr_admin");
+  const isHrAdmin = holdsAtLeast(roles, "people.view", "org");
 
   // Determine scoped team IDs based on hierarchy
   const managedTeamIds = useMemo(

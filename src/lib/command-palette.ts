@@ -1,3 +1,10 @@
+import type { Role } from "@/lib/roles";
+import {
+  holdsAtLeast,
+  roleGrantsAtLeast,
+  type PermissionKey,
+} from "@/lib/permissions";
+
 export type PaletteRoute = {
   path: string;
   label: string;
@@ -9,7 +16,7 @@ export type PaletteAction = {
   label: string;
   description: string;
   category: "Daily Actions" | "Approvals" | "Management" | "Payroll";
-  rolesAllowed?: string[];
+  requiredPermission?: PermissionKey;
 };
 
 export type ScopedPerson = {
@@ -57,10 +64,20 @@ export function sanitizePersonForViewer(
 /**
  * Derives navigation routes accessible to the current user's roles.
  */
-export function getAllowedRoutesForRoles(roles: string[]): PaletteRoute[] {
-  const isHr = roles.includes("hr_admin");
-  const isManager = roles.includes("manager");
-  const isTeamLead = roles.includes("team_lead");
+export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
+  const isHr = holdsAtLeast(roles, "people.edit", "org");
+  const isManager = roleGrantsAtLeast(
+    roles,
+    "manager",
+    "request.approve",
+    "managed",
+  );
+  const isTeamLead = roleGrantsAtLeast(
+    roles,
+    "team_lead",
+    "request.approve",
+    "team",
+  );
   const isApprover = isHr || isManager || isTeamLead;
 
   const routes: PaletteRoute[] = [
@@ -130,12 +147,22 @@ export function getAllowedRoutesForRoles(roles: string[]): PaletteRoute[] {
  * Derives safe, role-guarded actions. Guaranteed never to contain destructive operations.
  */
 export function getAllowedActionsForRoles(
-  roles: string[],
+  roles: Role[],
   options?: { isClockedIn?: boolean; waitingApprovals?: number },
 ): PaletteAction[] {
-  const isHr = roles.includes("hr_admin");
-  const isManager = roles.includes("manager");
-  const isTeamLead = roles.includes("team_lead");
+  const isHr = holdsAtLeast(roles, "people.edit", "org");
+  const isManager = roleGrantsAtLeast(
+    roles,
+    "manager",
+    "request.approve",
+    "managed",
+  );
+  const isTeamLead = roleGrantsAtLeast(
+    roles,
+    "team_lead",
+    "request.approve",
+    "team",
+  );
   const isApprover = isHr || isManager || isTeamLead;
 
   const actions: PaletteAction[] = [];
@@ -165,7 +192,7 @@ export function getAllowedActionsForRoles(
         ? `${options.waitingApprovals} request(s) awaiting your decision`
         : "Jump to pending approval queue",
       category: "Approvals",
-      rolesAllowed: ["hr_admin", "manager", "team_lead"],
+      requiredPermission: "request.approve",
     });
 
     actions.push({
@@ -173,7 +200,7 @@ export function getAllowedActionsForRoles(
       label: "Find Employee",
       description: "Search employee directory and open profile",
       category: "Management",
-      rolesAllowed: ["hr_admin", "manager", "team_lead"],
+      requiredPermission: "people.view",
     });
   }
 
@@ -183,7 +210,7 @@ export function getAllowedActionsForRoles(
       label: "Create Payroll Draft",
       description: "Initialize and compute a new monthly payroll run",
       category: "Payroll",
-      rolesAllowed: ["hr_admin"],
+      requiredPermission: "payroll.run",
     });
 
     actions.push({
@@ -191,7 +218,7 @@ export function getAllowedActionsForRoles(
       label: "Onboard Employee",
       description: "Set up profile, compensation, and statutory IDs",
       category: "Management",
-      rolesAllowed: ["hr_admin"],
+      requiredPermission: "people.edit",
     });
   }
 
@@ -201,7 +228,7 @@ export function getAllowedActionsForRoles(
 
 export type ScopedSearchParams = {
   query: string;
-  roles: string[];
+  roles: Role[];
   people?: ScopedPerson[];
   requests?: Array<{ id: string; date: string; code: string; status: string }>;
   payslips?: Array<{ id: string; month: string; net_pay?: number }>;
@@ -223,7 +250,8 @@ export function executeScopedSearch({
   if (!clean)
     return { people: [], requests: [], payslips: [], payrollRuns: [] };
 
-  const isHr = roles.includes("hr_admin");
+  const canSeeCompensation = holdsAtLeast(roles, "salary.view", "org");
+  const canSeePayrollRuns = holdsAtLeast(roles, "payroll.run", "org");
 
   const matchingPeople = people
     .filter(
@@ -233,7 +261,7 @@ export function executeScopedSearch({
         (p.email && p.email.toLowerCase().includes(clean)),
     )
     .slice(0, 5)
-    .map((p) => sanitizePersonForViewer(p, isHr));
+    .map((p) => sanitizePersonForViewer(p, canSeeCompensation));
 
   const matchingRequests = requests
     .filter(
@@ -248,7 +276,7 @@ export function executeScopedSearch({
     .filter((p) => p.month.toLowerCase().includes(clean))
     .slice(0, 4);
 
-  const matchingPayrollRuns = isHr
+  const matchingPayrollRuns = canSeePayrollRuns
     ? payrollRuns
         .filter(
           (pr) =>

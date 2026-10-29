@@ -5,6 +5,7 @@
  */
 
 import type { Role } from "@/lib/roles";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import {
   isStepInForStage,
   stageRoleMatchesActor,
@@ -45,11 +46,13 @@ export type LeaveRequest = {
   created_at: string;
 };
 
-/** Only these roles can finalize an approval so the entry turns "approved". */
-export const FINALIZING_ROLES: Role[] = ["manager", "hr_admin"];
-
+/** Only a manager or HR can finalize an approval so the entry turns "approved". */
 export function isFinalizingRole(role: Role | null | undefined): boolean {
-  return !!role && FINALIZING_ROLES.includes(role);
+  return (
+    !!role &&
+    (roleGrantsAtLeast([role], "manager", "request.approve", "managed") ||
+      roleGrantsAtLeast([role], "hr_admin", "request.approve", "org"))
+  );
 }
 
 /**
@@ -196,7 +199,7 @@ export function requestsAwaiting<T extends AwaitableRequest>(
 ): { request: T; stage: ChainStage; isStepIn?: boolean }[] {
   const chainById = new Map(chains.map((c) => [c.id, c]));
   const result: { request: T; stage: ChainStage; isStepIn?: boolean }[] = [];
-  const isHr = roles.includes("hr_admin");
+  const isHr = holdsAtLeast(roles, "request.approve", "org");
 
   for (const request of requests) {
     if (request.status !== "pending") continue;

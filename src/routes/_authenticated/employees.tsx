@@ -56,6 +56,7 @@ import {
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { holdsAtLeast } from "@/lib/permissions";
 
 export type EmployeesSearchParams = {
   search?: string | undefined;
@@ -236,7 +237,7 @@ function EmployeesPage() {
     });
   };
 
-  const isHr = me?.roles.includes("hr_admin") ?? false;
+  const isHr = holdsAtLeast(me?.roles ?? [], "people.edit", "org");
   const myRoles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const { data: managedTeams = [] } = useQuery(
     managedTeamsQuery(me?.employee?.id),

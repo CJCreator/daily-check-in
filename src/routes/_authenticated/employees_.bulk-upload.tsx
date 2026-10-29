@@ -17,6 +17,7 @@ import {
 } from "@/lib/bulk-onboarding.functions";
 import { createTeam as createTeamFn } from "@/lib/employee.functions";
 import { meQuery, teamsQuery } from "@/lib/data";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
   head: () => ({
@@ -53,8 +54,11 @@ function BulkUploadPage() {
   const commit = useServerFn(commitEmployeeBatch);
   const createTeamServer = useServerFn(createTeamFn);
 
-  const isHr = me?.roles.includes("hr_admin") ?? false;
-  const canOnboard = isHr || (me?.roles.includes("manager") ?? false);
+  const myRoles = me?.roles ?? [];
+  const isHr = holdsAtLeast(myRoles, "people.edit", "org");
+  const canOnboard =
+    holdsAtLeast(myRoles, "people.onboard", "org") ||
+    roleGrantsAtLeast(myRoles, "manager", "people.onboard", "managed");
   const redirectTo = useMemo(
     () =>
       typeof window === "undefined"

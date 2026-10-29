@@ -20,6 +20,7 @@ import {
 } from "@/lib/data";
 import { onboardUser } from "@/lib/onboarding.functions";
 import { resendInvitation } from "@/lib/employee.functions";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/onboard")({
   head: () => ({
@@ -49,8 +50,14 @@ function OnboardPage() {
   const { data: employees = [] } = useQuery(employeesQuery);
   const onboard = useServerFn(onboardUser);
 
-  const isHr = me?.roles.includes("hr_admin") ?? false;
-  const isManager = me?.roles.includes("manager") ?? false;
+  const myRoles = me?.roles ?? [];
+  const isHr = holdsAtLeast(myRoles, "people.edit", "org");
+  const isManager = roleGrantsAtLeast(
+    myRoles,
+    "manager",
+    "people.onboard",
+    "managed",
+  );
 
   const { data: myTeamIds = [] } = useQuery({
     queryKey: ["my-managed-teams", me?.employee?.id],

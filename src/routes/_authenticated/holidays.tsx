@@ -9,6 +9,7 @@ import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import { holdsAtLeast } from "@/lib/permissions";
 import {
   Select,
   SelectContent,
@@ -68,7 +69,7 @@ type Draft = {
 function HolidaysPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const isHr = me?.roles.includes("hr_admin") ?? false;
+  const isHr = holdsAtLeast(me?.roles ?? [], "policies.manage", "org");
 
   const currentYear = getCurrentYearInIst();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);

@@ -36,6 +36,7 @@ import {
   type ScopedPerson,
 } from "@/lib/command-palette";
 import { employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
+import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { myWorkSessionQuery } from "@/lib/worktime";
 
@@ -62,7 +63,7 @@ export function CommandPalette({
 
   const { data: me } = useQuery(meQuery);
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
-  const isHr = roles.includes("hr_admin");
+  const isHr = holdsAtLeast(roles, "people.edit", "org");
   const employeeId = me?.employee?.id;
 
   const today = getTodayInIst();

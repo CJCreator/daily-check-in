@@ -4,6 +4,7 @@
  */
 
 import type { Role } from "@/lib/roles";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 export type NavPath =
   | "/home"
@@ -145,9 +146,9 @@ export function getPrimaryNav(
   ];
 
   const canApprove =
-    roles.includes("team_lead") ||
-    roles.includes("manager") ||
-    roles.includes("hr_admin") ||
+    roleGrantsAtLeast(roles, "team_lead", "request.approve", "team") ||
+    roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
+    holdsAtLeast(roles, "request.approve", "org") ||
     Boolean(opts?.skipLevelOverride);
 
   if (canApprove) {
@@ -164,9 +165,19 @@ export function getPrimaryNav(
  * Displayed for roles with management, report, or HR responsibilities.
  */
 export function getManageHubs(roles: Role[]): ManageHub[] {
-  const isHr = roles.includes("hr_admin");
-  const isManager = roles.includes("manager");
-  const isLead = roles.includes("team_lead");
+  const isHr = holdsAtLeast(roles, "people.edit", "org");
+  const isManager = roleGrantsAtLeast(
+    roles,
+    "manager",
+    "people.onboard",
+    "managed",
+  );
+  const isLead = roleGrantsAtLeast(
+    roles,
+    "team_lead",
+    "request.approve",
+    "team",
+  );
 
   if (!isHr && !isManager && !isLead) return [];
 
@@ -326,6 +337,8 @@ export function canReachPath(
     }
   }
 
+  const canOffboard = holdsAtLeast(roles, "people.offboard", "org");
+
   // Related auxiliary / deep-link routes reachable when parent section is accessible
   if (reachable.has("/employees")) {
     reachable.add("/employees/bulk-upload");
@@ -333,7 +346,7 @@ export function canReachPath(
     // but only HR/Admin may offboard (F54) — don't grant it just because
     // /employees is reachable via the manager's "People & Teams" nav item.
     reachable.add("/onboard");
-    if (roles.includes("hr_admin")) {
+    if (canOffboard) {
       reachable.add("/employees/offboarding");
     }
   }
@@ -345,7 +358,7 @@ export function canReachPath(
   // "/employees" base path — deny before the generic prefix match below
   // would otherwise wave through any "/employees/*" path.
   if (
-    !roles.includes("hr_admin") &&
+    !canOffboard &&
     (cleanPath === "/employees/offboarding" ||
       cleanPath.startsWith("/employees/offboarding/"))
   ) {
@@ -368,9 +381,9 @@ export function canReachPath(
 /** Team leads, managers, and HR edit attendance reports in their respective scopes. */
 export function canEditReport(roles: Role[]): boolean {
   return (
-    roles.includes("team_lead") ||
-    roles.includes("manager") ||
-    roles.includes("hr_admin")
+    roleGrantsAtLeast(roles, "team_lead", "attendance.correct", "team") ||
+    roleGrantsAtLeast(roles, "manager", "attendance.correct", "managed") ||
+    holdsAtLeast(roles, "attendance.correct", "org")
   );
 }
 
@@ -387,7 +400,7 @@ export function canManageTeam({
   teamId: string | null;
   managedTeamIds?: string[] | Set<string>;
 }): boolean {
-  if (roles.includes("hr_admin")) return true;
+  if (holdsAtLeast(roles, "teams.manage", "org")) return true;
   if (!teamId || !managedTeamIds) return false;
   const set =
     managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
@@ -412,16 +425,23 @@ export function canEditEmployeeAttendance({
   teams: { id: string; lead_employee_id: string | null }[];
   managedTeamIds?: string[] | Set<string>;
 }): boolean {
-  if (roles.includes("hr_admin")) return true;
+  if (holdsAtLeast(roles, "attendance.correct", "org")) return true;
   if (!myEmployeeId) return false;
   if (targetEmployee.skip_level_manager_id === myEmployeeId) return true;
 
-  if (roles.includes("team_lead") && targetEmployee.team_id) {
+  if (
+    roleGrantsAtLeast(roles, "team_lead", "attendance.correct", "team") &&
+    targetEmployee.team_id
+  ) {
     const team = teams.find((t) => t.id === targetEmployee.team_id);
     if (team && team.lead_employee_id === myEmployeeId) return true;
   }
 
-  if (roles.includes("manager") && targetEmployee.team_id && managedTeamIds) {
+  if (
+    roleGrantsAtLeast(roles, "manager", "attendance.correct", "managed") &&
+    targetEmployee.team_id &&
+    managedTeamIds
+  ) {
     const set =
       managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
     if (set.has(targetEmployee.team_id)) return true;

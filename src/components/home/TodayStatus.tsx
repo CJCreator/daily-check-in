@@ -28,6 +28,7 @@ import {
 } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
+import { holdsAtLeast } from "@/lib/permissions";
 
 /** Who has marked today, who hasn't, who is on approved leave. */
 export function TodayStatus({
@@ -56,9 +57,7 @@ export function TodayStatus({
   const [selectedCodeId, setSelectedCodeId] = useState("");
 
   const roles = me?.roles ?? [];
-  const canEditOthers = roles.some(
-    (r) => r === "team_lead" || r === "manager" || r === "hr_admin",
-  );
+  const canEditOthers = holdsAtLeast(roles, "attendance.correct", "team");
 
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
 

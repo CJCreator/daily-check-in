@@ -76,6 +76,7 @@ import {
   workBreaksQuery,
   workSessionsQuery,
 } from "@/lib/worktime";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 export function HrWorkHoursDashboard() {
   const queryClient = useQueryClient();
@@ -110,8 +111,13 @@ export function HrWorkHoursDashboard() {
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
   const { data: leaveRequests = [] } = useQuery(scopedRequestsQuery);
 
-  const isHr = me?.roles.includes("hr_admin") ?? false;
-  const isManager = me?.roles.includes("manager") ?? false;
+  const isHr = holdsAtLeast(me?.roles ?? [], "worktime.view", "org");
+  const isManager = roleGrantsAtLeast(
+    me?.roles ?? [],
+    "manager",
+    "worktime.view",
+    "managed",
+  );
 
   // Settings editing states
   const [orgStart, setOrgStart] = useState<string | null>(null);

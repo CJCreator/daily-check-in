@@ -8,6 +8,7 @@ import { monthRange } from "@/lib/month";
 import { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
 
 import type { Role } from "@/lib/roles";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
 import type {
   PayDivisorStrategy,
@@ -80,7 +81,10 @@ export function canSeeReport(roles: Role[]) {
 }
 
 export function canManage(roles: Role[]) {
-  return roles.includes("manager") || roles.includes("hr_admin");
+  return (
+    roleGrantsAtLeast(roles, "manager", "people.view", "managed") ||
+    holdsAtLeast(roles, "people.view", "org")
+  );
 }
 
 export const meQuery = queryOptions({
@@ -416,7 +420,7 @@ export const scopedRequestsQuery = queryOptions({
 /* ---------------------------------------------------------------- payroll */
 
 export function isHrAdmin(roles: Role[]) {
-  return roles.includes("hr_admin");
+  return holdsAtLeast(roles, "people.edit", "org");
 }
 
 // F41: keep NULL columns as `null` (Sparse Rule Inheritance) instead of

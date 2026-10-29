@@ -39,6 +39,7 @@ import {
   type Employee,
   type Role,
 } from "@/lib/data";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 /** HR-only pay fields are not in the Employee row type; they are optional here so the HR block type-checks. */
 type EmployeeWithPay = Employee & {
@@ -131,8 +132,13 @@ export function EmployeeProfileDialog({
     : null;
   const teamName = employee.team_id ? teamById.get(employee.team_id) : null;
 
-  const isHr = me?.roles.includes("hr_admin") ?? false;
-  const isManager = me?.roles.includes("manager") ?? false;
+  const isHr = holdsAtLeast(me?.roles ?? [], "people.edit", "org");
+  const isManager = roleGrantsAtLeast(
+    me?.roles ?? [],
+    "manager",
+    "people.onboard",
+    "managed",
+  );
   const canResend = (isHr || isManager) && employee.status === "pending";
   const canSendReset = (isHr || isManager) && employee.active;
 
