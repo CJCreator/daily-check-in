@@ -24,21 +24,41 @@ export function _resetBlockerScanCache(): void {
   lastBlockerScanByRun.clear();
 }
 
-export async function sendZohoCliqNotification(
-  text: string,
+/**
+ * Events that may be forwarded to the shared Zoho Cliq channel. Cliq text is
+ * always one of the fixed strings below: it never includes employee names,
+ * dates, reasons, notes or any other free text (S10).
+ */
+export type CliqEvent =
+  "approval_waiting" | "payroll_ready" | "announcement" | "generic";
+
+const CLIQ_EVENT_TEXT: Record<CliqEvent, string> = {
+  approval_waiting:
+    "A request is waiting for your approval. Open CheckInDaily to review it.",
+  payroll_ready:
+    "A payroll run is ready for review. Open CheckInDaily to continue.",
+  announcement:
+    "A new announcement has been posted. Open CheckInDaily to read it.",
+  generic:
+    "There is an update in CheckInDaily. Open CheckInDaily to review it.",
+};
+
+const CLIQ_EVENT_BY_TITLE: Record<string, CliqEvent> = {
+  "Leave Approval Needed": "approval_waiting",
+  "Payroll Ready": "payroll_ready",
+  "Company Announcement": "announcement",
+};
+
+export async function sendZohoCliqEvent(
+  event: CliqEvent,
   title?: string,
 ): Promise<boolean> {
   const webhookUrl = process.env["ZOHO_CLIQ_WEBHOOK_URL"];
   if (!webhookUrl) return false;
 
   try {
-    // F51: keep personal names out of the shared channel where approvers are alerted individually
-    const sanitizedText = text.replace(
-      /for\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)*/g,
-      "",
-    );
     const payload = {
-      text: sanitizedText.trim(),
+      text: CLIQ_EVENT_TEXT[event],
       card: title ? { title, theme: "prompt" } : undefined,
     };
     const res = await fetch(webhookUrl, {
@@ -51,6 +71,20 @@ export async function sendZohoCliqNotification(
     console.error("Failed to deliver Zoho Cliq notification:", err);
     return false;
   }
+}
+
+/**
+ * Legacy text entry point. The text argument is intentionally NOT forwarded:
+ * the Cliq message is chosen from the card title, so free text passed by a
+ * caller (announcement bodies, demo request fields, names) can never reach
+ * the shared channel.
+ */
+export async function sendZohoCliqNotification(
+  _text: string,
+  title?: string,
+): Promise<boolean> {
+  const event = (title && CLIQ_EVENT_BY_TITLE[title]) || "generic";
+  return sendZohoCliqEvent(event, title);
 }
 
 export async function notify(db: Db, rows: NotifyRow[]) {
@@ -95,12 +129,14 @@ export async function notify(db: Db, rows: NotifyRow[]) {
     (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
   );
   for (const alert of cliqAlerts) {
+    const event: CliqEvent =
+      alert.type === "payroll_ready" ? "payroll_ready" : "approval_waiting";
     const title =
       alert.type === "payroll_ready"
         ? "Payroll Ready"
         : "Leave Approval Needed";
     // F51: await delivery so Workers runtime does not abort the background fetch
-    await sendZohoCliqNotification(alert.message, title);
+    await sendZohoCliqEvent(event, title);
   }
 }
 

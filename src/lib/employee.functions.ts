@@ -412,6 +412,37 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
       metadata: { targetUserId: data.userId, role: data.role },
     });
 
+    // Removing team_lead must also end any team lead assignment: otherwise
+    // teams.lead_employee_id still names this person as lead.
+    if (data.role === "team_lead") {
+      const { data: leadEmployee } = await db
+        .from("employees")
+        .select("id")
+        .eq("user_id", data.userId)
+        .maybeSingle();
+      if (leadEmployee) {
+        const { data: clearedTeams, error: clearError } = await db
+          .from("teams")
+          .update({ lead_employee_id: null })
+          .eq("lead_employee_id", leadEmployee.id)
+          .select("id");
+        if (clearError) throw new Error(clearError.message);
+        if (clearedTeams && clearedTeams.length > 0) {
+          await recordAuditLog(db, {
+            actorUserId: callerId,
+            action: "clear_team_lead_on_role_removal",
+            entityType: "teams",
+            entityId: null,
+            metadata: {
+              targetUserId: data.userId,
+              employeeId: leadEmployee.id,
+              teamIds: clearedTeams.map((t: { id: string }) => t.id),
+            },
+          });
+        }
+      }
+    }
+
     return { ok: true as const };
   });
 

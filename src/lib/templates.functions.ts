@@ -37,7 +37,8 @@ export type NotificationTemplate = {
 
 export const listNotificationTemplates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    await requireHr(context);
     const db = await admin();
     const { data, error } = await db
       .from("notification_templates")

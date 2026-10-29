@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { monthRange, monthLabel } from "@/lib/month";
+import { DEFAULT_FNF_SETTINGS, isAlumniAccessActive } from "@/lib/fnf";
 import {
   buildCodeTreatmentsSnapshot,
   buildCompanyProfileSnapshot,
@@ -1642,6 +1643,29 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------ download */
 
+/**
+ * Mirrors the payslips RLS rule (migration 0042, alumni_access_active): an
+ * employee in settled_and_archived may read their own payslip only while
+ * COALESCE(last_working_day, exit_date) + alumni_portal_days is in the future.
+ * Any other offboarding status is not restricted by the window.
+ */
+export function isOwnerPayslipWindowOpen(
+  employee: {
+    offboarding_status?: string | null;
+    last_working_day?: string | null;
+    exit_date?: string | null;
+  },
+  allowedDays: number,
+  nowMs?: number,
+): boolean {
+  if (employee.offboarding_status !== "settled_and_archived") return true;
+  return isAlumniAccessActive(
+    employee.last_working_day ?? employee.exit_date,
+    allowedDays,
+    nowMs,
+  );
+}
+
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { payslipId: string }) => {
@@ -1654,7 +1678,7 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
       supabase.from("user_roles").select("role").eq("user_id", userId),
       supabase
         .from("employees")
-        .select("id")
+        .select("id, offboarding_status, last_working_day, exit_date")
         .eq("user_id", userId)
         .maybeSingle(),
     ]);
@@ -1674,6 +1698,27 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     const isOwner = me?.id && (payslip as any).employee_id === me.id;
     if (!isHr && !(isOwner && run.status === "published"))
       throw new Error("You can't open this payslip.");
+
+    // S6: settled employees keep self-service access only inside the alumni
+    // window, the same rule the payslips RLS policy enforces. The window
+    // length is read from fnf_settings (row 1) the way the database does.
+    // A failed settings read denies access rather than guessing the window.
+    if (!isHr && isOwner && me) {
+      let allowedDays = DEFAULT_FNF_SETTINGS.alumni_portal_days;
+      if (me.offboarding_status === "settled_and_archived") {
+        const { data: fnfSettings, error: fnfError } = await db
+          .from("fnf_settings")
+          .select("alumni_portal_days")
+          .eq("id", 1)
+          .maybeSingle();
+        if (fnfError) throw new Error("You can't open this payslip.");
+        allowedDays =
+          fnfSettings?.alumni_portal_days ??
+          DEFAULT_FNF_SETTINGS.alumni_portal_days;
+      }
+      if (!isOwnerPayslipWindowOpen(me, allowedDays))
+        throw new Error("You can't open this payslip.");
+    }
 
     // F5: audit log HR reading another employee's statutory payroll document
     if (isHr && !isOwner) {

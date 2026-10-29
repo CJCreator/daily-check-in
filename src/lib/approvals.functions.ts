@@ -22,7 +22,8 @@ import {
   supersedeLeaveRequest,
 } from "@/lib/attendance-correction.server";
 import { isAttendanceCorrector } from "@/lib/attendance-correction";
-import { addDaysIso } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
+import { canEmployeeActOnStage } from "@/lib/approval-authority.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -870,13 +871,26 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
       .in("user_id", Array.from(hrUserIds));
     const hrNames = (hrEmps ?? []).map((e: any) => e.name);
 
+    const flowFns = await flow();
     const result: Record<string, any> = {};
     for (const req of reqs) {
       const isOwner = req.employee_id === employee.id;
-      const isPrivileged = roles.some(
-        (r) => r === "manager" || r === "hr_admin" || r === "team_lead",
-      );
-      if (!isOwner && !isPrivileged) continue;
+      let canView = isOwner || roles.includes("hr_admin");
+      if (!canView && req.chain_id) {
+        // Same scope the decide path uses: the approver of the current stage
+        // who is allowed to act on this request's owner's team.
+        const stages = await flowFns.loadStages(db, req.chain_id);
+        const stage = stages.find((s) => s.stage_order === req.current_stage);
+        canView = stage
+          ? await canEmployeeActOnStage(
+              db,
+              stage,
+              { employeeId: employee.id, roles },
+              req.employee_id,
+            )
+          : false;
+      }
+      if (!canView) throw new Error("Request not found.");
 
       const reqEvents = (events ?? [])
         .filter((e: any) => e.request_id === req.id)
@@ -1667,6 +1681,12 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
     if (employee.offboarding_status === "settled_and_archived") {
       throw new Error(
         "Account has completed settlement. Attendance is disabled.",
+      );
+    }
+
+    if (data.date !== getTodayInIst()) {
+      throw new Error(
+        "You can only clear today's attendance. Ask your team lead to correct past days.",
       );
     }
 
