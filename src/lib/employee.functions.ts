@@ -13,7 +13,7 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-import { requirePermission } from "@/lib/authz.server";
+import { hasPermission, requirePermission } from "@/lib/authz.server";
 
 async function countActiveHrAdmins(db: AdminClient): Promise<number> {
   const { data: hrRoles } = await db
@@ -982,7 +982,7 @@ export const resendInvitation = createServerFn({ method: "POST" })
       .select("role")
       .eq("user_id", userId);
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-    const isHr = roles.includes("hr_admin");
+    const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roles.includes("manager");
     if (!isHr && !isManager) {
       throw new Error("Only HR Admins or Managers can resend invitations.");
@@ -1068,7 +1068,7 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
       .select("role")
       .eq("user_id", userId);
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-    const isHr = roles.includes("hr_admin");
+    const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roles.includes("manager");
     if (!isHr && !isManager) {
       throw new Error("Only HR Admins or Managers can send a reset link.");
@@ -1203,12 +1203,7 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
     const db = await admin();
 
     // Verify permission: HR Admin or employee viewing self
-    const { data: roleRows } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId);
-    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-    const isHr = roles.includes("hr_admin");
+    const isHr = await hasPermission(supabase, "salary.view");
 
     if (!isHr) {
       const { data: myEmp } = await db

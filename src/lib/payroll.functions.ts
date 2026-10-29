@@ -22,13 +22,12 @@ import {
   type CodeTreatmentMap,
   type PayrollTreatment,
 } from "@/lib/attendance";
-import type { Role } from "@/lib/roles";
 import {
   assertPayrollRunAction,
   assertPayrollRunCalculated,
   computeInputFingerprint,
 } from "@/lib/payroll-run";
-import { requirePermission } from "@/lib/authz.server";
+import { hasPermission, requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -1719,16 +1718,13 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const [{ data: roleRows }, { data: me }] = await Promise.all([
-      supabase.from("user_roles").select("role").eq("user_id", userId),
-      supabase
-        .from("employees")
-        .select("id, offboarding_status, last_working_day, exit_date")
-        .eq("user_id", userId)
-        .maybeSingle(),
-    ]);
-    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-    const isHr = roles.includes("hr_admin");
+    const { data: me } = await supabase
+      .from("employees")
+      .select("id, offboarding_status, last_working_day, exit_date")
+      .eq("user_id", userId)
+      .maybeSingle();
+    // Reading any employee's payslip is an org-wide salary.view right (HR only).
+    const isHr = await hasPermission(supabase, "salary.view");
 
     const db = await admin();
     const { data: payslip } = await db

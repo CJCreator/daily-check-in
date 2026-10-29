@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Role } from "@/lib/roles";
+import { requirePermission } from "@/lib/authz.server";
 
 export type HealthStatus = "pass" | "fail" | "warn";
 
@@ -32,15 +32,12 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<DatabaseHealthReport> => {
     const { supabase, userId } = context;
 
-    // Verify caller is an HR Admin
-    const { data: roleRows } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId);
-    const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-    if (!roles.includes("hr_admin")) {
-      throw new Error("Only HR / Admin can run database health diagnostics.");
-    }
+    // Verify caller holds system.health (HR / Admin)
+    await requirePermission(
+      supabase,
+      "system.health",
+      "Only HR / Admin can run database health diagnostics.",
+    );
 
     let adminDb: any = null;
     try {

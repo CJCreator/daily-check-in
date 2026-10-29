@@ -4,6 +4,7 @@
  */
 
 import type { Role } from "@/lib/roles";
+import { hasPermission } from "@/lib/authz.server";
 
 export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -45,7 +46,9 @@ export async function loadScope(
   if (error) throw new Error(error.message);
 
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  const isHr = roles.includes("hr_admin");
+  // people.edit is org-scoped (HR only). people.onboard is also held by managers
+  // at "managed" scope, so a no-target hasPermission check would make managers HR.
+  const isHr = await hasPermission(supabase, "people.edit");
   const isManager = roles.includes("manager");
   if (!isHr && !isManager)
     throw new Error("You are not allowed to onboard people.");

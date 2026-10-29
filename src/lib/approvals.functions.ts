@@ -24,6 +24,7 @@ import {
 import { isAttendanceCorrector } from "@/lib/attendance-correction";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import { canEmployeeActOnStage } from "@/lib/approval-authority.server";
+import { hasOrgPermission, requireOrgPermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -632,8 +633,11 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
     const { roles, employee } = await myContext(supabase, userId);
     if (!employee)
       throw new Error("Your account isn't linked to an employee record.");
-    if (!roles.includes("hr_admin"))
-      throw new Error("Only HR Admins can force-resolve requests.");
+    await requireOrgPermission(
+      supabase,
+      "request.approve",
+      "Only HR Admins can force-resolve requests.",
+    );
 
     const db = await admin();
     const flowFns = await flow();
@@ -733,10 +737,11 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { roles } = await myContext(supabase, userId);
-    if (!roles.includes("hr_admin")) {
-      throw new Error("Only HR / Admin can run approval timeouts sweep.");
-    }
+    await requireOrgPermission(
+      supabase,
+      "system.health",
+      "Only HR / Admin can run approval timeouts sweep.",
+    );
 
     const db = await admin();
     const startedAt = new Date().toISOString();
@@ -875,7 +880,8 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
     const result: Record<string, any> = {};
     for (const req of reqs) {
       const isOwner = req.employee_id === employee.id;
-      let canView = isOwner || roles.includes("hr_admin");
+      let canView =
+        isOwner || (await hasOrgPermission(supabase, "people.view"));
       if (!canView && req.chain_id) {
         // Same scope the decide path uses: the approver of the current stage
         // who is allowed to act on this request's owner's team.
