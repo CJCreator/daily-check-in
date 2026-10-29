@@ -7,7 +7,6 @@ import {
   Mail,
   Plus,
   Search,
-  Sparkles,
   Upload,
   Users,
   X,
@@ -582,11 +581,6 @@ function EmployeesPage() {
           <span className="text-foreground font-medium">
             {employees.length} Active Member{employees.length === 1 ? "" : "s"}{" "}
             across {teams.length} Teams
-          </span>
-          {/* allowed exception: status dot */}
-          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-            Active Roster
           </span>
         </div>
       </div>

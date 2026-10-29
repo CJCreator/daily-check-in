@@ -1114,11 +1114,10 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         },
       });
 
-      // TypeSafe Opportunity #2: Check override integrity and silently record audit alert if flagged
+      // Deterministic override rule tags; non-blocking audit write.
       try {
-        const { auditCheckOverrideIntegrity } =
-          await import("@/lib/override-integrity.server");
-        await auditCheckOverrideIntegrity(db, {
+        const { recordOverrideRuleTags } = await import("@/lib/override-rules");
+        await recordOverrideRuleTags(db, {
           actorUserId: userId,
           actorEmployeeId: employee.id,
           actorRoles: roles,
@@ -1126,11 +1125,10 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
           date: data.date,
           today: overrideToday,
           codeShort: overrideCodeShort,
-          reason: data.reason,
-          isPayrollRunOpen: lockedState.hasLockedRun,
+          isPayrollLocked: lockedState.hasLockedRun,
         });
       } catch {
-        // Non-blocking integrity check
+        // Non-blocking rule tagging
       }
 
       const actorRoleLabel = roles.includes("hr_admin")
@@ -1432,12 +1430,11 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       },
     });
 
-    // TypeSafe Opportunity #2: Check batch override integrity
+    // Deterministic override rule tags for the first few entries; non-blocking.
     try {
-      const { auditCheckOverrideIntegrity } =
-        await import("@/lib/override-integrity.server");
+      const { recordOverrideRuleTags } = await import("@/lib/override-rules");
       for (const entry of data.entries.slice(0, 5)) {
-        await auditCheckOverrideIntegrity(db, {
+        await recordOverrideRuleTags(db, {
           actorUserId: userId,
           actorEmployeeId: employee.id,
           actorRoles: roles,
@@ -1447,12 +1444,11 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
           codeShort: entry.codeId
             ? (codeMap.get(entry.codeId)?.short_code ?? null)
             : null,
-          reason: "Batch report override",
-          isPayrollRunOpen: lockedState.hasLockedRun,
+          isPayrollLocked: lockedState.hasLockedRun,
         });
       }
     } catch {
-      // Non-blocking integrity check
+      // Non-blocking rule tagging
     }
 
     const actorRoleLabel = roles.includes("hr_admin")
@@ -1725,45 +1721,4 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
     if (delErr) throw delErr;
 
     return { ok: true as const };
-  });
-
-/**
- * TypeSafe Opportunity #1: Evaluates leave requests and notes for risk and sentiment.
- */
-export const assessLeaveRiskBatch = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    (
-      items: Array<{
-        id: string;
-        note?: string | null;
-        code?: string | null;
-      }>,
-    ) => items,
-  )
-  .handler(async ({ data }) => {
-    const { assessLeaveRisk } = await import("@/lib/leave-risk.server");
-    return assessLeaveRisk(data);
-  });
-
-/**
- * TypeSafe Opportunity #3: Evaluates coverage conflict severities for pending requests.
- */
-export const assessCoverageSeveritiesBatch = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    (
-      items: Array<{
-        requestId: string;
-        teamSize: number;
-        approvedOutCount: number;
-        pendingCount: number;
-        isMonthEnd?: boolean;
-      }>,
-    ) => items,
-  )
-  .handler(async ({ data }) => {
-    const { assessCoverageSeverities } =
-      await import("@/lib/coverage-severity.server");
-    return assessCoverageSeverities(data);
   });

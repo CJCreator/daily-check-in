@@ -12,7 +12,6 @@ import {
   Layers,
   Search,
   Settings,
-  Sparkles,
   User,
   Users,
   Zap,

@@ -5,8 +5,6 @@ import {
   Calendar as CalendarIcon,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
-  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -193,7 +191,7 @@ export function AdaptiveLeaveSheet({
           {/* Preset Chips (1-tap selection) */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <Sparkles className="size-3.5 text-amber-500" /> Quick Presets
+              Quick dates
             </Label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <button

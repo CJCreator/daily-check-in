@@ -19,7 +19,6 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Sparkles,
   Timer,
   Utensils,
   Zap,
@@ -162,7 +161,6 @@ export function CockpitHome() {
 
   const activeSession = dailyWork.activeSession;
   const isSessionOpen = dailyWork.isOpen;
-  const isDone = dailyWork.isComplete;
   const workedMins = dailyWork.netMinutes;
   const totalBreaks = dailyWork.breakMinutes;
   const hasAutoCheckedOut = dailyWork.hasAutoCheckedOut;
@@ -248,13 +246,13 @@ export function CockpitHome() {
 
       if (mode === "wfh" && targetCode.requires_approval) {
         toast.info(
-          "Work From Home request submitted & pending approval. Shift session opened! 🏡",
+          "Work From Home request submitted & pending approval. Shift session opened!",
         );
       } else {
         toast.success(
           mode === "office"
-            ? "Day started at Office & Shift Clock active! 🎉"
-            : "Day started Remote (WFH) & Shift Clock active! 🏡",
+            ? "Day started at Office & Shift Clock active!"
+            : "Day started Remote (WFH) & Shift Clock active!",
         );
       }
     } catch (err: any) {
@@ -292,7 +290,7 @@ export function CockpitHome() {
     try {
       await checkOut();
       refresh();
-      toast.success("Session concluded! Great job. 🌅");
+      toast.success("Session concluded! Great job.");
     } catch (err: any) {
       toast.error(err.message || "Failed to check out");
     }
@@ -548,21 +546,9 @@ export function CockpitHome() {
             )}
           </div>
 
-          {/* Contextual Recommendation Callout */}
-          <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-foreground">
-              <Sparkles className="size-3.5 text-amber-500" /> Automated
-              Schedule Advice
-            </div>
-            <p className="text-[11px]">
-              {!myTodayEntry
-                ? "Standard shift starts at 9:30 AM. Punch now to confirm presence and avoid un-marked deductions."
-                : isDone
-                  ? "Your work session has been logged and attendance finalized. You can start a split shift if continuing work."
-                  : workedMins > 240 && totalBreaks === 0
-                    ? "You have worked over 4 hours without a break. Recommended: take a quick 15-minute stretch."
-                    : "Everything on track. Your targeted check-out time is around 6:30 PM."}
-            </p>
+          {/* Shift window (from employee override or org default) */}
+          <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
+            Shift {shortTime(shift.start)}–{shortTime(shift.end)}
           </div>
         </div>
 

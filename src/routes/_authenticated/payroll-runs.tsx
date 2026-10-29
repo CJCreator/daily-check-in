@@ -10,7 +10,6 @@ import {
   FileText,
   ListPlus,
   Plus,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -478,13 +477,6 @@ function PayrollRunsPage() {
             HR Operations: Monthly Payroll &amp; Statutory Settlement Cockpit
           </span>
           <span>• Asia/Kolkata (IST)</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* allowed exception: status dot */}
-          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-            Compliant Pipeline
-          </span>
         </div>
       </div>
 

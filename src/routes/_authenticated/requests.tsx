@@ -2,11 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, History, Plus, Sparkles, Undo2, Zap } from "lucide-react";
+import { Calendar, History, Plus, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { addDaysIso, getTodayInIst } from "@/lib/timezone";
+import { getTodayInIst } from "@/lib/timezone";
 import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
 import { RequestHistory } from "@/components/RequestHistory";
 import { StatusChip } from "@/components/StatusChip";
@@ -23,10 +23,7 @@ import {
 import { AdaptiveLeaveSheet } from "@/components/leave/AdaptiveLeaveSheet";
 import { contrastText } from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
-import {
-  submitLeaveRequestRange,
-  withdrawLeaveRequest,
-} from "@/lib/approvals.functions";
+import { withdrawLeaveRequest } from "@/lib/approvals.functions";
 import {
   codesQuery,
   employeesQuery,
@@ -79,18 +76,12 @@ function RequestsPage() {
   >(new Map());
 
   const withdraw = useServerFn(withdrawLeaveRequest);
-  const applyRange = useServerFn(submitLeaveRequestRange);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const nameById = useMemo(
     () => new Map(employees.map((e) => [e.id, e.name])),
     [employees],
   );
-  const leaveCodes = useMemo(
-    () => codes.filter((c) => c.requires_approval && !c.archived),
-    [codes],
-  );
-
   const handleWithdrawWithUndo = (requestId: string) => {
     // 5-second deferred commit
     const timeoutId = setTimeout(async () => {
@@ -136,63 +127,6 @@ function RequestsPage() {
     });
   };
 
-  const handleQuickPreset = async (type: "tomorrow" | "friday" | "monday") => {
-    const clCode = leaveCodes.find((c) => c.short_code === "CL");
-    if (!clCode) {
-      toast.error("Casual leave (CL) code not configured");
-      return;
-    }
-    const today = getTodayInIst();
-    const parts = today.split("-").map(Number);
-    const y = parts[0] ?? 2026;
-    const m = parts[1] ?? 1;
-    const d = parts[2] ?? 1;
-    const todayDate = new Date(Date.UTC(y, m - 1, d));
-    const dayOfWeek = todayDate.getUTCDay();
-
-    let iso: string;
-    if (type === "tomorrow") {
-      iso = addDaysIso(today, 1);
-    } else if (type === "friday") {
-      const diff = dayOfWeek <= 5 ? 5 - dayOfWeek : 5 + 7 - dayOfWeek;
-      iso = addDaysIso(today, diff === 0 ? 7 : diff);
-    } else {
-      const diff = (8 - dayOfWeek) % 7 || 7;
-      iso = addDaysIso(today, diff);
-    }
-
-    try {
-      const result: any = await applyRange({
-        data: {
-          startDate: iso,
-          endDate: iso,
-          codeId: clCode.id,
-          note: `Automated 1-click leave (${type})`,
-        },
-      });
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-
-      const createdId =
-        result?.requestIds?.[0] ||
-        result?.id ||
-        (Array.isArray(result) ? result[0]?.id : null);
-      if (createdId) {
-        toast.success(`1-Click Leave request submitted for ${iso}! 🎉`, {
-          action: {
-            label: "Undo",
-            onClick: () => handleWithdrawWithUndo(createdId),
-          },
-          duration: 6000,
-        });
-      } else {
-        toast.success(`1-Click Leave request submitted for ${iso}! 🎉`);
-      }
-    } catch (e: any) {
-      toast.error(e.message || "Failed to submit leave");
-    }
-  };
-
   return (
     <AppShell
       title="My Requests"
@@ -211,71 +145,6 @@ function RequestsPage() {
         codes={codes}
         year={Number(getTodayInIst().slice(0, 4))}
       />
-
-      {/* Automated Quick-Leave Presets Deck */}
-      <div className="mb-4 rounded-md border border-primary/20 bg-card p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="size-4 text-amber-500" />
-            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Automated 1-Click Leave Presets
-            </span>
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            Zero-modal submission • 1 tap apply
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => handleQuickPreset("tomorrow")}
-            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
-          >
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                Tomorrow Off
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                1-Day Casual Leave
-              </div>
-            </div>
-            <Zap className="size-3.5 text-primary" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleQuickPreset("friday")}
-            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
-          >
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                This Friday Off
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Extend your upcoming weekend
-              </div>
-            </div>
-            <Zap className="size-3.5 text-primary" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleQuickPreset("monday")}
-            className="flex items-center justify-between rounded-md border border-border/80 bg-background p-3 text-left transition-all hover:border-primary/50 hover:bg-muted/40 cursor-pointer"
-          >
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                Next Monday Off
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Long weekend recharge
-              </div>
-            </div>
-            <Zap className="size-3.5 text-primary" />
-          </button>
-        </div>
-      </div>
 
       <DataTableFrame className="rounded-md border bg-card text-card-foreground">
         <table className="w-full text-xs">

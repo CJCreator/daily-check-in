@@ -1151,7 +1151,7 @@ function ApprovalsPage() {
                 batchAct.mutate({
                   requestIds: visibleWaiting.map((w) => w.request.id),
                   action: "approve",
-                  comment: "Bulk automated sign-off",
+                  comment: "Bulk approved",
                 });
                 setApproveAllDialogOpen(false);
               }}

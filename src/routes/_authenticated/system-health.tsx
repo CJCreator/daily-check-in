@@ -287,7 +287,9 @@ function SystemHealthPage() {
                 className="gap-1.5 text-xs h-8"
               >
                 <Play className="size-3.5 text-primary" />
-                {triggerSweep.isPending ? "Sweeping..." : "Run Sweep Now"}
+                {triggerSweep.isPending
+                  ? "Sweeping..."
+                  : "Run timeout check now"}
               </Button>
             )}
 
@@ -323,10 +325,10 @@ function SystemHealthPage() {
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                   <Clock className="size-4 text-sky-500" />
-                  06:45 AM IST Daily
+                  06:50 AM IST Daily
                 </div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  Automated timeout sweep &amp; escalation
+                  Daily approval timeout check (06:50 IST)
                 </div>
               </div>
 
@@ -424,7 +426,8 @@ function SystemHealthPage() {
                           className="py-8 text-center text-muted-foreground"
                         >
                           No sweep runs recorded in database yet. Click
-                          &quot;Run Sweep Now&quot; to execute the first run.
+                          &quot;Run timeout check now&quot; to execute the first
+                          run.
                         </td>
                       </tr>
                     ) : (

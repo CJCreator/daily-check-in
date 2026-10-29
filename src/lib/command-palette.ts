@@ -117,7 +117,7 @@ export function getAllowedRoutesForRoles(roles: string[]): PaletteRoute[] {
       },
       {
         path: "/system-health",
-        label: "System Health & Cron",
+        label: "System Health",
         category: "Administration",
       },
     );

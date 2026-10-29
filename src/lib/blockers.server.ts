@@ -96,6 +96,27 @@ export type RunBlocker = {
   suggestedActionLabel?: string;
 };
 
+/**
+ * Fixed, deterministic next step per blocker kind. No scoring, no AI.
+ * pending_leave has no approver or submission date loaded in this query, so it
+ * uses the generic waiting label.
+ */
+function nextStepFor(kind: RunBlocker["kind"]): {
+  action: NonNullable<RunBlocker["suggestedAction"]>;
+  label: string;
+} {
+  if (kind === "missing_salary") {
+    return {
+      action: "must_resolve_first",
+      label: "Set the salary or record zero pay before finalizing.",
+    };
+  }
+  return {
+    action: "contact_manager",
+    label: "Waiting on the approver.",
+  };
+}
+
 export async function runBlockers(
   db: Db,
   run: any,
@@ -137,6 +158,10 @@ export async function runBlockers(
 
   const nameById = new Map(employees.map((e) => [e.id, e.name]));
   const blockers: RunBlocker[] = [];
+  const toStep = (kind: RunBlocker["kind"]) => {
+    const step = nextStepFor(kind);
+    return { suggestedAction: step.action, suggestedActionLabel: step.label };
+  };
 
   for (const r of (requests ?? []) as any[]) {
     if (!overriddenLeaves.has(r.id)) {
@@ -148,6 +173,7 @@ export async function runBlockers(
         code_id: r.code_id as string,
         kind: "pending_leave",
         reason: "Leave request awaiting approval",
+        ...toStep("pending_leave"),
       });
     }
   }
@@ -163,31 +189,8 @@ export async function runBlockers(
         code_id: "SALARY",
         kind: "missing_salary",
         reason: "Missing base salary (must be configured or overridden by HR)",
+        ...toStep("missing_salary"),
       });
-    }
-  }
-
-  if (blockers.length > 0) {
-    try {
-      const { triageBlockers } = await import("@/lib/blocker-triage.server");
-      const triaged = await triageBlockers(
-        blockers.map((b) => ({
-          id: b.id,
-          kind: b.kind,
-          date: b.date,
-          employee_id: b.employee_id,
-          employee_name: b.employee_name,
-        })),
-      );
-      for (const b of blockers) {
-        const t = triaged[b.id];
-        if (t) {
-          b.suggestedAction = t.action;
-          b.suggestedActionLabel = t.label;
-        }
-      }
-    } catch {
-      // Graceful fallback if triage cannot run
     }
   }
 

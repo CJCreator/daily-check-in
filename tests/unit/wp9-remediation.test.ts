@@ -150,15 +150,6 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
       expect(content).not.toContain("https://fonts.gstatic.com");
     });
 
-    it("requests.tsx 1-click leave Undo reads requestIds correctly", () => {
-      const requestsPath = path.resolve(
-        process.cwd(),
-        "src/routes/_authenticated/requests.tsx",
-      );
-      const content = fs.readFileSync(requestsPath, "utf8");
-      expect(content).toContain("result?.requestIds?.[0]");
-    });
-
     it("my-payslips.tsx uses programmatic anchor click to open payslip without triggering mobile popup blockers", () => {
       const payslipsPath = path.resolve(
         process.cwd(),
@@ -183,15 +174,7 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
       );
     });
 
-    it("ChainIssues, NotificationBell, and Home render user-friendly error states", () => {
-      const chainIssues = fs.readFileSync(
-        path.resolve(process.cwd(), "src/components/home/ChainIssues.tsx"),
-        "utf8",
-      );
-      expect(chainIssues).toContain(
-        "Unable to load approval route diagnostics",
-      );
-
+    it("NotificationBell and Home render user-friendly error states", () => {
       const bell = fs.readFileSync(
         path.resolve(process.cwd(), "src/components/NotificationBell.tsx"),
         "utf8",
@@ -225,7 +208,7 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
         "src/routes/_authenticated/system-health.tsx",
       );
       const content = fs.readFileSync(healthPath, "utf8");
-      expect(content).toContain("06:45 AM IST Daily");
+      expect(content).toContain("06:50 AM IST Daily");
       expect(content).not.toContain("pg_cron");
       expect(content).toContain("getCurrentYearInIst()");
     });

@@ -21,7 +21,6 @@ import {
   RefreshCw,
   Search,
   Sliders,
-  Sparkles,
   User,
   Users,
   Utensils,
@@ -297,11 +296,6 @@ export function HrWorkHoursDashboard() {
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
             Standard Shift: 8h 30m
-          </span>
-          {/* allowed exception: status dot */}
-          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-            Live Telemetry
           </span>
         </div>
       </div>

@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Download,
   Pencil,
-  Sparkles,
   Users,
   X,
   Table as TableIcon,
@@ -1018,10 +1017,6 @@ function ReportPage() {
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
             {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
-          </span>
-          <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
-          <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
-            Live Matrix
           </span>
         </div>
       </div>
