@@ -44,11 +44,13 @@ async function visibleRows(persona: Persona, table: string) {
 const NOT_HR: Persona[] = ["employee", "team_lead", "manager"];
 
 describe.skipIf(!testDbUrl)("real Postgres: finance tables are HR-only", () => {
-  test("is_admin() is true for an HR admin and false for a manager", async () => {
+  test("company-wide payroll access is true for an HR admin and false for a manager", async () => {
     const check = (persona: Persona) =>
       asRole(
         "authenticated",
-        async (tx) => (await tx`SELECT public.is_admin() AS v`)[0].v as boolean,
+        async (tx) =>
+          (await tx`SELECT public.has_org_permission('payroll.run') AS v`)[0]
+            .v as boolean,
         { persona },
       );
     expect(await check("hr_admin")).toBe(true);

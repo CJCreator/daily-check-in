@@ -130,7 +130,7 @@ describe.skipIf(!testDbUrl)(
       const rows = await asRole(
         "authenticated",
         (tx) =>
-          tx`SELECT public.has_role(auth.uid(), 'hr_admin') AS a, public.current_employee_id() AS e, public.is_admin() AS i, public.can_view_employee(null) AS v`,
+          tx`SELECT public.has_role(auth.uid(), 'hr_admin') AS a, public.current_employee_id() AS e, public.can('payroll.run', null) AS i, public.can_view_employee(null) AS v`,
       );
       expect(rows.length).toBe(1);
     });

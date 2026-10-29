@@ -73,13 +73,12 @@ describe.skipIf(!testDbUrl)(
       ]);
     });
 
-    test("is_admin() means HR admin and nothing wider", async () => {
+    test("has_org_permission() answers only for company-wide grants", async () => {
       const source = await catalog(
         (tx) =>
-          tx`SELECT prosrc FROM pg_proc WHERE proname = 'is_admin' AND pronamespace = 'public'::regnamespace`,
+          tx`SELECT prosrc FROM pg_proc WHERE proname = 'has_org_permission' AND pronamespace = 'public'::regnamespace`,
       );
-      expect(source[0].prosrc).toContain("'hr_admin'");
-      expect(source[0].prosrc).not.toContain("'manager'");
+      expect(source[0].prosrc).toContain("rp.scope = 'org'");
     });
 
     for (const persona of [
