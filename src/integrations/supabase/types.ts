@@ -2446,7 +2446,6 @@ export type Database = {
         Args: { _date: string; _employee_id: string };
         Returns: boolean;
       };
-      can_manage_employee: { Args: { _employee_id: string }; Returns: boolean };
       can: {
         Args: { _perm: string; _employee?: string | null };
         Returns: boolean;
