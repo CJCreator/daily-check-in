@@ -156,11 +156,7 @@ export function CockpitHome() {
   // Multi-session daily work derivation (split shifts + auto-checkout)
   const dailyWork = useMemo(
     () =>
-      deriveDailyWorkSessions(
-        todaySessions,
-        breaks,
-        settings.max_daily_hours,
-      ),
+      deriveDailyWorkSessions(todaySessions, breaks, settings.max_daily_hours),
     [todaySessions, breaks, settings.max_daily_hours],
   );
 
@@ -172,17 +168,16 @@ export function CockpitHome() {
   const hasAutoCheckedOut = dailyWork.hasAutoCheckedOut;
 
   // Active open break on currently open session
-  const openBreak = breaks.find(
-    (b) => activeSession && b.session_id === activeSession.id && !b.ended_at,
-  ) ?? null;
+  const openBreak =
+    breaks.find(
+      (b) => activeSession && b.session_id === activeSession.id && !b.ended_at,
+    ) ?? null;
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const officeCode = codes.find(
     (c) => c.short_code === "P" && !c.requires_approval,
   );
-  const wfhCode = codes.find(
-    (c) => c.short_code === "WFH",
-  );
+  const wfhCode = codes.find((c) => c.short_code === "WFH");
 
   const activeCode = myTodayEntry ? codeById.get(myTodayEntry.code_id) : null;
   const isWfhPending =
@@ -199,9 +194,9 @@ export function CockpitHome() {
     null,
   );
   const [leaveCollisionOpen, setLeaveCollisionOpen] = useState(false);
-  const [pendingPunchMode, setPendingPunchMode] = useState<"office" | "wfh" | null>(
-    null,
-  );
+  const [pendingPunchMode, setPendingPunchMode] = useState<
+    "office" | "wfh" | null
+  >(null);
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
@@ -214,9 +209,7 @@ export function CockpitHome() {
   // Check for approved leave for today
   const approvedTodayLeave = useMemo(
     () =>
-      requests.find(
-        (r) => r.date === today && r.status === "approved",
-      ) ?? null,
+      requests.find((r) => r.date === today && r.status === "approved") ?? null,
     [requests, today],
   );
 
@@ -382,8 +375,9 @@ export function CockpitHome() {
               Automatic Check-out Recorded
             </div>
             <p>
-              Your previous work session reached the daily shift maximum and was automatically closed by the system.
-              If you worked additional hours or are on a split shift, you can start another session below.
+              Your previous work session reached the daily shift maximum and was
+              automatically closed by the system. If you worked additional hours
+              or are on a split shift, you can start another session below.
             </p>
           </div>
         </div>
@@ -394,7 +388,8 @@ export function CockpitHome() {
         <div className="flex items-center gap-2 rounded-md border border-blue-500/30 bg-blue-500/10 px-4 py-2 text-xs text-blue-900 dark:text-blue-200 shadow-xs">
           <Hourglass className="size-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
           <span>
-            <strong>Remote / WFH:</strong> Today's WFH request has been submitted and is awaiting managerial approval.
+            <strong>Remote / WFH:</strong> Today's WFH request has been
+            submitted and is awaiting managerial approval.
           </span>
         </div>
       )}
@@ -528,7 +523,8 @@ export function CockpitHome() {
               /* Closed session: Support Split Shifts */
               <div className="space-y-2">
                 <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                  ✓ Session {todaySessions.length} Concluded ({formatMinutes(workedMins)} total logged)
+                  ✓ Session {todaySessions.length} Concluded (
+                  {formatMinutes(workedMins)} total logged)
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <Button
@@ -630,7 +626,9 @@ export function CockpitHome() {
                     asChild
                     className="text-xs h-7"
                   >
-                    <Link to="/mark" search={{ month }}>Full Calendar &rarr;</Link>
+                    <Link to="/mark" search={{ month, employeeId: undefined }}>
+                      Full Calendar &rarr;
+                    </Link>
                   </Button>
                 </div>
               </div>
@@ -701,11 +699,13 @@ export function CockpitHome() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangle className="size-4" /> Cancel Approved Leave for Today?
+              <AlertTriangle className="size-4" /> Cancel Approved Leave for
+              Today?
             </DialogTitle>
             <DialogDescription>
-              You currently have an approved leave request scheduled for today. Starting your workday
-              will cancel this approved leave and mark you as present. Are you sure you want to proceed?
+              You currently have an approved leave request scheduled for today.
+              Starting your workday will cancel this approved leave and mark you
+              as present. Are you sure you want to proceed?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">

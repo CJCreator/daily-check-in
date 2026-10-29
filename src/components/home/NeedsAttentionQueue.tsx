@@ -95,30 +95,27 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
     return Array.from(combined);
   }, [isHrAdmin, managedTeamIds, leadTeamIds]);
 
-  const hasManagementScope = isHrAdmin || (scopedTeamIds && scopedTeamIds.length > 0);
+  const hasManagementScope =
+    isHrAdmin || (scopedTeamIds && scopedTeamIds.length > 0);
 
   const employeeById = useMemo(
     () => new Map(employees.map((e) => [e.id, e])),
     [employees],
   );
 
-  const codeById = useMemo(
-    () => new Map(codes.map((c) => [c.id, c])),
-    [codes],
-  );
+  const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
 
   const presentCode = useMemo(() => {
     return (
       codes.find((c) => !c.archived && c.short_code.toUpperCase() === "P") ??
-      codes.find((c) => !c.archived && c.label.toLowerCase().includes("present")) ??
+      codes.find(
+        (c) => !c.archived && c.label.toLowerCase().includes("present"),
+      ) ??
       codes.find((c) => !c.archived)
     );
   }, [codes]);
 
-  const activeCodes = useMemo(
-    () => codes.filter((c) => !c.archived),
-    [codes],
-  );
+  const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
 
   // Coverage context for conflict checking
   const employeeTeamMap = useMemo(
@@ -149,14 +146,19 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
   const waitingApprovals = useMemo(() => {
     const rawWaiting = requestsAwaiting(requests, chains, roles, myEmployeeId);
     return rawWaiting.filter(({ request, stage }) => {
-      const targetTeamId = employeeById.get(request.employee_id)?.team_id ?? null;
+      const targetTeamId =
+        employeeById.get(request.employee_id)?.team_id ?? null;
       return canActorActOnStage(
         stage,
         { employeeId: myEmployeeId ?? "", roles },
         {
           targetTeamId,
-          isTeamLeadOfTeam: targetTeamId ? leadTeamIds.has(targetTeamId) : false,
-          isManagerOfTeam: targetTeamId ? managedTeamIds.has(targetTeamId) : false,
+          isTeamLeadOfTeam: targetTeamId
+            ? leadTeamIds.has(targetTeamId)
+            : false,
+          isManagerOfTeam: targetTeamId
+            ? managedTeamIds.has(targetTeamId)
+            : false,
         },
       );
     });
@@ -199,7 +201,9 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
   const [selectedUnmarked, setSelectedUnmarked] = useState<Set<string>>(
     () => new Set(),
   );
-  const [perPersonCode, setPerPersonCode] = useState<Record<string, string>>({});
+  const [perPersonCode, setPerPersonCode] = useState<Record<string, string>>(
+    {},
+  );
 
   const toggleSelectUnmarked = (id: string) => {
     setSelectedUnmarked((prev) => {
@@ -281,7 +285,8 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
             to="/approvals"
             className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
           >
-            Open Approvals ({waitingApprovals.length}) <ArrowRight className="size-3" />
+            Open Approvals ({waitingApprovals.length}){" "}
+            <ArrowRight className="size-3" />
           </Link>
         </div>
       }
@@ -331,7 +336,10 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
               {visibleApprovals.map(({ request, stage }) => {
                 const emp = employeeById.get(request.employee_id);
                 const code = codeById.get(request.code_id);
-                const hasConflict = hasCoverageConflict(request, coverageContext);
+                const hasConflict = hasCoverageConflict(
+                  request,
+                  coverageContext,
+                );
                 const hasNote = Boolean(request.note);
 
                 return (
@@ -347,7 +355,10 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
                         {request.date}
                       </span>
                       {code && (
-                        <StatusChip code={code.short_code} status={code.short_code} />
+                        <StatusChip
+                          code={code.short_code}
+                          status={code.short_code}
+                        />
                       )}
 
                       {/* Coverage Conflict Indicator */}
@@ -414,7 +425,8 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
                   disabled={
                     (selectedUnmarked.size === 0 && unmarked.length > 0
                       ? false
-                      : selectedUnmarked.size === 0) || markUnmarkedMutation.isPending
+                      : selectedUnmarked.size === 0) ||
+                    markUnmarkedMutation.isPending
                   }
                   onClick={() => {
                     const targetIds =
@@ -467,7 +479,10 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
 
                     <div className="flex items-center gap-2 ml-auto">
                       {/* Per-person override code picker */}
-                      <label htmlFor={`override-code-${emp.id}`} className="sr-only">
+                      <label
+                        htmlFor={`override-code-${emp.id}`}
+                        className="sr-only"
+                      >
                         Override code for {emp.name}
                       </label>
                       <select

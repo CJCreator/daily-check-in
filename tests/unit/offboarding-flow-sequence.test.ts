@@ -117,8 +117,10 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       // Compute and sync draft net
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
-      db.tables.fnf_settlements[0].prorated_salary_amount = calc.prorated_salary_amount;
-      db.tables.fnf_settlements[0].leave_encashment_amount = calc.leave_encashment_amount;
+      db.tables.fnf_settlements[0].prorated_salary_amount =
+        calc.prorated_salary_amount;
+      db.tables.fnf_settlements[0].leave_encashment_amount =
+        calc.leave_encashment_amount;
 
       const res = await finalizeAndSettleFnfCore(
         client,
@@ -161,7 +163,8 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
-      db.tables.fnf_settlements[0].prorated_salary_amount = calc.prorated_salary_amount;
+      db.tables.fnf_settlements[0].prorated_salary_amount =
+        calc.prorated_salary_amount;
 
       await finalizeAndSettleFnfCore(
         client,
@@ -170,7 +173,9 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       );
 
       // Employee record verification
-      const emp = db.tables.employees.find((e: any) => e.id === "emp-offboard-1");
+      const emp = db.tables.employees.find(
+        (e: any) => e.id === "emp-offboard-1",
+      );
       expect(emp.active).toBe(false);
       expect(emp.offboarding_status).toBe("settled_and_archived");
 
@@ -188,7 +193,8 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
-      db.tables.fnf_settlements[0].prorated_salary_amount = calc.prorated_salary_amount;
+      db.tables.fnf_settlements[0].prorated_salary_amount =
+        calc.prorated_salary_amount;
 
       await finalizeAndSettleFnfCore(
         client,

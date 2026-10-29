@@ -44,8 +44,12 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
     const start = performance.now();
 
     // Patch cache in-place (same logic as report.tsx patchEntriesCache)
-    const previous = queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"]) ?? [];
-    const idx = previous.findIndex((e) => e.employee_id === "emp-1" && e.date === "2026-10-05");
+    const previous =
+      queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"]) ??
+      [];
+    const idx = previous.findIndex(
+      (e) => e.employee_id === "emp-1" && e.date === "2026-10-05",
+    );
     const updated = [...previous];
     updated[idx] = {
       ...updated[idx]!,
@@ -58,7 +62,11 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
     const elapsed = performance.now() - start;
 
     expect(elapsed).toBeLessThan(400); // Well under the 400ms threshold
-    const cached = queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"])!;
+    const cached = queryClient.getQueryData<AttendanceEntry[]>([
+      "entries",
+      month,
+      "all",
+    ])!;
     expect(cached[0].code_id).toBe("c-wfh");
   });
 
@@ -67,41 +75,56 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
     const month = "2026-10";
     const originalCode = "c-p";
 
-    queryClient.setQueryData(["entries", month, "all"], [
-      {
-        id: "entry-1",
-        employee_id: "emp-1",
-        date: "2026-10-05",
-        code_id: originalCode,
-        approval_state: "approved",
-      },
-    ]);
+    queryClient.setQueryData(
+      ["entries", month, "all"],
+      [
+        {
+          id: "entry-1",
+          employee_id: "emp-1",
+          date: "2026-10-05",
+          code_id: originalCode,
+          approval_state: "approved",
+        },
+      ],
+    );
 
     // Apply edit
-    queryClient.setQueryData(["entries", month, "all"], [
-      {
-        id: "entry-1",
-        employee_id: "emp-1",
-        date: "2026-10-05",
-        code_id: "c-wfh",
-        approval_state: "approved",
-      },
-    ]);
+    queryClient.setQueryData(
+      ["entries", month, "all"],
+      [
+        {
+          id: "entry-1",
+          employee_id: "emp-1",
+          date: "2026-10-05",
+          code_id: "c-wfh",
+          approval_state: "approved",
+        },
+      ],
+    );
 
-    expect(queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"])![0].code_id).toBe("c-wfh");
+    expect(
+      queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"])![0]
+        .code_id,
+    ).toBe("c-wfh");
 
     // Undo action restores original value
-    queryClient.setQueryData(["entries", month, "all"], [
-      {
-        id: "entry-1",
-        employee_id: "emp-1",
-        date: "2026-10-05",
-        code_id: originalCode,
-        approval_state: "approved",
-      },
-    ]);
+    queryClient.setQueryData(
+      ["entries", month, "all"],
+      [
+        {
+          id: "entry-1",
+          employee_id: "emp-1",
+          date: "2026-10-05",
+          code_id: originalCode,
+          approval_state: "approved",
+        },
+      ],
+    );
 
-    expect(queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"])![0].code_id).toBe(originalCode);
+    expect(
+      queryClient.getQueryData<AttendanceEntry[]>(["entries", month, "all"])![0]
+        .code_id,
+    ).toBe(originalCode);
   });
 
   it("verifies bulk edit chunking uses set-based batch server function", () => {

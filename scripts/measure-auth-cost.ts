@@ -92,10 +92,14 @@ function verifyRs256Token(token: string, publicKey: string): boolean {
 
 async function runBenchmark() {
   const iterations = 500;
-  console.log(`================================================================`);
+  console.log(
+    `================================================================`,
+  );
   console.log(` Auth Validation Overhead vs. Database Latency Benchmark`);
   console.log(` Iterations: ${iterations}`);
-  console.log(`================================================================\n`);
+  console.log(
+    `================================================================\n`,
+  );
 
   const jwtSecret = crypto.randomBytes(32).toString("hex");
   const samplePayload = {
@@ -149,7 +153,9 @@ async function runBenchmark() {
   const hs256Stats = calculateStats(hs256Samples);
   const rs256Stats = calculateStats(rs256Samples);
 
-  console.log(`1. Symmetric Token Validation (HS256 - Current Supabase Default):`);
+  console.log(
+    `1. Symmetric Token Validation (HS256 - Current Supabase Default):`,
+  );
   console.log(`   - Min:  ${hs256Stats.min.toFixed(4)} ms`);
   console.log(`   - Mean: ${hs256Stats.mean.toFixed(4)} ms`);
   console.log(`   - P50:  ${hs256Stats.p50.toFixed(4)} ms`);
@@ -174,20 +180,38 @@ async function runBenchmark() {
   const authFractionRs = (rs256Stats.mean / totalRequestTimeRs) * 100;
 
   console.log(`3. Relative Latency Comparison (assuming ~20ms DB roundtrip):`);
-  console.log(`   - HS256 Auth Share: ${hs256Stats.mean.toFixed(3)} ms / ${totalRequestTimeHs.toFixed(3)} ms (${authFractionHs.toFixed(2)}% of request)`);
-  console.log(`   - RS256 Auth Share: ${rs256Stats.mean.toFixed(3)} ms / ${totalRequestTimeRs.toFixed(3)} ms (${authFractionRs.toFixed(2)}% of request)`);
+  console.log(
+    `   - HS256 Auth Share: ${hs256Stats.mean.toFixed(3)} ms / ${totalRequestTimeHs.toFixed(3)} ms (${authFractionHs.toFixed(2)}% of request)`,
+  );
+  console.log(
+    `   - RS256 Auth Share: ${rs256Stats.mean.toFixed(3)} ms / ${totalRequestTimeRs.toFixed(3)} ms (${authFractionRs.toFixed(2)}% of request)`,
+  );
   console.log();
 
-  console.log(`================================================================`);
+  console.log(
+    `================================================================`,
+  );
   console.log(` Decision Threshold Evaluation:`);
-  console.log(` - Migration Threshold: Auth cost > 25.0 ms OR > 30.0% total request time`);
-  console.log(` - Measured HS256 Mean Cost: ${hs256Stats.mean.toFixed(4)} ms (< 10 ms requirement)`);
-  console.log(` - Measured Request Share:   ${authFractionHs.toFixed(2)}% (< 30.0%)`);
+  console.log(
+    ` - Migration Threshold: Auth cost > 25.0 ms OR > 30.0% total request time`,
+  );
+  console.log(
+    ` - Measured HS256 Mean Cost: ${hs256Stats.mean.toFixed(4)} ms (< 10 ms requirement)`,
+  );
+  console.log(
+    ` - Measured Request Share:   ${authFractionHs.toFixed(2)}% (< 30.0%)`,
+  );
   console.log(` - Verdict: MIGRATION TO ASYMMETRIC SIGNING IS NOT JUSTIFIED.`);
-  console.log(`   Symmetric HS256 validation overhead is negligible (< 1% of request).`);
-  console.log(`   Retaining HS256 avoids operational failure modes of JWKS caching,`);
+  console.log(
+    `   Symmetric HS256 validation overhead is negligible (< 1% of request).`,
+  );
+  console.log(
+    `   Retaining HS256 avoids operational failure modes of JWKS caching,`,
+  );
   console.log(`   multi-key rollover, and key-rotation invalidations.`);
-  console.log(`================================================================`);
+  console.log(
+    `================================================================`,
+  );
 }
 
 runBenchmark().catch(console.error);

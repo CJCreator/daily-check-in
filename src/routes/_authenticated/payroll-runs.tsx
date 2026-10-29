@@ -590,7 +590,10 @@ function PayrollRunsPage() {
                   </p>
                   <ul className="mt-2 space-y-1.5">
                     {conflicts.map((c) => (
-                      <li key={c.otherRunId} className="flex flex-wrap items-center justify-between gap-2">
+                      <li
+                        key={c.otherRunId}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
                         <div>
                           Clashes with the {c.otherStatus}{" "}
                           {teamName(c.otherTeamId)} run ({c.otherStart} to{" "}
@@ -1383,7 +1386,7 @@ function PayrollRunsPage() {
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Scope:</span>
                 <span className="font-semibold">
-                  {teamName(selected?.team_id)}
+                  {teamName(selected?.team_id ?? null)}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -1415,7 +1418,8 @@ function PayrollRunsPage() {
             </div>
 
             <p className="text-muted-foreground">
-              Finalizing locks calculations and validates attendance. You can then review and publish payslips to employees.
+              Finalizing locks calculations and validates attendance. You can
+              then review and publish payslips to employees.
             </p>
           </div>
 
@@ -1447,13 +1451,14 @@ function PayrollRunsPage() {
             </DialogTitle>
             <DialogDescription>
               Are you sure you want to delete this draft run? All calculated
-              payslips and custom deduction overrides in this draft will be removed.
+              payslips and custom deduction overrides in this draft will be
+              removed.
             </DialogDescription>
           </DialogHeader>
 
           <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
             Period: {selected?.period_start} to {selected?.period_end} (
-            {teamName(selected?.team_id)})
+            {teamName(selected?.team_id ?? null)})
           </div>
 
           <DialogFooter>

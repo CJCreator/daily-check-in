@@ -298,8 +298,12 @@ describe("Ticket 24: Directory Search, Sort, Inline Edit Scope, and Offboarding 
       };
 
       expect(searchCandidates("Bob", mockEmployees, teamById).length).toBe(1);
-      expect(searchCandidates("EMP-001", mockEmployees, teamById).length).toBe(1);
-      expect(searchCandidates("Engineering", mockEmployees, teamById).length).toBe(2);
+      expect(searchCandidates("EMP-001", mockEmployees, teamById).length).toBe(
+        1,
+      );
+      expect(
+        searchCandidates("Engineering", mockEmployees, teamById).length,
+      ).toBe(2);
     });
   });
 });

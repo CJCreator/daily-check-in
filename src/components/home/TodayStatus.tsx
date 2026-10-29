@@ -108,6 +108,7 @@ export function TodayStatus({
         action={
           <Link
             to="/report"
+            search={{ month: undefined, teamId: undefined, search: undefined }}
             className="text-xs text-muted-foreground hover:text-foreground"
           >
             Open report

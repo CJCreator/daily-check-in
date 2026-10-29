@@ -41,7 +41,10 @@ describe("Approvals Render & Query Performance (Ticket 17)", () => {
 
     // Generate 2500 requests across a 30-day period
     const codes = ["c-cl", "c-wfh", "c-sl", "c-pl"];
-    const dates = Array.from({ length: 30 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
+    const dates = Array.from(
+      { length: 30 },
+      (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`,
+    );
 
     const requests = Array.from({ length: requestCount }, (_, i) => ({
       id: `req-${i}`,
@@ -101,7 +104,10 @@ describe("Approvals Render & Query Performance (Ticket 17)", () => {
       conflicts.push(conflict);
 
       // Policy count: O(1)
-      const count = monthlyCodeCountMap.get(`${row.employee_id}|${row.code_id}|${row.date.slice(0, 7)}`) ?? 0;
+      const count =
+        monthlyCodeCountMap.get(
+          `${row.employee_id}|${row.code_id}|${row.date.slice(0, 7)}`,
+        ) ?? 0;
       monthlyCounts.push(count);
     }
 
@@ -121,9 +127,24 @@ describe("Approvals Render & Query Performance (Ticket 17)", () => {
     ]);
 
     const requests = [
-      { id: "r-1", employee_id: "emp-1", date: "2026-10-15", status: "pending" },
-      { id: "r-2", employee_id: "emp-2", date: "2026-10-15", status: "approved" },
-      { id: "r-3", employee_id: "emp-3", date: "2026-10-15", status: "pending" },
+      {
+        id: "r-1",
+        employee_id: "emp-1",
+        date: "2026-10-15",
+        status: "pending",
+      },
+      {
+        id: "r-2",
+        employee_id: "emp-2",
+        date: "2026-10-15",
+        status: "approved",
+      },
+      {
+        id: "r-3",
+        employee_id: "emp-3",
+        date: "2026-10-15",
+        status: "pending",
+      },
     ];
 
     // Build fast index
@@ -138,7 +159,9 @@ describe("Approvals Render & Query Performance (Ticket 17)", () => {
     const checkConflict = (req: (typeof requests)[0]) => {
       const teamId = employeeTeamMap.get(req.employee_id)!;
       const emps = teamDateLeavesMap.get(`${teamId}|${req.date}`)!;
-      return emps.size > 1 && Array.from(emps).some((id) => id !== req.employee_id);
+      return (
+        emps.size > 1 && Array.from(emps).some((id) => id !== req.employee_id)
+      );
     };
 
     // Compare with old library implementation

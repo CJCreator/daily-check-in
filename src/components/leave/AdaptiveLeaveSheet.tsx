@@ -21,11 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  codesQuery,
-  leaveBalancesQuery,
-  meQuery,
-} from "@/lib/data";
+import { codesQuery, leaveBalancesQuery, meQuery } from "@/lib/data";
 import { getTodayInIst, addDaysIso } from "@/lib/timezone";
 import {
   getLeavePresetDates,
@@ -99,7 +95,11 @@ export function AdaptiveLeaveSheet({
   const codeBalance = useMemo(() => {
     if (!selectedCode) return 0;
     const b = balances.find((bal) => bal.code_id === selectedCode.id);
-    return b ? Number(b.balance) : 0;
+    return b
+      ? Number(b.carried_forward_days) +
+          Number(b.accrued_days) -
+          Number(b.used_days)
+      : 0;
   }, [balances, selectedCode]);
 
   // Validation
@@ -185,7 +185,8 @@ export function AdaptiveLeaveSheet({
               <CalendarIcon className="size-4 text-primary" /> Apply for Leave
             </SheetTitle>
             <SheetDescription>
-              Select dates, leave category, and preview your live balance before submission.
+              Select dates, leave category, and preview your live balance before
+              submission.
             </SheetDescription>
           </SheetHeader>
 
@@ -334,17 +335,25 @@ export function AdaptiveLeaveSheet({
             </div>
             <div className="grid grid-cols-3 gap-2 text-center pt-1 border-t border-border/60">
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">Current</div>
-                <div className="font-bold text-xs font-mono">{codeBalance}d</div>
+                <div className="text-[11px] text-muted-foreground uppercase">
+                  Current
+                </div>
+                <div className="font-bold text-xs font-mono">
+                  {codeBalance}d
+                </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">Requested</div>
+                <div className="text-[11px] text-muted-foreground uppercase">
+                  Requested
+                </div>
                 <div className="font-bold text-xs font-mono text-primary">
                   {validation.workingDays}d
                 </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">Projected</div>
+                <div className="text-[11px] text-muted-foreground uppercase">
+                  Projected
+                </div>
                 <div
                   className={`font-bold text-xs font-mono ${
                     balancePreview.exceedsBalance
@@ -360,7 +369,9 @@ export function AdaptiveLeaveSheet({
             {balancePreview.exceedsBalance && (
               <div className="flex items-center gap-1.5 text-xs text-destructive font-medium pt-1">
                 <AlertTriangle className="size-3.5 shrink-0" />
-                <span>Requested days exceed your current available balance.</span>
+                <span>
+                  Requested days exceed your current available balance.
+                </span>
               </div>
             )}
           </div>
@@ -370,7 +381,9 @@ export function AdaptiveLeaveSheet({
             <Label htmlFor="leave-note" className="text-xs">
               Reason / Explanatory Note{" "}
               {startDate && startDate < today ? (
-                <span className="text-destructive font-semibold">(Required for past dates)</span>
+                <span className="text-destructive font-semibold">
+                  (Required for past dates)
+                </span>
               ) : (
                 <span className="text-muted-foreground">(Optional)</span>
               )}

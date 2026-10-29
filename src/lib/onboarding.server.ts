@@ -29,7 +29,8 @@ export type NewAccount = {
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
-  actorUserId?: string | null;
+  /** The HR user performing the onboarding; recorded on the compensation audit row. */
+  actorUserId: string;
 };
 
 /** Reads the caller's roles and managed teams with their own (RLS-scoped) client. */
@@ -216,7 +217,7 @@ export async function createPendingAccount(
   if (input.baseSalary !== null && input.baseSalary !== undefined) {
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(admin, {
-      actorUserId: input.actorUserId ?? null,
+      actorUserId: input.actorUserId,
       action: "set_employee_compensation",
       entityType: "employees",
       entityId: created.id,

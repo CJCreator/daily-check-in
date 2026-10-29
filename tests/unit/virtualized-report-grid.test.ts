@@ -17,8 +17,20 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   let queryClient: QueryClient;
 
   const mockCodes = [
-    { id: "c-p", short_code: "P", label: "Present", color: "#10b981", archived: false },
-    { id: "c-wfh", short_code: "WFH", label: "Work From Home", color: "#6366f1", archived: false },
+    {
+      id: "c-p",
+      short_code: "P",
+      label: "Present",
+      color: "#10b981",
+      archived: false,
+    },
+    {
+      id: "c-wfh",
+      short_code: "WFH",
+      label: "Work From Home",
+      color: "#6366f1",
+      archived: false,
+    },
   ];
 
   const mockTeams = [
@@ -74,9 +86,18 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   });
 
   it("renders grid with accessible table semantics, sticky headers, and frozen employee column", async () => {
-    queryClient.setQueryData(["employees"], [
-      { id: "emp-1", name: "Alice Smith", email: "alice@example.com", team_id: "t-eng", active: true },
-    ]);
+    queryClient.setQueryData(
+      ["employees"],
+      [
+        {
+          id: "emp-1",
+          name: "Alice Smith",
+          email: "alice@example.com",
+          team_id: "t-eng",
+          active: true,
+        },
+      ],
+    );
     queryClient.setQueryData(["entries", "2026-10", "all"], []);
 
     const html = await renderReport("/report?month=2026-10");
@@ -91,7 +112,10 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   });
 
   it("applies windowing and row virtualization for large employee scales", () => {
-    const reportPath = path.resolve(process.cwd(), "src/routes/_authenticated/report.tsx");
+    const reportPath = path.resolve(
+      process.cwd(),
+      "src/routes/_authenticated/report.tsx",
+    );
     const code = fs.readFileSync(reportPath, "utf-8");
 
     // Must define row height, overscan, and visible row calculations

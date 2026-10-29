@@ -96,11 +96,41 @@ describe("Performance Telemetry & Metrics (Ticket 03)", () => {
     it("aggregates samples and sorts by slowest p75", () => {
       const now = Date.now();
       const transitions: RouteTransitionMetric[] = [
-        { id: "1", route: "/home", fromRoute: null, durationMs: 200, timestamp: now },
-        { id: "2", route: "/home", fromRoute: null, durationMs: 250, timestamp: now },
-        { id: "3", route: "/report", fromRoute: null, durationMs: 800, timestamp: now },
-        { id: "4", route: "/report", fromRoute: null, durationMs: 1200, timestamp: now },
-        { id: "5", route: "/mark", fromRoute: null, durationMs: 150, timestamp: now },
+        {
+          id: "1",
+          route: "/home",
+          fromRoute: null,
+          durationMs: 200,
+          timestamp: now,
+        },
+        {
+          id: "2",
+          route: "/home",
+          fromRoute: null,
+          durationMs: 250,
+          timestamp: now,
+        },
+        {
+          id: "3",
+          route: "/report",
+          fromRoute: null,
+          durationMs: 800,
+          timestamp: now,
+        },
+        {
+          id: "4",
+          route: "/report",
+          fromRoute: null,
+          durationMs: 1200,
+          timestamp: now,
+        },
+        {
+          id: "5",
+          route: "/mark",
+          fromRoute: null,
+          durationMs: 150,
+          timestamp: now,
+        },
       ];
 
       const summary = aggregateRouteMetrics(transitions);

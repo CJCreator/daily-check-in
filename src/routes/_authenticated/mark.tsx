@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -39,6 +39,7 @@ import {
 } from "@/lib/approval";
 import {
   clearAttendanceEntry,
+  punchAttendance,
   submitLeaveRequest,
 } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
@@ -64,12 +65,13 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/mark")({
   validateSearch: (search: Record<string, unknown>) => ({
     month:
-      typeof search.month === "string" && /^\d{4}-\d{2}$/.test(search.month)
-        ? search.month
+      typeof search["month"] === "string" &&
+      /^\d{4}-\d{2}$/.test(search["month"])
+        ? search["month"]
         : undefined,
     employeeId:
-      typeof search.employeeId === "string" && search.employeeId
-        ? search.employeeId
+      typeof search["employeeId"] === "string" && search["employeeId"]
+        ? search["employeeId"]
         : undefined,
   }),
   head: () => ({
@@ -83,7 +85,8 @@ export const Route = createFileRoute("/_authenticated/mark")({
       { property: "og:title", content: "Attendance Calendar & Timeline" },
       {
         property: "og:description",
-        content: "Monthly attendance calendar, session timeline, and summaries.",
+        content:
+          "Monthly attendance calendar, session timeline, and summaries.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -95,7 +98,7 @@ export const Route = createFileRoute("/_authenticated/mark")({
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function MarkPage() {
-  const navigate = useNavigate();
+  const navigate = Route.useNavigate();
   const search = Route.useSearch();
   const month = search.month ?? currentMonthKey();
 
@@ -124,10 +127,11 @@ function MarkPage() {
 
   const apply = useServerFn(submitLeaveRequest);
   const clearFn = useServerFn(clearAttendanceEntry);
+  const punch = useServerFn(punchAttendance);
 
   const setMonth = (newMonth: string) => {
     navigate({
-      search: (prev: Record<string, unknown>) => ({
+      search: (prev) => ({
         ...prev,
         month: newMonth,
       }),
@@ -482,7 +486,9 @@ function MarkPage() {
             </span>
           </div>
           <span className="text-[11px] text-muted-foreground">
-            {timelineDate === today ? "Today's shift sessions" : "Selected day log"}
+            {timelineDate === today
+              ? "Today's shift sessions"
+              : "Selected day log"}
           </span>
         </div>
 
@@ -493,7 +499,9 @@ function MarkPage() {
         ) : (
           <div className="divide-y divide-border/60">
             {timelineSessions.map((s, idx) => {
-              const sessionBreaks = timelineBreaks.filter((b) => b.session_id === s.id);
+              const sessionBreaks = timelineBreaks.filter(
+                (b) => b.session_id === s.id,
+              );
               const derived = deriveWorkSession(s, sessionBreaks);
               return (
                 <div
@@ -519,13 +527,17 @@ function MarkPage() {
                       )}
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      In: <span className="font-mono text-foreground">{istClock(s.check_in_at)}</span>
+                      In:{" "}
+                      <span className="font-mono text-foreground">
+                        {istClock(s.check_in_at)}
+                      </span>
                       {" • "}
                       Out:{" "}
                       <span className="font-mono text-foreground">
                         {s.check_out_at ? istClock(s.check_out_at) : "Running"}
                       </span>
-                      {sessionBreaks.length > 0 && ` • Breaks: ${derived.breakMinutes}m`}
+                      {sessionBreaks.length > 0 &&
+                        ` • Breaks: ${derived.breakMinutes}m`}
                     </div>
                   </div>
                   <div className="text-right font-mono font-semibold text-foreground">

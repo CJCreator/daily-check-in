@@ -57,7 +57,9 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
-  const [recent, setRecent] = useState<Array<{ id: string; label: string; path?: string }>>([]);
+  const [recent, setRecent] = useState<
+    Array<{ id: string; label: string; path?: string }>
+  >([]);
 
   const { data: me } = useQuery(meQuery);
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
@@ -65,7 +67,9 @@ export function CommandPalette({
   const employeeId = me?.employee?.id;
 
   const today = getTodayInIst();
-  const { data: session = null } = useQuery(myWorkSessionQuery(today, employeeId));
+  const { data: session = null } = useQuery(
+    myWorkSessionQuery(today, employeeId),
+  );
   const isClockedIn = Boolean(session?.check_in_at && !session?.check_out_at);
 
   const { data: allEmployees = [] } = useQuery({
@@ -118,8 +122,6 @@ export function CommandPalette({
         id: e.id,
         name: e.name || "Employee",
         email: e.email,
-        department: e.department,
-        role: e.designation,
       })),
       requests: myRequests.map((r) => ({
         id: r.id,
@@ -209,14 +211,18 @@ export function CommandPalette({
               >
                 <div className="flex items-center gap-2">
                   <User className="size-3.5 text-primary" />
-                  <span className="font-medium text-foreground">{person.name}</span>
+                  <span className="font-medium text-foreground">
+                    {person.name}
+                  </span>
                   {person.department && (
                     <span className="text-[11px] text-muted-foreground">
                       • {person.department}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-muted-foreground">View profile</span>
+                <span className="text-[11px] text-muted-foreground">
+                  View profile
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -281,7 +287,9 @@ export function CommandPalette({
                 <Compass className="size-3.5 text-muted-foreground" />
                 <span>{route.label}</span>
               </div>
-              <span className="text-[11px] text-muted-foreground">{route.path}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {route.path}
+              </span>
             </CommandItem>
           ))}
         </CommandGroup>

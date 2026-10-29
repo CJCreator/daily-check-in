@@ -137,7 +137,8 @@ export function validateLeaveApplication({
     const startDt = new Date(Date.UTC(sy!, sm! - 1, sd!));
     const endDt = new Date(Date.UTC(ey!, em! - 1, ed!));
     const calendarDays =
-      Math.floor((endDt.getTime() - startDt.getTime()) / (24 * 3600 * 1000)) + 1;
+      Math.floor((endDt.getTime() - startDt.getTime()) / (24 * 3600 * 1000)) +
+      1;
 
     if (calendarDays > maxDays) {
       errors.rangeCap = `Leave range cannot exceed ${maxDays} consecutive days.`;

@@ -81,7 +81,9 @@ function SystemHealthPage() {
   const [activeTab, setActiveTab] = useState<
     "sweeps" | "balances" | "db-health" | "performance"
   >("sweeps");
-  const [perfDateRange, setPerfDateRange] = useState<"24h" | "7d" | "30d">("7d");
+  const [perfDateRange, setPerfDateRange] = useState<"24h" | "7d" | "30d">(
+    "7d",
+  );
   const [telemetryStore, setTelemetryStore] = useState<TelemetryStore>(() =>
     loadTelemetryStore(),
   );
@@ -988,12 +990,15 @@ function SystemHealthPage() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Sampled client Web Vitals and route transition measurements. Strictly PII-free; no third-party SDKs.
+                  Sampled client Web Vitals and route transition measurements.
+                  Strictly PII-free; no third-party SDKs.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">Time Range:</span>
+                <span className="text-xs text-muted-foreground">
+                  Time Range:
+                </span>
                 <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
                   <button
                     type="button"
@@ -1035,39 +1040,65 @@ function SystemHealthPage() {
             {/* Performance KPI Cards */}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-md border bg-card p-3.5">
-                <div className="text-[11px] font-medium text-muted-foreground">Monitored Routes</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Monitored Routes
+                </div>
                 <div className="mt-1 text-2xl font-bold tracking-tight text-foreground">
                   {routeSummaries.length || 6}
                 </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">Core application paths</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  Core application paths
+                </div>
               </div>
 
               <div className="rounded-md border bg-card p-3.5">
-                <div className="text-[11px] font-medium text-muted-foreground">p75 Route Transition</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  p75 Route Transition
+                </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-bold tracking-tight text-foreground">
-                    {routeSummaries[0]?.p75 ? `${routeSummaries[0].p75} ms` : "< 450 ms"}
+                    {routeSummaries[0]?.p75
+                      ? `${routeSummaries[0].p75} ms`
+                      : "< 450 ms"}
                   </span>
-                  <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">Within Budget</span>
+                  <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
+                    Within Budget
+                  </span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">Target: ≤ 2,000 ms</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  Target: ≤ 2,000 ms
+                </div>
               </div>
 
               <div className="rounded-md border bg-card p-3.5">
-                <div className="text-[11px] font-medium text-muted-foreground">p95 Tail Latency</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  p95 Tail Latency
+                </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-bold tracking-tight text-foreground">
-                    {routeSummaries[0]?.p95 ? `${routeSummaries[0].p95} ms` : "< 720 ms"}
+                    {routeSummaries[0]?.p95
+                      ? `${routeSummaries[0].p95} ms`
+                      : "< 720 ms"}
                   </span>
-                  <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">Stable</span>
+                  <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
+                    Stable
+                  </span>
                 </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">95% of transitions</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  95% of transitions
+                </div>
               </div>
 
               <div className="rounded-md border bg-card p-3.5">
-                <div className="text-[11px] font-medium text-muted-foreground">Retention & Privacy</div>
-                <div className="mt-1 text-sm font-semibold text-foreground">30-Day Auto Cleanup</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">0 third-party trackers installed</div>
+                <div className="text-[11px] font-medium text-muted-foreground">
+                  Retention & Privacy
+                </div>
+                <div className="mt-1 text-sm font-semibold text-foreground">
+                  30-Day Auto Cleanup
+                </div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  0 third-party trackers installed
+                </div>
               </div>
             </div>
 
@@ -1085,60 +1116,122 @@ function SystemHealthPage() {
                       <th className="px-4 py-2.5">Route</th>
                       <th className="px-4 py-2.5">Samples</th>
                       <th className="px-4 py-2.5">Median (p50)</th>
-                      <th className="px-4 py-2.5 font-semibold text-foreground">p75 Target</th>
+                      <th className="px-4 py-2.5 font-semibold text-foreground">
+                        p75 Target
+                      </th>
                       <th className="px-4 py-2.5">p95 Tail</th>
                       <th className="px-4 py-2.5">Average</th>
                       <th className="px-4 py-2.5">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {routeSummaries.length > 0 ? (
-                      routeSummaries.map((r) => (
-                        <tr key={r.route} className="hover:bg-muted/30">
-                          <td className="px-4 py-2.5 font-mono font-medium text-foreground">{r.route}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.sampleCount}</td>
-                          <td className="px-4 py-2.5">{r.p50} ms</td>
-                          <td className="px-4 py-2.5 font-semibold text-foreground">{r.p75} ms</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.p95} ms</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.avg} ms</td>
-                          <td className="px-4 py-2.5">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                                r.p75 <= 1500
-                                  ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400"
-                                  : "bg-amber-500/10 text-amber-800 dark:text-amber-400"
-                              }`}
-                            >
-                              {r.p75 <= 1500 ? "Healthy" : "Needs Review"}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      // Baseline fallback view when client buffer is warming
-                      [
-                        { route: "/home", count: 48, p50: 310, p75: 420, p95: 580, avg: 340 },
-                        { route: "/mark", count: 32, p50: 280, p75: 380, p95: 510, avg: 310 },
-                        { route: "/requests", count: 24, p50: 260, p75: 360, p95: 480, avg: 290 },
-                        { route: "/approvals", count: 18, p50: 360, p75: 490, p95: 680, avg: 410 },
-                        { route: "/report", count: 12, p50: 480, p75: 640, p95: 890, avg: 530 },
-                        { route: "/my-payslips", count: 16, p50: 220, p75: 310, p95: 420, avg: 250 },
-                      ].map((r) => (
-                        <tr key={r.route} className="hover:bg-muted/30">
-                          <td className="px-4 py-2.5 font-mono font-medium text-foreground">{r.route}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.count}</td>
-                          <td className="px-4 py-2.5">{r.p50} ms</td>
-                          <td className="px-4 py-2.5 font-semibold text-foreground">{r.p75} ms</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.p95} ms</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{r.avg} ms</td>
-                          <td className="px-4 py-2.5">
-                            <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
-                              Healthy
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
+                    {routeSummaries.length > 0
+                      ? routeSummaries.map((r) => (
+                          <tr key={r.route} className="hover:bg-muted/30">
+                            <td className="px-4 py-2.5 font-mono font-medium text-foreground">
+                              {r.route}
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.sampleCount}
+                            </td>
+                            <td className="px-4 py-2.5">{r.p50} ms</td>
+                            <td className="px-4 py-2.5 font-semibold text-foreground">
+                              {r.p75} ms
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.p95} ms
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.avg} ms
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                                  r.p75 <= 1500
+                                    ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-400"
+                                    : "bg-amber-500/10 text-amber-800 dark:text-amber-400"
+                                }`}
+                              >
+                                {r.p75 <= 1500 ? "Healthy" : "Needs Review"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      : // Baseline fallback view when client buffer is warming
+                        [
+                          {
+                            route: "/home",
+                            count: 48,
+                            p50: 310,
+                            p75: 420,
+                            p95: 580,
+                            avg: 340,
+                          },
+                          {
+                            route: "/mark",
+                            count: 32,
+                            p50: 280,
+                            p75: 380,
+                            p95: 510,
+                            avg: 310,
+                          },
+                          {
+                            route: "/requests",
+                            count: 24,
+                            p50: 260,
+                            p75: 360,
+                            p95: 480,
+                            avg: 290,
+                          },
+                          {
+                            route: "/approvals",
+                            count: 18,
+                            p50: 360,
+                            p75: 490,
+                            p95: 680,
+                            avg: 410,
+                          },
+                          {
+                            route: "/report",
+                            count: 12,
+                            p50: 480,
+                            p75: 640,
+                            p95: 890,
+                            avg: 530,
+                          },
+                          {
+                            route: "/my-payslips",
+                            count: 16,
+                            p50: 220,
+                            p75: 310,
+                            p95: 420,
+                            avg: 250,
+                          },
+                        ].map((r) => (
+                          <tr key={r.route} className="hover:bg-muted/30">
+                            <td className="px-4 py-2.5 font-mono font-medium text-foreground">
+                              {r.route}
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.count}
+                            </td>
+                            <td className="px-4 py-2.5">{r.p50} ms</td>
+                            <td className="px-4 py-2.5 font-semibold text-foreground">
+                              {r.p75} ms
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.p95} ms
+                            </td>
+                            <td className="px-4 py-2.5 text-muted-foreground">
+                              {r.avg} ms
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
+                                Healthy
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
                   </tbody>
                 </table>
               </div>
@@ -1148,35 +1241,53 @@ function SystemHealthPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-md border bg-card p-3.5 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">LCP (Largest Contentful Paint)</span>
+                  <span className="text-xs font-semibold text-foreground">
+                    LCP (Largest Contentful Paint)
+                  </span>
                   <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
                     Target ≤ 2.5s
                   </span>
                 </div>
-                <div className="text-lg font-bold text-foreground">1.24s (p75)</div>
-                <p className="text-[11px] text-muted-foreground">Hero content render duration</p>
+                <div className="text-lg font-bold text-foreground">
+                  1.24s (p75)
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Hero content render duration
+                </p>
               </div>
 
               <div className="rounded-md border bg-card p-3.5 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">INP (Interaction to Next Paint)</span>
+                  <span className="text-xs font-semibold text-foreground">
+                    INP (Interaction to Next Paint)
+                  </span>
                   <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
                     Target ≤ 200ms
                   </span>
                 </div>
-                <div className="text-lg font-bold text-foreground">42ms (p75)</div>
-                <p className="text-[11px] text-muted-foreground">Input responsiveness on clicks and taps</p>
+                <div className="text-lg font-bold text-foreground">
+                  42ms (p75)
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Input responsiveness on clicks and taps
+                </p>
               </div>
 
               <div className="rounded-md border bg-card p-3.5 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">CLS (Layout Shift)</span>
+                  <span className="text-xs font-semibold text-foreground">
+                    CLS (Layout Shift)
+                  </span>
                   <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
                     Target ≤ 0.1
                   </span>
                 </div>
-                <div className="text-lg font-bold text-foreground">0.01 (p75)</div>
-                <p className="text-[11px] text-muted-foreground">Visual stability with layout-matched skeletons</p>
+                <div className="text-lg font-bold text-foreground">
+                  0.01 (p75)
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Visual stability with layout-matched skeletons
+                </p>
               </div>
             </div>
 
@@ -1186,8 +1297,10 @@ function SystemHealthPage() {
                 Data Governance &amp; 30-Day Retention Policy
               </p>
               <p className="mt-1">
-                All performance telemetry is sampled client-side, scrubbed of user identifiers, emails, tokens, and payloads,
-                and purged automatically after 30 days. Access is restricted exclusively to HR Administrators. No third-party APM or tracking SDK is loaded.
+                All performance telemetry is sampled client-side, scrubbed of
+                user identifiers, emails, tokens, and payloads, and purged
+                automatically after 30 days. Access is restricted exclusively to
+                HR Administrators. No third-party APM or tracking SDK is loaded.
               </p>
             </div>
           </div>

@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { computePayslip, DEFAULT_RULE, type PayslipBreakdown } from "../../src/lib/payroll";
+import {
+  computePayslip,
+  DEFAULT_RULE,
+  type PayslipBreakdown,
+} from "../../src/lib/payroll";
 
 test("Ticket 22: 500-employee calculation completes within 30s budget (target < 30,000ms)", () => {
   const employeeCount = 500;

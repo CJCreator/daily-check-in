@@ -129,7 +129,10 @@ export function AppShell({
   );
 
   // New IA (Ticket 05): 5 primary daily destinations + Manage launcher hubs
-  const primaryNav = getPrimaryNav(roles, { skipLevelOverride, isSettledAlumni });
+  const primaryNav = getPrimaryNav(roles, {
+    skipLevelOverride,
+    isSettledAlumni,
+  });
   const manageHubs = getManageHubs(roles);
   const canApprove =
     roles.includes("team_lead") ||

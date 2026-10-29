@@ -16,9 +16,28 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
   let queryClient: QueryClient;
 
   const mockCodes = [
-    { id: "c-p", short_code: "P", label: "Present", color: "#10b981", archived: false },
-    { id: "c-wfh", short_code: "WFH", label: "Work From Home", color: "#6366f1", archived: false },
-    { id: "c-cl", short_code: "CL", label: "Casual Leave", color: "#f59e0b", archived: false, payroll_treatment: "leave_deduction" },
+    {
+      id: "c-p",
+      short_code: "P",
+      label: "Present",
+      color: "#10b981",
+      archived: false,
+    },
+    {
+      id: "c-wfh",
+      short_code: "WFH",
+      label: "Work From Home",
+      color: "#6366f1",
+      archived: false,
+    },
+    {
+      id: "c-cl",
+      short_code: "CL",
+      label: "Casual Leave",
+      color: "#f59e0b",
+      archived: false,
+      payroll_treatment: "leave_deduction",
+    },
   ];
 
   const mockTeams = [
@@ -64,8 +83,16 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
     {
       id: "chain-1",
       stages: [
-        { stage_order: 1, approver_role: "team_lead" as const, timeout_days: null },
-        { stage_order: 2, approver_role: "manager" as const, timeout_days: null },
+        {
+          stage_order: 1,
+          approver_role: "team_lead" as const,
+          timeout_days: null,
+        },
+        {
+          stage_order: 2,
+          approver_role: "manager" as const,
+          timeout_days: null,
+        },
       ],
     },
   ];
@@ -109,14 +136,27 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
       employee: mockEmployees[0],
     });
     queryClient.setQueryData(["requests", "scope"], []);
-    queryClient.setQueryData(["entries", "day", new Date().toISOString().slice(0, 10)], [
-      { employee_id: "emp-lead-1", code_id: "c-p", approval_state: "approved" },
-      { employee_id: "emp-dev-1", code_id: "c-p", approval_state: "approved" },
-    ]);
+    queryClient.setQueryData(
+      ["entries", "day", new Date().toISOString().slice(0, 10)],
+      [
+        {
+          employee_id: "emp-lead-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+        {
+          employee_id: "emp-dev-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+      ],
+    );
 
     const html = await renderQueue();
     expect(html).toContain("All caught up");
-    expect(html).toContain("Pending leave requests and unmarked direct reports for today will appear here");
+    expect(html).toContain(
+      "Pending leave requests and unmarked direct reports for today will appear here",
+    );
   });
 
   it("displays pending approvals with coverage conflict and note flags", async () => {
@@ -153,10 +193,21 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
     ];
 
     queryClient.setQueryData(["requests", "scope"], requests);
-    queryClient.setQueryData(["entries", "day", today], [
-      { employee_id: "emp-lead-1", code_id: "c-p", approval_state: "approved" },
-      { employee_id: "emp-dev-1", code_id: "c-p", approval_state: "approved" },
-    ]);
+    queryClient.setQueryData(
+      ["entries", "day", today],
+      [
+        {
+          employee_id: "emp-lead-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+        {
+          employee_id: "emp-dev-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+      ],
+    );
 
     const html = await renderQueue();
     expect(html).toContain("Leave Approvals");
@@ -186,10 +237,21 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
     }));
 
     queryClient.setQueryData(["requests", "scope"], manyRequests);
-    queryClient.setQueryData(["entries", "day", today], [
-      { employee_id: "emp-lead-1", code_id: "c-p", approval_state: "approved" },
-      { employee_id: "emp-dev-1", code_id: "c-p", approval_state: "approved" },
-    ]);
+    queryClient.setQueryData(
+      ["entries", "day", today],
+      [
+        {
+          employee_id: "emp-lead-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+        {
+          employee_id: "emp-dev-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+      ],
+    );
 
     const html = await renderQueue({ limit: 2 });
     expect(html).toContain("+3 more in Approvals");
@@ -206,9 +268,16 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
     });
 
     queryClient.setQueryData(["requests", "scope"], []);
-    queryClient.setQueryData(["entries", "day", today], [
-      { employee_id: "emp-lead-1", code_id: "c-p", approval_state: "approved" },
-    ]);
+    queryClient.setQueryData(
+      ["entries", "day", today],
+      [
+        {
+          employee_id: "emp-lead-1",
+          code_id: "c-p",
+          approval_state: "approved",
+        },
+      ],
+    );
 
     const html = await renderQueue();
     expect(html).toContain("Today&#x27;s Unmarked Direct Reports (1)");
@@ -229,6 +298,8 @@ describe("NeedsAttentionQueue (Ticket 15)", () => {
     });
 
     expect(scopedSummary.unmarked.map((e) => e.id)).toContain("emp-dev-1");
-    expect(scopedSummary.unmarked.map((e) => e.id)).not.toContain("emp-sales-1");
+    expect(scopedSummary.unmarked.map((e) => e.id)).not.toContain(
+      "emp-sales-1",
+    );
   });
 });

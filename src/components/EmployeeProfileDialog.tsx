@@ -40,6 +40,12 @@ import {
   type Role,
 } from "@/lib/data";
 
+/** HR-only pay fields are not in the Employee row type; they are optional here so the HR block type-checks. */
+type EmployeeWithPay = Employee & {
+  base_salary?: number | null;
+  tax_regime?: string | null;
+};
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -70,7 +76,7 @@ export function EmployeeProfileDialog({
     [teams],
   );
 
-  const employee: Employee | undefined = useMemo(() => {
+  const employee: EmployeeWithPay | undefined = useMemo(() => {
     if (!employeeId) return me?.employee ?? undefined;
     return empById.get(employeeId);
   }, [employeeId, me?.employee, empById]);
@@ -303,7 +309,8 @@ export function EmployeeProfileDialog({
           {isHr && (
             <div className="rounded-md border bg-card p-3 space-y-2">
               <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
-                <Shield className="size-3.5 text-muted-foreground" /> Compensation &amp; Tax (HR Only)
+                <Shield className="size-3.5 text-muted-foreground" />{" "}
+                Compensation &amp; Tax (HR Only)
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-muted-foreground">
                 <div>
@@ -311,7 +318,8 @@ export function EmployeeProfileDialog({
                     Monthly Base Salary
                   </span>
                   <span className="font-mono text-foreground font-medium">
-                    {employee.base_salary !== null && employee.base_salary !== undefined
+                    {employee.base_salary !== null &&
+                    employee.base_salary !== undefined
                       ? `₹${Number(employee.base_salary).toLocaleString("en-IN")}`
                       : "Not configured"}
                   </span>
@@ -329,7 +337,9 @@ export function EmployeeProfileDialog({
                     Tax Regime
                   </span>
                   <span className="font-medium text-foreground">
-                    {employee.tax_regime === "old" ? "Old Regime" : "New Regime (Section 115BAC)"}
+                    {employee.tax_regime === "old"
+                      ? "Old Regime"
+                      : "New Regime (Section 115BAC)"}
                   </span>
                 </div>
               </div>

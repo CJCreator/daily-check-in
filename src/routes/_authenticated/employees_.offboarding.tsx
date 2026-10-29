@@ -276,7 +276,10 @@ function OffboardingPage() {
     setSelectedSettlementId(settlementId);
     setSelectedEmployeeName(empName);
     setClearanceModalOpen(true);
-    if (!activeCalculation || activeCalculation.settlement_id !== settlementId) {
+    if (
+      !activeCalculation ||
+      activeCalculation.settlement_id !== settlementId
+    ) {
       try {
         const calc = await computeDraft({
           data: { settlement_id: settlementId },
@@ -1174,7 +1177,7 @@ function OffboardingPage() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <ShieldCheck className="size-5 text-emerald-600" />
+              <ShieldCheck className="size-5 text-emerald-700 dark:text-emerald-400" />
               Finalize &amp; Lock Settlement
             </DialogTitle>
             <DialogDescription>
@@ -1298,10 +1301,7 @@ function OffboardingPage() {
           )}
 
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setImpactModalOpen(false)}
-            >
+            <Button variant="outline" onClick={() => setImpactModalOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -1311,9 +1311,6 @@ function OffboardingPage() {
             >
               Confirm Finalize &amp; Lock
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
           </DialogFooter>
         </DialogContent>
       </Dialog>

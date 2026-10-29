@@ -180,12 +180,16 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       { to: "/onboard", label: "Onboard Employee" },
     ];
     if (isHr) {
-      peopleLinks.push({ to: "/employees/offboarding", label: "Offboarding & F&F" });
+      peopleLinks.push({
+        to: "/employees/offboarding",
+        label: "Offboarding & F&F",
+      });
     }
     hubs.push({
       id: "people",
       label: "People",
-      description: "Employee directory, attendance overview, onboarding and departures.",
+      description:
+        "Employee directory, attendance overview, onboarding and departures.",
       primaryAction: { to: "/employees", label: "Directory & Teams" },
       links: peopleLinks,
     });
@@ -196,14 +200,18 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
     const payrollLinks: { to: NavPath; label: string }[] = [];
     if (isHr) {
       payrollLinks.push({ to: "/payroll-runs", label: "Payroll Runs" });
-      payrollLinks.push({ to: "/employees/bulk-salaries", label: "Bulk Salaries" });
+      payrollLinks.push({
+        to: "/employees/bulk-salaries",
+        label: "Bulk Salaries",
+      });
     }
     payrollLinks.push({ to: "/report", label: "Organization Report" });
 
     hubs.push({
       id: "payroll",
       label: "Payroll",
-      description: "Payroll cycles, salary configurations, and full-month attendance reports.",
+      description:
+        "Payroll cycles, salary configurations, and full-month attendance reports.",
       primaryAction: isHr
         ? { to: "/payroll-runs", label: "Payroll Runs" }
         : { to: "/report", label: "Organization Report" },
@@ -216,7 +224,8 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
     hubs.push({
       id: "policies",
       label: "Policies",
-      description: "Approval escalation chains, holiday schedules, codes, and salary rules.",
+      description:
+        "Approval escalation chains, holiday schedules, codes, and salary rules.",
       primaryAction: { to: "/chains", label: "Approval Chains" },
       links: [
         { to: "/chains", label: "Approval Chains" },
@@ -232,7 +241,8 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
     hubs.push({
       id: "settings",
       label: "Settings",
-      description: "Company branding, statutory compliance, and system health monitors.",
+      description:
+        "Company branding, statutory compliance, and system health monitors.",
       primaryAction: { to: "/settings/organization", label: "Organization" },
       links: [
         { to: "/settings/organization", label: "Organization & Payslips" },

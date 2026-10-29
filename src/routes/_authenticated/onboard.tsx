@@ -103,7 +103,9 @@ function OnboardPage() {
           hrContactId: hrContactId || null,
           ...(isHr
             ? {
-                baseSalary: baseSalary.trim() ? Number(baseSalary.trim()) : null,
+                baseSalary: baseSalary.trim()
+                  ? Number(baseSalary.trim())
+                  : null,
                 salaryEffectiveDate: salaryEffectiveDate.trim() || null,
                 taxRegime,
               }
@@ -314,7 +316,9 @@ function OnboardPage() {
                   <select
                     id="on-tax-regime"
                     value={taxRegime}
-                    onChange={(e) => setTaxRegime(e.target.value as "new" | "old")}
+                    onChange={(e) =>
+                      setTaxRegime(e.target.value as "new" | "old")
+                    }
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                   >
                     <option value="new">New Regime (Section 115BAC)</option>

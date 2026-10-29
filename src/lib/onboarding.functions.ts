@@ -37,7 +37,11 @@ function validate(input: OnboardInput): OnboardInput {
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
 
   let baseSalary: number | null = null;
-  if (input?.baseSalary !== undefined && input?.baseSalary !== null && input?.baseSalary !== ("" as any)) {
+  if (
+    input?.baseSalary !== undefined &&
+    input?.baseSalary !== null &&
+    input?.baseSalary !== ("" as any)
+  ) {
     const parsed = Number(input.baseSalary);
     if (Number.isNaN(parsed) || parsed < 0 || parsed > 1_000_000_000) {
       throw new Error("Base salary must be a valid positive amount.");
@@ -48,7 +52,10 @@ function validate(input: OnboardInput): OnboardInput {
   let salaryEffectiveDate: string | null = null;
   if (input?.salaryEffectiveDate) {
     const trimmed = String(input.salaryEffectiveDate).trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || Number.isNaN(Date.parse(trimmed))) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ||
+      Number.isNaN(Date.parse(trimmed))
+    ) {
       throw new Error("Salary effective date must be in YYYY-MM-DD format.");
     }
     salaryEffectiveDate = trimmed;

@@ -78,7 +78,11 @@ function SetPasswordPage() {
         console.error("mark_first_login failed:", markError.message);
       }
       toast.success("Password set. Welcome!");
-      navigate({ to: "/mark", replace: true });
+      navigate({
+        to: "/mark",
+        replace: true,
+        search: { month: undefined, employeeId: undefined },
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {

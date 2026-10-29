@@ -56,7 +56,9 @@ test("Ticket 23: Validation rejects invalid base salary and tax regime", () => {
   };
 
   const validateRegime = (regime: unknown): "new" | "old" => {
-    const tr = String(regime ?? "").trim().toLowerCase();
+    const tr = String(regime ?? "")
+      .trim()
+      .toLowerCase();
     if (tr !== "new" && tr !== "old") {
       throw new Error("Invalid tax regime");
     }
@@ -98,7 +100,9 @@ test("Ticket 23: Employee with base salary provided avoids missing-salary payrol
 });
 
 test("Ticket 23: Bulk onboarding template remains compatible with compensation columns", () => {
-  const salaryCol = EMPLOYEE_BULK_SPEC.columns.find((c) => c.key === "base_salary");
+  const salaryCol = EMPLOYEE_BULK_SPEC.columns.find(
+    (c) => c.key === "base_salary",
+  );
   assert.ok(salaryCol, "Bulk template must contain base_salary column");
   assert.equal(salaryCol.label, "Base Salary");
 

@@ -73,21 +73,53 @@ export function getAllowedRoutesForRoles(roles: string[]): PaletteRoute[] {
   if (isApprover) {
     routes.push(
       { path: "/approvals", label: "Approval Inbox", category: "Management" },
-      { path: "/employees", label: "Employee Directory", category: "Management" },
-      { path: "/report", label: "Attendance Matrix Report", category: "Management" },
-      { path: "/work-hours", label: "Work Hours & Shift Records", category: "Management" },
+      {
+        path: "/employees",
+        label: "Employee Directory",
+        category: "Management",
+      },
+      {
+        path: "/report",
+        label: "Attendance Matrix Report",
+        category: "Management",
+      },
+      {
+        path: "/work-hours",
+        label: "Work Hours & Shift Records",
+        category: "Management",
+      },
     );
   }
 
   if (isHr) {
     routes.push(
-      { path: "/payroll-runs", label: "Payroll Runs", category: "Administration" },
-      { path: "/onboard", label: "Onboard New Employee", category: "Administration" },
-      { path: "/holidays", label: "Company Holidays", category: "Administration" },
+      {
+        path: "/payroll-runs",
+        label: "Payroll Runs",
+        category: "Administration",
+      },
+      {
+        path: "/onboard",
+        label: "Onboard New Employee",
+        category: "Administration",
+      },
+      {
+        path: "/holidays",
+        label: "Company Holidays",
+        category: "Administration",
+      },
       { path: "/codes", label: "Attendance Codes", category: "Administration" },
       { path: "/chains", label: "Approval Chains", category: "Administration" },
-      { path: "/salary-rules", label: "Salary Rules & Tax", category: "Administration" },
-      { path: "/system-health", label: "System Health & Cron", category: "Administration" },
+      {
+        path: "/salary-rules",
+        label: "Salary Rules & Tax",
+        category: "Administration",
+      },
+      {
+        path: "/system-health",
+        label: "System Health & Cron",
+        category: "Administration",
+      },
     );
   }
 
@@ -188,7 +220,8 @@ export function executeScopedSearch({
   payrollRuns = [],
 }: ScopedSearchParams) {
   const clean = query.trim().toLowerCase();
-  if (!clean) return { people: [], requests: [], payslips: [], payrollRuns: [] };
+  if (!clean)
+    return { people: [], requests: [], payslips: [], payrollRuns: [] };
 
   const isHr = roles.includes("hr_admin");
 

@@ -338,7 +338,9 @@ function RequestsPage() {
                         <StatusChip status={visible} />
                         <span className="font-semibold text-foreground text-xs">
                           {request.status === "pending"
-                            ? (stageSummary ? `Pending: ${stageSummary}` : "Pending Review")
+                            ? stageSummary
+                              ? `Pending: ${stageSummary}`
+                              : "Pending Review"
                             : request.status === "approved"
                               ? "Approved"
                               : request.status === "rejected"
@@ -375,7 +377,9 @@ function RequestsPage() {
                           variant="outline"
                           size="sm"
                           className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
-                          onClick={() => pendingWithdrawals.get(request.id)?.cancelFn()}
+                          onClick={() =>
+                            pendingWithdrawals.get(request.id)?.cancelFn()
+                          }
                         >
                           <Undo2 className="size-3" /> Undo Withdrawal
                         </Button>
@@ -445,9 +449,6 @@ function RequestsPage() {
 
       {/* Adaptive Leave Application Sheet (<= 3 actions, presets, live balance preview) */}
       <AdaptiveLeaveSheet open={applyOpen} onOpenChange={setApplyOpen} />
-    </AppShell>
-  );
-}
     </AppShell>
   );
 }

@@ -64,7 +64,10 @@ export function getNotificationDestination(
     case "approval_waiting":
     case "approval_escalated": {
       // Expects leave_request or approval stage entity
-      if (hasId && (entityType === "leave_request" || entityType === "approval")) {
+      if (
+        hasId &&
+        (entityType === "leave_request" || entityType === "approval")
+      ) {
         return {
           to: "/approvals",
           search: { id: entityId! },

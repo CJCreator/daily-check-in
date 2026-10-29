@@ -36,7 +36,9 @@ test("Adaptive Leave: calculates working days excluding weekends and holidays", 
   assert.equal(workingDays, 4);
 
   // With a holiday on Friday 2026-10-23
-  const withHoliday = calculateLeaveWorkingDays("2026-10-22", "2026-10-27", ["2026-10-23"]);
+  const withHoliday = calculateLeaveWorkingDays("2026-10-22", "2026-10-27", [
+    "2026-10-23",
+  ]);
   assert.equal(withHoliday, 3);
 
   // Weekend only: Saturday 2026-10-24 to Sunday 2026-10-25
@@ -84,7 +86,7 @@ test("Adaptive Leave: validation covers range cap, working days, and past-date n
   // 3. Weekend only (0 working days)
   const weekendOnly = validateLeaveApplication({
     startDate: "2026-10-24", // Saturday
-    endDate: "2026-10-25",   // Sunday
+    endDate: "2026-10-25", // Sunday
     codeId: "cl-1",
     today,
   });
@@ -100,7 +102,10 @@ test("Adaptive Leave: validation covers range cap, working days, and past-date n
     maxDays: 30,
   });
   assert.equal(overCap.valid, false);
-  assert.match(overCap.errors.rangeCap ?? "", /cannot exceed 30 consecutive days/i);
+  assert.match(
+    overCap.errors.rangeCap ?? "",
+    /cannot exceed 30 consecutive days/i,
+  );
 
   // 5. Past-dated request without reason note
   const pastWithoutNote = validateLeaveApplication({

@@ -593,10 +593,7 @@ function HolidaysPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setHolidayToDelete(null)}
-            >
+            <Button variant="outline" onClick={() => setHolidayToDelete(null)}>
               Cancel
             </Button>
             <Button

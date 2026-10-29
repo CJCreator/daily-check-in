@@ -388,6 +388,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
           ...resolved,
           ...chain,
           redirectTo: data.redirectTo,
+          actorUserId: userId,
         });
         await supabaseAdmin
           .from("bulk_upload_rows")

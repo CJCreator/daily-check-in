@@ -15,8 +15,20 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   let queryClient: QueryClient;
 
   const mockCodes = [
-    { id: "c-cl", short_code: "CL", label: "Casual Leave", color: "#f59e0b", archived: false },
-    { id: "c-p", short_code: "P", label: "Present", color: "#10b981", archived: false },
+    {
+      id: "c-cl",
+      short_code: "CL",
+      label: "Casual Leave",
+      color: "#f59e0b",
+      archived: false,
+    },
+    {
+      id: "c-p",
+      short_code: "P",
+      label: "Present",
+      color: "#10b981",
+      archived: false,
+    },
   ];
 
   const mockTeams = [
@@ -57,7 +69,11 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
     {
       id: "chain-1",
       stages: [
-        { stage_order: 1, approver_role: "team_lead" as const, timeout_days: null },
+        {
+          stage_order: 1,
+          approver_role: "team_lead" as const,
+          timeout_days: null,
+        },
       ],
     },
   ];
@@ -73,7 +89,10 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
     queryClient.setQueryData(["manager-links"], []);
     queryClient.setQueryData(["employees"], mockEmployees);
     queryClient.setQueryData(["chains"], mockChains);
-    queryClient.setQueryData(["roles"], [{ user_id: "u-lead-1", role: "team_lead" }]);
+    queryClient.setQueryData(
+      ["roles"],
+      [{ user_id: "u-lead-1", role: "team_lead" }],
+    );
     queryClient.setQueryData(["policy-warning-thresholds"], []);
     queryClient.setQueryData(["me"], {
       userId: "u-lead-1",
@@ -103,18 +122,21 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   }
 
   it("displays keyboard navigation hints and focus indicators", async () => {
-    queryClient.setQueryData(["requests", "scope"], [
-      {
-        id: "req-1",
-        employee_id: "emp-dev-1",
-        code_id: "c-cl",
-        date: today,
-        status: "pending",
-        current_stage: 1,
-        chain_id: "chain-1",
-        events: [],
-      },
-    ]);
+    queryClient.setQueryData(
+      ["requests", "scope"],
+      [
+        {
+          id: "req-1",
+          employee_id: "emp-dev-1",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+          current_stage: 1,
+          chain_id: "chain-1",
+          events: [],
+        },
+      ],
+    );
 
     const html = await renderApprovals();
     expect(html).toContain("navigate");
@@ -125,29 +147,32 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   });
 
   it("renders guarded Approve All summary with conflict and note count indications", async () => {
-    queryClient.setQueryData(["requests", "scope"], [
-      {
-        id: "req-1",
-        employee_id: "emp-dev-1",
-        code_id: "c-cl",
-        date: today,
-        status: "pending",
-        current_stage: 1,
-        chain_id: "chain-1",
-        note: "Doctor appointment",
-        events: [],
-      },
-      {
-        id: "req-2",
-        employee_id: "emp-dev-2",
-        code_id: "c-cl",
-        date: today,
-        status: "pending",
-        current_stage: 1,
-        chain_id: "chain-1",
-        events: [],
-      },
-    ]);
+    queryClient.setQueryData(
+      ["requests", "scope"],
+      [
+        {
+          id: "req-1",
+          employee_id: "emp-dev-1",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+          current_stage: 1,
+          chain_id: "chain-1",
+          note: "Doctor appointment",
+          events: [],
+        },
+        {
+          id: "req-2",
+          employee_id: "emp-dev-2",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+          current_stage: 1,
+          chain_id: "chain-1",
+          events: [],
+        },
+      ],
+    );
 
     const html = await renderApprovals();
     expect(html).toContain("Approve All (2)");
@@ -155,36 +180,42 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   });
 
   it("renders reasoned rejection options with preset reasons", async () => {
-    queryClient.setQueryData(["requests", "scope"], [
-      {
-        id: "req-1",
-        employee_id: "emp-dev-1",
-        code_id: "c-cl",
-        date: today,
-        status: "pending",
-        current_stage: 1,
-        chain_id: "chain-1",
-        events: [],
-      },
-    ]);
+    queryClient.setQueryData(
+      ["requests", "scope"],
+      [
+        {
+          id: "req-1",
+          employee_id: "emp-dev-1",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+          current_stage: 1,
+          chain_id: "chain-1",
+          events: [],
+        },
+      ],
+    );
 
     const html = await renderApprovals();
     expect(html).toContain("Reject request");
   });
 
   it("prohibits mass rejection in bulk edit toolbar", async () => {
-    queryClient.setQueryData(["requests", "scope"], [
-      {
-        id: "req-1",
-        employee_id: "emp-dev-1",
-        code_id: "c-cl",
-        date: today,
-        status: "pending",
-        current_stage: 1,
-        chain_id: "chain-1",
-        events: [],
-      },
-    ]);
+    queryClient.setQueryData(
+      ["requests", "scope"],
+      [
+        {
+          id: "req-1",
+          employee_id: "emp-dev-1",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+          current_stage: 1,
+          chain_id: "chain-1",
+          events: [],
+        },
+      ],
+    );
 
     const html = await renderApprovals();
     // Mass reject button must not be present

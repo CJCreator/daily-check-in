@@ -10,8 +10,8 @@
  * Standard Cache TTL Policies
  */
 export const REFERENCE_DATA_TTL_MS = 5 * 60 * 1000; // 5 minutes: Codes, holidays, rules, company profile
-export const USER_SESSION_TTL_MS = 60 * 1000;       // 1 minute: User roles & identity
-export const DYNAMIC_DATA_TTL_MS = 0;               // Immediate revalidation: Requests, punches, approvals
+export const USER_SESSION_TTL_MS = 60 * 1000; // 1 minute: User roles & identity
+export const DYNAMIC_DATA_TTL_MS = 0; // Immediate revalidation: Requests, punches, approvals
 
 /**
  * Type-safe query key factories

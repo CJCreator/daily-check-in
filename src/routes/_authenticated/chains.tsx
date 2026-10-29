@@ -282,7 +282,7 @@ function ChainsPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="ml-1 size-11 min-h-[44px] min-w-[44px] cursor-pointer"
+                                className="ml-1 size-11 min-h-[44px] min-w-[44px]"
                                 aria-label="Remove team route"
                                 onClick={() =>
                                   setChainToRemove({ id: chain.id, teamId })
@@ -440,10 +440,7 @@ function ChainsPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setChainToRemove(null)}
-            >
+            <Button variant="outline" onClick={() => setChainToRemove(null)}>
               Cancel
             </Button>
             <Button

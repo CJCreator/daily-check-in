@@ -117,9 +117,11 @@ describe("Shared Data Access & Query Keys (Ticket 10)", () => {
         "run",
         "run-42",
       ]);
-      expect(
-        queryKeys.payslips.runEmployeeKeys(["run-2", "run-1"]),
-      ).toEqual(["payslips", "run-employee-keys", "run-1,run-2"]);
+      expect(queryKeys.payslips.runEmployeeKeys(["run-2", "run-1"])).toEqual([
+        "payslips",
+        "run-employee-keys",
+        "run-1,run-2",
+      ]);
     });
   });
 });

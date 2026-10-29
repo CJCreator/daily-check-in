@@ -97,7 +97,12 @@ test("Command Palette: compensation privacy guard hides salary/ctc from non-HR",
 
 test("Command Palette: scoped search finds people, requests, and HR payroll runs", () => {
   const people: ScopedPerson[] = [
-    { id: "e1", name: "Alice Developer", department: "Engineering", salary: 90000 },
+    {
+      id: "e1",
+      name: "Alice Developer",
+      department: "Engineering",
+      salary: 90000,
+    },
     { id: "e2", name: "Bob Designer", department: "Design", salary: 85000 },
   ];
   const requests = [

@@ -49,7 +49,10 @@ test("Home Start Day: approved leave collision requires explicit confirmation", 
   };
 
   // Without confirmation, collision is flagged and starting day is guarded
-  const collisionWithoutConfirmation = checkLeaveCollision(approvedLeave, false);
+  const collisionWithoutConfirmation = checkLeaveCollision(
+    approvedLeave,
+    false,
+  );
   assert.equal(collisionWithoutConfirmation.collision, true);
   assert.equal(collisionWithoutConfirmation.requiresConfirmation, true);
   assert.match(
@@ -64,7 +67,10 @@ test("Home Start Day: approved leave collision requires explicit confirmation", 
   assert.equal(collisionWithConfirmation.message, null);
 
   // No collision when active leave is pending or null
-  const noCollision = checkLeaveCollision({ id: "req-456", status: "pending" }, false);
+  const noCollision = checkLeaveCollision(
+    { id: "req-456", status: "pending" },
+    false,
+  );
   assert.equal(noCollision.collision, false);
   assert.equal(checkLeaveCollision(null, false).collision, false);
 });
@@ -159,7 +165,10 @@ test("Home Auto-Checkout: detects when auto-checkout fired and surfaces explanat
     check_out_at: "2026-10-21T14:00:00.000Z",
   });
 
-  assert.equal(shouldShowAutoCheckoutNotice([regularSession, autoCheckedOutSession]), true);
+  assert.equal(
+    shouldShowAutoCheckoutNotice([regularSession, autoCheckedOutSession]),
+    true,
+  );
 
   const derived = deriveDailyWorkSessions([autoCheckedOutSession]);
   assert.equal(derived.hasAutoCheckedOut, true);

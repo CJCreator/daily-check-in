@@ -13,7 +13,14 @@ import {
   X,
   Table as TableIcon,
 } from "lucide-react";
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -203,14 +210,14 @@ const ReportCell = memo(function ReportCell({
 
 export const Route = createFileRoute("/_authenticated/report")({
   validateSearch: (search: Record<string, unknown>) => ({
-    month: typeof search.month === "string" ? search.month : undefined,
+    month: typeof search["month"] === "string" ? search["month"] : undefined,
     teamId:
-      typeof search.teamId === "string"
-        ? search.teamId
-        : typeof search.team === "string"
-          ? search.team
+      typeof search["teamId"] === "string"
+        ? search["teamId"]
+        : typeof search["team"] === "string"
+          ? search["team"]
           : undefined,
-    search: typeof search.search === "string" ? search.search : undefined,
+    search: typeof search["search"] === "string" ? search["search"] : undefined,
   }),
   head: () => ({
     meta: [
@@ -475,7 +482,8 @@ function ReportPage() {
       userId?: string | null,
     ) => {
       const queryKey = ["entries", month, "all"];
-      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey) ?? [];
+      const previous =
+        queryClient.getQueryData<AttendanceEntry[]>(queryKey) ?? [];
       let updated: AttendanceEntry[];
       if (codeId === null) {
         updated = previous.filter(
@@ -1100,7 +1108,11 @@ function ReportPage() {
               >
                 <td
                   colSpan={totalColumns}
-                  style={{ height: `${topSpacerHeight}px`, padding: 0, border: 0 }}
+                  style={{
+                    height: `${topSpacerHeight}px`,
+                    padding: 0,
+                    border: 0,
+                  }}
                 />
               </tr>
             )}

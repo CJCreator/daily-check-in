@@ -30,7 +30,9 @@ test("Ticket 21: Payroll flow actions lifecycle - draft, auto-calculation, final
 
   // 1. Delete action guard
   // Draft run can be deleted with confirmation
-  assert.doesNotThrow(() => assertPayrollRunAction(draftUncalculated, "delete"));
+  assert.doesNotThrow(() =>
+    assertPayrollRunAction(draftUncalculated, "delete"),
+  );
   assert.doesNotThrow(() => assertPayrollRunAction(draftCalculated, "delete"));
 
   // Finalized and published runs CANNOT be deleted
@@ -51,7 +53,9 @@ test("Ticket 21: Payroll flow actions lifecycle - draft, auto-calculation, final
   );
   // Calculated draft can be finalized
   assert.doesNotThrow(() => assertPayrollRunCalculated(draftCalculated));
-  assert.doesNotThrow(() => assertPayrollRunAction(draftCalculated, "finalize"));
+  assert.doesNotThrow(() =>
+    assertPayrollRunAction(draftCalculated, "finalize"),
+  );
 
   // 3. Finalize and publish lifecycle
   assert.doesNotThrow(() => assertPayrollRunAction(finalized, "publish"));
@@ -77,7 +81,10 @@ test("Ticket 21: Auto-calculation simulation produces calculated run with net to
     };
   };
 
-  const calculateDraftRun = (run: ReturnType<typeof createDraftRun>, payslipCount: number) => {
+  const calculateDraftRun = (
+    run: ReturnType<typeof createDraftRun>,
+    payslipCount: number,
+  ) => {
     assertPayrollRunAction(run, "calculate");
     return {
       ...run,
@@ -122,5 +129,8 @@ test("Ticket 21: Conflict messaging provides direct link to conflicting run", ()
   ];
 
   assert.equal(conflicts[0].otherRunId, "run-dup-42");
-  assert.ok(conflicts[0].otherRunId.length > 0, "Conflict must link directly to draft");
+  assert.ok(
+    conflicts[0].otherRunId.length > 0,
+    "Conflict must link directly to draft",
+  );
 });

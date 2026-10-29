@@ -60,7 +60,10 @@ export function sanitizeRoutePath(rawPath: string): string {
   );
 
   // Replace emails if any slipped into path
-  clean = clean.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ":email");
+  clean = clean.replace(
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+    ":email",
+  );
 
   // Replace purely numeric segments (e.g. /employees/42)
   clean = clean.replace(/\/\d+(?=\/|$)/g, "/:id");
@@ -86,7 +89,10 @@ export function purgeExpiredSamples<T extends { timestamp: number }>(
 }
 
 /** Calculates the specified percentile (e.g. 75, 95) from an array of numbers. */
-export function calculatePercentile(values: number[], percentile: number): number {
+export function calculatePercentile(
+  values: number[],
+  percentile: number,
+): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   if (percentile <= 0) return sorted[0]!;
@@ -118,7 +124,8 @@ export function aggregateRouteMetrics(
   filter?: { fromTimestamp?: number; toTimestamp?: number },
 ): RouteSummary[] {
   const filtered = transitions.filter((t) => {
-    if (filter?.fromTimestamp && t.timestamp < filter.fromTimestamp) return false;
+    if (filter?.fromTimestamp && t.timestamp < filter.fromTimestamp)
+      return false;
     if (filter?.toTimestamp && t.timestamp > filter.toTimestamp) return false;
     return true;
   });
@@ -223,11 +230,14 @@ export function recordWebVital(
 
   let rating: "good" | "needs-improvement" | "poor" = "good";
   if (name === "LCP") {
-    rating = value <= 2500 ? "good" : value <= 4000 ? "needs-improvement" : "poor";
+    rating =
+      value <= 2500 ? "good" : value <= 4000 ? "needs-improvement" : "poor";
   } else if (name === "INP" || name === "FID") {
-    rating = value <= 200 ? "good" : value <= 500 ? "needs-improvement" : "poor";
+    rating =
+      value <= 200 ? "good" : value <= 500 ? "needs-improvement" : "poor";
   } else if (name === "CLS") {
-    rating = value <= 0.1 ? "good" : value <= 0.25 ? "needs-improvement" : "poor";
+    rating =
+      value <= 0.1 ? "good" : value <= 0.25 ? "needs-improvement" : "poor";
   }
 
   const metric: WebVitalMetric = {

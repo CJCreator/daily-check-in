@@ -1,8 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, CheckCheck, CheckSquare, Inbox, Undo2 } from "lucide-react";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCheck,
+  CheckSquare,
+  Inbox,
+  Undo2,
+} from "lucide-react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -83,7 +95,7 @@ interface DeferredCommit {
   requestData: any;
   empName: string;
   date: string;
-  comment?: string | null;
+  comment?: string | null | undefined;
   timeoutId: ReturnType<typeof setTimeout>;
 }
 
@@ -218,9 +230,12 @@ function ApprovalsPage() {
     return map;
   }, [requests, employeeById, chainById, chains, people]);
 
-  const viewsFor = useCallback((request: (typeof requests)[number]) => {
-    return viewsMap.get(request.id) ?? [];
-  }, [viewsMap]);
+  const viewsFor = useCallback(
+    (request: (typeof requests)[number]) => {
+      return viewsMap.get(request.id) ?? [];
+    },
+    [viewsMap],
+  );
 
   // Pre-indexed coverage conflicts: teamId|date -> Set of employeeIds with leaves/requests
   const employeeTeamMap = useMemo(
@@ -330,7 +345,10 @@ function ApprovalsPage() {
     return waiting.filter(({ request }) => !hiddenIds.has(request.id));
   }, [waiting, hiddenIds]);
 
-  const waitingIds = useMemo(() => new Set(waiting.map((w) => w.request.id)), [waiting]);
+  const waitingIds = useMemo(
+    () => new Set(waiting.map((w) => w.request.id)),
+    [waiting],
+  );
 
   const skipLevel = useMemo(() => {
     return requests.filter(
@@ -342,7 +360,10 @@ function ApprovalsPage() {
     );
   }, [requests, waitingIds, hiddenIds, employeeById, myEmployeeId]);
 
-  const skipIds = useMemo(() => new Set(skipLevel.map((r) => r.id)), [skipLevel]);
+  const skipIds = useMemo(
+    () => new Set(skipLevel.map((r) => r.id)),
+    [skipLevel],
+  );
 
   const others = useMemo(() => {
     return requests.filter(
@@ -687,6 +708,7 @@ function ApprovalsPage() {
         ) {
           e.preventDefault();
           const target = visibleWaiting[focusedIndex];
+          if (!target) return;
           handleApproveWithDeferredUndo(
             target.request.id,
             target.request,
@@ -701,6 +723,7 @@ function ApprovalsPage() {
         ) {
           e.preventDefault();
           const target = visibleWaiting[focusedIndex];
+          if (!target) return;
           setRejectDialogTarget({
             requestId: target.request.id,
             employeeName:
@@ -739,10 +762,7 @@ function ApprovalsPage() {
 
   function selectAllRoutine() {
     const routineIds = visibleWaiting
-      .filter(
-        ({ request }) =>
-          !request.note && !checkCoverageConflict(request),
-      )
+      .filter(({ request }) => !request.note && !checkCoverageConflict(request))
       .map(({ request }) => request.id);
     setSelectedIds(new Set(routineIds));
   }
@@ -763,7 +783,9 @@ function ApprovalsPage() {
 
   // Approve all summary calculations
   const totalConflictsCount = useMemo(() => {
-    return visibleWaiting.filter(({ request }) => checkCoverageConflict(request)).length;
+    return visibleWaiting.filter(({ request }) =>
+      checkCoverageConflict(request),
+    ).length;
   }, [visibleWaiting, checkCoverageConflict]);
 
   const totalNotesCount = useMemo(() => {
@@ -872,7 +894,11 @@ function ApprovalsPage() {
         </div>
       )}
 
-      <div className="space-y-2.5" role="feed" aria-label="Leave approvals queue">
+      <div
+        className="space-y-2.5"
+        role="feed"
+        aria-label="Leave approvals queue"
+      >
         {visibleWaiting.map(({ request, stage, isStepIn }, index) => {
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
@@ -1089,7 +1115,9 @@ function ApprovalsPage() {
                 <span
                   className={cn(
                     "tabular-nums font-semibold",
-                    totalNotesCount > 0 ? "text-foreground" : "text-muted-foreground",
+                    totalNotesCount > 0
+                      ? "text-foreground"
+                      : "text-muted-foreground",
                   )}
                 >
                   {totalNotesCount}
@@ -1099,7 +1127,10 @@ function ApprovalsPage() {
 
             {totalConflictsCount > 0 && (
               <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 text-[11px] text-destructive-text">
-                <strong>Attention:</strong> {totalConflictsCount} request{totalConflictsCount === 1 ? "" : "s"} have team coverage conflicts. Approving all will proceed with these overlapping leaves.
+                <strong>Attention:</strong> {totalConflictsCount} request
+                {totalConflictsCount === 1 ? "" : "s"} have team coverage
+                conflicts. Approving all will proceed with these overlapping
+                leaves.
               </div>
             )}
           </div>
@@ -1252,11 +1283,7 @@ function ApprovalsPage() {
                       size="sm"
                       disabled={actOverride.isPending}
                       onClick={() =>
-                        handleApproveWithDeferredUndo(
-                          request.id,
-                          request,
-                          true,
-                        )
+                        handleApproveWithDeferredUndo(request.id, request, true)
                       }
                     >
                       Approve request

@@ -47,7 +47,12 @@ export function deriveDailyWorkSessions(
       hasAutoCheckedOut = true;
     }
     const sessionBreaks = breaks.filter((b) => b.session_id === session.id);
-    const derived = deriveWorkSession(session, sessionBreaks, maxDailyHours, now);
+    const derived = deriveWorkSession(
+      session,
+      sessionBreaks,
+      maxDailyHours,
+      now,
+    );
     totalGross += derived.grossMinutes;
     totalBreak += derived.breakMinutes;
     totalNet += derived.netMinutes;
@@ -66,7 +71,7 @@ export function deriveDailyWorkSessions(
     netMinutes: cappedNet,
     isOpen: hasOpen,
     isComplete: !hasOpen && sessions.length > 0,
-    activeSession: activeSession ?? (sessions[sessions.length - 1] ?? null),
+    activeSession: activeSession ?? sessions[sessions.length - 1] ?? null,
     sessionsCount: sessions.length,
     hasAutoCheckedOut,
   };
@@ -77,9 +82,18 @@ export function deriveDailyWorkSessions(
  * Requires explicit user confirmation if an approved leave is present.
  */
 export function checkLeaveCollision(
-  activeLeave: { id?: string; status: string; code_id?: string; short_code?: string } | null,
+  activeLeave: {
+    id?: string;
+    status: string;
+    code_id?: string;
+    short_code?: string;
+  } | null,
   confirmCancelLeave: boolean = false,
-): { collision: boolean; requiresConfirmation: boolean; message: string | null } {
+): {
+  collision: boolean;
+  requiresConfirmation: boolean;
+  message: string | null;
+} {
   if (activeLeave && activeLeave.status === "approved" && !confirmCancelLeave) {
     return {
       collision: true,
@@ -99,7 +113,12 @@ export function checkLeaveCollision(
  * Resolves whether starting day in WFH mode requires manager approval based on attendance code configuration.
  */
 export function resolveStartDayMode(
-  code: { id?: string; short_code?: string; requires_approval?: boolean; self_punchable?: boolean } | null,
+  code: {
+    id?: string;
+    short_code?: string;
+    requires_approval?: boolean;
+    self_punchable?: boolean;
+  } | null,
   mode: "office" | "wfh",
 ): {
   requiresApproval: boolean;

@@ -1481,16 +1481,22 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { codeId: string; mode: "office" | "wfh"; confirmCancelLeave?: boolean }) => {
-    if (!input?.codeId) throw new Error("Missing attendance code.");
-    if (input.mode !== "office" && input.mode !== "wfh")
-      throw new Error("Invalid punch mode.");
-    return {
-      codeId: String(input.codeId),
-      mode: input.mode,
-      confirmCancelLeave: Boolean(input.confirmCancelLeave),
-    };
-  })
+  .validator(
+    (input: {
+      codeId: string;
+      mode: "office" | "wfh";
+      confirmCancelLeave?: boolean;
+    }) => {
+      if (!input?.codeId) throw new Error("Missing attendance code.");
+      if (input.mode !== "office" && input.mode !== "wfh")
+        throw new Error("Invalid punch mode.");
+      return {
+        codeId: String(input.codeId),
+        mode: input.mode,
+        confirmCancelLeave: Boolean(input.confirmCancelLeave),
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee } = await myContext(supabase, userId);
@@ -1511,7 +1517,9 @@ export const punchAttendance = createServerFn({ method: "POST" })
     // Validate punch target code
     const { data: punchTarget } = await db
       .from("attendance_codes")
-      .select("id, short_code, label, requires_approval, self_punchable, archived")
+      .select(
+        "id, short_code, label, requires_approval, self_punchable, archived",
+      )
       .eq("id", data.codeId)
       .maybeSingle();
     if (!punchTarget) throw new Error("Unknown attendance code.");
@@ -1608,7 +1616,9 @@ export const punchAttendance = createServerFn({ method: "POST" })
     if (!openSession) {
       const nextSequence =
         existingSessions && existingSessions.length > 0
-          ? Math.max(...existingSessions.map((s: any) => s.punch_sequence ?? 1)) + 1
+          ? Math.max(
+              ...existingSessions.map((s: any) => s.punch_sequence ?? 1),
+            ) + 1
           : 1;
 
       await db.from("work_sessions").insert({

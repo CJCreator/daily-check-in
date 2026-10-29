@@ -1,7 +1,17 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, ArrowUpDown, Mail, Plus, Search, Sparkles, Upload, Users, X } from "lucide-react";
+import {
+  Activity,
+  ArrowUpDown,
+  Mail,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -49,10 +59,10 @@ import { getTodayInIst } from "@/lib/timezone";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export type EmployeesSearchParams = {
-  search?: string;
-  teamId?: string;
-  sort?: "name" | "team" | "role";
-  order?: "asc" | "desc";
+  search?: string | undefined;
+  teamId?: string | undefined;
+  sort?: "name" | "team" | "role" | undefined;
+  order?: "asc" | "desc" | undefined;
 };
 
 export function filterAndSortEmployees({
@@ -80,7 +90,9 @@ export function filterAndSortEmployees({
       const name = (e.name ?? "").toLowerCase();
       const email = (e.email ?? "").toLowerCase();
       const code = (e.employee_code ?? "").toLowerCase();
-      return name.includes(query) || email.includes(query) || code.includes(query);
+      return (
+        name.includes(query) || email.includes(query) || code.includes(query)
+      );
     });
   }
 
@@ -116,13 +128,15 @@ export function filterAndSortEmployees({
 
 export const Route = createFileRoute("/_authenticated/employees")({
   validateSearch: (search: Record<string, unknown>): EmployeesSearchParams => {
-    const s = typeof search.search === "string" ? search.search : undefined;
-    const teamId = typeof search.teamId === "string" ? search.teamId : undefined;
-    const sort = ["name", "team", "role"].includes(search.sort as string)
-      ? (search.sort as "name" | "team" | "role")
+    const s =
+      typeof search["search"] === "string" ? search["search"] : undefined;
+    const teamId =
+      typeof search["teamId"] === "string" ? search["teamId"] : undefined;
+    const sort = ["name", "team", "role"].includes(search["sort"] as string)
+      ? (search["sort"] as "name" | "team" | "role")
       : undefined;
-    const order = ["asc", "desc"].includes(search.order as string)
-      ? (search.order as "asc" | "desc")
+    const order = ["asc", "desc"].includes(search["order"] as string)
+      ? (search["order"] as "asc" | "desc")
       : undefined;
     return {
       search: s || undefined,
@@ -202,7 +216,7 @@ function EmployeesPage() {
     null,
   );
 
-  const navigate = useNavigate();
+  const navigate = Route.useNavigate();
   const searchParams = Route.useSearch();
   const searchQuery = searchParams.search ?? "";
   const teamFilter = searchParams.teamId ?? "all";
