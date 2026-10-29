@@ -1,4 +1,9 @@
 import { recordAuditLog } from "./security";
+import { holdsAtLeast, ROLE_KEYS, type RoleKey } from "./permissions";
+
+function isRoleKey(value: string): value is RoleKey {
+  return ROLE_KEYS.some((key) => key === value);
+}
 
 /**
  * Deterministic rule tags for attendance overrides.
@@ -46,7 +51,7 @@ function calendarDaysBetween(dateStr: string, todayStr: string): number {
  * - self_edit: the actor is the employee whose record is being overridden.
  * - older_than_60_days: the record date is more than 60 days from today.
  * - during_draft_run: no finalized or published payroll run locks the date.
- * - non_hr_override: the actor does not hold the hr_admin role.
+ * - non_hr_override: the actor does not hold company-wide people.edit reach.
  */
 export function overrideRuleTags(
   params: OverrideRuleParams,
@@ -62,7 +67,10 @@ export function overrideRuleTags(
   if (!params.isPayrollLocked) {
     tags.push("during_draft_run");
   }
-  if (!params.actorRoles.includes("hr_admin")) {
+  // Company-wide edit reach: the same people who may edit employee records.
+  if (
+    !holdsAtLeast(params.actorRoles.filter(isRoleKey), "people.edit", "org")
+  ) {
     tags.push("non_hr_override");
   }
 

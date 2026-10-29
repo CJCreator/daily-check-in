@@ -180,3 +180,33 @@ export function scopeCovers(scope: Scope, relation: ScopeRelation): boolean {
       return relation.isAnyTarget || relation.isSelf;
   }
 }
+
+/**
+ * True when any of the roles grants `perm` at `scope` or wider. Use this to ask whether a person can
+ * act at least at a given reach: holdsAtLeast(roles, "request.approve", "managed") is true for a
+ * manager and for HR, and false for a team lead.
+ */
+export function holdsAtLeast(
+  roles: readonly RoleKey[],
+  perm: PermissionKey,
+  scope: Scope,
+): boolean {
+  const widest = widestScope(roles, perm);
+  return widest !== null && SCOPE_RANK[widest] >= SCOPE_RANK[scope];
+}
+
+/**
+ * True when the one named role grants `perm` at `scope` or wider. Use this where the rule belongs to a
+ * role's own reach and must not be satisfied by another role's wider grant, for example a team lead's
+ * approval of a team stage, which a manager must not get through the manager's broader reach.
+ */
+export function roleGrantsAtLeast(
+  roles: readonly RoleKey[],
+  role: RoleKey,
+  perm: PermissionKey,
+  scope: Scope,
+): boolean {
+  if (!roles.includes(role)) return false;
+  const granted = ROLE_PERMISSIONS[role][perm];
+  return granted !== undefined && SCOPE_RANK[granted] >= SCOPE_RANK[scope];
+}

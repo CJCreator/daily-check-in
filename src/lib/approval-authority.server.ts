@@ -1,3 +1,4 @@
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import {
   canActorActOnStage,
   type ApprovalActor,
@@ -18,7 +19,7 @@ export async function loadApprovalTopology(
     isManagerOfTeam: false,
   };
 
-  if (actor.roles.includes("hr_admin")) return empty;
+  if (holdsAtLeast(actor.roles, "request.approve", "org")) return empty;
 
   const { data: target } = await db
     .from("employees")
@@ -29,7 +30,7 @@ export async function loadApprovalTopology(
   if (!targetTeamId) return empty;
 
   const [managerLink, leadTeam] = await Promise.all([
-    actor.roles.includes("manager")
+    roleGrantsAtLeast(actor.roles, "manager", "request.approve", "managed")
       ? db
           .from("manager_teams")
           .select("id")
@@ -37,7 +38,7 @@ export async function loadApprovalTopology(
           .eq("manager_employee_id", actor.employeeId)
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    actor.roles.includes("team_lead")
+    roleGrantsAtLeast(actor.roles, "team_lead", "request.approve", "team")
       ? db
           .from("teams")
           .select("id")

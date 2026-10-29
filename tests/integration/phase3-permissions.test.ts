@@ -127,6 +127,6 @@ describe.skipIf(!testDbUrl)(
           ).toBe(false);
         }
       }
-    });
+    }, 60_000); // a dozen sequential database transactions; the 5s default is too tight under load
   },
 );

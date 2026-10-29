@@ -2,6 +2,7 @@ import {
   canCorrectAttendanceForEmployee,
   type AttendanceCorrectionActor,
 } from "@/lib/attendance-correction";
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 type Db = any;
 
@@ -15,13 +16,13 @@ export async function loadAttendanceCorrectionTopology(
   actor: AttendanceCorrectionActor,
 ): Promise<{ managedTeamIds: string[]; leadTeamIds: string[] }> {
   const [managerTeams, leadTeams] = await Promise.all([
-    actor.roles.includes("manager")
+    roleGrantsAtLeast(actor.roles, "manager", "attendance.correct", "managed")
       ? db
           .from("manager_teams")
           .select("team_id")
           .eq("manager_employee_id", actor.employeeId)
       : Promise.resolve({ data: [] }),
-    actor.roles.includes("team_lead")
+    roleGrantsAtLeast(actor.roles, "team_lead", "attendance.correct", "team")
       ? db.from("teams").select("id").eq("lead_employee_id", actor.employeeId)
       : Promise.resolve({ data: [] }),
   ]);
@@ -42,7 +43,7 @@ export async function assertCanCorrectAttendance(
   targetEmployeeIds: string[],
   message: string,
 ): Promise<void> {
-  if (actor.roles.includes("hr_admin")) return;
+  if (holdsAtLeast(actor.roles, "attendance.correct", "org")) return;
 
   const [{ data: targets }, topology] = await Promise.all([
     db

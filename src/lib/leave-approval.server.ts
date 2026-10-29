@@ -12,6 +12,7 @@ import {
 } from "@/lib/approval";
 import { canEmployeeActOnStage } from "@/lib/approval-authority.server";
 import type { Role } from "@/lib/roles";
+import { holdsAtLeast } from "@/lib/permissions";
 
 type Db = any;
 type FlowFns = any;
@@ -137,7 +138,7 @@ export async function decide(
   }
 
   if (!stage) {
-    if (actor.roles.includes("hr_admin")) {
+    if (holdsAtLeast(actor.roles, "request.approve", "org")) {
       const targetStatus = action === "approve" ? "approved" : "rejected";
       const { data: casUpdate, error: casErr } = await db
         .from("leave_requests")

@@ -1,3 +1,4 @@
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import type { Role } from "@/lib/roles";
 
 export type AuthorityStage = {
@@ -26,13 +27,25 @@ export function stageRoleMatchesActor(
   return roles.includes(approverRoleForStage(stage));
 }
 
+/** Company-wide approval reach (HR): may act on any stage of any request. */
+function hasCompanyApprovalReach(roles: Role[]): boolean {
+  return holdsAtLeast(roles, "request.approve", "org");
+}
+
+/**
+ * A step-in: a higher tier acts on a stage it does not own. HR steps in anywhere; a manager steps in on
+ * a team-lead stage. Both reaches come from the permission matrix (request.approve).
+ */
 export function isStepInForStage(
   stage: AuthorityStage,
   roles: Role[],
 ): boolean {
   if (stageRoleMatchesActor(stage, roles)) return false;
-  if (roles.includes("hr_admin")) return true;
-  return roles.includes("manager") && stage.approver_role === "team_lead";
+  if (hasCompanyApprovalReach(roles)) return true;
+  return (
+    roleGrantsAtLeast(roles, "manager", "request.approve", "managed") &&
+    stage.approver_role === "team_lead"
+  );
 }
 
 export function canActorActOnStage(
@@ -40,11 +53,11 @@ export function canActorActOnStage(
   actor: ApprovalActor,
   topology: ApprovalTargetTopology,
 ): boolean {
-  if (actor.roles.includes("hr_admin")) return true;
+  if (hasCompanyApprovalReach(actor.roles)) return true;
   if (!topology.targetTeamId) return false;
 
   if (
-    actor.roles.includes("manager") &&
+    roleGrantsAtLeast(actor.roles, "manager", "request.approve", "managed") &&
     (stage.approver_role === "manager" ||
       stage.approver_role === "team_lead") &&
     topology.isManagerOfTeam
@@ -53,7 +66,7 @@ export function canActorActOnStage(
   }
 
   return (
-    actor.roles.includes("team_lead") &&
+    roleGrantsAtLeast(actor.roles, "team_lead", "request.approve", "team") &&
     stage.approver_role === "team_lead" &&
     topology.isTeamLeadOfTeam
   );

@@ -1,3 +1,4 @@
+import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import type { Role } from "@/lib/roles";
 
 export type AttendanceCorrectionActor = {
@@ -16,8 +17,10 @@ export type AttendanceCorrectionTopology = {
 };
 
 export function isAttendanceCorrector(roles: Role[]): boolean {
-  return roles.some(
-    (role) => role === "team_lead" || role === "manager" || role === "hr_admin",
+  return (
+    roleGrantsAtLeast(roles, "team_lead", "attendance.correct", "team") ||
+    roleGrantsAtLeast(roles, "manager", "attendance.correct", "managed") ||
+    holdsAtLeast(roles, "attendance.correct", "org")
   );
 }
 
@@ -26,7 +29,7 @@ export function canCorrectAttendanceForEmployee(
   target: AttendanceCorrectionTarget | undefined,
   topology: AttendanceCorrectionTopology,
 ): boolean {
-  if (actor.roles.includes("hr_admin")) return true;
+  if (holdsAtLeast(actor.roles, "attendance.correct", "org")) return true;
   if (!target) return false;
 
   if (target.teamId) {
