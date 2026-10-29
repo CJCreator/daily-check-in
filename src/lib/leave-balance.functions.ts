@@ -2,18 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
-
-async function assertHrAdmin(supabase: any, userId: string) {
-  const { data, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((data ?? []) as { role: string }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR Admins can perform this action.");
-  }
-}
+import { requirePermission } from "@/lib/authz.server";
 
 export const updateLeaveBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -40,8 +29,12 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    const { supabase } = context;
+    await requirePermission(
+      supabase,
+      "leave.balance.adjust",
+      "Only HR Admins can perform this action.",
+    );
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
 

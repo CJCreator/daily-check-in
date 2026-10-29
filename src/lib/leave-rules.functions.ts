@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
-import type { Role } from "@/lib/roles";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -11,18 +11,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin"))
-    throw new Error("Only HR / Admin can manage leave rules.");
 }
 
 export type LeaveRule = {
@@ -43,7 +31,11 @@ export const listLeaveRules = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     // F66: only Settings (HR-only) reads this today; require the same HR
     // check as the neighbouring writes rather than any signed-in user.
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage leave rules.",
+    );
     const db = await admin();
     const { data, error } = await db.from("leave_rules").select("*");
     if (error) throw new Error(error.message);
@@ -98,7 +90,11 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage leave rules.",
+    );
     const db = await admin();
     const payload = {
       code_id: data.code_id,
@@ -127,7 +123,11 @@ export const deleteLeaveRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(parseInput(z.object({ id: fields.id("Leave rule ID") })))
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage leave rules.",
+    );
     const db = await admin();
     const { error } = await db.from("leave_rules").delete().eq("id", data.id);
     if (error) throw new Error(error.message);

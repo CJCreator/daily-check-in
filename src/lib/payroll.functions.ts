@@ -28,6 +28,7 @@ import {
   assertPayrollRunCalculated,
   computeInputFingerprint,
 } from "@/lib/payroll-run";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -36,18 +37,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const [{ data: roleRows }, { data: employee }] = await Promise.all([
-    supabase.from("user_roles").select("role").eq("user_id", userId),
-    supabase.from("employees").select("id").eq("user_id", userId).maybeSingle(),
-  ]);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin"))
-    throw new Error("Only HR / Admin can do this.");
-  return { employeeId: (employee?.id as string | undefined) ?? null };
 }
 
 function dayCount(from: string, to: string): number {
@@ -100,7 +89,11 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     return payPeriodConflictsFor(await admin(), data.runId);
   });
 
@@ -109,7 +102,11 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "salary.view",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const { data } = await db.from("employees").select("id, base_salary");
     const map: Record<string, number | null> = {};
@@ -148,7 +145,11 @@ export const setBaseSalary = createServerFn({ method: "POST" })
     return { employeeId: String(input.employeeId), amount };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "salary.edit",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const { error } = await db
       .from("employees")
@@ -214,7 +215,17 @@ export const createPayrollRun = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    const { employeeId } = await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
+    const { data: caller } = await context.supabase
+      .from("employees")
+      .select("id")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    const employeeId = caller?.id ?? null;
     const db = await admin();
 
     const { data: rules } = await db.from("salary_rules").select("*");
@@ -371,7 +382,11 @@ export const listRunBlockers = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     return blockersFor(db, run);
@@ -401,7 +416,17 @@ export const overrideBlocker = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    const { employeeId } = await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
+    const { data: caller } = await context.supabase
+      .from("employees")
+      .select("id")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    const employeeId = caller?.id ?? null;
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "override_blocker");
@@ -445,7 +470,11 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "calculate");
@@ -970,7 +999,11 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const { data: payslip } = await db
       .from("payslips")
@@ -1083,7 +1116,11 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "finalize");
@@ -1204,7 +1241,11 @@ export const deletePayrollRun = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "delete");
@@ -1511,7 +1552,11 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can do this.",
+    );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "publish");

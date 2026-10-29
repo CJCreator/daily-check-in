@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Role } from "@/lib/roles";
 import {
   generatePayrollRunSummary,
   generateEpfEcrFile,
@@ -13,6 +12,7 @@ import {
   type Form24QRecord,
   type PayrollRunSummaryReport,
 } from "@/lib/payroll-reports";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -21,17 +21,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const [{ data: roleRows }] = await Promise.all([
-    supabase.from("user_roles").select("role").eq("user_id", userId),
-  ]);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR / Admin can export statutory reports.");
-  }
 }
 
 /**
@@ -44,7 +33,11 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }): Promise<PayrollRunSummaryReport> => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "statutory.export",
+      "Only HR / Admin can export statutory reports.",
+    );
     const db = await admin();
 
     const { data: run, error: runErr } = await db
@@ -93,7 +86,11 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "statutory.export",
+      "Only HR / Admin can export statutory reports.",
+    );
     const db = await admin();
 
     const { data: run, error: runErr } = await db
@@ -165,7 +162,11 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "statutory.export",
+      "Only HR / Admin can export statutory reports.",
+    );
     const db = await admin();
 
     const { data: run, error: runErr } = await db
@@ -240,7 +241,11 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "statutory.export",
+      "Only HR / Admin can export statutory reports.",
+    );
     const db = await admin();
 
     const { data: run, error: runErr } = await db
@@ -299,7 +304,11 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "statutory.export",
+      "Only HR / Admin can export statutory reports.",
+    );
     const db = await admin();
 
     const { data: run, error: runErr } = await db

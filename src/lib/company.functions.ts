@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Role } from "@/lib/roles";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -9,18 +9,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin"))
-    throw new Error("Only HR / Admin can configure company profile.");
 }
 
 export type CompanyProfile = {
@@ -57,7 +45,11 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
     // (Previously any signed-in employee could read the company's tax IDs
     // through this endpoint; migration 0033's column revoke only protected
     // direct table reads, not this service-role-backed server function.)
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "settings.manage",
+      "Only HR / Admin can configure company profile.",
+    );
     const db = await admin();
     const { data, error } = await db
       .from("company_profile")
@@ -145,7 +137,11 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "settings.manage",
+      "Only HR / Admin can configure company profile.",
+    );
     const db = await admin();
     // F104: saveCompanyProfile explicitly ignores any client-supplied logo_url
     // or logo_pdf_url to prevent pointing the app at arbitrary external URLs.
@@ -187,7 +183,11 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "settings.manage",
+      "Only HR / Admin can configure company profile.",
+    );
     const db = await admin();
     const userId = context.userId;
 
@@ -296,7 +296,11 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
 export const removeCompanyLogo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "settings.manage",
+      "Only HR / Admin can configure company profile.",
+    );
     const db = await admin();
     const userId = context.userId;
 

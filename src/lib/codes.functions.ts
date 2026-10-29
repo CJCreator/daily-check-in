@@ -12,8 +12,8 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PAYROLL_TREATMENTS } from "@/lib/attendance";
-import type { Role } from "@/lib/roles";
 import { validateChain } from "@/lib/approval";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -22,19 +22,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR / Admin can manage attendance codes.");
-  }
 }
 
 const codePayloadSchema = z.object({
@@ -55,7 +42,11 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
     return codePayloadSchema.parse(input);
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage attendance codes.",
+    );
     const db = await admin();
     const userId = context.userId;
 
@@ -234,7 +225,11 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
     return { id: String(input.id) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage attendance codes.",
+    );
     const db = await admin();
     const userId = context.userId;
 
@@ -292,7 +287,11 @@ export const toggleArchiveAttendanceCode = createServerFn({ method: "POST" })
     return { id: String(input.id) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage attendance codes.",
+    );
     const db = await admin();
     const userId = context.userId;
 

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import { validateChain } from "@/lib/approval";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -20,19 +21,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR / Admin can manage approval chains.");
-  }
 }
 
 const APPROVER_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
@@ -52,7 +40,11 @@ export const previewChainImpact = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage approval chains.",
+    );
     const db = await admin();
 
     let query = db
@@ -108,7 +100,11 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage approval chains.",
+    );
     const db = await admin();
     const userId = context.userId;
 
@@ -256,7 +252,11 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     return { chainId: String(input.chainId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR / Admin can manage approval chains.",
+    );
     const db = await admin();
     const userId = context.userId;
 

@@ -10,8 +10,8 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Role } from "@/lib/roles";
 import type { PayDivisorStrategy, PtSlab, WeekOffPattern } from "@/lib/payroll";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -20,18 +20,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin"))
-    throw new Error("Only HR / Admin can manage salary rules.");
 }
 
 const WEEK_OFF_PATTERNS: WeekOffPattern[] = [
@@ -206,7 +194,11 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can manage salary rules.",
+    );
     const db = await admin();
 
     const { data: existing, error: loadError } = await db
@@ -251,7 +243,11 @@ export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
     return { teamId: String(input.teamId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can manage salary rules.",
+    );
     const db = await admin();
 
     const { data: team } = await db
@@ -285,7 +281,11 @@ export const removeTeamSalaryRuleOverride = createServerFn({
     return { ruleId: String(input.ruleId) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "payroll.run",
+      "Only HR / Admin can manage salary rules.",
+    );
     const db = await admin();
 
     const { data: rule } = await db

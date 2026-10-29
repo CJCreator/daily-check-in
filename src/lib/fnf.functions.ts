@@ -27,6 +27,7 @@ import {
 import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
 import { monthStart, monthEnd, isoDate } from "@/lib/month";
 import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -35,18 +36,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-async function requireHr(context: any) {
-  const { supabase, userId } = context;
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin"))
-    throw new Error("Only HR / Admin can perform this action.");
 }
 
 /**
@@ -165,7 +154,11 @@ export const getFnfSettings = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     // F66: settings reads should require the same HR check as the
     // neighbouring writes — a plain login was enough before this.
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     const { data, error } = await db
       .from("fnf_settings")
@@ -209,7 +202,11 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     const { error } = await db.from("fnf_settings").upsert({
       id: 1,
@@ -225,7 +222,11 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
 export const listClearanceCatalog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     const { data, error } = await db
       .from("clearance_checkpoints_catalog")
@@ -261,7 +262,11 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     if (data.id) {
       const { error } = await db
@@ -293,7 +298,11 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
     return { id: String(input.id) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     const { error } = await db
       .from("clearance_checkpoints_catalog")
@@ -308,7 +317,11 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
 export const listOffboardingEmployees = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
 
     const { data: employees, error: empErr } = await db
@@ -367,7 +380,11 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
 
     const { data: existingEmp } = await db
@@ -473,7 +490,11 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
 
     const { error: updErr } = await db
@@ -784,7 +805,11 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     return { settlement_id: String(input.settlement_id) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     return calculateFnfDraftCore(db, data.settlement_id);
   });
@@ -817,7 +842,11 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
 
     // 1. Recalculate with updated flags
@@ -1063,7 +1092,11 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
     return { settlement_id: String(input.settlement_id) };
   })
   .handler(async ({ data, context }) => {
-    await requireHr(context);
+    await requirePermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can perform this action.",
+    );
     const db = await admin();
     return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
   });

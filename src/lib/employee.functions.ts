@@ -13,23 +13,7 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
-
-async function assertHrAdmin(
-  supabase: SupabaseClient<Database>,
-  userId: string,
-) {
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR Admins can perform this action.");
-  }
-}
+import { requirePermission } from "@/lib/authz.server";
 
 async function countActiveHrAdmins(db: AdminClient): Promise<number> {
   const { data: hrRoles } = await db
@@ -183,7 +167,11 @@ export const saveEmployee = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "people.edit",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const payload = {
@@ -248,7 +236,11 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await assertHrAdmin(supabase, callerId);
+    await requirePermission(
+      supabase,
+      "roles.assign",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     // Check zero-admin guardrail if changing role away from hr_admin
@@ -340,7 +332,11 @@ export const addEmployeeRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await assertHrAdmin(supabase, callerId);
+    await requirePermission(
+      supabase,
+      "roles.assign",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: existing } = await db
@@ -382,7 +378,11 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await assertHrAdmin(supabase, callerId);
+    await requirePermission(
+      supabase,
+      "roles.assign",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: currentRoles } = await db
@@ -467,7 +467,11 @@ export const setTeamLead = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "teams.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: team } = await db
@@ -597,7 +601,11 @@ export const assignTeam = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "people.edit",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: employeeRow } = await db
@@ -662,7 +670,11 @@ export const createTeam = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "teams.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const trimmedName = data.name.trim();
@@ -718,7 +730,11 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "teams.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: team } = await (db.from("teams") as any)
@@ -765,7 +781,11 @@ export const offboardEmployee = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await assertHrAdmin(supabase, callerId);
+    await requirePermission(
+      supabase,
+      "people.offboard",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: targetEmployee } = await db
@@ -889,7 +909,11 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data, error } = await db
@@ -1104,7 +1128,11 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: emp, error: empErr } = await db
@@ -1220,7 +1248,11 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     // Query salary history valid on asOfDate

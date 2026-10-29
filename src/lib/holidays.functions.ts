@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getCurrentYearInIst } from "@/lib/timezone";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
-import type { Role } from "@/lib/roles";
+import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -26,24 +26,6 @@ async function admin(fallback?: any): Promise<AdminClient> {
   } catch (err) {
     if (fallback) return fallback;
     throw err;
-  }
-}
-
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
-
-async function assertHrAdmin(
-  supabase: SupabaseClient<Database>,
-  userId: string,
-) {
-  const { data: roleRows, error } = await supabase
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (error) throw new Error(error.message);
-  const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
-  if (!roles.includes("hr_admin")) {
-    throw new Error("Only HR Admins can perform this action.");
   }
 }
 
@@ -122,8 +104,12 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    const { supabase } = context;
+    await requirePermission(
+      supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     if (data.id) {
@@ -168,8 +154,12 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(parseInput(z.object({ id: fields.id("Holiday ID") })))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    const { supabase } = context;
+    await requirePermission(
+      supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     const { data: existing } = await db
@@ -216,8 +206,12 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await assertHrAdmin(supabase, userId);
+    const { supabase } = context;
+    await requirePermission(
+      supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
     const db = await admin();
 
     for (const h of data.holidays) {

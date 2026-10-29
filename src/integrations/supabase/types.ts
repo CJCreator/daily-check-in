@@ -2444,6 +2444,7 @@ export type Database = {
         Returns: boolean
       }
       can_manage_employee: { Args: { _employee_id: string }; Returns: boolean }
+      can: { Args: { _perm: string; _employee?: string | null }; Returns: boolean }
       can_manage_team: { Args: { _team_id: string }; Returns: boolean }
       can_override: { Args: { _employee_id: string }; Returns: boolean }
       can_view_employee: {
