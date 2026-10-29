@@ -36,6 +36,7 @@ export const PERMISSIONS = {
   "request.approve": "Approve or reject employee requests",
   "reports.attendance": "View attendance reports",
   "worktime.view": "View working-time details",
+  "worktime.edit": "Edit or check in work sessions and breaks for others",
   "people.edit": "Edit employee profiles",
   "people.onboard": "Onboard new employees",
   "people.offboard": "Offboard employees",
@@ -91,6 +92,7 @@ export const ROLE_PERMISSIONS: Record<
     "request.approve": "managed",
     "reports.attendance": "managed",
     "worktime.view": "managed",
+    "worktime.edit": "managed",
     "people.onboard": "managed",
   },
   hr_admin: {
@@ -100,6 +102,7 @@ export const ROLE_PERMISSIONS: Record<
     "request.approve": "org",
     "reports.attendance": "org",
     "worktime.view": "org",
+    "worktime.edit": "org",
     "people.edit": "org",
     "people.onboard": "org",
     "people.offboard": "org",
