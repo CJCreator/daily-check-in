@@ -1,9 +1,12 @@
 /**
- * Attendance WRITE authority after migration 0071 (step 3.2), real Postgres.
+ * Attendance WRITE authority after migrations 0071 and 0072 (step 3.2), real Postgres.
  *
- * Each case updates one attendance entry as the caller and counts the rows the database allowed.
- * The entry lives on a past date unless the case says otherwise, so the self-today rule cannot
- * be what makes an update succeed.
+ * Decided rules (owner, 2026-10-29):
+ *   - HR and the skip-level manager may enter any attendance code for the employee.
+ *   - A team lead may enter only self-markable codes (P, WFH, OD) for their team.
+ *   - An employee may never change a colleague's entry, and cannot backdate their own.
+ *
+ * Each case updates one past-date entry as the caller and counts the rows the database allowed.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -24,16 +27,11 @@ async function seedEntry(tx: any, employeeId: string, f: Fixture) {
     VALUES (${employeeId}, ${PAST_DATE}, ${f.attendanceCodeId})`;
 }
 
-/**
- * Returns how many rows the caller could update on the target's past-date entry.
- *
- * The update sets code P. The self-punch trigger (0036) refuses any non-manager, non-HR write
- * that uses a code which is not self-markable, so the code must be self-markable for a team lead
- * or skip-level manager to get past the trigger. P is self-markable and needs no approval.
- */
-async function updatableRows(
+/** Updates the target's past-date entry to the given short code and returns the rows changed. */
+async function setCode(
   persona: Persona,
   targetOf: (f: Fixture) => string,
+  shortCode: string,
   seed?: (tx: any, f: Fixture) => Promise<void>,
 ): Promise<number> {
   return asRole(
@@ -42,7 +40,7 @@ async function updatableRows(
       const rows = await tx`
         UPDATE public.attendance_entries
         SET note = 'phase3 write check',
-            code_id = (SELECT id FROM public.attendance_codes WHERE short_code = 'P')
+            code_id = (SELECT id FROM public.attendance_codes WHERE short_code = ${shortCode})
         WHERE employee_id = ${targetOf(f)} AND date = ${PAST_DATE}
         RETURNING id`;
       return rows.length as number;
@@ -58,40 +56,54 @@ async function updatableRows(
 }
 
 describe.skipIf(!testDbUrl)(
-  "real Postgres: attendance write authority (0071)",
+  "real Postgres: attendance write authority (0071, 0072)",
   () => {
-    test("a team lead can correct a teammate's past attendance", async () => {
-      const seed = async (tx: any, f: Fixture) =>
-        seedEntry(tx, f.teammateEmployeeId, f);
-      expect(
-        await updatableRows("team_lead", (f) => f.teammateEmployeeId, seed),
-      ).toBe(1);
-    });
-
-    test("an employee cannot correct a colleague's past attendance", async () => {
-      const seed = async (tx: any, f: Fixture) =>
-        seedEntry(tx, f.colleagueEmployeeId, f);
-      expect(
-        await updatableRows("employee", (f) => f.colleagueEmployeeId, seed),
-      ).toBe(0);
-    });
-
-    test("a skip-level manager can correct a report's past attendance", async () => {
+    test("a skip-level manager may enter a leave code for a report", async () => {
       const seed = async (tx: any, f: Fixture) => {
         await tx`UPDATE public.employees SET skip_level_manager_id = ${f.employeeId} WHERE id = ${f.colleagueEmployeeId}`;
         await seedEntry(tx, f.colleagueEmployeeId, f);
       };
       expect(
-        await updatableRows("employee", (f) => f.colleagueEmployeeId, seed),
+        await setCode("employee", (f) => f.colleagueEmployeeId, "SL", seed),
       ).toBe(1);
+    });
+
+    test("HR may enter a leave code for any employee", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.colleagueEmployeeId, f);
+      expect(
+        await setCode("hr_admin", (f) => f.colleagueEmployeeId, "SL", seed),
+      ).toBe(1);
+    });
+
+    test("a team lead may enter a self-markable code for a teammate", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.teammateEmployeeId, f);
+      expect(
+        await setCode("team_lead", (f) => f.teammateEmployeeId, "P", seed),
+      ).toBe(1);
+    });
+
+    test("a team lead may NOT enter a leave code for a teammate", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.teammateEmployeeId, f);
+      await expect(
+        setCode("team_lead", (f) => f.teammateEmployeeId, "SL", seed),
+      ).rejects.toThrow(/cannot be self-marked/);
+    });
+
+    test("an employee cannot change a colleague's past attendance", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.colleagueEmployeeId, f);
+      expect(
+        await setCode("employee", (f) => f.colleagueEmployeeId, "P", seed),
+      ).toBe(0);
     });
 
     test("an employee cannot backdate their own past attendance", async () => {
       const seed = async (tx: any, f: Fixture) =>
         seedEntry(tx, f.employeeId, f);
-      expect(await updatableRows("employee", (f) => f.employeeId, seed)).toBe(
-        0,
-      );
+      expect(await setCode("employee", (f) => f.employeeId, "P", seed)).toBe(0);
     });
   },
 );
