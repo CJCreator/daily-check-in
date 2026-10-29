@@ -25,7 +25,7 @@ CREATE POLICY "permissions readable" ON public.permissions
 --    scope: self (own record), team (a team the caller leads), managed (a team the caller manages),
 --    org (everyone).
 CREATE TABLE public.role_permissions (
-  role_key text NOT NULL CHECK (role_key IN ('employee', 'team_lead', 'manager', 'hr_admin')),
+  role_key text NOT NULL CHECK (role_key IN ('employee', 'team_lead', 'manager', 'hr_admin', 'admin')),
   permission_key text NOT NULL REFERENCES public.permissions(key),
   scope text NOT NULL CHECK (scope IN ('self', 'team', 'managed', 'org')),
   PRIMARY KEY (role_key, permission_key)
@@ -139,7 +139,12 @@ INSERT INTO public.role_permissions (role_key, permission_key, scope) VALUES
   ('hr_admin', 'roles.assign', 'org'),
   ('hr_admin', 'settings.manage', 'org'),
   ('hr_admin', 'system.health', 'org'),
-  ('hr_admin', 'audit.view', 'org');
+  ('hr_admin', 'audit.view', 'org'),
+  ('admin', 'announcements.send', 'org'),
+  ('admin', 'roles.assign', 'org'),
+  ('admin', 'settings.manage', 'org'),
+  ('admin', 'system.health', 'org'),
+  ('admin', 'audit.view', 'org');
 
 -- 5. can(_perm, _employee): true when any role the caller holds grants _perm at a scope that covers
 --    the target. _employee NULL asks "does the caller hold this at any scope"; row filtering stays

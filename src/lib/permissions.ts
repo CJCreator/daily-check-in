@@ -10,6 +10,7 @@ export const ROLE_KEYS = [
   "team_lead",
   "manager",
   "hr_admin",
+  "admin",
 ] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
@@ -120,6 +121,13 @@ export const ROLE_PERMISSIONS: Record<
     "payroll.publish": "org",
     "fnf.settle": "org",
     "statutory.export": "org",
+    "roles.assign": "org",
+    "settings.manage": "org",
+    "system.health": "org",
+    "audit.view": "org",
+  },
+  admin: {
+    "announcements.send": "org",
     "roles.assign": "org",
     "settings.manage": "org",
     "system.health": "org",
