@@ -19,6 +19,8 @@ import type { BackupManifest } from "./backup-db";
  */
 export const RESTORE_TABLE_ORDER = [
   "app_config",
+  "permissions",
+  "role_permissions",
   "company_profile",
   "company_holidays",
   "attendance_codes",

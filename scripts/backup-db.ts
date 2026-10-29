@@ -14,6 +14,8 @@ import { fetchAll } from "../src/lib/fetch-all";
 
 export const ALL_DATABASE_TABLES = [
   "app_config",
+  "permissions",
+  "role_permissions",
   "approval_chain_stages",
   "approval_chains",
   "attendance_codes",
