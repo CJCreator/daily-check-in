@@ -161,6 +161,6 @@ describe.skipIf(!testDbUrl)(
       } finally {
         await sqlClient.end();
       }
-    });
+    }, 300_000); // a cold database needs well over the 5s default to replay 75 migrations
   },
 );
