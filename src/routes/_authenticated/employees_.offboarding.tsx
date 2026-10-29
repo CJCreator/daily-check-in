@@ -18,7 +18,7 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -44,7 +44,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
+import { employeesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   calculateFnfDraft,
@@ -128,6 +128,36 @@ function OffboardingPage() {
     queryFn: () => fetchSettings(),
   });
 
+  const { data: allEmployees = [] } = useQuery(employeesQuery);
+  const [pickerSearch, setPickerSearch] = useState("");
+
+  const teamNameById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
+
+  const candidateEmployees = useMemo(() => {
+    const settledEmpIds = new Set(
+      employees
+        .filter((e) => e.offboarding_status === "settled_and_archived")
+        .map((e) => e.id),
+    );
+    return allEmployees.filter((e) => !settledEmpIds.has(e.id));
+  }, [allEmployees, employees]);
+
+  const filteredCandidates = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    if (!q) return candidateEmployees;
+    return candidateEmployees.filter((e) => {
+      const name = (e.name ?? "").toLowerCase();
+      const code = (e.employee_code ?? "").toLowerCase();
+      const tName = (
+        e.team_id ? (teamNameById.get(e.team_id) ?? "") : ""
+      ).toLowerCase();
+      return name.includes(q) || code.includes(q) || tName.includes(q);
+    });
+  }, [candidateEmployees, pickerSearch, teamNameById]);
+
   // Modal States
   const [initiateModalOpen, setInitiateModalOpen] = useState(false);
   const [initDraft, setInitDraft] = useState<{
@@ -159,6 +189,8 @@ function OffboardingPage() {
   const [noticeWaived, setNoticeWaived] = useState(false);
   const [noticeWaiverReason, setNoticeWaiverReason] = useState("");
   const [gratuityWaived, setGratuityWaived] = useState(false);
+  const [impactModalOpen, setImpactModalOpen] = useState(false);
+  const [confirmCheckbox, setConfirmCheckbox] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("all");
@@ -228,6 +260,7 @@ function OffboardingPage() {
     },
     onSuccess: () => {
       refresh();
+      setImpactModalOpen(false);
       setSettlementModalOpen(false);
       toast.success(
         "Full & Final settlement finalized, locked, and account archived!",
@@ -235,6 +268,25 @@ function OffboardingPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const openClearanceInspector = async (
+    settlementId: string,
+    empName: string,
+  ) => {
+    setSelectedSettlementId(settlementId);
+    setSelectedEmployeeName(empName);
+    setClearanceModalOpen(true);
+    if (!activeCalculation || activeCalculation.settlement_id !== settlementId) {
+      try {
+        const calc = await computeDraft({
+          data: { settlement_id: settlementId },
+        });
+        setActiveCalculation(calc);
+      } catch (e) {
+        toast.error((e as Error).message);
+      }
+    }
+  };
 
   // Download PDF helpers
   const downloadPdf = async (
@@ -577,11 +629,21 @@ function OffboardingPage() {
                                       <Button
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => {
-                                          setSelectedSettlementId(s.id);
-                                          setSelectedEmployeeName(e.name);
-                                          setClearanceModalOpen(true);
-                                        }}
+                                        disabled={
+                                          !s.net_settlement ||
+                                          e.offboarding_status ===
+                                            "notice_period"
+                                        }
+                                        title={
+                                          s.net_settlement &&
+                                          e.offboarding_status !==
+                                            "notice_period"
+                                            ? "Departmental Clearance"
+                                            : "Compute F&F first"
+                                        }
+                                        onClick={() =>
+                                          openClearanceInspector(s.id, e.name)
+                                        }
                                       >
                                         Clearance
                                       </Button>
@@ -638,17 +700,103 @@ function OffboardingPage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="init-emp">Select Employee</Label>
-              <Input
-                id="init-emp"
-                placeholder="Employee UUID or Code"
-                value={initDraft.employee_id}
-                onChange={(e) =>
-                  setInitDraft({ ...initDraft, employee_id: e.target.value })
-                }
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Enter the employee ID or select from directory.
-              </p>
+              {initDraft.employee_id ? (
+                <div className="flex items-center justify-between rounded-md border bg-muted/40 p-2.5 text-xs">
+                  <div>
+                    <div className="font-semibold text-foreground">
+                      {candidateEmployees.find(
+                        (e) => e.id === initDraft.employee_id,
+                      )?.name ?? "Selected Employee"}
+                    </div>
+                    <div className="text-muted-foreground text-[11px]">
+                      {candidateEmployees.find(
+                        (e) => e.id === initDraft.employee_id,
+                      )?.employee_code
+                        ? `${
+                            candidateEmployees.find(
+                              (e) => e.id === initDraft.employee_id,
+                            )?.employee_code
+                          } • `
+                        : ""}
+                      {candidateEmployees.find(
+                        (e) => e.id === initDraft.employee_id,
+                      )?.team_id
+                        ? (teamNameById.get(
+                            candidateEmployees.find(
+                              (e) => e.id === initDraft.employee_id,
+                            )!.team_id!,
+                          ) ?? "No team")
+                        : "No team"}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() =>
+                      setInitDraft({ ...initDraft, employee_id: "" })
+                    }
+                  >
+                    Change
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+                    <Input
+                      id="init-emp-search"
+                      placeholder="Search by name, code, or team..."
+                      value={pickerSearch}
+                      onChange={(e) => setPickerSearch(e.target.value)}
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto rounded-md border divide-y text-xs bg-background">
+                    {filteredCandidates.length === 0 ? (
+                      <div className="p-3 text-center text-muted-foreground text-xs">
+                        No employees found
+                      </div>
+                    ) : (
+                      filteredCandidates.slice(0, 50).map((emp) => {
+                        const tName = emp.team_id
+                          ? (teamNameById.get(emp.team_id) ?? "No team")
+                          : "No team";
+                        return (
+                          <button
+                            key={emp.id}
+                            type="button"
+                            className="w-full text-left p-2 hover:bg-muted/50 transition-colors flex items-center justify-between cursor-pointer"
+                            onClick={() => {
+                              setInitDraft({
+                                ...initDraft,
+                                employee_id: emp.id,
+                              });
+                              setPickerSearch("");
+                            }}
+                          >
+                            <div>
+                              <div className="font-medium text-foreground">
+                                {emp.name}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {emp.employee_code
+                                  ? `${emp.employee_code} • `
+                                  : ""}
+                                {tName}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-medium text-primary">
+                              Select
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -734,61 +882,68 @@ function OffboardingPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto space-y-3 pr-1">
-            {activeCalculation?.clearances?.map((c: FnfClearance) => (
-              <div
-                key={c.id}
-                className="rounded-md border p-3 text-xs space-y-2 bg-muted/20"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-semibold text-foreground">
-                      {c.checkpoint_name}
-                    </span>
-                    <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground uppercase">
-                      {c.department}
-                    </span>
+            {activeCalculation?.clearances &&
+            activeCalculation.clearances.length > 0 ? (
+              activeCalculation.clearances.map((c: FnfClearance) => (
+                <div
+                  key={c.id}
+                  className="rounded-md border p-3 text-xs space-y-2 bg-muted/20"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-semibold text-foreground">
+                        {c.checkpoint_name}
+                      </span>
+                      <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground uppercase">
+                        {c.department}
+                      </span>
+                    </div>
+                    <Select
+                      value={c.status}
+                      onValueChange={(val: ClearanceStatus) =>
+                        updateClearanceMutation.mutate({
+                          clearance_id: c.id,
+                          settlement_id: c.settlement_id,
+                          status: val,
+                          recovery_amount: c.recovery_amount,
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-7 w-28 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pending">Pending</SelectItem>
+                        <SelectItem value="cleared">Cleared</SelectItem>
+                        <SelectItem value="waived">Waived</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <Select
-                    value={c.status}
-                    onValueChange={(val: ClearanceStatus) =>
-                      updateClearanceMutation.mutate({
-                        clearance_id: c.id,
-                        settlement_id: c.settlement_id,
-                        status: val,
-                        recovery_amount: c.recovery_amount,
-                      })
-                    }
-                  >
-                    <SelectTrigger className="h-7 w-28 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="cleared">Cleared</SelectItem>
-                      <SelectItem value="waived">Waived</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">
+                      Recovery Amount (₹):
+                    </span>
+                    <Input
+                      type="number"
+                      defaultValue={c.recovery_amount}
+                      className="h-7 w-32 text-xs"
+                      onBlur={(e) =>
+                        updateClearanceMutation.mutate({
+                          clearance_id: c.id,
+                          settlement_id: c.settlement_id,
+                          status: c.status,
+                          recovery_amount: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-muted-foreground">
-                    Recovery Amount (₹):
-                  </span>
-                  <Input
-                    type="number"
-                    defaultValue={c.recovery_amount}
-                    className="h-7 w-32 text-xs"
-                    onBlur={(e) =>
-                      updateClearanceMutation.mutate({
-                        clearance_id: c.id,
-                        settlement_id: c.settlement_id,
-                        status: c.status,
-                        recovery_amount: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
+              ))
+            ) : (
+              <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
+                No clearance checkpoints registered for this employee.
               </div>
-            ))}
+            )}
           </div>
           <DialogFooter>
             <Button
@@ -1001,12 +1156,164 @@ function OffboardingPage() {
               Save Draft
             </Button>
             <Button
-              onClick={() => finalizeMutation.mutate()}
+              onClick={() => {
+                setConfirmCheckbox(false);
+                setImpactModalOpen(true);
+              }}
               disabled={finalizeMutation.isPending}
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
             >
               Finalize &amp; Settle
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 3. IMPACT PREVIEW & IRREVERSIBLE HARD GATE MODAL */}
+      <Dialog open={impactModalOpen} onOpenChange={setImpactModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <ShieldCheck className="size-5 text-emerald-600" />
+              Finalize &amp; Lock Settlement
+            </DialogTitle>
+            <DialogDescription>
+              Preview departure impact before permanently locking the separation
+              ledger.
+            </DialogDescription>
+          </DialogHeader>
+
+          {activeCalculation && (
+            <div className="space-y-4 py-1 text-xs">
+              {/* Employee & Date Summary */}
+              <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-3">
+                <div>
+                  <span className="text-muted-foreground block text-[11px]">
+                    Employee
+                  </span>
+                  <span className="font-semibold text-foreground text-sm">
+                    {activeCalculation.employee_name}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block text-[11px]">
+                    Last Working Day
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {activeCalculation.last_working_day}
+                  </span>
+                </div>
+              </div>
+
+              {/* Impact Breakdown Cards */}
+              <div className="space-y-2">
+                <div className="rounded-md border p-2.5 space-y-1">
+                  <div className="font-semibold text-foreground flex items-center justify-between">
+                    <span>Leave Balance &amp; Encashment</span>
+                    <span className="text-emerald-700 font-medium">
+                      {formatMoney(activeCalculation.leave_encashment_amount)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {activeCalculation.total_leave_balance} encashable days
+                    calculated against statutory wage basis.
+                  </p>
+                </div>
+
+                <div className="rounded-md border p-2.5 space-y-1">
+                  <div className="font-semibold text-foreground flex items-center justify-between">
+                    <span>Clearances &amp; Recoveries</span>
+                    <span
+                      className={
+                        activeCalculation.total_recoveries > 0
+                          ? "text-rose-600 font-medium"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      -{formatMoney(activeCalculation.total_recoveries)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Includes ₹
+                    {formatMoney(activeCalculation.notice_recovery_amount)}{" "}
+                    notice shortfall and ₹
+                    {formatMoney(activeCalculation.asset_recovery_amount)}{" "}
+                    clearance asset deductions.
+                  </p>
+                </div>
+
+                <div className="rounded-md border p-2.5 space-y-1 bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800">
+                  <div className="font-semibold text-amber-900 dark:text-amber-300">
+                    Access &amp; Account Termination
+                  </div>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-400">
+                    System login, active permissions, and company access will be
+                    permanently revoked immediately upon lock. Employee
+                    transitions to &quot;Settled &amp; Archived&quot;.
+                  </p>
+                </div>
+              </div>
+
+              {/* Net Payout / Recovery Box */}
+              <div className="rounded-md border p-3 bg-muted/40">
+                {activeCalculation.recovery_demand_amount > 0 ? (
+                  <div className="flex justify-between items-center text-sm font-bold text-rose-600">
+                    <span>Company Recovery Notice Due:</span>
+                    <span className="tabular-nums">
+                      {formatMoney(activeCalculation.recovery_demand_amount)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between items-center text-sm font-bold text-emerald-800 dark:text-emerald-400">
+                    <span>Net Disbursement Payout:</span>
+                    <span className="tabular-nums">
+                      {formatMoney(activeCalculation.net_settlement)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Hard Gate Confirmation */}
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+                <p className="text-[11px] font-medium text-destructive leading-relaxed">
+                  <strong>Warning — Permanent &amp; Irreversible:</strong>{" "}
+                  Finalizing locks this settlement permanently. Authoritative
+                  separation documents (F&amp;F Statement, Relieving Letter, No
+                  Dues Certificate) will be stamped and downloadable.
+                </p>
+                <label className="flex items-start gap-2 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 rounded border-border"
+                    checked={confirmCheckbox}
+                    onChange={(e) => setConfirmCheckbox(e.target.checked)}
+                  />
+                  <span className="text-[11px] font-semibold text-foreground">
+                    I confirm that departmental clearances are verified and
+                    understand this action cannot be undone.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setImpactModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => finalizeMutation.mutate()}
+              disabled={!confirmCheckbox || finalizeMutation.isPending}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white"
+            >
+              Confirm Finalize &amp; Lock
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
           </DialogFooter>
         </DialogContent>
       </Dialog>

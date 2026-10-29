@@ -13,7 +13,7 @@ import {
   X,
   Table as TableIcon,
 } from "lucide-react";
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -36,7 +36,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
 import {
   contrastText,
   formatDays,
@@ -203,6 +202,16 @@ const ReportCell = memo(function ReportCell({
 });
 
 export const Route = createFileRoute("/_authenticated/report")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    month: typeof search.month === "string" ? search.month : undefined,
+    teamId:
+      typeof search.teamId === "string"
+        ? search.teamId
+        : typeof search.team === "string"
+          ? search.team
+          : undefined,
+    search: typeof search.search === "string" ? search.search : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Attendance Report — Attendance Tracker" },
@@ -223,10 +232,50 @@ export const Route = createFileRoute("/_authenticated/report")({
   component: ReportPage,
 });
 
+interface PendingCellCommit {
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  previousCodeId: string | null;
+  newCodeId: string | null;
+  leaveRequestId: string | null;
+  timeoutId: ReturnType<typeof setTimeout>;
+}
+
+const ROW_HEIGHT = 38;
+const OVERSCAN = 12;
+
 function ReportPage() {
-  const [month, setMonth] = useState(currentMonthKey());
-  const [team, setTeam] = useState("all");
-  const [search, setSearch] = useState("");
+  const searchParams = Route.useSearch();
+  const navigate = Route.useNavigate();
+
+  const month = searchParams.month || currentMonthKey();
+  const team = searchParams.teamId || "all";
+  const search = searchParams.search || "";
+
+  const updateFilters = useCallback(
+    (updates: { month?: string; teamId?: string; search?: string }) => {
+      navigate({
+        search: (prev: any) => ({
+          ...prev,
+          month: updates.month !== undefined ? updates.month : prev?.month,
+          teamId:
+            updates.teamId !== undefined
+              ? updates.teamId === "all"
+                ? undefined
+                : updates.teamId
+              : prev?.teamId,
+          search:
+            updates.search !== undefined
+              ? updates.search.trim() || undefined
+              : prev?.search,
+        }),
+        replace: true,
+      });
+    },
+    [navigate],
+  );
+
   const [cell, setCell] = useState<{
     employeeId: string;
     date: string;
@@ -247,6 +296,23 @@ function ReportPage() {
     row: 0,
     col: 0,
   });
+
+  // Virtualization container ref and scroll state
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setViewportHeight(el.clientHeight || 600);
+
+    const onScroll = () => {
+      setScrollTop(el.scrollTop);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
 
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
@@ -281,13 +347,6 @@ function ReportPage() {
   );
   const days = useMemo(() => daysInMonth(month), [month]);
 
-  /**
-   * Set of employeeId|date keys locked by finalized/published payroll runs.
-   *
-   * `payslipKeys` is grouped by run once (instead of scanning the whole key set
-   * with `startsWith` for every day x run combination), so the work scales with
-   * the number of locked payslip days rather than days x runs x payslips.
-   */
   const lockedDatesSet = useMemo(() => {
     const set = new Set<string>();
     const locked = payrollRuns.filter(
@@ -323,9 +382,6 @@ function ReportPage() {
     return set;
   }, [payrollRuns, payslipKeys, days, from, to]);
 
-  /**
-   * Precomputed permission lookup for each employee (independent of date)
-   */
   const canEditEmployeeMap = useMemo(() => {
     const map = new Map<string, boolean>();
     const myRoles = me?.roles ?? [];
@@ -352,7 +408,7 @@ function ReportPage() {
   );
 
   const grid = useMemo(() => {
-    const map = new Map<string, Map<string, Cell>>(); // employeeId -> date -> cell
+    const map = new Map<string, Map<string, Cell>>();
     for (const e of entries) {
       if (!map.has(e.employee_id)) map.set(e.employee_id, new Map());
       map.get(e.employee_id)!.set(e.date, {
@@ -365,7 +421,6 @@ function ReportPage() {
     return map;
   }, [entries]);
 
-  /** Employees matching the team + search filters, before month summaries are built. */
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return employees
@@ -382,7 +437,6 @@ function ReportPage() {
     () =>
       filtered.map((employee) => {
         const byDate = grid.get(employee.id) ?? new Map<string, Cell>();
-        // Only approved days count towards the totals.
         const shortCodes = days
           .map((d) => byDate.get(isoDate(d)))
           .filter((c): c is Cell => !!c && c.state === "approved")
@@ -393,91 +447,191 @@ function ReportPage() {
     [filtered, grid, days, codeById],
   );
 
-  const setCode = useMutation({
-    mutationFn: async ({
-      employeeId,
-      date,
-      codeId,
-      leaveRequestId,
-    }: {
-      employeeId: string;
-      date: string;
-      codeId: string | null;
-      leaveRequestId?: string | null;
-    }) => {
-      await overrideFn({
-        data: {
-          employeeId,
-          date,
-          codeId,
-          leaveRequestId: leaveRequestId ?? null,
+  // Virtualization windowing calculations
+  const totalRows = rows.length;
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const endIndex = Math.min(
+    totalRows,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
+  );
+  const topSpacerHeight = startIndex * ROW_HEIGHT;
+  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+
+  const visibleRows = useMemo(() => {
+    return rows.slice(startIndex, endIndex).map((r, i) => ({
+      ...r,
+      actualRowIndex: startIndex + i,
+    }));
+  }, [rows, startIndex, endIndex]);
+
+  const totalColumns = 1 + days.length + SUMMARY_COLUMNS.length;
+
+  // Single-cell direct query cache patcher (<400ms feedback, no full month refetch)
+  const patchEntriesCache = useCallback(
+    (
+      empId: string,
+      date: string,
+      codeId: string | null,
+      userId?: string | null,
+    ) => {
+      const queryKey = ["entries", month, "all"];
+      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey) ?? [];
+      let updated: AttendanceEntry[];
+      if (codeId === null) {
+        updated = previous.filter(
+          (e) => !(e.employee_id === empId && e.date === date),
+        );
+      } else {
+        const idx = previous.findIndex(
+          (e) => e.employee_id === empId && e.date === date,
+        );
+        if (idx >= 0) {
+          updated = [...previous];
+          updated[idx] = {
+            ...updated[idx]!,
+            code_id: codeId,
+            approval_state: "approved",
+            leave_request_id: null,
+          };
+        } else {
+          updated = [
+            ...previous,
+            {
+              id: `opt-${empId}-${date}`,
+              employee_id: empId,
+              date,
+              code_id: codeId,
+              note: null,
+              approval_state: "approved",
+              leave_request_id: null,
+              created_by: userId ?? null,
+            },
+          ];
+        }
+      }
+      queryClient.setQueryData(queryKey, updated);
+    },
+    [month, queryClient],
+  );
+
+  // Deferred 5-second undo queue for single-cell edits
+  const pendingCellCommitsRef = useRef<Map<string, PendingCellCommit>>(
+    new Map(),
+  );
+
+  const flushAllPendingCellCommits = useCallback(async () => {
+    const commits = Array.from(pendingCellCommitsRef.current.values());
+    if (commits.length === 0) return;
+    pendingCellCommitsRef.current.clear();
+
+    for (const c of commits) {
+      clearTimeout(c.timeoutId);
+      try {
+        await overrideFn({
+          data: {
+            employeeId: c.employeeId,
+            date: c.date,
+            codeId: c.newCodeId,
+            leaveRequestId: c.leaveRequestId,
+          },
+        });
+      } catch (err: any) {
+        patchEntriesCache(c.employeeId, c.date, c.previousCodeId, me?.userId);
+        toast.error(
+          `Failed to update attendance for ${c.employeeName}: ${err.message}`,
+        );
+      }
+    }
+    queryClient.invalidateQueries({ queryKey: ["requests"] });
+  }, [overrideFn, me?.userId, patchEntriesCache, queryClient]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      flushAllPendingCellCommits();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      flushAllPendingCellCommits();
+    };
+  }, [flushAllPendingCellCommits]);
+
+  const handleApplyCellEdit = useCallback(
+    async (newCodeId: string | null) => {
+      if (!cell) return;
+      const { employeeId, date, name, leaveRequestId } = cell;
+      setCell(null);
+      setPendingOverrideCode(null);
+
+      // Flush any prior commit immediately
+      await flushAllPendingCellCommits();
+
+      const existingEntry = (
+        queryClient.getQueryData<AttendanceEntry[]>([
+          "entries",
+          month,
+          "all",
+        ]) ?? []
+      ).find((e) => e.employee_id === employeeId && e.date === date);
+      const previousCodeId = existingEntry?.code_id ?? null;
+
+      // Optimistically patch cache directly (<400ms feedback, no month refetch)
+      patchEntriesCache(employeeId, date, newCodeId, me?.userId);
+
+      const key = `${employeeId}|${date}`;
+      const commitItem: PendingCellCommit = {
+        employeeId,
+        employeeName: name,
+        date,
+        previousCodeId,
+        newCodeId,
+        leaveRequestId,
+        timeoutId: setTimeout(async () => {
+          pendingCellCommitsRef.current.delete(key);
+          try {
+            await overrideFn({
+              data: {
+                employeeId,
+                date,
+                codeId: newCodeId,
+                leaveRequestId,
+              },
+            });
+            queryClient.invalidateQueries({ queryKey: ["requests"] });
+          } catch (err: any) {
+            patchEntriesCache(employeeId, date, previousCodeId, me?.userId);
+            toast.error(
+              `Failed to update attendance for ${name}: ${err.message}`,
+            );
+          }
+        }, 5000),
+      };
+
+      pendingCellCommitsRef.current.set(key, commitItem);
+
+      toast(`Attendance updated for ${name} (${date})`, {
+        duration: 5000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            clearTimeout(commitItem.timeoutId);
+            pendingCellCommitsRef.current.delete(key);
+            patchEntriesCache(employeeId, date, previousCodeId, me?.userId);
+            toast.info(`Undid attendance change for ${name}`);
+          },
         },
       });
     },
-    onMutate: async (newEntry) => {
-      const queryKey = ["entries", month, "all"];
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
-
-      if (previous) {
-        let updated: AttendanceEntry[];
-        if (newEntry.codeId === null) {
-          updated = previous.filter(
-            (e) =>
-              !(
-                e.employee_id === newEntry.employeeId &&
-                e.date === newEntry.date
-              ),
-          );
-        } else {
-          const idx = previous.findIndex(
-            (e) =>
-              e.employee_id === newEntry.employeeId && e.date === newEntry.date,
-          );
-          if (idx >= 0) {
-            updated = [...previous];
-            updated[idx] = {
-              ...updated[idx]!,
-              code_id: newEntry.codeId,
-              approval_state: "approved",
-              leave_request_id: null,
-            };
-          } else {
-            updated = [
-              ...previous,
-              {
-                id: `opt-${newEntry.employeeId}-${newEntry.date}`,
-                employee_id: newEntry.employeeId,
-                date: newEntry.date,
-                code_id: newEntry.codeId,
-                note: null,
-                approval_state: "approved",
-                leave_request_id: null,
-                created_by: me?.userId ?? null,
-              },
-            ];
-          }
-        }
-        queryClient.setQueryData(queryKey, updated);
-      }
-      setCell(null);
-      setPendingOverrideCode(null);
-      return { previous };
-    },
-    onError: (e: Error, _, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(["entries", month, "all"], context.previous);
-      }
-      toast.error(e.message);
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-    },
-    onSuccess: () => {
-      toast.success("Attendance updated");
-    },
-  });
+    [
+      cell,
+      flushAllPendingCellCommits,
+      queryClient,
+      month,
+      patchEntriesCache,
+      me?.userId,
+      overrideFn,
+    ],
+  );
 
   function exportCsv() {
     const header = [
@@ -501,7 +655,6 @@ function ReportPage() {
     ]);
     const sanitizeCsvCell = (val: unknown) => {
       let str = String(val ?? "");
-      // F60: CSV formula-injection escaping: a value starting with =, +, -, or @ runs as a formula
       if (/^[=+\-@\t\r]/.test(str)) {
         str = `'${str}`;
       }
@@ -639,8 +792,28 @@ function ReportPage() {
       if (handled) {
         e.preventDefault();
         setFocusedCell({ row: nextRow, col: nextCol });
-        const el = document.getElementById(`report-cell-${nextRow}-${nextCol}`);
-        el?.focus();
+
+        if (containerRef.current) {
+          const targetTop = nextRow * ROW_HEIGHT;
+          const currentScrollTop = containerRef.current.scrollTop;
+          const viewHeight = containerRef.current.clientHeight;
+          if (targetTop < currentScrollTop) {
+            containerRef.current.scrollTop = targetTop;
+          } else if (
+            targetTop + ROW_HEIGHT >
+            currentScrollTop + viewHeight - 40
+          ) {
+            containerRef.current.scrollTop =
+              targetTop - viewHeight + ROW_HEIGHT + 40;
+          }
+        }
+
+        setTimeout(() => {
+          const el = document.getElementById(
+            `report-cell-${nextRow}-${nextCol}`,
+          );
+          el?.focus();
+        }, 0);
       }
     },
     [rows.length, days.length, focusedCell],
@@ -752,7 +925,6 @@ function ReportPage() {
       setBulkProgress(null);
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
     }
   }
@@ -765,14 +937,14 @@ function ReportPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => updateFilters({ search: e.target.value })}
             placeholder="Search employee"
             className="h-8 w-44"
           />
           <select
             aria-label="Filter by team"
             value={team}
-            onChange={(e) => setTeam(e.target.value)}
+            onChange={(e) => updateFilters({ teamId: e.target.value })}
             className="h-8 rounded-md border bg-background px-2 text-sm"
           >
             <option value="all">All teams</option>
@@ -788,7 +960,7 @@ function ReportPage() {
               variant="outline"
               size="icon"
               className="size-11 min-h-[44px] min-w-[44px]"
-              onClick={() => setMonth(shiftMonth(month, -1))}
+              onClick={() => updateFilters({ month: shiftMonth(month, -1) })}
             >
               <ChevronLeft className="size-4" />
             </Button>
@@ -800,7 +972,7 @@ function ReportPage() {
               variant="outline"
               size="icon"
               className="size-11 min-h-[44px] min-w-[44px]"
-              onClick={() => setMonth(shiftMonth(month, 1))}
+              onClick={() => updateFilters({ month: shiftMonth(month, 1) })}
             >
               <ChevronRight className="size-4" />
             </Button>
@@ -839,7 +1011,6 @@ function ReportPage() {
           <span className="text-foreground font-medium">
             {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
           </span>
-          {/* allowed exception: status dot */}
           <span className="inline-block size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
           <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-400">
             Live Matrix
@@ -854,7 +1025,9 @@ function ReportPage() {
         Skip to monthly summary totals
       </a>
 
+      {/* Virtualized Matrix Container */}
       <div
+        ref={containerRef}
         tabIndex={0}
         role="region"
         aria-label="Monthly attendance report"
@@ -919,91 +1092,127 @@ function ReportPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ employee, byDate, summary }, rowIdx) => (
+            {topSpacerHeight > 0 && (
               <tr
-                key={employee.id}
-                role="row"
-                className="border-t border-border hover:bg-muted/30 transition-colors"
+                aria-hidden="true"
+                style={{ height: `${topSpacerHeight}px` }}
+                className="pointer-events-none"
               >
-                <th
-                  scope="row"
-                  role="rowheader"
-                  className="sticky left-0 z-10 border-r border-border bg-card px-2 sm:px-3 py-1.5 w-28 sm:w-auto min-w-[110px] sm:min-w-48 max-w-[120px] sm:max-w-none truncate font-normal text-left"
+                <td
+                  colSpan={totalColumns}
+                  style={{ height: `${topSpacerHeight}px`, padding: 0, border: 0 }}
+                />
+              </tr>
+            )}
+
+            {visibleRows.map(
+              ({ employee, byDate, summary, actualRowIndex }) => (
+                <tr
+                  key={employee.id}
+                  role="row"
+                  className="border-t border-border hover:bg-muted/30 transition-colors h-[38px]"
                 >
-                  <div className="flex items-center gap-1.5">
-                    {bulkMode && (
+                  <th
+                    scope="row"
+                    role="rowheader"
+                    className="sticky left-0 z-10 border-r border-border bg-card px-2 sm:px-3 py-1.5 w-28 sm:w-auto min-w-[110px] sm:min-w-48 max-w-[120px] sm:max-w-none truncate font-normal text-left"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {bulkMode && (
+                        <button
+                          type="button"
+                          title="Select every editable day in this row"
+                          onClick={() => selectRow(employee)}
+                          className="rounded border border-border px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-accent shrink-0"
+                        >
+                          Row
+                        </button>
+                      )}
                       <button
                         type="button"
-                        title="Select every editable day in this row"
-                        onClick={() => selectRow(employee)}
-                        className="rounded border border-border px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-accent shrink-0"
+                        onClick={() => setDrawerEmployee(employee)}
+                        className="text-left group hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded truncate block w-full cursor-pointer"
+                        title={`Open monthly view for ${employee.name}`}
                       >
-                        Row
+                        <div className="font-medium text-foreground truncate">
+                          {employee.name}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {employee.team_id
+                            ? teamById.get(employee.team_id)
+                            : "No team"}
+                        </div>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDrawerEmployee(employee)}
-                      className="text-left group hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded truncate block w-full cursor-pointer"
-                      title={`Open monthly view for ${employee.name}`}
+                    </div>
+                  </th>
+                  {days.map((d, colIdx) => {
+                    const date = isoDate(d);
+                    const cellValue = byDate.get(date);
+                    const code = cellValue
+                      ? codeById.get(cellValue.codeId)
+                      : undefined;
+                    const locked = isLocked(employee.id, date);
+                    const canEditCell = canEdit(employee.id, date);
+                    const isSelected = selected.has(keyOf(employee.id, date));
+                    return (
+                      <ReportCell
+                        key={date}
+                        date={date}
+                        employee={employee}
+                        cellValue={cellValue}
+                        code={code}
+                        today={today}
+                        locked={locked}
+                        canEditCell={canEditCell}
+                        bulkMode={bulkMode}
+                        isSelected={isSelected}
+                        rowIndex={actualRowIndex}
+                        colIndex={colIdx}
+                        isFocused={
+                          focusedCell.row === actualRowIndex &&
+                          focusedCell.col === colIdx
+                        }
+                        onFocusCell={(r, c) =>
+                          setFocusedCell({ row: r, col: c })
+                        }
+                        onToggleKey={handleToggleKey}
+                        onOpenCell={handleOpenCell}
+                      />
+                    );
+                  })}
+                  {SUMMARY_COLUMNS.map((c) => (
+                    <td
+                      key={c.key}
+                      role="gridcell"
+                      className={cn(
+                        "border-r bg-muted/15 px-2 py-1.5 text-center tabular-nums text-xs text-foreground",
+                        c.key === "payable" && "font-semibold text-primary",
+                      )}
                     >
-                      <div className="font-medium text-foreground truncate">
-                        {employee.name}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        {employee.team_id
-                          ? teamById.get(employee.team_id)
-                          : "No team"}
-                      </div>
-                    </button>
-                  </div>
-                </th>
-                {days.map((d, colIdx) => {
-                  const date = isoDate(d);
-                  const cellValue = byDate.get(date);
-                  const code = cellValue
-                    ? codeById.get(cellValue.codeId)
-                    : undefined;
-                  const locked = isLocked(employee.id, date);
-                  const canEditCell = canEdit(employee.id, date);
-                  const isSelected = selected.has(keyOf(employee.id, date));
-                  return (
-                    <ReportCell
-                      key={date}
-                      date={date}
-                      employee={employee}
-                      cellValue={cellValue}
-                      code={code}
-                      today={today}
-                      locked={locked}
-                      canEditCell={canEditCell}
-                      bulkMode={bulkMode}
-                      isSelected={isSelected}
-                      rowIndex={rowIdx}
-                      colIndex={colIdx}
-                      isFocused={
-                        focusedCell.row === rowIdx && focusedCell.col === colIdx
-                      }
-                      onFocusCell={(r, c) => setFocusedCell({ row: r, col: c })}
-                      onToggleKey={handleToggleKey}
-                      onOpenCell={handleOpenCell}
-                    />
-                  );
-                })}
-                {SUMMARY_COLUMNS.map((c) => (
-                  <td
-                    key={c.key}
-                    role="gridcell"
-                    className={cn(
-                      "border-r bg-muted/15 px-2 py-1.5 text-center tabular-nums text-xs text-foreground",
-                      c.key === "payable" && "font-semibold text-primary",
-                    )}
-                  >
-                    {formatDays(summary[c.key])}
-                  </td>
-                ))}
+                      {formatDays(summary[c.key])}
+                    </td>
+                  ))}
+                </tr>
+              ),
+            )}
+
+            {bottomSpacerHeight > 0 && (
+              <tr
+                aria-hidden="true"
+                style={{ height: `${bottomSpacerHeight}px` }}
+                className="pointer-events-none"
+              >
+                <td
+                  colSpan={totalColumns}
+                  style={{
+                    height: `${bottomSpacerHeight}px`,
+                    padding: 0,
+                    border: 0,
+                  }}
+                />
               </tr>
-            ))}
+            )}
+
             {rows.length === 0 && (
               <tr>
                 <td
@@ -1096,6 +1305,7 @@ function ReportPage() {
         </div>
       )}
 
+      {/* Single Cell Edit Dialog with Leave Warning & Instant Deferred Commit */}
       <Dialog
         open={!!cell}
         onOpenChange={(open) => {
@@ -1141,23 +1351,15 @@ function ReportPage() {
                 <Button
                   size="sm"
                   variant="destructive"
-                  disabled={setCode.isPending}
                   onClick={() => {
-                    if (!cell) return;
-                    setCode.mutate({
-                      employeeId: cell.employeeId,
-                      date: cell.date,
-                      codeId:
-                        pendingOverrideCode === "CLEAR"
-                          ? null
-                          : pendingOverrideCode,
-                      leaveRequestId: cell.leaveRequestId,
-                    });
+                    handleApplyCellEdit(
+                      pendingOverrideCode === "CLEAR"
+                        ? null
+                        : pendingOverrideCode,
+                    );
                   }}
                 >
-                  {setCode.isPending
-                    ? "Updating..."
-                    : "Yes, supersede leave request"}
+                  Yes, supersede leave request
                 </Button>
                 <Button
                   size="sm"
@@ -1180,15 +1382,11 @@ function ReportPage() {
                       if (cell.leaveRequestId) {
                         setPendingOverrideCode(c.id);
                       } else {
-                        setCode.mutate({
-                          employeeId: cell.employeeId,
-                          date: cell.date,
-                          codeId: c.id,
-                        });
+                        handleApplyCellEdit(c.id);
                       }
                     }}
                     style={{ borderColor: c.color }}
-                    className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent"
+                    className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent cursor-pointer"
                   >
                     <div className="font-semibold">{c.short_code}</div>
                     <div className="text-[11px] text-muted-foreground">
@@ -1204,11 +1402,7 @@ function ReportPage() {
                   if (cell.leaveRequestId) {
                     setPendingOverrideCode("CLEAR");
                   } else {
-                    setCode.mutate({
-                      employeeId: cell.employeeId,
-                      date: cell.date,
-                      codeId: null,
-                    });
+                    handleApplyCellEdit(null);
                   }
                 }}
               >

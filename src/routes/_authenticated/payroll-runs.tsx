@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   Activity,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileText,
   ListPlus,
@@ -11,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -56,6 +58,7 @@ import {
 import {
   calculatePayrollRun,
   createPayrollRun,
+  deletePayrollRun,
   finalizePayrollRun,
   listRunBlockers,
   overrideBlocker,
@@ -104,11 +107,15 @@ function PayrollRunsPage() {
   const [month, setMonth] = useState(previousMonthKey());
   const [teamId, setTeamId] = useState("");
   const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [publishConfirmText, setPublishConfirmText] = useState("");
   const [editingPayslip, setEditingPayslip] = useState<Payslip | null>(null);
   const [customItems, setCustomItems] = useState<CustomDeductionItem[]>([]);
   const [viewMode, setViewMode] = useState<"summary" | "detailed">("summary");
   const [isExportingBank, setIsExportingBank] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   function openItemizedModal(payslip: Payslip) {
     setEditingPayslip(payslip);
@@ -227,16 +234,46 @@ function PayrollRunsPage() {
     queryClient.invalidateQueries({ queryKey: ["payroll-conflicts"] });
   }
 
+  const deleteDraft = useServerFn(deletePayrollRun);
+  const deleteRunMutation = useMutation({
+    mutationFn: async (id: string) => deleteDraft({ data: { runId: id } }),
+    onSuccess: () => {
+      setDeleteModalOpen(false);
+      setSelectedId(null);
+      refresh();
+      toast.success("Draft payroll run deleted");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const createRun = useMutation({
-    mutationFn: async () => create({ data: { month, teamId: teamId || null } }),
+    mutationFn: async () => {
+      const result = await create({ data: { month, teamId: teamId || null } });
+      let calculated = false;
+      let calcError: string | null = null;
+      if (!result.existed) {
+        try {
+          await calculate({ data: { runId: result.runId } });
+          calculated = true;
+        } catch (err: any) {
+          calcError = err.message;
+        }
+      }
+      return { ...result, calculated, calcError };
+    },
     onSuccess: (result) => {
       setSelectedId(result.runId);
+      setPage(1);
       refresh();
-      toast.success(
-        result.existed
-          ? "That run already exists — opened it for you"
-          : "Draft run created",
-      );
+      if (result.existed) {
+        toast.info("That run already exists — opened it for you");
+      } else if (result.calcError) {
+        toast.warning(
+          `Draft run created with items requiring attention: ${result.calcError}`,
+        );
+      } else {
+        toast.success("Draft run created and calculated");
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -262,6 +299,7 @@ function PayrollRunsPage() {
     onSuccess: (result: any) => {
       refresh();
       setPublishModalOpen(false);
+      setFinalizeModalOpen(false);
       setPublishConfirmText("");
       toast.success(result.message);
     },
@@ -376,6 +414,50 @@ function PayrollRunsPage() {
     },
   });
 
+  const teamById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
+  const teamName = useCallback(
+    (id: string | null) =>
+      id ? (teamById.get(id) ?? "Team") : "All employees",
+    [teamById],
+  );
+
+  const totals = useMemo(() => {
+    let gross = 0;
+    let net = 0;
+    let basic = 0;
+    let hra = 0;
+    let special = 0;
+    let pf = 0;
+    let esi = 0;
+    let pt = 0;
+    let tds = 0;
+    let other = 0;
+    for (let i = 0; i < payslips.length; i++) {
+      const p = payslips[i]!;
+      gross += Number(p.gross_pay || 0);
+      net += Number(p.net_pay || 0);
+      basic += Number((p as any).basic_wage || 0);
+      hra += Number((p as any).hra || 0);
+      special += Number((p as any).special_allowance || 0);
+      pf += Number(p.deduction_pf || 0);
+      esi += Number(p.deduction_esi || 0);
+      pt += Number(p.deduction_pt || 0);
+      tds += Number(p.deduction_tds || 0);
+      other += Number(p.deduction_other || 0);
+    }
+    return { gross, net, basic, hra, special, pf, esi, pt, tds, other };
+  }, [payslips]);
+
+  const totalPages = Math.max(1, Math.ceil(payslips.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedPayslips = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return payslips.slice(start, start + PAGE_SIZE);
+  }, [payslips, currentPage]);
+
   if (!isHr) {
     return (
       <AppShell title="Payroll Runs">
@@ -385,13 +467,6 @@ function PayrollRunsPage() {
       </AppShell>
     );
   }
-
-  const teamName = (id: string | null) =>
-    id ? (teams.find((t) => t.id === id)?.name ?? "Team") : "All employees";
-  const totals = payslips.reduce(
-    (acc, p) => ({ gross: acc.gross + p.gross_pay, net: acc.net + p.net_pay }),
-    { gross: 0, net: 0 },
-  );
 
   return (
     <AppShell wide title="Payroll Runs">
@@ -515,13 +590,25 @@ function PayrollRunsPage() {
                   </p>
                   <ul className="mt-2 space-y-1.5">
                     {conflicts.map((c) => (
-                      <li key={c.otherRunId}>
-                        Clashes with the {c.otherStatus}{" "}
-                        {teamName(c.otherTeamId)} run ({c.otherStart} to{" "}
-                        {c.otherEnd})
-                        {c.employees.length > 0
-                          ? `: ${c.employees.map((e) => e.name).join(", ")} would be paid twice.`
-                          : " — it covers the same people and dates."}
+                      <li key={c.otherRunId} className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          Clashes with the {c.otherStatus}{" "}
+                          {teamName(c.otherTeamId)} run ({c.otherStart} to{" "}
+                          {c.otherEnd})
+                          {c.employees.length > 0
+                            ? `: ${c.employees.map((e) => e.name).join(", ")} would be paid twice.`
+                            : " — it covers the same people and dates."}
+                        </div>
+                        {c.otherRunId && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-6 text-xs px-2 shrink-0"
+                            onClick={() => setSelectedId(c.otherRunId)}
+                          >
+                            Open conflicting run
+                          </Button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -549,7 +636,7 @@ function PayrollRunsPage() {
                     </Button>
                     <Button
                       size="sm"
-                      onClick={() => action.mutate("finalize")}
+                      onClick={() => setFinalizeModalOpen(true)}
                       disabled={
                         action.isPending ||
                         payslips.length === 0 ||
@@ -557,6 +644,16 @@ function PayrollRunsPage() {
                       }
                     >
                       Finalize payroll run
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive-text hover:bg-destructive/10"
+                      onClick={() => setDeleteModalOpen(true)}
+                      disabled={deleteRunMutation.isPending}
+                    >
+                      <Trash2 className="mr-1.5 size-4" />
+                      Delete draft
                     </Button>
                   </>
                 )}
@@ -981,7 +1078,7 @@ function PayrollRunsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {payslips.map((payslip) => (
+                    {pagedPayslips.map((payslip) => (
                       <tr key={payslip.id} className="border-t">
                         <td className="sticky left-0 z-10 bg-card px-3 py-1.5 font-medium">
                           {payslip.employee_name}
@@ -1111,65 +1208,28 @@ function PayrollRunsPage() {
                         {viewMode === "detailed" && (
                           <>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.basic_wage ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.basic)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce((s, p) => s + (p.hra ?? 0), 0),
-                              )}
+                              {formatMoney(totals.hra)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.special_allowance ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.special)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.deduction_pf ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.pf)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.deduction_esi ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.esi)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.deduction_pt ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.pt)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.deduction_tds ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.tds)}
                             </td>
                             <td className="px-2 py-2 text-right font-medium tabular-nums">
-                              {formatMoney(
-                                payslips.reduce(
-                                  (s, p) => s + (p.deduction_other ?? 0),
-                                  0,
-                                ),
-                              )}
+                              {formatMoney(totals.other)}
                             </td>
                           </>
                         )}
@@ -1184,6 +1244,42 @@ function PayrollRunsPage() {
                   )}
                 </table>
               </div>
+              {totalPages > 1 && (
+                <div className="mt-2 flex items-center justify-between px-2 text-xs text-muted-foreground">
+                  <div>
+                    Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(currentPage * PAGE_SIZE, payslips.length)} of{" "}
+                    {payslips.length} payslips
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 p-0"
+                      disabled={currentPage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft className="size-3.5" />
+                    </Button>
+                    <span className="px-2 font-medium text-foreground">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 p-0"
+                      disabled={currentPage >= totalPages}
+                      onClick={() =>
+                        setPage((p) => Math.min(totalPages, p + 1))
+                      }
+                      aria-label="Next page"
+                    >
+                      <ChevronRight className="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1261,6 +1357,120 @@ function PayrollRunsPage() {
               onClick={() => action.mutate("publish")}
             >
               Confirm &amp; Publish Run
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Finalize Confirmation Modal */}
+      <Dialog open={finalizeModalOpen} onOpenChange={setFinalizeModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Confirm Payroll Finalization</DialogTitle>
+            <DialogDescription>
+              Review net disbursable totals before finalizing this payroll run.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="rounded border bg-muted/40 p-3 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Period:</span>
+                <span className="font-semibold">
+                  {selected?.period_start} – {selected?.period_end}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Scope:</span>
+                <span className="font-semibold">
+                  {teamName(selected?.team_id)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  Employees Included:
+                </span>
+                <span className="font-semibold">{payslips.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  Gross Remuneration:
+                </span>
+                <span className="font-semibold">
+                  {formatMoney(totals.gross)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Total Deductions:</span>
+                <span className="font-semibold">
+                  {formatMoney(totals.gross - totals.net)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t pt-1.5 font-bold text-foreground">
+                <span>Net Disbursable:</span>
+                <span className="text-emerald-800 dark:text-emerald-400">
+                  {formatMoney(totals.net)}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-muted-foreground">
+              Finalizing locks calculations and validates attendance. You can then review and publish payslips to employees.
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setFinalizeModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={action.isPending}
+              onClick={() => action.mutate("finalize")}
+            >
+              Confirm Finalize
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Draft Modal */}
+      <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive-text">
+              Delete Draft Payroll Run
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete this draft run? All calculated
+              payslips and custom deduction overrides in this draft will be removed.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
+            Period: {selected?.period_start} to {selected?.period_end} (
+            {teamName(selected?.team_id)})
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={deleteRunMutation.isPending || !selected}
+              onClick={() => selected && deleteRunMutation.mutate(selected.id)}
+            >
+              Delete Draft Run
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CloudOff, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -35,10 +35,12 @@ async function probe(): Promise<boolean> {
 }
 
 /**
- * Wraps the app and verifies the server + database are reachable before
- * rendering children. If the probe fails (interrupted request, server down),
- * it retries a few times with backoff and then shows a recovery screen with a
- * refresh action instead of leaving a blank screen.
+ * Non-blocking HealthGate (Ticket 06)
+ *
+ * Renders the application shell and route content immediately without blocking on the
+ * health probe. If a health probe failure or outage is detected after retries,
+ * it displays an accessible non-blocking alert banner with a manual retry button
+ * at the top of the screen instead of a full-screen wall.
  */
 export function HealthGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("checking");
@@ -74,48 +76,39 @@ export function HealthGate({ children }: { children: ReactNode }) {
     };
   }, [runProbe]);
 
-  if (status === "ok") return <>{children}</>;
-
-  if (status === "checking" || retrying) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 motion-safe:animate-spin rounded-full border-2 border-muted border-t-primary" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {retrying ? "Reconnecting…" : "Checking connection…"}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <CloudOff className="mx-auto h-10 w-10 text-muted-foreground" />
-        <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
-          We're temporarily unavailable
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The app can't reach the server or database right now. This is usually
-          brief — try refreshing in a moment.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Button
-            onClick={() => {
-              attempts.current = 0;
-              setStatus("checking");
-              void runProbe();
-            }}
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Try again
-          </Button>
-          <Button variant="outline" onClick={() => window.location.reload()}>
-            Refresh page
-          </Button>
-        </div>
-      </div>
-    </div>
+    <>
+      {status === "down" && (
+        <aside
+          role="alert"
+          aria-live="polite"
+          className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-950 shadow-xs backdrop-blur dark:text-amber-100"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <span>
+              <strong>Connection Warning:</strong> The server or database health
+              probe is unreachable. Some operations may fail.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 border-amber-500/40 bg-background/80 px-2.5 text-xs hover:bg-amber-500/20"
+              onClick={() => {
+                attempts.current = 0;
+                setStatus("checking");
+                void runProbe();
+              }}
+            >
+              <RefreshCw className="mr-1.5 size-3" />
+              Retry Probe
+            </Button>
+          </div>
+        </aside>
+      )}
+      {children}
+    </>
   );
 }

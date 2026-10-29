@@ -5,6 +5,7 @@ import type { AttendanceCode, AttendanceEntry } from "@/lib/attendance";
 import { SCHEDULED_JOBS, type JobRun } from "@/lib/cron-health";
 import { fetchAll } from "@/lib/fetch-all";
 import { monthRange } from "@/lib/month";
+import { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
 
 import type { Role } from "@/lib/roles";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
@@ -18,6 +19,7 @@ import type {
 
 export type { Role } from "@/lib/roles";
 export { ROLE_LABEL, resolveRoleLabel } from "@/lib/roles";
+export { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
 
 export type Employee = {
   id: string;
@@ -144,7 +146,7 @@ export const signupOpenQuery = queryOptions({
 });
 
 export const codesQuery = queryOptions({
-  queryKey: ["codes"],
+  queryKey: queryKeys.codes(),
   queryFn: async (): Promise<AttendanceCode[]> => {
     const { data, error } = await supabase
       .from("attendance_codes")
@@ -153,10 +155,11 @@ export const codesQuery = queryOptions({
     if (error) throw error;
     return (data ?? []) as AttendanceCode[];
   },
+  staleTime: REFERENCE_DATA_TTL_MS,
 });
 
 export const teamsQuery = queryOptions({
-  queryKey: ["teams"],
+  queryKey: queryKeys.teams(),
   queryFn: async (): Promise<Team[]> => {
     const { data, error } = await supabase
       .from("teams")
@@ -165,6 +168,7 @@ export const teamsQuery = queryOptions({
     if (error) throw error;
     return (data ?? []) as Team[];
   },
+  staleTime: REFERENCE_DATA_TTL_MS,
 });
 
 export const employeesQuery = queryOptions({
@@ -425,7 +429,7 @@ const num = (v: unknown): number | null =>
   v === null || v === undefined ? null : Number(v);
 
 export const salaryRulesQuery = queryOptions({
-  queryKey: ["salary-rules"],
+  queryKey: queryKeys.salaryRules(),
   queryFn: async (): Promise<SalaryRule[]> => {
     const { data, error } = await supabase.from("salary_rules").select("*");
     if (error) throw error;
@@ -454,6 +458,7 @@ export const salaryRulesQuery = queryOptions({
       pt_slabs: Array.isArray(r.pt_slabs) ? (r.pt_slabs as PtSlab[]) : null,
     }));
   },
+  staleTime: REFERENCE_DATA_TTL_MS,
 });
 
 export const payrollRunsQuery = queryOptions({
@@ -682,7 +687,7 @@ export type CompanyHoliday = {
 };
 
 export const holidaysQuery = queryOptions({
-  queryKey: ["holidays"],
+  queryKey: queryKeys.holidays(),
   queryFn: async (): Promise<CompanyHoliday[]> => {
     const { data, error } = await supabase
       .from("company_holidays")
@@ -696,4 +701,5 @@ export const holidaysQuery = queryOptions({
       is_optional: Boolean(h.is_optional),
     }));
   },
+  staleTime: REFERENCE_DATA_TTL_MS,
 });

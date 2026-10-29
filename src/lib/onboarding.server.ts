@@ -23,10 +23,13 @@ export type NewAccount = {
   phoneNumber?: string | null;
   employeeCode?: string | null;
   baseSalary?: number | null;
+  salaryEffectiveDate?: string | null;
+  taxRegime?: "new" | "old" | null;
   joinDate?: string | null;
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
+  actorUserId?: string | null;
 };
 
 /** Reads the caller's roles and managed teams with their own (RLS-scoped) client. */
@@ -127,6 +130,39 @@ export function sanitizeChainForScope(
 }
 
 /**
+ * HR-only compensation fields during onboarding. A manager cannot set
+ * salary, salary effective date, or custom tax regime.
+ */
+export function sanitizeCompensationForScope(
+  scope: OnboardScope,
+  input: {
+    baseSalary?: number | null;
+    salaryEffectiveDate?: string | null;
+    taxRegime?: "new" | "old" | null;
+  },
+): {
+  baseSalary: number | null;
+  salaryEffectiveDate: string | null;
+  taxRegime: "new" | "old";
+} {
+  if (scope.isHr) {
+    return {
+      baseSalary:
+        input.baseSalary !== undefined && input.baseSalary !== null
+          ? Number(input.baseSalary)
+          : null,
+      salaryEffectiveDate: input.salaryEffectiveDate ?? null,
+      taxRegime: input.taxRegime ?? "new",
+    };
+  }
+  return {
+    baseSalary: null,
+    salaryEffectiveDate: null,
+    taxRegime: "new",
+  };
+}
+
+/**
  * Creates the pending employee row, sends the first-login invitation and
  * assigns the role. Rolls the employee row back if the invite fails.
  */
@@ -161,9 +197,14 @@ export async function createPendingAccount(
     skip_level_manager_id: input.skipLevelManagerId ?? null,
     hr_contact_id: input.hrContactId ?? null,
   };
-  if (input.joinDate) row["join_date"] = input.joinDate;
+  const effectiveJoinDate = input.salaryEffectiveDate || input.joinDate;
+  if (effectiveJoinDate) row["join_date"] = effectiveJoinDate;
   if (input.baseSalary !== null && input.baseSalary !== undefined)
     row["base_salary"] = input.baseSalary;
+  if (input.taxRegime) {
+    row["tax_regime"] = input.taxRegime;
+    row["tax_regime_declared_at"] = new Date().toISOString();
+  }
 
   const { data: created, error: insertError } = await admin
     .from("employees")
@@ -171,6 +212,21 @@ export async function createPendingAccount(
     .select("id")
     .single();
   if (insertError) throw new Error(insertError.message);
+
+  if (input.baseSalary !== null && input.baseSalary !== undefined) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(admin, {
+      actorUserId: input.actorUserId ?? null,
+      action: "set_employee_compensation",
+      entityType: "employees",
+      entityId: created.id,
+      metadata: {
+        baseSalary: input.baseSalary,
+        taxRegime: input.taxRegime ?? "new",
+        effectiveDate: effectiveJoinDate ?? null,
+      },
+    });
+  }
 
   const invite = await admin.auth.admin.inviteUserByEmail(input.email, {
     data: { name: input.name },

@@ -82,6 +82,9 @@ function OnboardPage() {
   const [reportingManagerId, setReportingManagerId] = useState("");
   const [skipLevelManagerId, setSkipLevelManagerId] = useState("");
   const [hrContactId, setHrContactId] = useState("");
+  const [baseSalary, setBaseSalary] = useState("");
+  const [salaryEffectiveDate, setSalaryEffectiveDate] = useState("");
+  const [taxRegime, setTaxRegime] = useState<"new" | "old">("new");
 
   const pending = employees.filter((e) => e.status === "pending");
 
@@ -98,6 +101,13 @@ function OnboardPage() {
           reportingManagerId: reportingManagerId || null,
           skipLevelManagerId: skipLevelManagerId || null,
           hrContactId: hrContactId || null,
+          ...(isHr
+            ? {
+                baseSalary: baseSalary.trim() ? Number(baseSalary.trim()) : null,
+                salaryEffectiveDate: salaryEffectiveDate.trim() || null,
+                taxRegime,
+              }
+            : {}),
           redirectTo: `${window.location.origin}/set-password`,
         },
       }),
@@ -113,6 +123,9 @@ function OnboardPage() {
       setReportingManagerId("");
       setSkipLevelManagerId("");
       setHrContactId("");
+      setBaseSalary("");
+      setSalaryEffectiveDate("");
+      setTaxRegime("new");
       toast.success(
         "Invitation sent. They'll set their own password from the email.",
       );
@@ -263,6 +276,57 @@ function OnboardPage() {
               </select>
             </div>
           ))}
+          {isHr && (
+            <div className="sm:col-span-2 mt-2 rounded-md border border-border/80 bg-muted/20 p-3 space-y-3">
+              <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                Compensation &amp; Statutory Setup (HR only)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="on-salary">Monthly Base Salary (₹)</Label>
+                  <Input
+                    id="on-salary"
+                    type="number"
+                    min={0}
+                    step="1"
+                    placeholder="e.g. 50000"
+                    value={baseSalary}
+                    onChange={(e) => setBaseSalary(e.target.value)}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Avoids missing-salary payroll blockers.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="on-eff-date">Salary Effective Date</Label>
+                  <Input
+                    id="on-eff-date"
+                    type="date"
+                    value={salaryEffectiveDate}
+                    onChange={(e) => setSalaryEffectiveDate(e.target.value)}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Defaults to join date if left blank.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="on-tax-regime">Tax Regime</Label>
+                  <select
+                    id="on-tax-regime"
+                    value={taxRegime}
+                    onChange={(e) => setTaxRegime(e.target.value as "new" | "old")}
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  >
+                    <option value="new">New Regime (Section 115BAC)</option>
+                    <option value="old">Old Regime</option>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Initial tax election for TDS deduction.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="sm:col-span-2 pt-1">
             <Button type="submit" disabled={submit.isPending}>
               {submit.isPending

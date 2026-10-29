@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, History, Plus, Sparkles, Zap } from "lucide-react";
+import { Calendar, History, Plus, Sparkles, Undo2, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -20,8 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AdaptiveLeaveSheet } from "@/components/leave/AdaptiveLeaveSheet";
 import { contrastText } from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
 import {
@@ -75,10 +74,9 @@ function RequestsPage() {
     events: RequestEvent[];
   } | null>(null);
   const [applyOpen, setApplyOpen] = useState(false);
-  const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState(today);
-  const [selectedCodeId, setSelectedCodeId] = useState<string>("");
-  const [leaveNote, setLeaveNote] = useState("");
+  const [pendingWithdrawals, setPendingWithdrawals] = useState<
+    Map<string, { timeoutId: any; cancelFn: () => void }>
+  >(new Map());
 
   const withdraw = useServerFn(withdrawLeaveRequest);
   const applyRange = useServerFn(submitLeaveRequestRange);
@@ -93,42 +91,50 @@ function RequestsPage() {
     [codes],
   );
 
-  const cancel = useMutation({
-    mutationFn: async (requestId: string) => withdraw({ data: { requestId } }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      toast.success("Request withdrawn");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  const handleWithdrawWithUndo = (requestId: string) => {
+    // 5-second deferred commit
+    const timeoutId = setTimeout(async () => {
+      try {
+        await withdraw({ data: { requestId } });
+        queryClient.invalidateQueries({ queryKey: ["requests"] });
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+        queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+        toast.success("Request withdrawn.");
+      } catch (err: any) {
+        toast.error(err.message || "Failed to withdraw request");
+      } finally {
+        setPendingWithdrawals((prev) => {
+          const next = new Map(prev);
+          next.delete(requestId);
+          return next;
+        });
+      }
+    }, 5000);
 
-  const submitLeave = useMutation({
-    mutationFn: async () => {
-      if (!employeeId)
-        throw new Error("No employee record linked to your account");
-      if (!selectedCodeId) throw new Error("Please select a leave code");
-      if (startDate > endDate)
-        throw new Error("Start date cannot be after end date");
-
-      await applyRange({
-        data: {
-          startDate,
-          endDate,
-          codeId: selectedCodeId,
-          note: leaveNote.trim() || null,
-        },
+    const cancelFn = () => {
+      clearTimeout(timeoutId);
+      setPendingWithdrawals((prev) => {
+        const next = new Map(prev);
+        next.delete(requestId);
+        return next;
       });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["requests"] });
-      queryClient.invalidateQueries({ queryKey: ["entries"] });
-      setApplyOpen(false);
-      setLeaveNote("");
-      toast.success("Leave request submitted for approval");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+      toast.info("Withdrawal cancelled.");
+    };
+
+    setPendingWithdrawals((prev) => {
+      const next = new Map(prev);
+      next.set(requestId, { timeoutId, cancelFn });
+      return next;
+    });
+
+    toast("Withdrawal scheduled. 5 seconds to undo.", {
+      action: {
+        label: "Undo",
+        onClick: cancelFn,
+      },
+      duration: 5000,
+    });
+  };
 
   const handleQuickPreset = async (type: "tomorrow" | "friday" | "monday") => {
     const clCode = leaveCodes.find((c) => c.short_code === "CL");
@@ -142,7 +148,7 @@ function RequestsPage() {
     const m = parts[1] ?? 1;
     const d = parts[2] ?? 1;
     const todayDate = new Date(Date.UTC(y, m - 1, d));
-    const dayOfWeek = todayDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri
+    const dayOfWeek = todayDate.getUTCDay();
 
     let iso: string;
     if (type === "tomorrow") {
@@ -151,7 +157,6 @@ function RequestsPage() {
       const diff = dayOfWeek <= 5 ? 5 - dayOfWeek : 5 + 7 - dayOfWeek;
       iso = addDaysIso(today, diff === 0 ? 7 : diff);
     } else {
-      // monday
       const diff = (8 - dayOfWeek) % 7 || 7;
       iso = addDaysIso(today, diff);
     }
@@ -176,7 +181,7 @@ function RequestsPage() {
         toast.success(`1-Click Leave request submitted for ${iso}! 🎉`, {
           action: {
             label: "Undo",
-            onClick: () => cancel.mutate(createdId),
+            onClick: () => handleWithdrawWithUndo(createdId),
           },
           duration: 6000,
         });
@@ -194,13 +199,10 @@ function RequestsPage() {
       actions={
         <Button
           size="sm"
-          onClick={() => {
-            setSelectedCodeId(leaveCodes[0]?.id ?? "");
-            setApplyOpen(true);
-          }}
+          onClick={() => setApplyOpen(true)}
           className="gap-1.5 min-h-[44px] sm:min-h-0"
         >
-          <Plus className="size-4" /> Apply Custom Range
+          <Plus className="size-4" /> Apply for Leave
         </Button>
       }
     >
@@ -332,14 +334,27 @@ function RequestsPage() {
                   </td>
                   <td className="px-3.5 py-3">
                     <div className="space-y-1">
-                      <StatusChip status={visible} />
-                      <div className="text-[11px] text-muted-foreground">
-                        {stageSummary}
+                      <div className="flex items-center gap-1.5">
+                        <StatusChip status={visible} />
+                        <span className="font-semibold text-foreground text-xs">
+                          {request.status === "pending"
+                            ? (stageSummary ? `Pending: ${stageSummary}` : "Pending Review")
+                            : request.status === "approved"
+                              ? "Approved"
+                              : request.status === "rejected"
+                                ? "Rejected"
+                                : request.status}
+                        </span>
                       </div>
+                      {request.status === "pending" && stageSummary && (
+                        <div className="text-[11px] text-muted-foreground font-medium">
+                          Workflow Step: {stageSummary}
+                        </div>
+                      )}
                     </div>
                   </td>
                   <td className="px-3.5 py-3 text-right">
-                    <div className="flex justify-end gap-1.5">
+                    <div className="flex justify-end items-center gap-1.5">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -355,17 +370,25 @@ function RequestsPage() {
                         <History className="size-3.5" />
                         View history
                       </Button>
-                      {request.status === "pending" && (
+                      {pendingWithdrawals.has(request.id) ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
+                          onClick={() => pendingWithdrawals.get(request.id)?.cancelFn()}
+                        >
+                          <Undo2 className="size-3" /> Undo Withdrawal
+                        </Button>
+                      ) : request.status === "pending" ? (
                         <Button
                           variant="outline"
                           size="sm"
                           className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
-                          disabled={cancel.isPending}
-                          onClick={() => cancel.mutate(request.id)}
+                          onClick={() => handleWithdrawWithUndo(request.id)}
                         >
                           Withdraw request
                         </Button>
-                      )}
+                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -420,130 +443,11 @@ function RequestsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Apply For Leave Modal */}
-      <Dialog open={applyOpen} onOpenChange={setApplyOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Calendar className="size-4" />
-              Apply for Leave
-            </DialogTitle>
-            <DialogDescription>
-              Submit an attendance exception or leave request for managerial
-              approval.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="req-start-date" className="text-xs">
-                  Start Date
-                </Label>
-                <Input
-                  id="req-start-date"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="req-end-date" className="text-xs">
-                  End Date
-                </Label>
-                <Input
-                  id="req-end-date"
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="h-8 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs">Leave Type</Label>
-              <div className="grid grid-cols-2 gap-2">
-                {leaveCodes.map((code) => (
-                  <button
-                    key={code.id}
-                    type="button"
-                    onClick={() => setSelectedCodeId(code.id)}
-                    className={`flex items-center justify-between rounded-md border p-2 text-left text-xs transition-colors ${
-                      selectedCodeId === code.id
-                        ? "border-primary bg-primary/5 font-semibold"
-                        : "hover:bg-accent"
-                    }`}
-                  >
-                    <span>{code.label}</span>
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[11px] font-bold"
-                      style={{ backgroundColor: code.color, color: "#fff" }}
-                    >
-                      {code.short_code}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {startDate && endDate && startDate > endDate && (
-              <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-                End date cannot be earlier than start date.
-              </div>
-            )}
-
-            {startDate && startDate < getTodayInIst() && (
-              <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-                <strong>Past-dated request:</strong> Company policy requires an
-                explanatory reason note for past dates.
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <Label htmlFor="req-note" className="text-xs">
-                Reason / Note{" "}
-                {startDate && startDate < getTodayInIst()
-                  ? "(required for past dates)"
-                  : "(optional)"}
-              </Label>
-              <Input
-                id="req-note"
-                maxLength={200}
-                value={leaveNote}
-                onChange={(e) => setLeaveNote(e.target.value)}
-                placeholder="E.g., Doctor appointment or family travel"
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setApplyOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              disabled={
-                submitLeave.isPending ||
-                !selectedCodeId ||
-                !startDate ||
-                !endDate ||
-                startDate > endDate ||
-                (startDate < getTodayInIst() && !leaveNote.trim())
-              }
-              onClick={() => submitLeave.mutate()}
-            >
-              Submit Request
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Adaptive Leave Application Sheet (<= 3 actions, presets, live balance preview) */}
+      <AdaptiveLeaveSheet open={applyOpen} onOpenChange={setApplyOpen} />
+    </AppShell>
+  );
+}
     </AppShell>
   );
 }

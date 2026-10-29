@@ -255,9 +255,28 @@ export function myWorkSessionQuery(date: string, employeeId?: string | null) {
         .select("*")
         .eq("employee_id", employeeId)
         .eq("date", date)
-        .maybeSingle();
+        .order("punch_sequence", { ascending: false });
       if (error) throw error;
-      return (data ?? null) as unknown as WorkSession | null;
+      return (data?.[0] ?? null) as unknown as WorkSession | null;
+    },
+  });
+}
+
+/** All sessions on one day for the current employee (split shift support). */
+export function myWorkSessionsQuery(date: string, employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["work-sessions-all", "employee", employeeId ?? "none", date],
+    enabled: !!employeeId,
+    queryFn: async (): Promise<WorkSession[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("work_sessions")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .eq("date", date)
+        .order("punch_sequence", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as unknown as WorkSession[];
     },
   });
 }

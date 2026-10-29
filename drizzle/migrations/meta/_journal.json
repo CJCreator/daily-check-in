@@ -428,6 +428,34 @@
       "when": 1790833021037,
       "tag": "0060_catch_up_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1790833100000,
+      "tag": "0061_tighten_config_read_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1790833200000,
+      "tag": "0062_restrict_current_employee_team_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1790833300000,
+      "tag": "0063_demo_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1790833400000,
+      "tag": "0064_set_based_rls",
+      "breakpoints": true
     }
   ]
 }

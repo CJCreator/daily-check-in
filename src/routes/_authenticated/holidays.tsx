@@ -78,6 +78,9 @@ function HolidaysPage() {
     name: string;
     is_optional: boolean;
   }> | null>(null);
+  const [holidayToDelete, setHolidayToDelete] = useState<CompanyHoliday | null>(
+    null,
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadHolidaysFn = useServerFn(listCompanyHolidays);
@@ -356,7 +359,7 @@ function HolidaysPage() {
                   className="px-3 py-8 text-center text-xs text-muted-foreground"
                 >
                   No company holidays configured for {selectedYear}. Use "Add
-                  Holiday" to register official dates.
+                  holiday" to register official dates.
                 </td>
               </tr>
             ) : (
@@ -438,8 +441,8 @@ function HolidaysPage() {
                               variant="ghost"
                               size="sm"
                               aria-label={`Delete holiday: ${holiday.name}`}
-                              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-                              onClick={() => deleteMutation.mutate(holiday.id)}
+                              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text cursor-pointer"
+                              onClick={() => setHolidayToDelete(holiday)}
                               disabled={deleteMutation.isPending}
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
@@ -571,6 +574,42 @@ function HolidaysPage() {
               }
             >
               Confirm Import ({importPreview?.length})
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={!!holidayToDelete}
+        onOpenChange={(open) => !open && setHolidayToDelete(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete Company Holiday</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete {holidayToDelete?.name} on{" "}
+              {holidayToDelete?.holiday_date}? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setHolidayToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (holidayToDelete) {
+                  deleteMutation.mutate(holidayToDelete.id);
+                  setHolidayToDelete(null);
+                }
+              }}
+              disabled={deleteMutation.isPending}
+            >
+              Delete Holiday
             </Button>
           </DialogFooter>
         </DialogContent>

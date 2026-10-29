@@ -138,8 +138,8 @@ function AuthPage() {
             <img
               src={logoMark}
               alt=""
-              width={618}
-              height={611}
+              width={28}
+              height={28}
               className="size-7 object-contain select-none dark:brightness-0 dark:invert"
             />
           )}

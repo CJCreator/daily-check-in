@@ -1,7 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, Mail, Plus, Sparkles, Upload, Users } from "lucide-react";
+import { Activity, ArrowUpDown, Mail, Plus, Search, Sparkles, Upload, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -48,7 +48,89 @@ import {
 import { getTodayInIst } from "@/lib/timezone";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
+export type EmployeesSearchParams = {
+  search?: string;
+  teamId?: string;
+  sort?: "name" | "team" | "role";
+  order?: "asc" | "desc";
+};
+
+export function filterAndSortEmployees({
+  employees,
+  search = "",
+  teamId = "all",
+  sort = "name",
+  order = "asc",
+  rolesByUser = new Map(),
+  teamById = new Map(),
+}: {
+  employees: Employee[];
+  search?: string;
+  teamId?: string;
+  sort?: "name" | "team" | "role";
+  order?: "asc" | "desc";
+  rolesByUser?: Map<string, Role[]>;
+  teamById?: Map<string, string>;
+}): Employee[] {
+  const query = (search ?? "").trim().toLowerCase();
+  let result = employees;
+
+  if (query) {
+    result = result.filter((e) => {
+      const name = (e.name ?? "").toLowerCase();
+      const email = (e.email ?? "").toLowerCase();
+      const code = (e.employee_code ?? "").toLowerCase();
+      return name.includes(query) || email.includes(query) || code.includes(query);
+    });
+  }
+
+  if (teamId && teamId !== "all") {
+    if (teamId === "none") {
+      result = result.filter((e) => !e.team_id);
+    } else {
+      result = result.filter((e) => e.team_id === teamId);
+    }
+  }
+
+  const sorted = [...result].sort((a, b) => {
+    let cmp = 0;
+    if (sort === "team") {
+      const teamA = (a.team_id ? teamById.get(a.team_id) : "") ?? "";
+      const teamB = (b.team_id ? teamById.get(b.team_id) : "") ?? "";
+      cmp = teamA.localeCompare(teamB);
+    } else if (sort === "role") {
+      const rolesA = a.user_id ? rolesByUser.get(a.user_id) : undefined;
+      const rolesB = b.user_id ? rolesByUser.get(b.user_id) : undefined;
+      const roleA = rolesA?.[0] ?? "employee";
+      const roleB = rolesB?.[0] ?? "employee";
+      cmp = roleA.localeCompare(roleB);
+    }
+    if (cmp === 0) {
+      cmp = (a.name ?? "").localeCompare(b.name ?? "");
+    }
+    return order === "desc" ? -cmp : cmp;
+  });
+
+  return sorted;
+}
+
 export const Route = createFileRoute("/_authenticated/employees")({
+  validateSearch: (search: Record<string, unknown>): EmployeesSearchParams => {
+    const s = typeof search.search === "string" ? search.search : undefined;
+    const teamId = typeof search.teamId === "string" ? search.teamId : undefined;
+    const sort = ["name", "team", "role"].includes(search.sort as string)
+      ? (search.sort as "name" | "team" | "role")
+      : undefined;
+    const order = ["asc", "desc"].includes(search.order as string)
+      ? (search.order as "asc" | "desc")
+      : undefined;
+    return {
+      search: s || undefined,
+      teamId: teamId || undefined,
+      sort,
+      order,
+    };
+  },
   head: () => ({
     meta: [
       { title: "People — Attendance Tracker" },
@@ -119,6 +201,27 @@ function EmployeesPage() {
   const [viewingEmployeeId, setViewingEmployeeId] = useState<string | null>(
     null,
   );
+
+  const navigate = useNavigate();
+  const searchParams = Route.useSearch();
+  const searchQuery = searchParams.search ?? "";
+  const teamFilter = searchParams.teamId ?? "all";
+  const sortBy = searchParams.sort ?? "name";
+  const sortOrder = searchParams.order ?? "asc";
+
+  const updateSearch = (updates: Partial<EmployeesSearchParams>) => {
+    navigate({
+      search: (prev: EmployeesSearchParams) => {
+        const next = { ...prev, ...updates };
+        if (!next.search) delete next.search;
+        if (!next.teamId || next.teamId === "all") delete next.teamId;
+        if (!next.sort || next.sort === "name") delete next.sort;
+        if (!next.order || next.order === "asc") delete next.order;
+        return next;
+      },
+      replace: true,
+    });
+  };
 
   const isHr = me?.roles.includes("hr_admin") ?? false;
   const myRoles = useMemo(() => me?.roles ?? [], [me?.roles]);
@@ -393,6 +496,28 @@ function EmployeesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const filteredEmployees = useMemo(
+    () =>
+      filterAndSortEmployees({
+        employees,
+        search: searchQuery,
+        teamId: teamFilter,
+        sort: sortBy,
+        order: sortOrder,
+        rolesByUser,
+        teamById,
+      }),
+    [
+      employees,
+      searchQuery,
+      teamFilter,
+      sortBy,
+      sortOrder,
+      rolesByUser,
+      teamById,
+    ],
+  );
+
   return (
     <AppShell
       wide
@@ -452,6 +577,94 @@ function EmployeesPage() {
         </div>
       </div>
 
+      {/* Directory Search & Filter Controls */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/70 bg-card p-3 shadow-xs">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-[280px]">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search by name, email, or code..."
+              value={searchQuery}
+              onChange={(e) => updateSearch({ search: e.target.value })}
+              className="h-8 pl-8 pr-7 text-xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => updateSearch({ search: undefined })}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Team:</span>
+            <select
+              aria-label="Filter by team"
+              value={teamFilter}
+              onChange={(e) => updateSearch({ teamId: e.target.value })}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="all">All Teams</option>
+              <option value="none">No Team</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Sort:</span>
+            <select
+              aria-label="Sort by"
+              value={`${sortBy}-${sortOrder}`}
+              onChange={(e) => {
+                const [s, o] = e.target.value.split("-") as [
+                  "name" | "team" | "role",
+                  "asc" | "desc",
+                ];
+                updateSearch({ sort: s, order: o });
+              }}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="name-asc">Name (A-Z)</option>
+              <option value="name-desc">Name (Z-A)</option>
+              <option value="team-asc">Team (A-Z)</option>
+              <option value="team-desc">Team (Z-A)</option>
+              <option value="role-asc">Role (A-Z)</option>
+              <option value="role-desc">Role (Z-A)</option>
+            </select>
+          </div>
+          {(searchQuery ||
+            teamFilter !== "all" ||
+            sortBy !== "name" ||
+            sortOrder !== "asc") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                updateSearch({
+                  search: undefined,
+                  teamId: undefined,
+                  sort: undefined,
+                  order: undefined,
+                })
+              }
+              className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Reset
+            </Button>
+          )}
+        </div>
+        <div className="text-xs text-muted-foreground">
+          Showing {filteredEmployees.length} of {employees.length} member
+          {employees.length === 1 ? "" : "s"}
+        </div>
+      </div>
+
       <DataTableFrame className="rounded-md border border-border/80 bg-card text-card-foreground shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/60 text-xs">
@@ -464,11 +677,13 @@ function EmployeesPage() {
                     aria-label="Select everyone"
                     checked={
                       selected.length > 0 &&
-                      selected.length === employees.length
+                      selected.length === filteredEmployees.length
                     }
                     onChange={(e) =>
                       setSelected(
-                        e.target.checked ? employees.map((x) => x.id) : [],
+                        e.target.checked
+                          ? filteredEmployees.map((x) => x.id)
+                          : [],
                       )
                     }
                   />
@@ -491,18 +706,43 @@ function EmployeesPage() {
             </tr>
           </thead>
           <tbody>
-            {employees.length === 0 ? (
+            {filteredEmployees.length === 0 ? (
               <tr>
                 <td colSpan={isHr ? 11 : 10} className="p-0">
                   <EmptyState
                     icon={Users}
-                    heading="No employees found"
-                    subtext="No active employees or team members match your current view."
+                    heading={
+                      employees.length === 0
+                        ? "No employees found"
+                        : "No matching employees"
+                    }
+                    subtext={
+                      employees.length === 0
+                        ? "No active employees or team members match your current view."
+                        : "No employees match your search or filter criteria."
+                    }
+                    action={
+                      employees.length > 0 &&
+                      (searchQuery || teamFilter !== "all") ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            updateSearch({
+                              search: undefined,
+                              teamId: undefined,
+                            })
+                          }
+                        >
+                          Clear filters
+                        </Button>
+                      ) : undefined
+                    }
                   />
                 </td>
               </tr>
             ) : (
-              employees.map((employee) => {
+              filteredEmployees.map((employee) => {
                 const roles = employee.user_id
                   ? (rolesByUser.get(employee.user_id) ?? [])
                   : [];

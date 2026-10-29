@@ -19,6 +19,7 @@
     "test:e2e": "playwright test tests/e2e",
     "test:a11y": "playwright test tests/a11y",
     "test:coverage": "bun run scripts/check-coverage.ts",
+    "test:budgets": "bun scripts/check-budgets.ts",
     "test:all": "bun test tests/unit tests/integration tests/perf && playwright test",
     "seed": "bun scripts/seed-company.ts",
     "seed:verify": "bun scripts/seed-company.ts --verify",

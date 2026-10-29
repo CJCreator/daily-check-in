@@ -39,13 +39,13 @@ import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
 export const Route = createFileRoute("/_authenticated/codes")({
   head: () => ({
     meta: [
-      { title: "Manage Codes — Attendance Tracker" },
+      { title: "Attendance Codes — Attendance Tracker" },
       {
         name: "description",
         content:
           "Add, edit and archive the attendance status codes used across the app.",
       },
-      { property: "og:title", content: "Manage Codes" },
+      { property: "og:title", content: "Attendance Codes" },
       {
         property: "og:description",
         content:
@@ -143,7 +143,7 @@ function CodesPage() {
 
   if (!isHr) {
     return (
-      <AppShell title="Manage Codes">
+      <AppShell title="Attendance Codes">
         <p className="text-sm text-muted-foreground">
           Only HR / Admin can configure attendance codes.
         </p>
@@ -153,7 +153,7 @@ function CodesPage() {
 
   return (
     <AppShell
-      title="Manage Codes"
+      title="Attendance Codes"
       actions={
         <Button size="sm" onClick={() => setDraft({ ...BLANK })}>
           <Plus className="mr-1.5 size-4" /> Add code

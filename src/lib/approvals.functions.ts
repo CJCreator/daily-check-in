@@ -1481,11 +1481,15 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { codeId: string; mode: "office" | "wfh" }) => {
+  .validator((input: { codeId: string; mode: "office" | "wfh"; confirmCancelLeave?: boolean }) => {
     if (!input?.codeId) throw new Error("Missing attendance code.");
     if (input.mode !== "office" && input.mode !== "wfh")
       throw new Error("Invalid punch mode.");
-    return { codeId: String(input.codeId), mode: input.mode };
+    return {
+      codeId: String(input.codeId),
+      mode: input.mode,
+      confirmCancelLeave: Boolean(input.confirmCancelLeave),
+    };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -1504,20 +1508,20 @@ export const punchAttendance = createServerFn({ method: "POST" })
     const db = await admin();
     const flowFns = await flow();
 
-    // F17: `mode` was validated but never actually used to restrict which
-    // code a 1-tap punch may write — an employee could punch any code
-    // (including approval-required leave codes) straight to "approved".
-    // Only a code explicitly marked self-punchable (Present/WFH/OD-style
-    // codes) may be written here; a database trigger (migration 0036)
-    // enforces the same rule for any direct client write.
+    // Validate punch target code
     const { data: punchTarget } = await db
       .from("attendance_codes")
-      .select("id, requires_approval, self_punchable, archived")
+      .select("id, short_code, label, requires_approval, self_punchable, archived")
       .eq("id", data.codeId)
       .maybeSingle();
     if (!punchTarget) throw new Error("Unknown attendance code.");
     if (punchTarget.archived) throw new Error("This code is archived.");
-    if (punchTarget.requires_approval || !punchTarget.self_punchable) {
+
+    const isWfhApproval = data.mode === "wfh" && punchTarget.requires_approval;
+    if (punchTarget.requires_approval && !isWfhApproval) {
+      throw new Error("This attendance code cannot be self-marked.");
+    }
+    if (!punchTarget.requires_approval && !punchTarget.self_punchable) {
       throw new Error("This attendance code cannot be self-marked.");
     }
 
@@ -1537,7 +1541,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
       .in("status", ["pending", "approved"]);
 
     const pendingReq = activeRequests?.find((r: any) => r.status === "pending");
-    if (pendingReq) {
+    if (pendingReq && !isWfhApproval) {
       throw new Error(
         "This day is currently awaiting leave approval. Please withdraw the request in My Requests before marking attendance.",
       );
@@ -1547,40 +1551,71 @@ export const punchAttendance = createServerFn({ method: "POST" })
       (r: any) => r.status === "approved",
     );
     if (approvedReq) {
+      if (!data.confirmCancelLeave) {
+        throw new Error(
+          "LEAVE_COLLISION: You have an approved leave for today. Explicit confirmation is required to cancel your leave and start the day.",
+        );
+      }
       await supersedeLeaveRequest(db, flowFns, {
         requestId: approvedReq.id,
         actorEmployeeId: employee.id,
         actorRole: "employee",
-        comment: "Superseded by 1-tap attendance punch",
+        comment: "Superseded by employee Start Day confirmation",
       });
     }
 
+    let createdLeaveId: string | null = null;
+    if (isWfhApproval && !pendingReq) {
+      const { data: wfhReq, error: wfhErr } = await db
+        .from("leave_requests")
+        .insert({
+          employee_id: employee.id,
+          date: today,
+          code_id: data.codeId,
+          status: "pending",
+          note: "Work From Home punch (requires approval)",
+        })
+        .select("id")
+        .single();
+      if (wfhErr) throw wfhErr;
+      createdLeaveId = wfhReq?.id ?? null;
+    }
+
     // Upsert attendance entry
+    const approvalState = isWfhApproval ? "applied" : "approved";
     const { error: upsertErr } = await db.from("attendance_entries").upsert(
       {
         employee_id: employee.id,
         date: today,
         code_id: data.codeId,
-        note: null,
-        approval_state: "approved",
-        leave_request_id: null,
+        note: isWfhApproval ? "WFH pending approval" : null,
+        approval_state: approvalState,
+        leave_request_id: createdLeaveId ?? pendingReq?.id ?? null,
       },
       { onConflict: "employee_id,date" },
     );
     if (upsertErr) throw upsertErr;
 
-    // Work session insert if not already open
-    const { data: existingSession } = await db
+    // Work session insert if not already open (split shifts support)
+    const { data: existingSessions } = await db
       .from("work_sessions")
-      .select("id")
+      .select("id, check_in_at, check_out_at, punch_sequence")
       .eq("employee_id", employee.id)
       .eq("date", today)
-      .maybeSingle();
-    if (!existingSession) {
+      .order("punch_sequence", { ascending: false });
+
+    const openSession = existingSessions?.find((s: any) => !s.check_out_at);
+    if (!openSession) {
+      const nextSequence =
+        existingSessions && existingSessions.length > 0
+          ? Math.max(...existingSessions.map((s: any) => s.punch_sequence ?? 1)) + 1
+          : 1;
+
       await db.from("work_sessions").insert({
         employee_id: employee.id,
         date: today,
         check_in_at: new Date().toISOString(),
+        punch_sequence: nextSequence,
       });
     }
 

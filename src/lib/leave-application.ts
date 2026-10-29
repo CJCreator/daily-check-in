@@ -1,0 +1,206 @@
+import { addDaysIso, getTodayInIst } from "./timezone";
+
+export type LeavePreset = "today" | "tomorrow" | "friday" | "monday";
+
+/**
+ * Returns ISO date boundaries for common leave presets.
+ */
+export function getLeavePresetDates(
+  preset: LeavePreset,
+  today: string = getTodayInIst(),
+): { startDate: string; endDate: string } {
+  const parts = today.split("-").map(Number);
+  const y = parts[0] ?? 2026;
+  const m = parts[1] ?? 1;
+  const d = parts[2] ?? 1;
+  const todayDate = new Date(Date.UTC(y, m - 1, d));
+  const dayOfWeek = todayDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri
+
+  let targetIso: string;
+  if (preset === "today") {
+    targetIso = today;
+  } else if (preset === "tomorrow") {
+    targetIso = addDaysIso(today, 1);
+  } else if (preset === "friday") {
+    const diff = dayOfWeek <= 5 ? 5 - dayOfWeek : 5 + 7 - dayOfWeek;
+    targetIso = addDaysIso(today, diff === 0 ? 7 : diff);
+  } else {
+    // monday
+    const diff = (8 - dayOfWeek) % 7 || 7;
+    targetIso = addDaysIso(today, diff);
+  }
+
+  return { startDate: targetIso, endDate: targetIso };
+}
+
+/**
+ * Counts working days (excluding Saturdays, Sundays, and optional holidays) between two dates inclusive.
+ */
+export function calculateLeaveWorkingDays(
+  startDate: string,
+  endDate: string,
+  holidays: string[] = [],
+): number {
+  if (!startDate || !endDate || startDate > endDate) return 0;
+  const holidaySet = new Set(holidays);
+
+  let count = 0;
+  let current = startDate;
+  // Guard max 365 days iteration
+  let iterations = 0;
+  while (current <= endDate && iterations < 365) {
+    iterations++;
+    const [y, m, d] = current.split("-").map(Number);
+    const dt = new Date(Date.UTC(y!, m! - 1, d!));
+    const day = dt.getUTCDay();
+    const isWeekend = day === 0 || day === 6;
+    if (!isWeekend && !holidaySet.has(current)) {
+      count++;
+    }
+    current = addDaysIso(current, 1);
+  }
+  return count;
+}
+
+export type ProjectedBalanceResult = {
+  currentBalance: number;
+  requestedDays: number;
+  projectedBalance: number;
+  exceedsBalance: boolean;
+};
+
+/**
+ * Calculates live projected leave balance before submitting.
+ */
+export function calculateProjectedBalance(
+  currentBalance: number,
+  requestedDays: number,
+): ProjectedBalanceResult {
+  const projected = Math.round((currentBalance - requestedDays) * 10) / 10;
+  return {
+    currentBalance,
+    requestedDays,
+    projectedBalance: projected,
+    exceedsBalance: requestedDays > currentBalance,
+  };
+}
+
+export type LeaveValidationParams = {
+  startDate: string;
+  endDate: string;
+  codeId?: string | null;
+  note?: string | null;
+  today?: string;
+  maxDays?: number;
+  holidays?: string[];
+};
+
+export type LeaveValidationResult = {
+  valid: boolean;
+  errors: {
+    dates?: string;
+    workingDays?: string;
+    rangeCap?: string;
+    note?: string;
+    code?: string;
+  };
+  workingDays: number;
+};
+
+/**
+ * Pure validation engine for leave applications.
+ * Validates dates, working days existence, maximum range cap, and past-date note requirement.
+ */
+export function validateLeaveApplication({
+  startDate,
+  endDate,
+  codeId,
+  note,
+  today = getTodayInIst(),
+  maxDays = 30,
+  holidays = [],
+}: LeaveValidationParams): LeaveValidationResult {
+  const errors: LeaveValidationResult["errors"] = {};
+
+  if (!codeId) {
+    errors.code = "Please select a leave category.";
+  }
+
+  if (!startDate || !endDate) {
+    errors.dates = "Start date and end date are required.";
+  } else if (startDate > endDate) {
+    errors.dates = "End date cannot be earlier than start date.";
+  } else {
+    // Check range cap
+    const [sy, sm, sd] = startDate.split("-").map(Number);
+    const [ey, em, ed] = endDate.split("-").map(Number);
+    const startDt = new Date(Date.UTC(sy!, sm! - 1, sd!));
+    const endDt = new Date(Date.UTC(ey!, em! - 1, ed!));
+    const calendarDays =
+      Math.floor((endDt.getTime() - startDt.getTime()) / (24 * 3600 * 1000)) + 1;
+
+    if (calendarDays > maxDays) {
+      errors.rangeCap = `Leave range cannot exceed ${maxDays} consecutive days.`;
+    }
+  }
+
+  const workingDays =
+    startDate && endDate && startDate <= endDate
+      ? calculateLeaveWorkingDays(startDate, endDate, holidays)
+      : 0;
+
+  if (startDate && endDate && startDate <= endDate && workingDays === 0) {
+    errors.workingDays =
+      "Selected date range contains no working days (weekends or holidays only).";
+  }
+
+  if (startDate && startDate < today && (!note || !note.trim())) {
+    errors.note = "A reason note is required for past-dated leave requests.";
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    workingDays,
+  };
+}
+
+/**
+ * 5-second deferred commit helper for reversible actions like request withdrawal.
+ */
+export function createDeferredAction(
+  commitFn: () => Promise<void> | void,
+  delayMs = 5000,
+) {
+  let timeoutId: any = null;
+  let cancelled = false;
+
+  const promise = new Promise<boolean>((resolve) => {
+    timeoutId = setTimeout(async () => {
+      if (!cancelled) {
+        try {
+          await commitFn();
+          resolve(true);
+        } catch {
+          resolve(false);
+        }
+      } else {
+        resolve(false);
+      }
+    }, delayMs);
+  });
+
+  const undo = () => {
+    cancelled = true;
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  };
+
+  return {
+    undo,
+    promise,
+    isCancelled: () => cancelled,
+  };
+}

@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
-import { ApprovalInbox } from "@/components/home/ApprovalInbox";
+import { NeedsAttentionQueue } from "@/components/home/NeedsAttentionQueue";
 import { TodayStatus } from "@/components/home/TodayStatus";
 import { meQuery } from "@/lib/data";
 import { getHomeTitleForRole } from "@/lib/nav";
@@ -50,6 +50,13 @@ function HomePage() {
   const [activePersona, setActivePersona] = useState<
     "all" | "personal" | "management"
   >("all");
+  const [secondaryReady, setSecondaryReady] = useState(false);
+
+  useEffect(() => {
+    // Secondary panels defer until initial frame paints to keep p75 < 2s
+    const timer = setTimeout(() => setSecondaryReady(true), 50);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (meError) {
     return (
@@ -130,7 +137,7 @@ function HomePage() {
       <div className="space-y-6 pb-12">
         {showPersonal && <CockpitHome />}
 
-        {showManagement && (
+        {showManagement && secondaryReady && (
           <div
             className={cn(
               "space-y-4",
@@ -148,7 +155,7 @@ function HomePage() {
                 </p>
               </div>
             </div>
-            <ApprovalInbox />
+            <NeedsAttentionQueue />
             <TodayStatus />
           </div>
         )}

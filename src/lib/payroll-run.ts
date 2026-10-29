@@ -9,7 +9,12 @@ export type PayrollRunLike = {
 };
 
 export type PayrollRunAction =
-  "calculate" | "set_deduction" | "override_blocker" | "finalize" | "publish";
+  | "calculate"
+  | "set_deduction"
+  | "override_blocker"
+  | "finalize"
+  | "publish"
+  | "delete";
 
 /**
  * Throws the one message the screen should show when the action is not valid
@@ -38,6 +43,10 @@ export function assertPayrollRunAction(
     case "publish":
       if (run.status !== "finalized")
         throw new Error("Finalize the run before publishing it.");
+      return;
+    case "delete":
+      if (run.status !== "draft")
+        throw new Error("Only a draft run can be deleted.");
       return;
   }
 }

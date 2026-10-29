@@ -31,6 +31,14 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   countUnmarkedPastWorkingDays,
   formatDays,
   formatRollingDayCode,
@@ -44,7 +52,6 @@ import {
 import {
   chainsQuery,
   codesQuery,
-  dayEntriesQuery,
   employeesQuery,
   meQuery,
   monthEntriesQuery,
@@ -64,7 +71,7 @@ import {
   shiftSettingsQuery,
   shortTime,
   workBreaksQuery,
-  myWorkSessionQuery,
+  myWorkSessionsQuery,
   type BreakKind,
 } from "@/lib/worktime";
 import {
@@ -72,16 +79,17 @@ import {
   endWorkBreak,
   startWorkBreak,
 } from "@/lib/worktime.functions";
+import {
+  checkLeaveCollision,
+  deriveDailyWorkSessions,
+  resolveStartDayMode,
+  shouldShowAutoCheckoutNotice,
+} from "@/lib/home-bootstrap";
 import { cn } from "@/lib/utils";
 
 /**
- * CockpitHome: Finalized Split Timeline Cockpit
- * Features:
- * - 1-Click Unified Check-In (marks attendance & punches work clock in one tap)
- * - Live Shift Arc Gauge tracking real-time worked hours against standard 8.5h shift
- * - 1-Tap Quick Break / Lunch controls and End Workday punch-out
- * - Interactive 10-Day Rolling Attendance Matrix with instant day inspection
- * - Automated Schedule Advice heuristics
+ * CockpitHome: Canonical 1-action Start Day flow with split-shift support,
+ * leave-collision guard, WFH approval awareness, and auto-checkout notification.
  */
 export function CockpitHome() {
   const queryClient = useQueryClient();
@@ -93,14 +101,15 @@ export function CockpitHome() {
   const employeeId = employee?.id ?? null;
 
   const { data: codes = [] } = useQuery(codesQuery);
-  const { data: todayEntries = [] } = useQuery(dayEntriesQuery(today));
+  // Scoped strictly to the viewer's month entries — never queries all employees for today
   const { data: monthEntries = [] } = useQuery({
     ...monthEntriesQuery(month, employeeId),
     enabled: !!employeeId,
   });
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
-  const { data: session = null } = useQuery(
-    myWorkSessionQuery(today, employeeId),
+  // Split shifts: query all sessions for today
+  const { data: todaySessions = [] } = useQuery(
+    myWorkSessionsQuery(today, employeeId),
   );
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
 
@@ -114,10 +123,6 @@ export function CockpitHome() {
   });
   const { data: chains = [] } = useQuery({
     ...chainsQuery,
-    enabled: isApprover,
-  });
-  const { data: allEmployees = [] } = useQuery({
-    ...employeesQuery,
     enabled: isApprover,
   });
 
@@ -136,24 +141,55 @@ export function CockpitHome() {
     [month, monthEntries, today],
   );
 
-  const myTodayEntry = todayEntries.find((e) => e.employee_id === employeeId);
-  const { data: breaks = [] } = useQuery(
-    workBreaksQuery(today, session ? [session.id] : []),
+  // Individual attendance entry for today
+  const myTodayEntry = useMemo(
+    () => monthEntries.find((e) => e.date === today) ?? null,
+    [monthEntries, today],
   );
-  const openBreak = breaks.find((b) => !b.ended_at) ?? null;
+
+  const sessionIds = useMemo(
+    () => todaySessions.map((s) => s.id),
+    [todaySessions],
+  );
+  const { data: breaks = [] } = useQuery(workBreaksQuery(today, sessionIds));
+
+  // Multi-session daily work derivation (split shifts + auto-checkout)
+  const dailyWork = useMemo(
+    () =>
+      deriveDailyWorkSessions(
+        todaySessions,
+        breaks,
+        settings.max_daily_hours,
+      ),
+    [todaySessions, breaks, settings.max_daily_hours],
+  );
+
+  const activeSession = dailyWork.activeSession;
+  const isSessionOpen = dailyWork.isOpen;
+  const isDone = dailyWork.isComplete;
+  const workedMins = dailyWork.netMinutes;
+  const totalBreaks = dailyWork.breakMinutes;
+  const hasAutoCheckedOut = dailyWork.hasAutoCheckedOut;
+
+  // Active open break on currently open session
+  const openBreak = breaks.find(
+    (b) => activeSession && b.session_id === activeSession.id && !b.ended_at,
+  ) ?? null;
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const officeCode = codes.find(
     (c) => c.short_code === "P" && !c.requires_approval,
   );
   const wfhCode = codes.find(
-    (c) => c.short_code === "WFH" && !c.requires_approval,
+    (c) => c.short_code === "WFH",
   );
-  const leaveCodes = codes.filter((c) => c.requires_approval && !c.archived);
 
   const activeCode = myTodayEntry ? codeById.get(myTodayEntry.code_id) : null;
+  const isWfhPending =
+    myTodayEntry?.approval_state === "applied" ||
+    (activeCode?.requires_approval && activeCode?.short_code === "WFH");
+
   const shift = effectiveShift(employee, settings);
-  const applyRange = useServerFn(submitLeaveRequestRange);
   const punch = useServerFn(punchAttendance);
   const startBreak = useServerFn(startWorkBreak);
   const endBreak = useServerFn(endWorkBreak);
@@ -162,20 +198,45 @@ export function CockpitHome() {
   const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(
     null,
   );
+  const [leaveCollisionOpen, setLeaveCollisionOpen] = useState(false);
+  const [pendingPunchMode, setPendingPunchMode] = useState<"office" | "wfh" | null>(
+    null,
+  );
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
     queryClient.invalidateQueries({ queryKey: ["requests"] });
     queryClient.invalidateQueries({ queryKey: ["work-sessions"] });
+    queryClient.invalidateQueries({ queryKey: ["work-sessions-all"] });
     queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
   }
 
-  // Unified punch mutation
-  const handlePunch = async (mode: "office" | "wfh") => {
+  // Check for approved leave for today
+  const approvedTodayLeave = useMemo(
+    () =>
+      requests.find(
+        (r) => r.date === today && r.status === "approved",
+      ) ?? null,
+    [requests, today],
+  );
+
+  // Canonical Start Day / Punch handler
+  const handleStartDay = async (
+    mode: "office" | "wfh",
+    confirmedLeaveCollision = false,
+  ) => {
     if (!employeeId) {
       toast.error("No employee profile found for your account.");
       return;
     }
+
+    // Guard: Approved leave collision requires explicit confirmation
+    if (approvedTodayLeave && !confirmedLeaveCollision) {
+      setPendingPunchMode(mode);
+      setLeaveCollisionOpen(true);
+      return;
+    }
+
     const targetCode = mode === "office" ? officeCode : wfhCode;
     if (!targetCode) {
       toast.error("Attendance code not configured");
@@ -183,20 +244,41 @@ export function CockpitHome() {
     }
 
     try {
-      await punch({ data: { codeId: targetCode.id, mode } });
+      await punch({
+        data: {
+          codeId: targetCode.id,
+          mode,
+          confirmCancelLeave: confirmedLeaveCollision,
+        },
+      });
       refresh();
-      toast.success(
-        mode === "office"
-          ? "Checked in at Office & Shift Clock Started! 🎉"
-          : "Checked in Remote / WFH & Shift Clock Started! 🏡",
-      );
+
+      if (mode === "wfh" && targetCode.requires_approval) {
+        toast.info(
+          "Work From Home request submitted & pending approval. Shift session opened! 🏡",
+        );
+      } else {
+        toast.success(
+          mode === "office"
+            ? "Day started at Office & Shift Clock active! 🎉"
+            : "Day started Remote (WFH) & Shift Clock active! 🏡",
+        );
+      }
     } catch (err: any) {
-      toast.error(err.message || "Failed to check in");
+      toast.error(err.message || "Failed to start day");
+    }
+  };
+
+  const handleConfirmLeaveCancelAndStart = () => {
+    setLeaveCollisionOpen(false);
+    if (pendingPunchMode) {
+      handleStartDay(pendingPunchMode, true);
+      setPendingPunchMode(null);
     }
   };
 
   const toggleBreak = async (kind: BreakKind) => {
-    if (!session || !employeeId) return;
+    if (!activeSession || !employeeId) return;
     try {
       if (openBreak) {
         await endBreak();
@@ -211,13 +293,13 @@ export function CockpitHome() {
     }
   };
 
-  // End Day / Check Out
+  // End Day / Check Out active session
   const handleCheckOut = async () => {
-    if (!session) return;
+    if (!activeSession || !isSessionOpen) return;
     try {
       await checkOut();
       refresh();
-      toast.success("Day completed! Great job today. 🌅");
+      toast.success("Session concluded! Great job. 🌅");
     } catch (err: any) {
       toast.error(err.message || "Failed to check out");
     }
@@ -248,13 +330,6 @@ export function CockpitHome() {
     return list;
   }, [monthEntries, codeById, today]);
 
-  // Shift progress calculation
-  const derivedWork = session
-    ? deriveWorkSession(session, breaks, settings.max_daily_hours)
-    : null;
-  const isDone = derivedWork?.isComplete ?? false;
-  const workedMins = derivedWork?.netMinutes ?? 0;
-  const totalBreaks = derivedWork?.breakMinutes ?? 0;
   const targetMins = useMemo(() => {
     const startDt = istInstant(today, shift.start);
     let endDt = istInstant(today, shift.end);
@@ -294,9 +369,35 @@ export function CockpitHome() {
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <ShiftStatusBadge active={Boolean(session?.check_in_at && !isDone)} />
+          <ShiftStatusBadge active={isSessionOpen} />
         </div>
       </div>
+
+      {/* Auto-checkout Explanation Banner */}
+      {hasAutoCheckedOut && (
+        <div className="flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 shadow-xs">
+          <AlertTriangle className="size-4 shrink-0 text-amber-800 dark:text-amber-400 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-semibold text-foreground">
+              Automatic Check-out Recorded
+            </div>
+            <p>
+              Your previous work session reached the daily shift maximum and was automatically closed by the system.
+              If you worked additional hours or are on a split shift, you can start another session below.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* WFH Pending Approval Notice */}
+      {isWfhPending && (
+        <div className="flex items-center gap-2 rounded-md border border-blue-500/30 bg-blue-500/10 px-4 py-2 text-xs text-blue-900 dark:text-blue-200 shadow-xs">
+          <Hourglass className="size-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+          <span>
+            <strong>Remote / WFH:</strong> Today's WFH request has been submitted and is awaiting managerial approval.
+          </span>
+        </div>
+      )}
 
       {/* Dual-Column Cockpit Layout */}
       <div className="grid gap-4 lg:grid-cols-12">
@@ -308,17 +409,22 @@ export function CockpitHome() {
                 Today's Workstream
               </span>
               {myTodayEntry && (
-                <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                  {activeCode?.label || "Present"}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                    {activeCode?.label || "Present"}
+                  </span>
+                  {myTodayEntry.approval_state === "applied" && (
+                    <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                      Pending Approval
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
             {/* Circular / Progress Arc Visual */}
             <div className="my-5 flex flex-col items-center justify-center">
-              {/* allowed exception: circular dial */}
               <div className="relative flex size-44 items-center justify-center rounded-full border-4 border-muted">
-                {/* SVG Progress Circle */}
                 <svg
                   className="absolute inset-0 size-full -rotate-90"
                   viewBox="0 0 100 100"
@@ -347,71 +453,101 @@ export function CockpitHome() {
                   <span className="mt-1 text-[11px] text-muted-foreground font-mono">
                     Breaks: {totalBreaks}m
                   </span>
+                  {todaySessions.length > 1 && (
+                    <span className="mt-0.5 text-[11px] text-muted-foreground font-medium">
+                      Split Session #{todaySessions.length}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Primary Action Button */}
-            {!myTodayEntry ? (
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  onClick={() => handlePunch("office")}
-                  className="gap-1.5 font-semibold text-xs min-h-[44px] sm:min-h-0 sm:h-9"
-                >
-                  <Building2 className="size-3.5" /> Check In: Office
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => handlePunch("wfh")}
-                  className="gap-1.5 font-medium text-xs min-h-[44px] sm:min-h-0 sm:h-9"
-                >
-                  <Briefcase className="size-3.5" /> Remote (WFH)
-                </Button>
+            {/* Canonical 1-Action Start Day Controls & Split Shifts */}
+            {!myTodayEntry || (!isSessionOpen && todaySessions.length === 0) ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    onClick={() => handleStartDay("office")}
+                    className="gap-1.5 font-semibold text-xs min-h-[44px] sm:min-h-0 sm:h-9"
+                  >
+                    <Building2 className="size-3.5" /> Start Day (Office)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => handleStartDay("wfh")}
+                    className="gap-1.5 font-medium text-xs min-h-[44px] sm:min-h-0 sm:h-9"
+                  >
+                    <Briefcase className="size-3.5" /> Start Day (WFH)
+                  </Button>
+                </div>
+                {wfhCode?.requires_approval && (
+                  <p className="text-[11px] text-muted-foreground text-center">
+                    Note: Remote / WFH requires manager approval.
+                  </p>
+                )}
+              </div>
+            ) : isSessionOpen ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant={openBreak ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => toggleBreak(openBreak?.kind || "break")}
+                    className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
+                  >
+                    {openBreak ? (
+                      <>
+                        <Play className="size-3.5 fill-current" /> Resume Shift
+                      </>
+                    ) : (
+                      <>
+                        <Coffee className="size-3.5" /> Break
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!!openBreak}
+                    onClick={() => toggleBreak("lunch")}
+                    className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
+                  >
+                    <Utensils className="size-3.5" /> Lunch
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleCheckOut}
+                    className="gap-1.5 text-xs min-h-[44px] sm:min-h-0"
+                  >
+                    <LogOut className="size-3.5" /> End Day
+                  </Button>
+                </div>
               </div>
             ) : (
+              /* Closed session: Support Split Shifts */
               <div className="space-y-2">
-                {!isDone ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant={openBreak ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => toggleBreak(openBreak?.kind || "break")}
-                      className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
-                    >
-                      {openBreak ? (
-                        <>
-                          <Play className="size-3.5 fill-current" /> Resume
-                          Shift
-                        </>
-                      ) : (
-                        <>
-                          <Coffee className="size-3.5" /> Break
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!!openBreak}
-                      onClick={() => toggleBreak("lunch")}
-                      className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
-                    >
-                      <Utensils className="size-3.5" /> Lunch
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={handleCheckOut}
-                      className="gap-1.5 text-xs min-h-[44px] sm:min-h-0"
-                    >
-                      <LogOut className="size-3.5" /> End Day
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-2 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                    ✓ Day Concluded ({formatMinutes(workedMins)} logged)
-                  </div>
-                )}
+                <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                  ✓ Session {todaySessions.length} Concluded ({formatMinutes(workedMins)} total logged)
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleStartDay("office")}
+                    className="gap-1.5 text-xs font-medium"
+                  >
+                    <Play className="size-3.5" /> Split Shift (Office)
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleStartDay("wfh")}
+                    className="gap-1.5 text-xs font-medium"
+                  >
+                    <Briefcase className="size-3.5" /> Split Shift (WFH)
+                  </Button>
+                </div>
               </div>
             )}
           </div>
@@ -426,7 +562,7 @@ export function CockpitHome() {
               {!myTodayEntry
                 ? "Standard shift starts at 9:30 AM. Punch now to confirm presence and avoid un-marked deductions."
                 : isDone
-                  ? "Your work session has been logged and attendance finalized. Enjoy your evening!"
+                  ? "Your work session has been logged and attendance finalized. You can start a split shift if continuing work."
                   : workedMins > 240 && totalBreaks === 0
                     ? "You have worked over 4 hours without a break. Recommended: take a quick 15-minute stretch."
                     : "Everything on track. Your targeted check-out time is around 6:30 PM."}
@@ -494,7 +630,7 @@ export function CockpitHome() {
                     asChild
                     className="text-xs h-7"
                   >
-                    <Link to="/mark">Full Calendar &rarr;</Link>
+                    <Link to="/mark" search={{ month }}>Full Calendar &rarr;</Link>
                   </Button>
                 </div>
               </div>
@@ -559,6 +695,37 @@ export function CockpitHome() {
           </div>
         </div>
       </div>
+
+      {/* Leave Collision Confirmation Dialog */}
+      <Dialog open={leaveCollisionOpen} onOpenChange={setLeaveCollisionOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-4" /> Cancel Approved Leave for Today?
+            </DialogTitle>
+            <DialogDescription>
+              You currently have an approved leave request scheduled for today. Starting your workday
+              will cancel this approved leave and mark you as present. Are you sure you want to proceed?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLeaveCollisionOpen(false)}
+            >
+              Keep Leave (Cancel)
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleConfirmLeaveCancelAndStart}
+            >
+              Cancel Leave &amp; Start Day
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

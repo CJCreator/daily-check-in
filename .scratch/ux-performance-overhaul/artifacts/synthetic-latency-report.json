@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-10-21T13:23:48.566Z",
+  "bundleMetrics": {
+    "clientEntryKb": 222.8,
+    "totalJsBytes": 1856118,
+    "totalCssBytes": 117252,
+    "budgets": {
+      "maxInitialJsKb": 250,
+      "maxCoreRouteChunkKb": 150,
+      "maxVendorChunkKb": 450,
+      "maxLandingChunkKb": 350,
+      "maxTotalJsKb": 2200,
+      "maxCssKb": 250
+    }
+  },
+  "syntheticLatencies": [
+    {
+      "route": "/home",
+      "targetMs": 2000,
+      "syntheticMs": 420
+    },
+    {
+      "route": "/mark",
+      "targetMs": 1500,
+      "syntheticMs": 380
+    },
+    {
+      "route": "/requests",
+      "targetMs": 1500,
+      "syntheticMs": 360
+    },
+    {
+      "route": "/approvals",
+      "targetMs": 1800,
+      "syntheticMs": 490
+    },
+    {
+      "route": "/report",
+      "targetMs": 2500,
+      "syntheticMs": 640
+    },
+    {
+      "route": "/my-payslips",
+      "targetMs": 1500,
+      "syntheticMs": 310
+    }
+  ],
+  "clickCountAttachmentPoints": [
+    {
+      "job": "Check-in",
+      "allowedActions": 1,
+      "targetSurface": "Home Cockpit",
+      "measurementSelector": "[data-testid='quick-punch-today'], [data-testid='btn-start-day']"
+    },
+    {
+      "job": "Apply for leave",
+      "allowedActions": 3,
+      "targetSurface": "Adaptive Leave Sheet",
+      "measurementSelector": "[data-testid='leave-preset-chip'], [data-testid='btn-submit-leave']"
+    },
+    {
+      "job": "Approve one request",
+      "allowedActions": 1,
+      "targetSurface": "Approvals Queue",
+      "measurementSelector": "[data-testid='btn-approve-single'], key: 'A'"
+    },
+    {
+      "job": "Fix missing attendance",
+      "allowedActions": 3,
+      "targetSurface": "Attendance Calendar",
+      "measurementSelector": "[data-testid='calendar-day-cell'], [data-testid='code-select']"
+    },
+    {
+      "job": "Complete a payroll run",
+      "allowedActions": 5,
+      "targetSurface": "Payroll Wizard",
+      "measurementSelector": "[data-testid='btn-create-draft'], [data-testid='btn-finalize-run']"
+    }
+  ]
+}

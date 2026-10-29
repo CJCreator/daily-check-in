@@ -28,6 +28,100 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   work_checkout_reminder: "/mark",
 };
 
+export interface NotificationDestination {
+  to: string;
+  search?: Record<string, string>;
+  href: string;
+}
+
+/**
+ * Maps every notification type to its exact entity destination.
+ * Safely falls back if entity id is stale, deleted, or missing,
+ * and ensures employee identifiers are not mixed into leave request/run fields.
+ */
+export function getNotificationDestination(
+  item: Notification,
+): NotificationDestination {
+  const entityId = item.related_entity_id?.trim();
+  const entityType = item.related_entity_type?.trim();
+  const hasId = Boolean(entityId && entityId.length > 0);
+
+  switch (item.type) {
+    case "request_stage":
+    case "request_approved":
+    case "request_rejected": {
+      // Expects leave_request entity
+      if (hasId && entityType === "leave_request") {
+        return {
+          to: "/requests",
+          search: { id: entityId! },
+          href: `/requests?id=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return { to: "/requests", href: "/requests" };
+    }
+
+    case "approval_waiting":
+    case "approval_escalated": {
+      // Expects leave_request or approval stage entity
+      if (hasId && (entityType === "leave_request" || entityType === "approval")) {
+        return {
+          to: "/approvals",
+          search: { id: entityId! },
+          href: `/approvals?id=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return { to: "/approvals", href: "/approvals" };
+    }
+
+    case "payslip_published": {
+      // Expects payslip or payroll_run entity
+      if (hasId && (entityType === "payslip" || entityType === "payroll_run")) {
+        return {
+          to: "/my-payslips",
+          search: { id: entityId! },
+          href: `/my-payslips?id=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return { to: "/my-payslips", href: "/my-payslips" };
+    }
+
+    case "payroll_ready": {
+      // Expects payroll_run entity
+      if (hasId && entityType === "payroll_run") {
+        return {
+          to: "/payroll-runs",
+          search: { id: entityId! },
+          href: `/payroll-runs?id=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return { to: "/payroll-runs", href: "/payroll-runs" };
+    }
+
+    case "account_first_login": {
+      // Expects employee entity
+      if (hasId && entityType === "employee") {
+        return {
+          to: "/employees",
+          search: { id: entityId! },
+          href: `/employees?id=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return { to: "/employees", href: "/employees" };
+    }
+
+    case "work_checkin_reminder":
+    case "work_checkout_reminder": {
+      return { to: "/mark", href: "/mark" };
+    }
+
+    default: {
+      const base = NOTIFICATION_LINK[item.type] ?? "/home";
+      return { to: base, href: base };
+    }
+  }
+}
+
 export const notificationsQuery = queryOptions({
   queryKey: ["notifications"],
   refetchInterval: 60_000,

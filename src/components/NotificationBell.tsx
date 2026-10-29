@@ -4,9 +4,9 @@ import { Bell } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  getNotificationDestination,
   markNotificationsRead,
   notificationsQuery,
-  NOTIFICATION_LINK,
   type Notification,
 } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,36 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
-  const { data: items = [], isError } = useQuery(notificationsQuery);
+
+  const [isDocVisible, setIsDocVisible] = useState(() =>
+    typeof document !== "undefined"
+      ? document.visibilityState === "visible"
+      : true,
+  );
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const onVisibilityChange = () => {
+      const visible = document.visibilityState === "visible";
+      setIsDocVisible(visible);
+      if (visible) {
+        // Returning to tab refreshes once immediately
+        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [queryClient]);
+
+  const { data: items = [], isError } = useQuery({
+    ...notificationsQuery,
+    refetchInterval: isDocVisible ? 60_000 : false,
+  });
+
   const unread = items.filter((n) => !n.read_at);
 
   useEffect(() => {
@@ -42,13 +71,27 @@ export function NotificationBell() {
 
   const markRead = useMutation({
     mutationFn: (ids: string[]) => markNotificationsRead(ids),
+    onMutate: (ids: string[]) => {
+      // Optimistically mark notifications as read to preserve unread badge accuracy
+      const idSet = new Set(ids);
+      queryClient.setQueryData<Notification[]>(["notifications"], (old = []) =>
+        old.map((item) =>
+          idSet.has(item.id) && !item.read_at
+            ? { ...item, read_at: new Date().toISOString() }
+            : item,
+        ),
+      );
+    },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
-  function linkFor(item: Notification) {
-    return (NOTIFICATION_LINK[item.type] ?? "/home") as "/home";
-  }
+  const handleNotificationClick = (item: Notification) => {
+    setOpen(false);
+    if (!item.read_at) {
+      markRead.mutate([item.id]);
+    }
+  };
 
   return (
     <div className="relative">
@@ -103,28 +146,29 @@ export function NotificationBell() {
               </button>
             </div>
             <ul className="max-h-96 divide-y overflow-auto">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    to={linkFor(item)}
-                    onClick={() => {
-                      setOpen(false);
-                      if (!item.read_at) markRead.mutate([item.id]);
-                    }}
-                    className={cn(
-                      "block px-3 py-2 text-sm hover:bg-accent transition-colors",
-                      !item.read_at && "bg-muted/40",
-                    )}
-                  >
-                    <div className={cn(!item.read_at && "font-medium")}>
-                      {item.message}
-                    </div>
-                    <div className="text-[11px] tabular-nums text-muted-foreground">
-                      {when(item.created_at)}
-                    </div>
-                  </Link>
-                </li>
-              ))}
+              {items.map((item) => {
+                const dest = getNotificationDestination(item);
+                return (
+                  <li key={item.id}>
+                    <Link
+                      to={dest.to as any}
+                      search={dest.search as any}
+                      onClick={() => handleNotificationClick(item)}
+                      className={cn(
+                        "block px-3 py-2 text-sm hover:bg-accent transition-colors",
+                        !item.read_at && "bg-muted/40",
+                      )}
+                    >
+                      <div className={cn(!item.read_at && "font-medium")}>
+                        {item.message}
+                      </div>
+                      <div className="text-[11px] tabular-nums text-muted-foreground">
+                        {when(item.created_at)}
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
               {isError && (
                 <li className="px-3 py-6 text-center text-xs text-destructive-text">
                   Unable to load notifications.

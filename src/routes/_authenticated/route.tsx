@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { HealthGate } from "@/components/HealthGate";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
-import { canReachPath } from "@/lib/nav";
+import { canReachPath, LEGACY_REDIRECTS } from "@/lib/nav";
 
 // Note on ssr: false:
 // Supabase auth sessions in this app are stored client-side in localStorage (and brokered
@@ -21,6 +21,9 @@ export const Route = createFileRoute("/_authenticated")({
   // employees + the skip-level count — four network round trips before the
   // destination screen could render.
   beforeLoad: async ({ location, context }) => {
+    if (LEGACY_REDIRECTS[location.pathname]) {
+      throw redirect({ to: LEGACY_REDIRECTS[location.pathname] as any });
+    }
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (!me) throw redirect({ to: "/auth" });
 

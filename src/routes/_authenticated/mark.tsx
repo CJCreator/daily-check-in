@@ -1,23 +1,19 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  Briefcase,
-  Building2,
-  CheckCircle2,
+  Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eraser,
   Paintbrush,
-  Sparkles,
-  Zap,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { StatusChip } from "@/components/StatusChip";
-import { WorkClock } from "@/components/WorkClock";
 import { Button } from "@/components/ui/button";
 import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
@@ -43,7 +39,6 @@ import {
 } from "@/lib/approval";
 import {
   clearAttendanceEntry,
-  punchAttendance,
   submitLeaveRequest,
 } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
@@ -57,21 +52,38 @@ import {
 } from "@/lib/month";
 import { type Role } from "@/lib/roles";
 import { getTodayInIst } from "@/lib/timezone";
+import {
+  deriveWorkSession,
+  formatMinutes,
+  istClock,
+  myWorkSessionsQuery,
+  workBreaksQuery,
+} from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/mark")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    month:
+      typeof search.month === "string" && /^\d{4}-\d{2}$/.test(search.month)
+        ? search.month
+        : undefined,
+    employeeId:
+      typeof search.employeeId === "string" && search.employeeId
+        ? search.employeeId
+        : undefined,
+  }),
   head: () => ({
     meta: [
-      { title: "Mark Attendance — Attendance Tracker" },
+      { title: "Attendance — Attendance Tracker" },
       {
         name: "description",
         content:
-          "Mark your daily attendance status and review your month so far.",
+          "Review your monthly attendance history, calendar, brush, and work session timeline.",
       },
-      { property: "og:title", content: "Mark Attendance" },
+      { property: "og:title", content: "Attendance Calendar & Timeline" },
       {
         property: "og:description",
-        content: "Mark your daily attendance status for the month.",
+        content: "Monthly attendance calendar, session timeline, and summaries.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -83,17 +95,25 @@ export const Route = createFileRoute("/_authenticated/mark")({
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function MarkPage() {
-  const [month, setMonth] = useState(currentMonthKey());
+  const navigate = useNavigate();
+  const search = Route.useSearch();
+  const month = search.month ?? currentMonthKey();
+
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [note, setNote] = useState("");
-
   const [brushMode, setBrushMode] = useState<string | "clear" | null>(null);
 
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
-  const employeeId = me?.employee?.id;
+
+  const isManagement = roles.some((r) =>
+    ["hr_admin", "manager", "team_lead"].includes(r),
+  );
+  const employeeId =
+    isManagement && search.employeeId ? search.employeeId : me?.employee?.id;
+
   const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
   const lastWorkingDay =
     me?.employee?.last_working_day || me?.employee?.exit_date;
@@ -103,8 +123,16 @@ function MarkPage() {
   });
 
   const apply = useServerFn(submitLeaveRequest);
-  const punch = useServerFn(punchAttendance);
   const clearFn = useServerFn(clearAttendanceEntry);
+
+  const setMonth = (newMonth: string) => {
+    navigate({
+      search: (prev: Record<string, unknown>) => ({
+        ...prev,
+        month: newMonth,
+      }),
+    });
+  };
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const entryByDate = useMemo(
@@ -112,20 +140,8 @@ function MarkPage() {
     [entries],
   );
   const activeCodes = codes.filter((c) => !c.archived);
-  // F17: the fast-mark brush must only offer codes that either go through
-  // the approval chain (requires_approval) or are explicitly self-markable
-  // — never a code like Week Off/Paid Holiday/Late Arrival that an employee
-  // could otherwise paint straight to "approved" on their own day.
   const brushCodes = activeCodes.filter(
     (c) => c.requires_approval || c.self_punchable,
-  );
-  const officeCode = useMemo(
-    () => codes.find((c) => c.short_code === "P" && !c.requires_approval),
-    [codes],
-  );
-  const wfhCode = useMemo(
-    () => codes.find((c) => c.short_code === "WFH" && !c.requires_approval),
-    [codes],
   );
   const today = getTodayInIst();
 
@@ -372,6 +388,19 @@ function MarkPage() {
   const selectedState = (selectedEntry?.approval_state ??
     null) as VisibleStatus | null;
 
+  const myTodayEntry = entryByDate.get(today);
+  const timelineDate = selectedDay || today;
+  const { data: timelineSessions = [] } = useQuery(
+    myWorkSessionsQuery(timelineDate, employeeId),
+  );
+  const timelineSessionIds = useMemo(
+    () => timelineSessions.map((s) => s.id),
+    [timelineSessions],
+  );
+  const { data: timelineBreaks = [] } = useQuery(
+    workBreaksQuery(timelineDate, timelineSessionIds),
+  );
+
   if (isSettled) {
     return (
       <AppShell title="Mark Attendance">
@@ -400,11 +429,9 @@ function MarkPage() {
     );
   }
 
-  const myTodayEntry = entryByDate.get(today);
-
   return (
     <AppShell
-      title="Mark Attendance"
+      title="Attendance"
       actions={
         <div className="flex items-center gap-1">
           <Button
@@ -430,54 +457,85 @@ function MarkPage() {
           >
             <ChevronRight className="size-4" />
           </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="ml-1.5 min-h-11 gap-1.5 px-3 text-xs"
+            title="View Company Holidays"
+          >
+            <Link to="/holidays">
+              <Calendar className="size-4" />
+              <span className="hidden sm:inline">Holidays</span>
+            </Link>
+          </Button>
         </div>
       }
     >
-      <WorkClock />
-
-      {/* 1-Click Fast Punch for Today */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/20 bg-card p-3.5 shadow-xs">
-        <div className="flex items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary/10 text-primary">
-            <Zap className="size-4" />
+      {/* Session Timeline Panel */}
+      <div className="mb-4 rounded-md border bg-card p-3.5 shadow-xs space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Clock className="size-3.5 text-primary" />
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+              Work Session Timeline ({timelineDate})
+            </span>
           </div>
-          <div>
-            <div className="text-xs font-bold text-foreground">
-              Today's Quick-Punch ({today})
-            </div>
-            <div className="text-[11px] text-muted-foreground">
-              {myTodayEntry
-                ? `Marked as ${codeById.get(myTodayEntry.code_id)?.label ?? "Present"}`
-                : "Unmarked for today. Mark in 1 click below:"}
-            </div>
-          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {timelineDate === today ? "Today's shift sessions" : "Selected day log"}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {officeCode && (
-            <Button
-              size="sm"
-              disabled={save.isPending}
-              onClick={() =>
-                save.mutate({ date: today, codeId: officeCode.id })
-              }
-              className="gap-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
-            >
-              <Building2 className="size-3.5" /> Mark Office (P)
-            </Button>
-          )}
-          {wfhCode && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={save.isPending}
-              onClick={() => save.mutate({ date: today, codeId: wfhCode.id })}
-              className="gap-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
-            >
-              <Briefcase className="size-3.5" /> Remote (WFH)
-            </Button>
-          )}
-        </div>
+        {timelineSessions.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-1">
+            No work clock sessions recorded for {timelineDate}.
+          </p>
+        ) : (
+          <div className="divide-y divide-border/60">
+            {timelineSessions.map((s, idx) => {
+              const sessionBreaks = timelineBreaks.filter((b) => b.session_id === s.id);
+              const derived = deriveWorkSession(s, sessionBreaks);
+              return (
+                <div
+                  key={s.id}
+                  className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-foreground flex items-center gap-2">
+                      <span>Session #{s.punch_sequence ?? idx + 1}</span>
+                      {s.check_out_at ? (
+                        <span className="text-[11px] font-normal text-emerald-800 dark:text-emerald-400">
+                          (Concluded)
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-primary">
+                          (Active)
+                        </span>
+                      )}
+                      {s.auto_checked_out && (
+                        <span className="text-[11px] text-amber-800 dark:text-amber-400">
+                          • Auto checked out
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      In: <span className="font-mono text-foreground">{istClock(s.check_in_at)}</span>
+                      {" • "}
+                      Out:{" "}
+                      <span className="font-mono text-foreground">
+                        {s.check_out_at ? istClock(s.check_out_at) : "Running"}
+                      </span>
+                      {sessionBreaks.length > 0 && ` • Breaks: ${derived.breakMinutes}m`}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono font-semibold text-foreground">
+                    {formatMinutes(derived.netMinutes)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Fast-Mark Brush Toolbar */}

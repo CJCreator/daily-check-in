@@ -82,16 +82,22 @@ export async function checkInWorkSessionCore(
     throw new Error("Cannot check in after your last working day.");
   }
 
-  const { data: existingSession } = await db
+  const { data: existingSessions } = await db
     .from("work_sessions")
-    .select("id, check_in_at, check_out_at")
+    .select("id, check_in_at, check_out_at, punch_sequence")
     .eq("employee_id", employee.id)
     .eq("date", today)
-    .maybeSingle();
+    .order("punch_sequence", { ascending: false });
 
-  if (existingSession) {
-    return { ok: true as const, session: existingSession };
+  const openSession = existingSessions?.find((s: any) => !s.check_out_at);
+  if (openSession) {
+    return { ok: true as const, session: openSession };
   }
+
+  const nextSequence =
+    existingSessions && existingSessions.length > 0
+      ? Math.max(...existingSessions.map((s: any) => s.punch_sequence ?? 1)) + 1
+      : 1;
 
   const { data: existingEntry } = await db
     .from("attendance_entries")
@@ -123,6 +129,7 @@ export async function checkInWorkSessionCore(
       employee_id: employee.id,
       date: today,
       check_in_at: nowIso,
+      punch_sequence: nextSequence,
     })
     .select()
     .single();

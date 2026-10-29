@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCheck, CheckSquare, Inbox, XCircle } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCheck, CheckSquare, Inbox, Undo2 } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -21,16 +21,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { contrastText } from "@/lib/attendance";
 import {
-  countMonthlyCodeRequests,
-  hasCoverageConflict,
   isSkipLevelOverrider,
   pickChain,
   policyWarningAdvisory,
   requestsAwaiting,
   resolveVisibleStatus,
-  type CoverageConflictContext,
 } from "@/lib/approval";
 import { canActorActOnStage } from "@/lib/approval-authority";
 import {
@@ -51,6 +47,7 @@ import {
 } from "@/lib/data";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { describeStages, type StagePeople } from "@/lib/stage-view";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/approvals")({
   head: () => ({
@@ -72,6 +69,24 @@ export const Route = createFileRoute("/_authenticated/approvals")({
   component: ApprovalsPage,
 });
 
+const REJECTION_PRESET_REASONS = [
+  "Team coverage conflict",
+  "Project milestone crunch",
+  "Insufficient leave balance",
+  "Short notice / policy non-compliance",
+  "Other",
+] as const;
+
+interface DeferredCommit {
+  requestId: string;
+  isOverride: boolean;
+  requestData: any;
+  empName: string;
+  date: string;
+  comment?: string | null;
+  timeoutId: ReturnType<typeof setTimeout>;
+}
+
 function ApprovalsPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -85,22 +100,33 @@ function ApprovalsPage() {
   const { data: policyThresholds = [] } = useQuery(
     policyWarningThresholdsQuery,
   );
+
   const [open, setOpen] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchModalOpen, setBatchModalOpen] = useState(false);
-  const [batchRejectModalOpen, setBatchRejectModalOpen] = useState(false);
-  const [batchRejectReason, setBatchRejectReason] = useState("");
   const [batchApproveComment, setBatchApproveComment] = useState("");
   const [approveAllDialogOpen, setApproveAllDialogOpen] = useState(false);
+
+  // Rejection dialog state
   const [rejectDialogTarget, setRejectDialogTarget] = useState<{
     requestId: string;
     employeeName: string;
     date: string;
     isOverride?: boolean;
   } | null>(null);
+  const [selectedPresetReason, setSelectedPresetReason] = useState<string>(
+    REJECTION_PRESET_REASONS[0],
+  );
   const [singleRejectReason, setSingleRejectReason] = useState("");
+
+  // Keyboard navigation & focus state
+  const [focusedIndex, setFocusedIndex] = useState(0);
+
+  // Deferred 5-second undo state
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const deferredCommitsRef = useRef<Map<string, DeferredCommit>>(new Map());
 
   const decide = useServerFn(decideLeaveRequest);
   const override = useServerFn(overrideLeaveRequest);
@@ -168,21 +194,106 @@ function ApprovalsPage() {
     };
   }, [employees, roleRows, teams, managerLinks]);
 
-  function viewsFor(request: (typeof requests)[number]) {
-    const employee = employeeById.get(request.employee_id);
-    const chain =
-      (request.chain_id ? chainById.get(request.chain_id) : null) ??
-      pickChain(chains, request.code_id, employee?.team_id ?? null);
-    return describeStages({
-      stages: chain?.stages ?? [],
-      events: request.events,
-      currentStage: request.current_stage,
-      status: request.status,
-      stageEnteredAt: request.stage_entered_at,
-      targetTeamId: employee?.team_id ?? null,
-      people,
-    });
-  }
+  // Memoized stage descriptions for each request to avoid recomputing on render
+  const viewsMap = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const r of requests) {
+      const employee = employeeById.get(r.employee_id);
+      const chain =
+        (r.chain_id ? chainById.get(r.chain_id) : null) ??
+        pickChain(chains, r.code_id, employee?.team_id ?? null);
+      map.set(
+        r.id,
+        describeStages({
+          stages: chain?.stages ?? [],
+          events: r.events,
+          currentStage: r.current_stage,
+          status: r.status,
+          stageEnteredAt: r.stage_entered_at,
+          targetTeamId: employee?.team_id ?? null,
+          people,
+        }),
+      );
+    }
+    return map;
+  }, [requests, employeeById, chainById, chains, people]);
+
+  const viewsFor = useCallback((request: (typeof requests)[number]) => {
+    return viewsMap.get(request.id) ?? [];
+  }, [viewsMap]);
+
+  // Pre-indexed coverage conflicts: teamId|date -> Set of employeeIds with leaves/requests
+  const employeeTeamMap = useMemo(
+    () => new Map(employees.map((e) => [e.id, e.team_id])),
+    [employees],
+  );
+
+  const teamDateLeavesMap = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const r of requests) {
+      if (r.status !== "pending" && r.status !== "approved") continue;
+      const teamId = employeeTeamMap.get(r.employee_id);
+      if (!teamId) continue;
+      const key = `${teamId}|${r.date}`;
+      let set = map.get(key);
+      if (!set) {
+        set = new Set<string>();
+        map.set(key, set);
+      }
+      set.add(r.employee_id);
+    }
+    return map;
+  }, [requests, employeeTeamMap]);
+
+  const checkCoverageConflict = useCallback(
+    (req: { employee_id: string; date: string }) => {
+      const teamId = employeeTeamMap.get(req.employee_id);
+      if (!teamId) return false;
+      const key = `${teamId}|${req.date}`;
+      const emps = teamDateLeavesMap.get(key);
+      if (!emps || emps.size <= 1) return false;
+      for (const empId of emps) {
+        if (empId !== req.employee_id) return true;
+      }
+      return false;
+    },
+    [employeeTeamMap, teamDateLeavesMap],
+  );
+
+  // Pre-indexed monthly code counts for policy advisory warnings
+  const monthlyCodeCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of requests) {
+      if (r.status !== "pending" && r.status !== "approved") continue;
+      const monthKey = r.date.slice(0, 7);
+      const key = `${r.employee_id}|${r.code_id}|${monthKey}`;
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [requests]);
+
+  const policyAdvisoryFor = useCallback(
+    (request: { employee_id: string; code_id: string; date: string }) => {
+      const forCode = policyThresholds.filter(
+        (t) => t.code_id === request.code_id,
+      );
+      if (forCode.length === 0) return null;
+      const teamId = employeeById.get(request.employee_id)?.team_id ?? null;
+      const scoped = teamId ? forCode.find((t) => t.team_id === teamId) : null;
+      const rule = scoped ?? forCode.find((t) => t.team_id === null);
+      const threshold = rule?.policy_warning_threshold ?? null;
+      if (threshold == null) return null;
+
+      const monthKey = request.date.slice(0, 7);
+      const monthlyCount =
+        monthlyCodeCountMap.get(
+          `${request.employee_id}|${request.code_id}|${monthKey}`,
+        ) ?? 0;
+      const codeLabel = codeById.get(request.code_id)?.short_code ?? "leave";
+      return policyWarningAdvisory({ codeLabel, monthlyCount, threshold });
+    },
+    [policyThresholds, employeeById, monthlyCodeCountMap, codeById],
+  );
 
   const waiting = useMemo(() => {
     const rawWaiting = requestsAwaiting(requests, chains, roles, myEmployeeId);
@@ -214,42 +325,199 @@ function ApprovalsPage() {
     leadTeamIds,
   ]);
 
-  const waitingIds = new Set(waiting.map((w) => w.request.id));
-  // People who list me as their skip-level manager — I can step in at any stage.
-  const skipLevel = requests.filter(
-    (r) =>
-      r.status === "pending" &&
-      !waitingIds.has(r.id) &&
-      isSkipLevelOverrider(employeeById.get(r.employee_id), myEmployeeId),
-  );
-  const skipIds = new Set(skipLevel.map((r) => r.id));
-  const others = requests.filter(
-    (r) =>
-      r.status === "pending" && !waitingIds.has(r.id) && !skipIds.has(r.id),
+  // Filter out any items currently in deferred-commit undo window
+  const visibleWaiting = useMemo(() => {
+    return waiting.filter(({ request }) => !hiddenIds.has(request.id));
+  }, [waiting, hiddenIds]);
+
+  const waitingIds = useMemo(() => new Set(waiting.map((w) => w.request.id)), [waiting]);
+
+  const skipLevel = useMemo(() => {
+    return requests.filter(
+      (r) =>
+        r.status === "pending" &&
+        !waitingIds.has(r.id) &&
+        !hiddenIds.has(r.id) &&
+        isSkipLevelOverrider(employeeById.get(r.employee_id), myEmployeeId),
+    );
+  }, [requests, waitingIds, hiddenIds, employeeById, myEmployeeId]);
+
+  const skipIds = useMemo(() => new Set(skipLevel.map((r) => r.id)), [skipLevel]);
+
+  const others = useMemo(() => {
+    return requests.filter(
+      (r) =>
+        r.status === "pending" &&
+        !waitingIds.has(r.id) &&
+        !skipIds.has(r.id) &&
+        !hiddenIds.has(r.id),
+    );
+  }, [requests, waitingIds, skipIds, hiddenIds]);
+
+  // Flush all pending deferred commits to the server immediately
+  const flushAllPendingCommits = useCallback(async () => {
+    const commits = Array.from(deferredCommitsRef.current.values());
+    if (commits.length === 0) return;
+    deferredCommitsRef.current.clear();
+
+    for (const item of commits) {
+      clearTimeout(item.timeoutId);
+      try {
+        if (item.isOverride) {
+          await override({
+            data: {
+              requestId: item.requestId,
+              action: "approve",
+              comment: item.comment ?? null,
+            },
+          });
+        } else {
+          await decide({
+            data: {
+              requestId: item.requestId,
+              action: "approve",
+              comment: item.comment ?? null,
+            },
+          });
+        }
+      } catch (err: any) {
+        // Rollback item on failure and offer retry
+        setHiddenIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.requestId);
+          return next;
+        });
+        toast.error(`Approval failed: ${err.message}`, {
+          action: {
+            label: "Retry",
+            onClick: () => {
+              act.mutate({ requestId: item.requestId, action: "approve" });
+            },
+          },
+        });
+      }
+    }
+    queryClient.invalidateQueries({ queryKey: ["requests"] });
+    queryClient.invalidateQueries({ queryKey: ["entries"] });
+    queryClient.invalidateQueries({ queryKey: ["notifications"] });
+  }, [decide, override, queryClient]);
+
+  // Commit on unmount / navigation
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      flushAllPendingCommits();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      flushAllPendingCommits();
+    };
+  }, [flushAllPendingCommits]);
+
+  // Execute a single commit after 5s or on deferred commit expiry
+  const executeDeferredCommit = useCallback(
+    async (item: DeferredCommit) => {
+      deferredCommitsRef.current.delete(item.requestId);
+      try {
+        if (item.isOverride) {
+          await override({
+            data: {
+              requestId: item.requestId,
+              action: "approve",
+              comment: item.comment ?? null,
+            },
+          });
+        } else {
+          await decide({
+            data: {
+              requestId: item.requestId,
+              action: "approve",
+              comment: item.comment ?? null,
+            },
+          });
+        }
+        queryClient.invalidateQueries({ queryKey: ["requests"] });
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      } catch (err: any) {
+        // Rollback row on failure and offer retry
+        setHiddenIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.requestId);
+          return next;
+        });
+        toast.error(`Approval failed for ${item.empName}: ${err.message}`, {
+          action: {
+            label: "Retry",
+            onClick: () => {
+              act.mutate({ requestId: item.requestId, action: "approve" });
+            },
+          },
+        });
+      }
+    },
+    [decide, override, queryClient],
   );
 
-  const employeeTeamMap = useMemo(
-    () => new Map(employees.map((e) => [e.id, e.team_id])),
-    [employees],
-  );
-  const pendingRequests = useMemo(
-    () => requests.filter((r) => r.status === "pending"),
-    [requests],
-  );
-  const approvedLeaves = useMemo(
-    () =>
-      requests
-        .filter((r) => r.status === "approved")
-        .map((r) => ({ employee_id: r.employee_id, date: r.date })),
-    [requests],
-  );
-  const coverageContext: CoverageConflictContext = useMemo(
-    () => ({
-      employeeTeamMap,
-      pendingRequests,
-      approvedLeaves,
-    }),
-    [employeeTeamMap, pendingRequests, approvedLeaves],
+  // 1-action approve with 5-second deferred Undo
+  const handleApproveWithDeferredUndo = useCallback(
+    async (
+      requestId: string,
+      requestData: any,
+      isOverride = false,
+      approveComment?: string | null,
+    ) => {
+      // Commits any existing deferred commits immediately on subsequent action
+      await flushAllPendingCommits();
+
+      const empName = nameById.get(requestData.employee_id) ?? "Employee";
+      const date = requestData.date;
+
+      // Optimistically hide from visible queue immediately
+      setHiddenIds((prev) => new Set([...prev, requestId]));
+
+      // Auto-advance focused index to next item
+      setFocusedIndex((prev) =>
+        Math.min(prev, Math.max(0, visibleWaiting.length - 2)),
+      );
+
+      const item: DeferredCommit = {
+        requestId,
+        isOverride,
+        requestData,
+        empName,
+        date,
+        comment: approveComment,
+        timeoutId: setTimeout(() => {
+          executeDeferredCommit(item);
+        }, 5000),
+      };
+
+      deferredCommitsRef.current.set(requestId, item);
+
+      toast(`Approved request for ${empName} (${date})`, {
+        duration: 5000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            clearTimeout(item.timeoutId);
+            deferredCommitsRef.current.delete(requestId);
+            setHiddenIds((prev) => {
+              const next = new Set(prev);
+              next.delete(requestId);
+              return next;
+            });
+            toast.info(`Undid approval for ${empName}`);
+          },
+        },
+      });
+    },
+    [
+      flushAllPendingCommits,
+      nameById,
+      visibleWaiting.length,
+      executeDeferredCommit,
+    ],
   );
 
   const act = useMutation({
@@ -349,7 +617,7 @@ function ApprovalsPage() {
   const batchAct = useMutation({
     mutationFn: async (input: {
       requestIds: string[];
-      action: "approve" | "reject";
+      action: "approve";
       comment?: string | null;
     }) => batchDecide({ data: input }),
     onMutate: async (input) => {
@@ -365,8 +633,6 @@ function ApprovalsPage() {
       }
       setSelectedIds(new Set());
       setBatchModalOpen(false);
-      setBatchRejectModalOpen(false);
-      setBatchRejectReason("");
       setBatchApproveComment("");
       return { previous, queryKey };
     },
@@ -377,11 +643,7 @@ function ApprovalsPage() {
       toast.error(e.message);
     },
     onSuccess: (result) => {
-      toast.success(
-        result.action === "reject"
-          ? `Successfully rejected ${result.count} request(s).`
-          : `Successfully approved ${result.count} request(s).`,
-      );
+      toast.success(`Successfully approved ${result.count} request(s).`);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -389,6 +651,80 @@ function ApprovalsPage() {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
   });
+
+  // Keyboard navigation & controls: J/K focus, A approve, R reject
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target as HTMLElement)?.isContentEditable
+      ) {
+        return;
+      }
+      if (
+        rejectDialogTarget !== null ||
+        approveAllDialogOpen ||
+        batchModalOpen
+      ) {
+        return;
+      }
+
+      if (e.key === "j" || e.key === "J") {
+        e.preventDefault();
+        setFocusedIndex((prev) =>
+          Math.min(visibleWaiting.length - 1, prev + 1),
+        );
+      } else if (e.key === "k" || e.key === "K") {
+        e.preventDefault();
+        setFocusedIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === "a" || e.key === "A") {
+        if (
+          visibleWaiting.length > 0 &&
+          focusedIndex >= 0 &&
+          focusedIndex < visibleWaiting.length
+        ) {
+          e.preventDefault();
+          const target = visibleWaiting[focusedIndex];
+          handleApproveWithDeferredUndo(
+            target.request.id,
+            target.request,
+            Boolean(target.isStepIn),
+          );
+        }
+      } else if (e.key === "r" || e.key === "R") {
+        if (
+          visibleWaiting.length > 0 &&
+          focusedIndex >= 0 &&
+          focusedIndex < visibleWaiting.length
+        ) {
+          e.preventDefault();
+          const target = visibleWaiting[focusedIndex];
+          setRejectDialogTarget({
+            requestId: target.request.id,
+            employeeName:
+              nameById.get(target.request.employee_id) ?? "Employee",
+            date: target.request.date,
+            isOverride: Boolean(target.isStepIn),
+          });
+          setSelectedPresetReason(REJECTION_PRESET_REASONS[0]);
+          setSingleRejectReason("");
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    visibleWaiting,
+    focusedIndex,
+    rejectDialogTarget,
+    approveAllDialogOpen,
+    batchModalOpen,
+    handleApproveWithDeferredUndo,
+    nameById,
+  ]);
 
   function toggleSelect(id: string) {
     const next = new Set(selectedIds);
@@ -398,14 +734,14 @@ function ApprovalsPage() {
   }
 
   function selectAll() {
-    setSelectedIds(new Set(waiting.map(({ request }) => request.id)));
+    setSelectedIds(new Set(visibleWaiting.map(({ request }) => request.id)));
   }
 
   function selectAllRoutine() {
-    const routineIds = waiting
+    const routineIds = visibleWaiting
       .filter(
         ({ request }) =>
-          !request.note && !hasCoverageConflict(request, coverageContext),
+          !request.note && !checkCoverageConflict(request),
       )
       .map(({ request }) => request.id);
     setSelectedIds(new Set(routineIds));
@@ -421,51 +757,40 @@ function ApprovalsPage() {
     return <StatusChip code={code.short_code} status={code.short_code} />;
   }
 
-  // F59: leave_rules.policy_warning_threshold ("Nth WFH/OD day this month")
-  // was collected and stored but never read anywhere. Advisory only —
-  // never blocks a decision.
-  function policyAdvisoryFor(request: {
-    employee_id: string;
-    code_id: string;
-    date: string;
-  }): string | null {
-    const forCode = policyThresholds.filter(
-      (t) => t.code_id === request.code_id,
-    );
-    if (forCode.length === 0) return null;
-    const teamId = employeeById.get(request.employee_id)?.team_id ?? null;
-    const scoped = teamId ? forCode.find((t) => t.team_id === teamId) : null;
-    const rule = scoped ?? forCode.find((t) => t.team_id === null);
-    const threshold = rule?.policy_warning_threshold ?? null;
-    if (threshold == null) return null;
-
-    const monthlyCount = countMonthlyCodeRequests(
-      requests,
-      request.employee_id,
-      request.code_id,
-      request.date.slice(0, 7),
-    );
-    const codeLabel = codeById.get(request.code_id)?.short_code ?? "leave";
-    return policyWarningAdvisory({ codeLabel, monthlyCount, threshold });
-  }
-
-  const selectedList = waiting.filter(({ request }) =>
+  const selectedList = visibleWaiting.filter(({ request }) =>
     selectedIds.has(request.id),
   );
 
+  // Approve all summary calculations
+  const totalConflictsCount = useMemo(() => {
+    return visibleWaiting.filter(({ request }) => checkCoverageConflict(request)).length;
+  }, [visibleWaiting, checkCoverageConflict]);
+
+  const totalNotesCount = useMemo(() => {
+    return visibleWaiting.filter(({ request }) => Boolean(request.note)).length;
+  }, [visibleWaiting]);
+
   return (
     <AppShell title="Approvals">
-      <p className="mb-4 text-xs text-muted-foreground">
-        Leave requests follow the configured chain for the employee's team. If
-        an approver is unavailable, the request escalates after the configured
-        timeout.
-      </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <p>
+          Leave requests follow the configured chain for the employee's team. If
+          an approver is unavailable, the request escalates after the configured
+          timeout.
+        </p>
+        <div className="flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-[11px] font-mono">
+          <kbd className="font-semibold text-foreground">J</kbd>/
+          <kbd className="font-semibold text-foreground">K</kbd> navigate •{" "}
+          <kbd className="font-semibold text-foreground">A</kbd> approve •{" "}
+          <kbd className="font-semibold text-foreground">R</kbd> reject
+        </div>
+      </div>
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold tracking-tight text-foreground">
-          Waiting for your decision
+          Waiting for your decision ({visibleWaiting.length})
         </h2>
-        {waiting.length > 0 && (
+        {visibleWaiting.length > 0 && (
           <div className="flex items-center gap-2">
             <Button
               size="sm"
@@ -474,7 +799,7 @@ function ApprovalsPage() {
               className="h-7 text-xs gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium cursor-pointer"
             >
               <CheckCheck className="size-3.5" />
-              Approve All ({waiting.length})
+              Approve All ({visibleWaiting.length})
             </Button>
             <Button
               variant={bulkMode ? "secondary" : "outline"}
@@ -494,7 +819,7 @@ function ApprovalsPage() {
       </div>
 
       {/* Bulk Action Toolbar */}
-      {bulkMode && waiting.length > 0 && (
+      {bulkMode && visibleWaiting.length > 0 && (
         <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs">
@@ -502,7 +827,7 @@ function ApprovalsPage() {
                 Bulk Edit Mode
               </span>
               <span className="text-muted-foreground">
-                ({selectedIds.size} of {waiting.length} selected)
+                ({selectedIds.size} of {visibleWaiting.length} selected)
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -537,58 +862,41 @@ function ApprovalsPage() {
                 size="sm"
                 disabled={selectedIds.size === 0 || batchAct.isPending}
                 onClick={() => setBatchModalOpen(true)}
-                className="h-7 text-xs gap-1"
+                className="h-7 text-xs gap-1 bg-emerald-700 hover:bg-emerald-800 text-white"
               >
                 <CheckCheck className="size-3.5" />
                 Approve ({selectedIds.size})
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={selectedIds.size === 0 || batchAct.isPending}
-                onClick={() => setBatchRejectModalOpen(true)}
-                className="h-7 text-xs gap-1"
-              >
-                <XCircle className="size-3.5" />
-                Reject ({selectedIds.size})
               </Button>
             </div>
           </div>
         </div>
       )}
 
-      <div className="space-y-2.5">
-        {waiting.map(({ request, stage, isStepIn }) => {
+      <div className="space-y-2.5" role="feed" aria-label="Leave approvals queue">
+        {visibleWaiting.map(({ request, stage, isStepIn }, index) => {
           const visible = resolveVisibleStatus(request.status, request.events);
           const expanded = open === request.id;
           const views = viewsFor(request);
           const isChecked = selectedIds.has(request.id);
-          const hasConflict = hasCoverageConflict(request, coverageContext);
+          const hasConflict = checkCoverageConflict(request);
           const advisory = policyAdvisoryFor(request);
+          const isItemFocused = focusedIndex === index;
+
           return (
             <div
               key={request.id}
-              {...(bulkMode
-                ? {
-                    role: "button" as const,
-                    tabIndex: 0,
-                    "aria-pressed": isChecked,
-                    "aria-label": `Select request for ${nameById.get(request.employee_id) ?? "employee"} on ${request.date}`,
-                    onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggleSelect(request.id);
-                      }
-                    },
-                  }
-                : {})}
-              className={`rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none ${
-                bulkMode && isChecked
-                  ? "border-primary/40 bg-primary/5"
-                  : "border-border bg-card"
-              }`}
+              tabIndex={isItemFocused ? 0 : -1}
+              aria-current={isItemFocused ? "true" : undefined}
+              className={cn(
+                "rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:outline-none",
+                isItemFocused
+                  ? "ring-2 ring-primary ring-offset-2 border-primary/50 bg-card"
+                  : bulkMode && isChecked
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border bg-card",
+              )}
               onClick={(e) => {
+                setFocusedIndex(index);
                 if (
                   bulkMode &&
                   (e.target as HTMLElement).tagName !== "BUTTON"
@@ -622,9 +930,10 @@ function ApprovalsPage() {
                 )}
                 {hasConflict && (
                   <span
-                    className="inline-flex items-center rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
+                    className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
                     title="Another team member has pending or approved leave on this date"
                   >
+                    <AlertTriangle className="size-3" />
                     Coverage Conflict
                   </span>
                 )}
@@ -660,6 +969,7 @@ function ApprovalsPage() {
                             nameById.get(request.employee_id) ?? "Employee",
                           date: request.date,
                         });
+                        setSelectedPresetReason(REJECTION_PRESET_REASONS[0]);
                         setSingleRejectReason("");
                       }}
                     >
@@ -669,8 +979,13 @@ function ApprovalsPage() {
                       size="sm"
                       disabled={act.isPending}
                       onClick={() =>
-                        act.mutate({ requestId: request.id, action: "approve" })
+                        handleApproveWithDeferredUndo(
+                          request.id,
+                          request,
+                          false,
+                        )
                       }
+                      className="bg-primary hover:bg-primary/90 text-primary-foreground"
                     >
                       Approve request
                     </Button>
@@ -717,7 +1032,7 @@ function ApprovalsPage() {
             </div>
           );
         })}
-        {waiting.length === 0 && (
+        {visibleWaiting.length === 0 && (
           <EmptyState
             icon={Inbox}
             heading="All caught up"
@@ -727,20 +1042,68 @@ function ApprovalsPage() {
         )}
       </div>
 
-      {/* Approve All Confirmation Dialog */}
+      {/* Guarded Approve All Confirmation Dialog */}
       <Dialog
         open={approveAllDialogOpen}
         onOpenChange={setApproveAllDialogOpen}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Approve {waiting.length} Requests?</DialogTitle>
+            <DialogTitle>Approve {visibleWaiting.length} Requests?</DialogTitle>
             <DialogDescription>
-              This will immediately sign off all {waiting.length} pending
-              request{waiting.length !== 1 ? "s" : ""} in your queue. This
-              action cannot be undone.
+              Review the summary below before approving all pending requests in
+              your queue.
             </DialogDescription>
           </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="rounded-md border bg-muted/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-foreground">Total Requests:</span>
+                <strong className="font-semibold tabular-nums text-foreground">
+                  {visibleWaiting.length}
+                </strong>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <AlertTriangle className="size-3 text-destructive" />
+                  Coverage Conflicts:
+                </span>
+                <span
+                  className={cn(
+                    "tabular-nums font-semibold",
+                    totalConflictsCount > 0
+                      ? "text-destructive-text"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {totalConflictsCount}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">
+                  Requests with Attached Notes:
+                </span>
+                <span
+                  className={cn(
+                    "tabular-nums font-semibold",
+                    totalNotesCount > 0 ? "text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {totalNotesCount}
+                </span>
+              </div>
+            </div>
+
+            {totalConflictsCount > 0 && (
+              <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 text-[11px] text-destructive-text">
+                <strong>Attention:</strong> {totalConflictsCount} request{totalConflictsCount === 1 ? "" : "s"} have team coverage conflicts. Approving all will proceed with these overlapping leaves.
+              </div>
+            )}
+          </div>
+
           <DialogFooter className="gap-2 sm:gap-0">
             <Button
               variant="outline"
@@ -755,7 +1118,7 @@ function ApprovalsPage() {
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
               onClick={() => {
                 batchAct.mutate({
-                  requestIds: waiting.map((w) => w.request.id),
+                  requestIds: visibleWaiting.map((w) => w.request.id),
                   action: "approve",
                   comment: "Bulk automated sign-off",
                 });
@@ -836,80 +1199,6 @@ function ApprovalsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Bulk Rejection Dialog */}
-      <Dialog
-        open={batchRejectModalOpen}
-        onOpenChange={setBatchRejectModalOpen}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive-text">
-              Reject {selectedIds.size} Requests
-            </DialogTitle>
-            <DialogDescription>
-              Provide a reason for rejecting all selected leave requests.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2 text-xs">
-            <div className="max-h-40 overflow-y-auto divide-y border rounded">
-              {selectedList.map(({ request }) => (
-                <div
-                  key={request.id}
-                  className="flex items-center justify-between p-2"
-                >
-                  <span className="font-medium">
-                    {nameById.get(request.employee_id)}
-                  </span>
-                  <span className="text-muted-foreground">{request.date}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-1">
-              <Label
-                htmlFor="approvals-batch-reject-reason"
-                className="text-xs"
-              >
-                Reason for Rejection (required)
-              </Label>
-              <Input
-                id="approvals-batch-reject-reason"
-                value={batchRejectReason}
-                maxLength={250}
-                onChange={(e) => setBatchRejectReason(e.target.value)}
-                placeholder="E.g., Team coverage conflict / Q3 freeze"
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setBatchRejectModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={batchAct.isPending || !batchRejectReason.trim()}
-              onClick={() =>
-                batchAct.mutate({
-                  requestIds: Array.from(selectedIds),
-                  action: "reject",
-                  comment: batchRejectReason.trim(),
-                })
-              }
-            >
-              Confirm Bulk Rejection
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {skipLevel.length > 0 && (
         <>
           <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
@@ -953,6 +1242,7 @@ function ApprovalsPage() {
                           date: request.date,
                           isOverride: true,
                         });
+                        setSelectedPresetReason(REJECTION_PRESET_REASONS[0]);
                         setSingleRejectReason("");
                       }}
                     >
@@ -962,10 +1252,11 @@ function ApprovalsPage() {
                       size="sm"
                       disabled={actOverride.isPending}
                       onClick={() =>
-                        actOverride.mutate({
-                          requestId: request.id,
-                          action: "approve",
-                        })
+                        handleApproveWithDeferredUndo(
+                          request.id,
+                          request,
+                          true,
+                        )
                       }
                     >
                       Approve request
@@ -1041,7 +1332,7 @@ function ApprovalsPage() {
         </>
       )}
 
-      {/* Single Rejection Dialog */}
+      {/* Reasoned Rejection Dialog */}
       <Dialog
         open={Boolean(rejectDialogTarget)}
         onOpenChange={(isOpen) => {
@@ -1057,7 +1348,7 @@ function ApprovalsPage() {
               Reject Leave Request
             </DialogTitle>
             <DialogDescription>
-              Provide a reason for rejecting the request for{" "}
+              Select a reason for rejecting the request for{" "}
               <span className="font-semibold text-foreground">
                 {rejectDialogTarget?.employeeName}
               </span>{" "}
@@ -1065,23 +1356,54 @@ function ApprovalsPage() {
               <span className="font-semibold text-foreground">
                 {rejectDialogTarget?.date}
               </span>
-              . A reason is required to record the decision.
+              . A preset reason is required.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-2 py-2">
-            <Label htmlFor="single-reject-reason" className="text-xs">
-              Reason for Rejection (required)
-            </Label>
-            <Input
-              id="single-reject-reason"
-              value={singleRejectReason}
-              maxLength={250}
-              autoFocus
-              onChange={(e) => setSingleRejectReason(e.target.value)}
-              placeholder="E.g., Team coverage conflict / urgent project milestone"
-              className="h-8 text-xs"
-            />
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">
+                Preset Reason (required)
+              </Label>
+              <div className="space-y-1 rounded border p-2 bg-muted/20">
+                {REJECTION_PRESET_REASONS.map((reason) => (
+                  <label
+                    key={reason}
+                    className="flex items-center gap-2 cursor-pointer py-1 px-1.5 rounded hover:bg-accent text-xs"
+                  >
+                    <input
+                      type="radio"
+                      name="preset-rejection-reason"
+                      value={reason}
+                      checked={selectedPresetReason === reason}
+                      onChange={() => setSelectedPresetReason(reason)}
+                      className="accent-primary"
+                    />
+                    <span className="text-foreground">{reason}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="single-reject-reason" className="text-xs">
+                {selectedPresetReason === "Other"
+                  ? "Specific Reason (required)"
+                  : "Additional Note (optional)"}
+              </Label>
+              <Input
+                id="single-reject-reason"
+                value={singleRejectReason}
+                maxLength={250}
+                onChange={(e) => setSingleRejectReason(e.target.value)}
+                placeholder={
+                  selectedPresetReason === "Other"
+                    ? "Enter specific reason..."
+                    : "Add any optional details or context..."
+                }
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
 
           <DialogFooter>
@@ -1099,26 +1421,39 @@ function ApprovalsPage() {
               variant="destructive"
               size="sm"
               disabled={
-                !singleRejectReason.trim() ||
+                (selectedPresetReason === "Other" &&
+                  !singleRejectReason.trim()) ||
                 act.isPending ||
                 actOverride.isPending
               }
               onClick={() => {
                 if (!rejectDialogTarget) return;
-                const reason = singleRejectReason.trim();
+                const finalReason =
+                  selectedPresetReason === "Other"
+                    ? singleRejectReason.trim()
+                    : singleRejectReason.trim()
+                      ? `${selectedPresetReason}: ${singleRejectReason.trim()}`
+                      : selectedPresetReason;
+
                 if (rejectDialogTarget.isOverride) {
                   actOverride.mutate({
                     requestId: rejectDialogTarget.requestId,
                     action: "reject",
-                    comment: reason,
+                    comment: finalReason,
                   });
                 } else {
                   act.mutate({
                     requestId: rejectDialogTarget.requestId,
                     action: "reject",
-                    comment: reason,
+                    comment: finalReason,
                   });
                 }
+
+                // Auto-advance focus to next item
+                setFocusedIndex((prev) =>
+                  Math.min(prev, Math.max(0, visibleWaiting.length - 2)),
+                );
+
                 setRejectDialogTarget(null);
                 setSingleRejectReason("");
               }}

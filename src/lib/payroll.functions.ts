@@ -1194,6 +1194,51 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/* ------------------------------------------------------------- delete draft */
+
+export const deletePayrollRun = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string }) => {
+    if (!input?.runId) throw new Error("Missing run.");
+    return { runId: String(input.runId) };
+  })
+  .handler(async ({ data, context }) => {
+    await requireHr(context);
+    const db = await admin();
+    const run = await loadRun(db, data.runId);
+    assertPayrollRunAction(run, "delete");
+
+    // Clean up associated draft payslips and overrides
+    const { error: ovErr } = await db
+      .from("payroll_run_overrides")
+      .delete()
+      .eq("payroll_run_id", run.id);
+    if (ovErr) throw new Error(ovErr.message);
+
+    const { error: psErr } = await db
+      .from("payslips")
+      .delete()
+      .eq("payroll_run_id", run.id);
+    if (psErr) throw new Error(psErr.message);
+
+    const { error: runErr } = await db
+      .from("payroll_runs")
+      .delete()
+      .eq("id", run.id);
+    if (runErr) throw new Error(runErr.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: context.userId,
+      action: "delete_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id,
+      metadata: { periodStart: run.period_start, periodEnd: run.period_end },
+    });
+
+    return { ok: true as const, runId: run.id };
+  });
+
 /* ------------------------------------------------------------- publish */
 
 async function renderPayslipPdf(

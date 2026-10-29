@@ -41,11 +41,20 @@ export function primaryRole(roles: Role[]): Role {
   return [...roles].sort((a, b) => ROLE_RANK[b] - ROLE_RANK[a])[0]!;
 }
 
+/** Legacy route redirects for backward-compatibility without 404s. */
+export const LEGACY_REDIRECTS: Record<string, NavPath> = {
+  "/dashboard": "/home",
+  "/attendance": "/mark",
+  "/leave": "/requests",
+  "/payroll": "/payroll-runs",
+  "/settings": "/settings/organization",
+};
+
 const BASE: NavItem[] = [
   { to: "/home", label: "Home" },
-  { to: "/mark", label: "Mark Attendance" },
-  { to: "/requests", label: "My Requests" },
-  { to: "/my-payslips", label: "My Payslips" },
+  { to: "/mark", label: "Attendance" },
+  { to: "/requests", label: "Requests" },
+  { to: "/my-payslips", label: "Payslips" },
   { to: "/profile", label: "My Profile" },
   { to: "/holidays", label: "Holidays" },
 ];
@@ -96,12 +105,144 @@ const HR_WORKSPACES: NavItem[] = [
   HR_SETTINGS,
 ];
 
+const BASE_HR = BASE.filter((item) => item.to !== "/holidays");
+
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   employee: BASE,
   team_lead: [...BASE, ...APPROVER],
   manager: [...BASE, ...APPROVER, ...MANAGER],
-  hr_admin: [...BASE, ...APPROVER, ...HR_WORKSPACES],
+  hr_admin: [...BASE_HR, ...APPROVER, ...HR_WORKSPACES],
 };
+
+export type ManageHub = {
+  id: "people" | "payroll" | "policies" | "settings";
+  label: string;
+  description: string;
+  primaryAction: { to: NavPath; label: string };
+  links: { to: NavPath; label: string }[];
+};
+
+/**
+ * Returns the five daily primary navigation destinations:
+ * Home, Attendance, Requests, Approvals (where applicable), and Payslips.
+ */
+export function getPrimaryNav(
+  roles: Role[],
+  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
+): NavItem[] {
+  if (opts?.isSettledAlumni) {
+    return [
+      { to: "/home", label: "Alumni Vault" },
+      { to: "/my-payslips", label: "My Payslips" },
+      { to: "/profile", label: "My Profile" },
+    ];
+  }
+
+  const items: NavItem[] = [
+    { to: "/home", label: "Home" },
+    { to: "/mark", label: "Attendance" },
+    { to: "/requests", label: "Requests" },
+  ];
+
+  const canApprove =
+    roles.includes("team_lead") ||
+    roles.includes("manager") ||
+    roles.includes("hr_admin") ||
+    Boolean(opts?.skipLevelOverride);
+
+  if (canApprove) {
+    items.push({ to: "/approvals", label: "Approvals" });
+  }
+
+  items.push({ to: "/my-payslips", label: "Payslips" });
+
+  return items;
+}
+
+/**
+ * Returns the Manage Launcher hubs: People, Payroll, Policies, Settings.
+ * Displayed for roles with management, report, or HR responsibilities.
+ */
+export function getManageHubs(roles: Role[]): ManageHub[] {
+  const isHr = roles.includes("hr_admin");
+  const isManager = roles.includes("manager");
+  const isLead = roles.includes("team_lead");
+
+  if (!isHr && !isManager && !isLead) return [];
+
+  const hubs: ManageHub[] = [];
+
+  // 1. People Hub
+  if (isHr || isManager) {
+    const peopleLinks: { to: NavPath; label: string }[] = [
+      { to: "/employees", label: "Directory & Teams" },
+      { to: "/work-hours", label: "Daily Hours Dashboard" },
+      { to: "/onboard", label: "Onboard Employee" },
+    ];
+    if (isHr) {
+      peopleLinks.push({ to: "/employees/offboarding", label: "Offboarding & F&F" });
+    }
+    hubs.push({
+      id: "people",
+      label: "People",
+      description: "Employee directory, attendance overview, onboarding and departures.",
+      primaryAction: { to: "/employees", label: "Directory & Teams" },
+      links: peopleLinks,
+    });
+  }
+
+  // 2. Payroll Hub
+  if (isHr || isManager || isLead) {
+    const payrollLinks: { to: NavPath; label: string }[] = [];
+    if (isHr) {
+      payrollLinks.push({ to: "/payroll-runs", label: "Payroll Runs" });
+      payrollLinks.push({ to: "/employees/bulk-salaries", label: "Bulk Salaries" });
+    }
+    payrollLinks.push({ to: "/report", label: "Organization Report" });
+
+    hubs.push({
+      id: "payroll",
+      label: "Payroll",
+      description: "Payroll cycles, salary configurations, and full-month attendance reports.",
+      primaryAction: isHr
+        ? { to: "/payroll-runs", label: "Payroll Runs" }
+        : { to: "/report", label: "Organization Report" },
+      links: payrollLinks,
+    });
+  }
+
+  // 3. Policies Hub (HR)
+  if (isHr) {
+    hubs.push({
+      id: "policies",
+      label: "Policies",
+      description: "Approval escalation chains, holiday schedules, codes, and salary rules.",
+      primaryAction: { to: "/chains", label: "Approval Chains" },
+      links: [
+        { to: "/chains", label: "Approval Chains" },
+        { to: "/holidays", label: "Company Holidays" },
+        { to: "/codes", label: "Attendance Codes" },
+        { to: "/salary-rules", label: "Salary Rules" },
+      ],
+    });
+  }
+
+  // 4. Settings Hub (HR)
+  if (isHr) {
+    hubs.push({
+      id: "settings",
+      label: "Settings",
+      description: "Company branding, statutory compliance, and system health monitors.",
+      primaryAction: { to: "/settings/organization", label: "Organization" },
+      links: [
+        { to: "/settings/organization", label: "Organization & Payslips" },
+        { to: "/system-health", label: "System Health & Diagnostics" },
+      ],
+    });
+  }
+
+  return hubs;
+}
 
 /**
  * Multi-role union navigation: accumulates unique items across all assigned roles.
@@ -152,6 +293,16 @@ export function canReachPath(
   const cleanPath = (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
   if (cleanPath === "" || cleanPath === "/" || cleanPath === "/profile")
     return true;
+
+  // Handle legacy redirects
+  if (LEGACY_REDIRECTS[cleanPath]) {
+    return canReachPath(roles, LEGACY_REDIRECTS[cleanPath], opts);
+  }
+
+  // Holidays is accessible to all authenticated non-alumni employees (linked from Attendance & Policies)
+  if (!opts?.isSettledAlumni && cleanPath === "/holidays") {
+    return true;
+  }
 
   // Derive allowed routes directly from the nav model
   const nav = getNavForRole(roles, opts);
@@ -215,16 +366,7 @@ export function canEditReport(roles: Role[]): boolean {
 
 /**
  * Mirrors the `can_manage_team` database policy that guards every `employees.team_id`
- * write (`drizzle/migrations/0007_scoped_admin_policies.sql`): HR Admins manage every
- * team, and a Manager manages the teams linked to them in `manager_teams`. Team Leads
- * and employees manage none.
- *
- * Deliberately keyed on `manager_teams` membership rather than on the `manager` role,
- * because that is what the policy does — a role gate here would lock out a legitimate
- * write. Note also the target-team asymmetry: a Manager needs this true for both the
- * employee's current team (the UPDATE `USING` clause, via `can_manage_employee`) and the
- * team being assigned (the `WITH CHECK` clause). `teamId: null` models clearing the
- * field, which only an HR Admin may do.
+ * write (`drizzle/migrations/0007_scoped_admin_policies.sql`).
  */
 export function canManageTeam({
   roles,

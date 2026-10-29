@@ -17,6 +17,9 @@ type OnboardInput = {
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
+  baseSalary?: number | null;
+  salaryEffectiveDate?: string | null;
+  taxRegime?: "new" | "old" | null;
 };
 
 function validate(input: OnboardInput): OnboardInput {
@@ -33,6 +36,33 @@ function validate(input: OnboardInput): OnboardInput {
     throw new Error("A valid email is required.");
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
 
+  let baseSalary: number | null = null;
+  if (input?.baseSalary !== undefined && input?.baseSalary !== null && input?.baseSalary !== ("" as any)) {
+    const parsed = Number(input.baseSalary);
+    if (Number.isNaN(parsed) || parsed < 0 || parsed > 1_000_000_000) {
+      throw new Error("Base salary must be a valid positive amount.");
+    }
+    baseSalary = parsed;
+  }
+
+  let salaryEffectiveDate: string | null = null;
+  if (input?.salaryEffectiveDate) {
+    const trimmed = String(input.salaryEffectiveDate).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || Number.isNaN(Date.parse(trimmed))) {
+      throw new Error("Salary effective date must be in YYYY-MM-DD format.");
+    }
+    salaryEffectiveDate = trimmed;
+  }
+
+  let taxRegime: "new" | "old" | null = null;
+  if (input?.taxRegime) {
+    const tr = String(input.taxRegime).trim().toLowerCase();
+    if (tr !== "new" && tr !== "old") {
+      throw new Error("Tax regime must be either 'new' or 'old'.");
+    }
+    taxRegime = tr as "new" | "old";
+  }
+
   return {
     name,
     email,
@@ -46,6 +76,9 @@ function validate(input: OnboardInput): OnboardInput {
     reportingManagerId: input?.reportingManagerId ?? null,
     skipLevelManagerId: input?.skipLevelManagerId ?? null,
     hrContactId: input?.hrContactId ?? null,
+    baseSalary,
+    salaryEffectiveDate,
+    taxRegime,
   };
 }
 
@@ -58,18 +91,22 @@ export const onboardUser = createServerFn({ method: "POST" })
       loadScope,
       assertAllowed,
       sanitizeChainForScope,
+      sanitizeCompensationForScope,
       createPendingAccount,
     } = await import("@/lib/onboarding.server");
 
     const scope = await loadScope(supabase, userId);
     assertAllowed(scope, data.role, data.teamId);
     const chain = sanitizeChainForScope(scope, data);
+    const comp = sanitizeCompensationForScope(scope, data);
 
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
     const employeeId = await createPendingAccount(supabaseAdmin, {
       ...data,
       ...chain,
+      ...comp,
+      actorUserId: userId,
     });
 
     return { ok: true as const, employeeId };

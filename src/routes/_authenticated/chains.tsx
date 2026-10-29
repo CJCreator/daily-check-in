@@ -72,6 +72,10 @@ function ChainsPage() {
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: chains = [] } = useQuery(chainsQuery);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [chainToRemove, setChainToRemove] = useState<{
+    id: string;
+    teamId: string | null;
+  } | null>(null);
   const isHr = isHrAdmin(me?.roles ?? []);
 
   const approvalCodes = codes.filter((c) => c.requires_approval && !c.archived);
@@ -278,9 +282,11 @@ function ChainsPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="ml-1 size-11 min-h-[44px] min-w-[44px]"
+                                className="ml-1 size-11 min-h-[44px] min-w-[44px] cursor-pointer"
                                 aria-label="Remove team route"
-                                onClick={() => remove.mutate(chain.id)}
+                                onClick={() =>
+                                  setChainToRemove({ id: chain.id, teamId })
+                                }
                               >
                                 <Trash2 className="size-4" />
                               </Button>
@@ -414,6 +420,43 @@ function ChainsPage() {
               disabled={!check.ok || save.isPending}
             >
               Save route
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove Team Chain Confirmation Dialog */}
+      <Dialog
+        open={!!chainToRemove}
+        onOpenChange={(open) => !open && setChainToRemove(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove Team Approval Route</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to remove the custom approval route for{" "}
+              {chainToRemove ? teamName(chainToRemove.teamId) : ""}? This team
+              will fall back to the organization default approval route.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setChainToRemove(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (chainToRemove) {
+                  remove.mutate(chainToRemove.id);
+                  setChainToRemove(null);
+                }
+              }}
+              disabled={remove.isPending}
+            >
+              Remove Route
             </Button>
           </DialogFooter>
         </DialogContent>
