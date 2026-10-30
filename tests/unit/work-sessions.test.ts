@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
   isWorkSessionStale,
@@ -508,5 +508,83 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
       new Date("2026-09-22T18:30:00+05:30").toISOString(),
     );
     expect(closed.auto_checked_out).toBe(true);
+  });
+
+  it("a comp-off failure after an auto checkout is logged, and the sweep still closes every session", async () => {
+    const db = new InMemoryTestDatabase();
+    const real = db.createClient();
+
+    await real.from("work_shift_settings").insert({
+      id: 1,
+      start_time: "09:30:00",
+      end_time: "18:30:00",
+      checkin_grace_minutes: 30,
+      checkout_grace_minutes: 60,
+      max_daily_hours: 10,
+    });
+    const people = [
+      { id: "00000000-0000-0000-0000-0000000000c1", user: "00000000-0000-0000-0000-0000000000d1", session: "ws-c1" },
+      { id: "00000000-0000-0000-0000-0000000000c2", user: "00000000-0000-0000-0000-0000000000d2", session: "ws-c2" },
+    ];
+    for (const p of people) {
+      await real.from("employees").insert({
+        id: p.id,
+        user_id: p.user,
+        name: "Comp Off Failure",
+        active: true,
+        status: "active",
+        offboarding_status: "active",
+      });
+      await real.from("work_sessions").insert({
+        id: p.session,
+        employee_id: p.id,
+        date: "2026-09-22",
+        check_in_at: "2026-09-22T03:30:00.000Z",
+        check_out_at: null,
+        auto_checked_out: false,
+      });
+    }
+
+    // The comp-off lookup on attendance_entries fails. Other reads pass through.
+    const failingLookup: any = {
+      eq: () => failingLookup,
+      maybeSingle: async () => ({ data: null, error: { message: "comp-off lookup unavailable" } }),
+    };
+    const client = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop !== "from") return Reflect.get(target, prop, receiver);
+        return (table: string) => {
+          const query: any = target.from(table);
+          if (table === "attendance_entries") {
+            const select = query.select.bind(query);
+            query.select = (cols: string) => (cols === "code_id" ? failingLookup : select(cols));
+          }
+          return query;
+        };
+      },
+    });
+
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    let res: Awaited<ReturnType<typeof sweepWorkSessions>>;
+    let logged: string;
+    try {
+      res = await sweepWorkSessions(client, new Date("2026-09-23T20:00:00+05:30"));
+      logged = spy.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(res.autoCheckouts).toBe(2);
+    for (const p of people) {
+      const { data: closed } = await real
+        .from("work_sessions")
+        .select("*")
+        .eq("id", p.session)
+        .single();
+      expect(closed.check_out_at).toBe(new Date("2026-09-22T18:30:00+05:30").toISOString());
+      expect(closed.auto_checked_out).toBe(true);
+      expect(logged).toContain(p.id);
+    }
+    expect(logged).toContain("2026-09-22");
   });
 });

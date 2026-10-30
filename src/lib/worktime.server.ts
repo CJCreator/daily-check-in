@@ -156,8 +156,15 @@ async function autoCheckOutSession(
     })
     .eq("id", session.id);
 
-  // No per-employee catch in closeStaleWorkSessions, so a failure here propagates.
-  await creditCompOffForSession(db, session.employee_id, session.date);
+  // The session is already closed above. A comp-off failure is logged and the sweep goes on.
+  try {
+    await creditCompOffForSession(db, session.employee_id, session.date);
+  } catch (err) {
+    console.error(
+      `Comp-off credit failed after auto checkout for employee ${session.employee_id} on ${session.date}:`,
+      err,
+    );
+  }
 
   return { checkOutAt, breakTotal, workedMinutes };
 }

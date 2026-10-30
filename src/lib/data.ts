@@ -379,7 +379,7 @@ function mapRequests(rows: any[]): RequestWithEvents[] {
 }
 
 const REQUEST_SELECT =
-  "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, request_kind, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
+  "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, request_kind, cancellation_requested_at, cancellation_requested_by, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
 
 export function myRequestsQuery(employeeId?: string | null) {
   return queryOptions({
@@ -680,6 +680,33 @@ export const leaveBalancesQuery = queryOptions({
       .order("year", { ascending: false });
     if (error) throw error;
     return (data ?? []) as LeaveBalance[];
+  },
+});
+
+export type CompOffCreditRow = {
+  id: string;
+  employee_id: string;
+  code_id: string;
+  date: string;
+  status: string;
+  worked_minutes: number | null;
+  expires_on: string | null;
+  created_at: string;
+};
+
+/** Comp-off credits waiting for HR approval. RLS limits the rows to what the viewer can see. */
+export const pendingCompOffCreditsQuery = queryOptions({
+  queryKey: ["comp-off-credits", "pending"],
+  queryFn: async (): Promise<CompOffCreditRow[]> => {
+    const { data, error } = await supabase
+      .from("comp_off_credits")
+      .select(
+        "id, employee_id, code_id, date, status, worked_minutes, expires_on, created_at",
+      )
+      .eq("status", "pending")
+      .order("date", { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as CompOffCreditRow[];
   },
 });
 

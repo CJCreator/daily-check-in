@@ -258,7 +258,7 @@ describe.skipIf(!testDbUrl)(
           persona: "hr_admin",
           extraSeed: lockedRun("none"),
         }),
-      ).rejects.toThrow(/no recorded preparer/);
+      ).rejects.toThrow(/finalized before the two-person rule.*Re-run payroll/);
     });
 
     test("a different HR user confirms, and the confirmer id comes from the session", async () => {

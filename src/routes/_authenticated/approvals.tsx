@@ -43,6 +43,7 @@ import {
 import { canActorActOnStage } from "@/lib/approval-authority";
 import {
   batchDecideLeaveRequests,
+  decideLeaveCancellation,
   decideLeaveRequest,
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
@@ -52,11 +53,14 @@ import {
   employeesQuery,
   managerLinksQuery,
   meQuery,
+  pendingCompOffCreditsQuery,
   policyWarningThresholdsQuery,
   rolesQuery,
   scopedRequestsQuery,
   teamsQuery,
 } from "@/lib/data";
+import { approveCompOffCredit } from "@/lib/leave-balance.functions";
+import { holdsAtLeast } from "@/lib/permissions";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { describeStages, type StagePeople } from "@/lib/stage-view";
 import { cn } from "@/lib/utils";
@@ -112,6 +116,17 @@ function ApprovalsPage() {
   const { data: policyThresholds = [] } = useQuery(
     policyWarningThresholdsQuery,
   );
+  // Comp-off approval is HR only (leave.balance.adjust, org scope). The page checks the same roles it uses for approvals.
+  const canApproveCompOff = holdsAtLeast(
+    me?.roles ?? [],
+    "leave.balance.adjust",
+    "org",
+  );
+  const {
+    data: pendingCredits = [],
+    isLoading: creditsLoading,
+    isError: creditsError,
+  } = useQuery({ ...pendingCompOffCreditsQuery, enabled: canApproveCompOff });
 
   const [open, setOpen] = useState<string | null>(null);
   const [comment, setComment] = useState("");
@@ -127,6 +142,7 @@ function ApprovalsPage() {
     employeeName: string;
     date: string;
     isOverride?: boolean;
+    isCancellation?: boolean;
   } | null>(null);
   const [selectedPresetReason, setSelectedPresetReason] = useState<string>(
     REJECTION_PRESET_REASONS[0],
@@ -143,6 +159,8 @@ function ApprovalsPage() {
   const decide = useServerFn(decideLeaveRequest);
   const override = useServerFn(overrideLeaveRequest);
   const batchDecide = useServerFn(batchDecideLeaveRequests);
+  const decideCancel = useServerFn(decideLeaveCancellation);
+  const approveCredit = useServerFn(approveCompOffCredit);
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const employeeById = useMemo(
@@ -349,6 +367,34 @@ function ApprovalsPage() {
     () => new Set(waiting.map((w) => w.request.id)),
     [waiting],
   );
+
+  // Open cancellations on approved leave. Same reach as the server check: anyone who could act on a
+  // stage of the request's chain, or HR when the chain has no stages. The requester cannot decide.
+  const openCancellations = useMemo(() => {
+    const isHr = holdsAtLeast(roles, "request.approve", "org");
+    const actor = { employeeId: myEmployeeId ?? "", roles };
+    return requests.filter((r) => {
+      if (r.status !== "approved" || !r.cancellation_requested_at) return false;
+      if (myEmployeeId && r.employee_id === myEmployeeId) return false;
+      const stages = (r.chain_id ? chainById.get(r.chain_id)?.stages : null) ?? [];
+      if (stages.length === 0) return isHr;
+      const targetTeamId = employeeById.get(r.employee_id)?.team_id ?? null;
+      const topology = {
+        targetTeamId,
+        isTeamLeadOfTeam: targetTeamId ? leadTeamIds.has(targetTeamId) : false,
+        isManagerOfTeam: targetTeamId ? managedTeamIds.has(targetTeamId) : false,
+      };
+      return stages.some((stage) => canActorActOnStage(stage, actor, topology));
+    });
+  }, [
+    requests,
+    roles,
+    myEmployeeId,
+    chainById,
+    employeeById,
+    leadTeamIds,
+    managedTeamIds,
+  ]);
 
   const skipLevel = useMemo(() => {
     return requests.filter(
@@ -674,6 +720,52 @@ function ApprovalsPage() {
     },
   });
 
+  const cancelAct = useMutation({
+    mutationFn: async (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) =>
+      decideCancel({
+        data: {
+          requestId: input.requestId,
+          action: input.action,
+          comment: input.comment ?? null,
+        },
+      }),
+    onError: (e: Error) => {
+      toast.error(e.message);
+    },
+    onSuccess: (result) => {
+      toast.success(
+        result.outcome === "cancelled"
+          ? "Cancellation approved — the leave is cancelled."
+          : "Cancellation rejected — the leave still applies.",
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+
+  const approveCreditAct = useMutation({
+    mutationFn: async (creditId: string) => approveCredit({ data: { creditId } }),
+    onError: (e: Error) => {
+      toast.error(e.message);
+    },
+    onSuccess: () => {
+      toast.success("Comp-off credit approved — the balance is updated.");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["comp-off-credits"] });
+      queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+    },
+  });
+
   // Keyboard navigation & controls: J/K focus, A approve, R reject
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -792,6 +884,9 @@ function ApprovalsPage() {
   const totalNotesCount = useMemo(() => {
     return visibleWaiting.filter(({ request }) => Boolean(request.note)).length;
   }, [visibleWaiting]);
+
+  // Local calendar date, for the comp-off expiry check.
+  const todayIso = new Date().toLocaleDateString("en-CA");
 
   return (
     <AppShell title="Approvals">
@@ -1236,6 +1331,154 @@ function ApprovalsPage() {
         </DialogContent>
       </Dialog>
 
+      <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
+        Cancellation requests ({openCancellations.length})
+      </h2>
+      <p className="mb-2 text-xs text-muted-foreground">
+        Employees who asked to cancel approved leave. The leave stays in force
+        until you decide.
+      </p>
+      <div className="space-y-2.5">
+        {openCancellations.map((request) => (
+          <div
+            key={request.id}
+            className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-foreground">
+                {nameById.get(request.employee_id) ?? "Employee"}
+              </span>
+              <span className="tabular-nums text-xs text-muted-foreground">
+                {request.date}
+              </span>
+              {codeChip(request.code_id)}
+              <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                Cancellation requested
+              </span>
+              {request.cancellation_requested_by && (
+                <span className="text-xs text-muted-foreground">
+                  Requested by{" "}
+                  {nameById.get(request.cancellation_requested_by) ??
+                    "Employee"}
+                </span>
+              )}
+              <div className="ml-auto flex gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={cancelAct.isPending}
+                  onClick={() => {
+                    setRejectDialogTarget({
+                      requestId: request.id,
+                      employeeName:
+                        nameById.get(request.employee_id) ?? "Employee",
+                      date: request.date,
+                      isCancellation: true,
+                    });
+                    setSelectedPresetReason(REJECTION_PRESET_REASONS[0]);
+                    setSingleRejectReason("");
+                  }}
+                >
+                  Reject
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={cancelAct.isPending}
+                  onClick={() =>
+                    cancelAct.mutate({
+                      requestId: request.id,
+                      action: "approve",
+                    })
+                  }
+                >
+                  Approve cancellation
+                </Button>
+              </div>
+            </div>
+            {request.note && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {request.note}
+              </p>
+            )}
+          </div>
+        ))}
+        {openCancellations.length === 0 && (
+          <EmptyState
+            icon={Inbox}
+            heading="No open cancellation requests"
+            subtext="When an employee asks to cancel approved leave, it will appear here."
+            className="rounded-md border border-dashed py-8"
+          />
+        )}
+      </div>
+
+      {canApproveCompOff && (
+        <>
+          <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
+            Comp-off credits
+          </h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Days worked on a week-off or holiday. The leave balance changes only
+            after you approve the credit.
+          </p>
+          {creditsLoading ? (
+            <p className="text-xs text-muted-foreground">
+              Loading comp-off credits...
+            </p>
+          ) : creditsError ? (
+            <p className="text-xs text-destructive">
+              Could not load comp-off credits.
+            </p>
+          ) : pendingCredits.length === 0 ? (
+            <EmptyState
+              icon={Inbox}
+              heading="No comp-off credits to approve"
+              subtext="Credits raised for work on a week-off or holiday will appear here."
+              className="rounded-md border border-dashed py-8"
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {pendingCredits.map((credit) => {
+                const expired = Boolean(
+                  credit.expires_on && credit.expires_on < todayIso,
+                );
+                return (
+                  <div
+                    key={credit.id}
+                    className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">
+                        {nameById.get(credit.employee_id) ?? "Employee"}
+                      </span>
+                      <span className="tabular-nums text-xs text-muted-foreground">
+                        {credit.date}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {credit.worked_minutes ?? 0} min worked
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        Expires {credit.expires_on ?? "not set"}
+                        {expired ? " (expired)" : ""}
+                      </span>
+                      <div className="ml-auto flex gap-1.5">
+                        <Button
+                          size="sm"
+                          disabled={expired || approveCreditAct.isPending}
+                          onClick={() => approveCreditAct.mutate(credit.id)}
+                        >
+                          Approve
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
       {skipLevel.length > 0 && (
         <>
           <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
@@ -1378,7 +1621,9 @@ function ApprovalsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-destructive-text">
-              Reject Leave Request
+              {rejectDialogTarget?.isCancellation
+                ? "Reject Cancellation Request"
+                : "Reject Leave Request"}
             </DialogTitle>
             <DialogDescription>
               Select a reason for rejecting the request for{" "}
@@ -1457,7 +1702,8 @@ function ApprovalsPage() {
                 (selectedPresetReason === "Other" &&
                   !singleRejectReason.trim()) ||
                 act.isPending ||
-                actOverride.isPending
+                actOverride.isPending ||
+                cancelAct.isPending
               }
               onClick={() => {
                 if (!rejectDialogTarget) return;
@@ -1468,7 +1714,13 @@ function ApprovalsPage() {
                       ? `${selectedPresetReason}: ${singleRejectReason.trim()}`
                       : selectedPresetReason;
 
-                if (rejectDialogTarget.isOverride) {
+                if (rejectDialogTarget.isCancellation) {
+                  cancelAct.mutate({
+                    requestId: rejectDialogTarget.requestId,
+                    action: "reject",
+                    comment: finalReason,
+                  });
+                } else if (rejectDialogTarget.isOverride) {
                   actOverride.mutate({
                     requestId: rejectDialogTarget.requestId,
                     action: "reject",

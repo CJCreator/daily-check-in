@@ -1042,6 +1042,22 @@ export async function finalizeAndSettleFnfCore(
       })
       .eq("id", settlement.id);
     if (prepErr) throw new Error(prepErr.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId,
+        action: "fnf_prepared",
+        entityType: "fnf_settlements",
+        entityId: settlement.id,
+        metadata: {
+          settlementId: settlement.id,
+          employeeId: settlement.employee_id,
+        },
+      },
+      { critical: true },
+    );
     return { ok: true as const, stage: "prepared" as const };
   }
   if (settlement.prepared_by_user_id === actorUserId) {

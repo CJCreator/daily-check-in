@@ -56,6 +56,9 @@ export type LeaveRequest = {
   created_at: string;
   /** 'regularization' for an attendance correction (migration 0086). Absent on older rows. */
   request_kind?: "leave" | "regularization";
+  /** Set while an employee's cancellation of an approved leave is open (migration 0083). */
+  cancellation_requested_at?: string | null;
+  cancellation_requested_by?: string | null;
 };
 
 /** Only a manager or HR can finalize an approval so the entry turns "approved". */

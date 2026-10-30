@@ -122,6 +122,8 @@ export async function payrollLockState(
   const minDate = sortedDates[0]!;
   const maxDate = sortedDates[sortedDates.length - 1]!;
 
+  // Any finalized or published run covering a date locks it, whichever employee the leave is for.
+  // Same rule as payroll_locked_for (migration 0087).
   const { data: lockedRuns } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end")
@@ -133,35 +135,10 @@ export async function payrollLockState(
     return { hasLockedRun: false, locked: false };
   }
 
-  const { data: lockedSlips } = await db
-    .from("payslips")
-    .select("payroll_run_id, employee_id")
-    .in("employee_id", employeeIds)
-    .in(
-      "payroll_run_id",
-      (lockedRuns as any[]).map((run) => run.id),
-    );
-
-  if (!lockedSlips || lockedSlips.length === 0) {
-    return { hasLockedRun: true, locked: false };
-  }
-
-  const lockedKeys = new Set(
-    (lockedSlips as any[]).map(
-      (slip) => `${slip.payroll_run_id}:${slip.employee_id}`,
-    ),
-  );
-
-  for (const employeeId of employeeIds) {
-    for (const date of dates) {
-      for (const run of lockedRuns as any[]) {
-        if (
-          date >= run.period_start &&
-          date <= run.period_end &&
-          lockedKeys.has(`${run.id}:${employeeId}`)
-        ) {
-          return { hasLockedRun: true, locked: true };
-        }
+  for (const date of dates) {
+    for (const run of lockedRuns as any[]) {
+      if (date >= run.period_start && date <= run.period_end) {
+        return { hasLockedRun: true, locked: true };
       }
     }
   }
