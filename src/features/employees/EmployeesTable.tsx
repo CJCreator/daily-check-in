@@ -324,6 +324,7 @@ export function EmployeesTable({
                             skip_level_manager_id:
                               employee.skip_level_manager_id ?? "",
                             hr_contact_id: employee.hr_contact_id ?? "",
+                            location_id: employee.location_id ?? "",
                             pan: statutoryById.get(employee.id)?.pan ?? "",
                             uan: statutoryById.get(employee.id)?.uan ?? "",
                             esi_number:

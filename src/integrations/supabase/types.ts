@@ -410,6 +410,7 @@ export type Database = {
           date: string;
           id: string;
           is_optional: boolean;
+          location_id: string | null;
           name: string;
           year: number;
         };
@@ -418,6 +419,7 @@ export type Database = {
           date: string;
           id?: string;
           is_optional?: boolean;
+          location_id?: string | null;
           name: string;
           year: number;
         };
@@ -426,10 +428,19 @@ export type Database = {
           date?: string;
           id?: string;
           is_optional?: boolean;
+          location_id?: string | null;
           name?: string;
           year?: number;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "company_holidays_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       company_profile: {
         Row: {
@@ -562,6 +573,102 @@ export type Database = {
           token?: string;
         };
         Relationships: [];
+      };
+      letter_templates: {
+        Row: {
+          body: string;
+          enabled: boolean;
+          key: string;
+          label: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          body: string;
+          enabled?: boolean;
+          key: string;
+          label: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          body?: string;
+          enabled?: boolean;
+          key?: string;
+          label?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
+      letter_counters: {
+        Row: {
+          last_number: number;
+          letter_type: string;
+          year: number;
+        };
+        Insert: {
+          last_number?: number;
+          letter_type: string;
+          year: number;
+        };
+        Update: {
+          last_number?: number;
+          letter_type?: string;
+          year?: number;
+        };
+        Relationships: [];
+      };
+      issued_letters: {
+        Row: {
+          document_id: string | null;
+          employee_id: string;
+          id: string;
+          issued_at: string;
+          issued_by: string | null;
+          letter_number: string;
+          salary_included: boolean;
+          template_key: string;
+          variables: Json;
+        };
+        Insert: {
+          document_id?: string | null;
+          employee_id: string;
+          id?: string;
+          issued_at?: string;
+          issued_by?: string | null;
+          letter_number: string;
+          salary_included?: boolean;
+          template_key: string;
+          variables?: Json;
+        };
+        Update: {
+          document_id?: string | null;
+          employee_id?: string;
+          id?: string;
+          issued_at?: string;
+          issued_by?: string | null;
+          letter_number?: string;
+          salary_included?: boolean;
+          template_key?: string;
+          variables?: Json;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "issued_letters_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "issued_letters_document_id_fkey";
+            columns: ["document_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_documents";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       document_types: {
         Row: {
@@ -816,11 +923,15 @@ export type Database = {
           first_login_at: string | null;
           gender: string | null;
           hr_contact_id: string | null;
+          location_id: string;
           id: string;
           is_archived: boolean;
           is_esi_eligible: boolean;
           is_pf_eligible: boolean;
           join_date: string;
+          probation_confirmed_on: string | null;
+          probation_end_date: string | null;
+          probation_status: string;
           last_working_day: string | null;
           monthly_tds: number;
           name: string;
@@ -866,11 +977,15 @@ export type Database = {
           first_login_at?: string | null;
           gender?: string | null;
           hr_contact_id?: string | null;
+          location_id?: string;
           id?: string;
           is_archived?: boolean;
           is_esi_eligible?: boolean;
           is_pf_eligible?: boolean;
           join_date?: string;
+          probation_confirmed_on?: string | null;
+          probation_end_date?: string | null;
+          probation_status?: string;
           last_working_day?: string | null;
           monthly_tds?: number;
           name: string;
@@ -916,11 +1031,15 @@ export type Database = {
           first_login_at?: string | null;
           gender?: string | null;
           hr_contact_id?: string | null;
+          location_id?: string;
           id?: string;
           is_archived?: boolean;
           is_esi_eligible?: boolean;
           is_pf_eligible?: boolean;
           join_date?: string;
+          probation_confirmed_on?: string | null;
+          probation_end_date?: string | null;
+          probation_status?: string;
           last_working_day?: string | null;
           monthly_tds?: number;
           name?: string;
@@ -945,6 +1064,13 @@ export type Database = {
           user_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "employees_location_id_fkey";
+            columns: ["location_id"];
+            isOneToOne: false;
+            referencedRelation: "locations";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "employees_hr_contact_id_fkey";
             columns: ["hr_contact_id"];
@@ -1546,6 +1672,39 @@ export type Database = {
           },
         ];
       };
+      locations: {
+        Row: {
+          active: boolean;
+          city: string;
+          code: string;
+          created_at: string;
+          id: string;
+          name: string;
+          state: string;
+          updated_at: string;
+        };
+        Insert: {
+          active?: boolean;
+          city?: string;
+          code: string;
+          created_at?: string;
+          id?: string;
+          name: string;
+          state?: string;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          city?: string;
+          code?: string;
+          created_at?: string;
+          id?: string;
+          name?: string;
+          state?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       manager_teams: {
         Row: {
           id: string;
@@ -1683,6 +1842,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      probation_review_notices: {
+        Row: {
+          employee_id: string;
+          probation_end_date: string;
+          sent_at: string;
+          window_days: number;
+        };
+        Insert: {
+          employee_id: string;
+          probation_end_date: string;
+          sent_at?: string;
+          window_days: number;
+        };
+        Update: {
+          employee_id?: string;
+          probation_end_date?: string;
+          sent_at?: string;
+          window_days?: number;
+        };
+        Relationships: [];
+      };
       retention_archive: {
         Row: {
           archived_at: string;
@@ -1770,6 +1950,138 @@ export type Database = {
           mode?: string;
           started_at?: string;
           started_by?: string | null;
+        };
+        Relationships: [];
+      };
+      onboarding_settings: {
+        Row: {
+          id: boolean;
+          probation_months: number;
+          review_reminder_days: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          id?: boolean;
+          probation_months?: number;
+          review_reminder_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          id?: boolean;
+          probation_months?: number;
+          review_reminder_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
+      onboarding_task_reminders: {
+        Row: {
+          reminded_on: string;
+          sent_at: string;
+          task_id: string;
+        };
+        Insert: {
+          reminded_on: string;
+          sent_at?: string;
+          task_id: string;
+        };
+        Update: {
+          reminded_on?: string;
+          sent_at?: string;
+          task_id?: string;
+        };
+        Relationships: [];
+      };
+      onboarding_task_templates: {
+        Row: {
+          active: boolean;
+          category: string;
+          created_at: string;
+          description: string | null;
+          due_offset_days: number;
+          id: string;
+          key: string;
+          owner: string;
+          required: boolean;
+          sort_order: number;
+          title: string;
+        };
+        Insert: {
+          active?: boolean;
+          category: string;
+          created_at?: string;
+          description?: string | null;
+          due_offset_days?: number;
+          id?: string;
+          key: string;
+          owner: string;
+          required?: boolean;
+          sort_order?: number;
+          title: string;
+        };
+        Update: {
+          active?: boolean;
+          category?: string;
+          created_at?: string;
+          description?: string | null;
+          due_offset_days?: number;
+          id?: string;
+          key?: string;
+          owner?: string;
+          required?: boolean;
+          sort_order?: number;
+          title?: string;
+        };
+        Relationships: [];
+      };
+      onboarding_tasks: {
+        Row: {
+          category: string;
+          completed_at: string | null;
+          completed_by: string | null;
+          created_at: string;
+          due_on: string;
+          employee_id: string;
+          id: string;
+          note: string | null;
+          owner: string;
+          required: boolean;
+          status: string;
+          template_key: string;
+          title: string;
+        };
+        Insert: {
+          category?: string;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          due_on: string;
+          employee_id: string;
+          id?: string;
+          note?: string | null;
+          owner: string;
+          required?: boolean;
+          status?: string;
+          template_key: string;
+          title: string;
+        };
+        Update: {
+          category?: string;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          due_on?: string;
+          employee_id?: string;
+          id?: string;
+          note?: string | null;
+          owner?: string;
+          required?: boolean;
+          status?: string;
+          template_key?: string;
+          title?: string;
         };
         Relationships: [];
       };
@@ -2500,6 +2812,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      next_letter_number: {
+        Args: { _letter_type: string; _year: number };
+        Returns: number;
+      };
       retention_run: {
         Args: { _mode: string; _started_by: string | null };
         Returns: Json;

@@ -10,7 +10,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { LocationSelect } from "@/features/locations/LocationSelect";
 import type { CompanyHoliday } from "@/lib/holidays.functions";
+import type { Location } from "@/lib/locations";
 
 import type { Draft, ImportRow } from "./types";
 
@@ -30,7 +32,13 @@ export function HolidayDialogs({
   holidayToDelete,
   setHolidayToDelete,
   deleteMutation,
+  locations,
+  importLocationId,
+  setImportLocationId,
 }: {
+  locations: Location[];
+  importLocationId: string;
+  setImportLocationId: (id: string) => void;
   selectedYear: number;
   draft: Draft | null;
   setDraft: (d: Draft | null) => void;
@@ -66,6 +74,18 @@ export function HolidayDialogs({
                   onChange={(e) =>
                     setDraft({ ...draft, holiday_date: e.target.value })
                   }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hloc">Applies to</Label>
+                <LocationSelect
+                  id="hloc"
+                  value={draft.location_id ?? ""}
+                  onChange={(v) =>
+                    setDraft({ ...draft, location_id: v || null })
+                  }
+                  locations={locations}
+                  allLabel="All locations"
                 />
               </div>
               <div className="space-y-1.5">
@@ -124,6 +144,16 @@ export function HolidayDialogs({
               and confirm import.
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="himportloc">Applies to</Label>
+            <LocationSelect
+              id="himportloc"
+              value={importLocationId}
+              onChange={setImportLocationId}
+              locations={locations}
+              allLabel="All locations"
+            />
+          </div>
           {importPreview && (
             <div className="max-h-60 overflow-y-auto rounded border">
               <table className="w-full text-xs">

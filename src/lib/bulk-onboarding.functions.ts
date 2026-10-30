@@ -5,6 +5,7 @@ import { EMPLOYEE_BULK_SPEC } from "@/lib/bulk-employees";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
 import { sanitizeRedirectUrl } from "@/lib/security";
+import { resolveLocationByCode, type Location } from "@/lib/locations";
 
 const ROLE_VALUES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -41,15 +42,21 @@ type Existing = {
   teamsByName: Map<string, string>;
   hrEmails: Set<string>;
   hrEmployeeIds: string[];
+  locations: Location[];
 };
 
 async function loadExisting(admin: any): Promise<Existing> {
-  const [{ data: employees }, { data: teams }, { data: roles }] =
-    await Promise.all([
-      admin.from("employees").select("id, name, email, employee_code, user_id"),
-      admin.from("teams").select("id, name"),
-      admin.from("user_roles").select("user_id, role").eq("role", "hr_admin"),
-    ]);
+  const [
+    { data: employees },
+    { data: teams },
+    { data: roles },
+    { data: locationRows },
+  ] = await Promise.all([
+    admin.from("employees").select("id, name, email, employee_code, user_id"),
+    admin.from("teams").select("id, name"),
+    admin.from("user_roles").select("user_id, role").eq("role", "hr_admin"),
+    admin.from("locations").select("id, name, code, city, state, active"),
+  ]);
 
   const hrUserIds = new Set(
     ((roles ?? []) as { user_id: string }[]).map((r) => r.user_id),
@@ -72,7 +79,14 @@ async function loadExisting(admin: any): Promise<Existing> {
   for (const t of (teams ?? []) as any[])
     teamsByName.set(String(t.name).toLowerCase(), t.id);
 
-  return { byEmail, byCode, teamsByName, hrEmails, hrEmployeeIds };
+  return {
+    byEmail,
+    byCode,
+    teamsByName,
+    hrEmails,
+    hrEmployeeIds,
+    locations: (locationRows ?? []) as Location[],
+  };
 }
 
 export type ResolvedRow = {
@@ -87,6 +101,8 @@ export type ResolvedRow = {
   reportingManagerId: string | null;
   skipLevelManagerId: string | null;
   hrContactId: string | null;
+  /** Null: the default office. */
+  locationId: string | null;
 };
 
 function checkRow(
@@ -177,6 +193,23 @@ function checkRow(
     hrContactId = existing.hrEmployeeIds[0]!;
   }
 
+  // WP 6.8: optional Location Code column; blank means the default office.
+  let locationId: string | null = null;
+  const locationCode = (row["location_code"] ?? "").trim();
+  if (locationCode) {
+    if (!scope.isHr) {
+      errors["location_code"] = "Only HR / Admin can set location";
+    } else {
+      const resolved = resolveLocationByCode(
+        locationCode,
+        existing.locations,
+        "",
+      );
+      if ("error" in resolved) errors["location_code"] = resolved.error;
+      else locationId = resolved.locationId;
+    }
+  }
+
   // L10: join date is required and stored as join_date on its own.
   let joinDate: string | null = null;
   const joinRaw = row["join_date"] ?? "";
@@ -206,6 +239,7 @@ function checkRow(
       reportingManagerId,
       skipLevelManagerId,
       hrContactId,
+      locationId,
     },
   };
 }
@@ -335,7 +369,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       loadScope,
       assertAllowed,
       sanitizeChainForScope,
-      createPendingAccount,
+      createPendingAccountWithChecklist,
     } = await import("@/lib/onboarding.server");
     const scope = await loadScope(supabase, userId);
 
@@ -367,8 +401,12 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
     const existing = await loadExisting(supabaseAdmin);
     const seen = { emails: new Set<string>(), codes: new Set<string>() };
 
-    const created: { row_number: number; employeeId: string; name: string }[] =
-      [];
+    const created: {
+      row_number: number;
+      employeeId: string;
+      name: string;
+      checklistWarning: string | null;
+    }[] = [];
     const failed: { row_number: number; error: string }[] = [];
 
     for (const row of rows as any[]) {
@@ -387,12 +425,13 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
         // — a manager's bulk upload cannot set a skip-level manager or HR
         // contact from spreadsheet data, only themselves as the manager.
         const chain = sanitizeChainForScope(scope, resolved);
-        const employeeId = await createPendingAccount(supabaseAdmin, {
-          ...resolved,
-          ...chain,
-          redirectTo: data.redirectTo,
-          actorUserId: userId,
-        });
+        const { employeeId, checklist } =
+          await createPendingAccountWithChecklist(supabaseAdmin, {
+            ...resolved,
+            ...chain,
+            redirectTo: data.redirectTo,
+            actorUserId: userId,
+          });
         await supabaseAdmin
           .from("bulk_upload_rows")
           .update({ committed_employee_id: employeeId })
@@ -407,6 +446,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
           row_number: row.row_number,
           employeeId,
           name: resolved.name,
+          checklistWarning: checklist.warning ?? null,
         });
       } catch (e) {
         failed.push({

@@ -1,6 +1,7 @@
 import type { Employee } from "@/lib/data";
 import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
 import { isArchivedStatus } from "@/lib/fnf";
+import { holidaysForEmployee } from "@/lib/holidays";
 
 export interface AttendanceCodeRef {
   id: string;
@@ -22,6 +23,8 @@ export interface SalaryRuleRef {
 
 export interface HolidayRef {
   date: string;
+  /** Null or absent: a holiday for every location. */
+  location_id?: string | null | undefined;
 }
 
 export function isLeaveTreatmentCode(
@@ -81,7 +84,8 @@ export function filterTodayRoster({
 }: FilterTodayRosterOptions): TodayRosterSummary {
   const codeById = new Map(codes.map((c) => [c.id, c]));
   const entryByEmployee = new Map(entries.map((e) => [e.employee_id, e]));
-  const isHoliday = holidays.some((h) => h.date === today);
+  // WP 6.8: holidays that fall today, resolved per employee location below.
+  const todaysHolidays = holidays.filter((h) => h.date === today);
 
   // 1. Filter employees active on `today` (exclude future joiners & past leavers)
   const activeEmployees = employees.filter((e) => {
@@ -145,7 +149,7 @@ export function filterTodayRoster({
     const customDays = empRule?.custom_week_off_days ?? [0, 6];
     const isEmpWeekOff = isWeekOff(today, pattern, customDays);
 
-    if (isHoliday) {
+    if (holidaysForEmployee(todaysHolidays, emp.location_id).length > 0) {
       onWeekOffOrHoliday.push(emp);
       statuses.push({
         employee: emp,

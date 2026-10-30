@@ -25,7 +25,13 @@ type Props = {
   }) => Promise<{ batchId: string; rows: BulkRowResult[] }>;
   /** Commits the chosen rows; returns what was created and what failed. */
   onCommit: (args: { batchId: string; rowNumbers: number[] }) => Promise<{
-    created: { row_number: number; employeeId: string; name: string }[];
+    created: {
+      row_number: number;
+      employeeId: string;
+      name: string;
+      /** Set when the person was added but their onboarding checklist could not be set up. */
+      checklistWarning?: string | null;
+    }[];
     failed: { row_number: number; error: string }[];
   }>;
   onCommitted?: (created: { employeeId: string; name: string }[]) => void;
@@ -126,6 +132,9 @@ export function BulkUploadFlow({
       result.failed.forEach((f) =>
         toast.error(`Row ${f.row_number}: ${f.error}`),
       );
+      result.created
+        .filter((c) => c.checklistWarning)
+        .forEach((c) => toast.warning(`${c.name}: ${c.checklistWarning}`));
       onCommitted?.(
         result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })),
       );

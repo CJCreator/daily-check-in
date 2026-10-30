@@ -18,6 +18,7 @@ type OnboardInput = {
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
+  locationId?: string | null;
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
@@ -94,6 +95,7 @@ function validate(input: OnboardInput): OnboardInput {
     reportingManagerId: input?.reportingManagerId ?? null,
     skipLevelManagerId: input?.skipLevelManagerId ?? null,
     hrContactId: input?.hrContactId ?? null,
+    locationId: input?.locationId ? String(input.locationId) : null,
     baseSalary,
     salaryEffectiveDate,
     taxRegime,
@@ -110,7 +112,7 @@ export const onboardUser = createServerFn({ method: "POST" })
       assertAllowed,
       sanitizeChainForScope,
       sanitizeCompensationForScope,
-      createPendingAccount,
+      createPendingAccountWithChecklist,
     } = await import("@/lib/onboarding.server");
 
     const scope = await loadScope(supabase, userId);
@@ -120,12 +122,21 @@ export const onboardUser = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
-    const employeeId = await createPendingAccount(supabaseAdmin, {
-      ...data,
-      ...chain,
-      ...comp,
-      actorUserId: userId,
-    });
+    const { employeeId, checklist } = await createPendingAccountWithChecklist(
+      supabaseAdmin,
+      {
+        ...data,
+        ...chain,
+        ...comp,
+        // Only HR places a new hire in a location; anyone else gets the default office.
+        locationId: scope.isHr ? (data.locationId ?? null) : null,
+        actorUserId: userId,
+      },
+    );
 
-    return { ok: true as const, employeeId };
+    return {
+      ok: true as const,
+      employeeId,
+      checklistWarning: checklist.warning ?? null,
+    };
   });

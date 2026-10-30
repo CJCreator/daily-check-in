@@ -10,6 +10,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Employee, Team } from "@/lib/data";
+import { locationsQuery } from "@/lib/locations.queries";
+import { useQuery } from "@tanstack/react-query";
 
 import type { Draft } from "./types";
 
@@ -26,6 +28,7 @@ export function EmployeeEditDialog({
   employees: Employee[];
   saveEmployee: { isPending: boolean; mutate: (d: Draft) => void };
 }) {
+  const { data: locations = [] } = useQuery(locationsQuery);
   return (
     <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
       <DialogContent className="sm:max-w-md">
@@ -111,6 +114,29 @@ export function EmployeeEditDialog({
                   }
                 />
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eloc">Location</Label>
+              <select
+                id="eloc"
+                value={draft.location_id}
+                onChange={(e) =>
+                  setDraft({ ...draft, location_id: e.target.value })
+                }
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                {locations
+                  .filter((l) => l.active || l.id === draft.location_id)
+                  .map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                      {l.active ? "" : " (inactive)"}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Decides which holiday calendar applies to this person.
+              </p>
             </div>
             {(
               [

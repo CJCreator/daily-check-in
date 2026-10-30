@@ -11,6 +11,7 @@ export type ScopedEmployee = {
   id: string;
   name: string;
   team_id: string | null;
+  location_id?: string | null;
   join_date: string;
   exit_date: string | null;
   active: boolean;
@@ -35,7 +36,7 @@ export async function scopeEmployees(
   let q = db
     .from("employees")
     .select(
-      "id, name, team_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day",
+      "id, name, team_id, location_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day",
     );
 
   if (periodEnd) {

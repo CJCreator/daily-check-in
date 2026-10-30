@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { pickChain, validateChain } from "@/lib/approval";
 import { isArchivedStatus } from "@/lib/fnf";
+import { holidayDatesForEmployee } from "@/lib/holidays";
 import type { Role } from "@/lib/roles";
 import {
   assertValidOverrideDate,
@@ -63,7 +64,7 @@ async function myContext(supabase: any, userId: string) {
     supabase
       .from("employees")
       .select(
-        "id, name, team_id, join_date, offboarding_status, last_working_day, exit_date",
+        "id, name, team_id, location_id, join_date, offboarding_status, last_working_day, exit_date",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -75,6 +76,7 @@ async function myContext(supabase: any, userId: string) {
       id: string;
       name: string | null;
       team_id: string | null;
+      location_id?: string | null;
       join_date?: string | null;
       offboarding_status?: string | null;
       last_working_day?: string | null;
@@ -142,10 +144,14 @@ export async function submitLeaveRequestRangeCore({
   // D3 / F37: Filter working days using Week-Off Pattern and Company Holidays
   const { data: holidays } = await db
     .from("company_holidays")
-    .select("date")
+    .select("date, location_id")
     .in("date", dates)
     .eq("is_optional", false);
-  const holidayDates = new Set((holidays ?? []).map((h: any) => h.date));
+  // WP 6.8: only the all-location holidays and the employee's own location count.
+  const holidayDates = holidayDatesForEmployee(
+    (holidays ?? []) as any[],
+    employee.location_id,
+  );
 
   const { data: rules } = await db.from("salary_rules").select("*");
   const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");

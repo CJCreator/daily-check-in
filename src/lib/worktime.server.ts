@@ -9,6 +9,7 @@
 import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
 import { isArchivedStatus } from "@/lib/fnf";
+import { holidaysForEmployee } from "@/lib/holidays";
 import {
   DEFAULT_SHIFT,
   deriveWorkSession,
@@ -282,19 +283,20 @@ export async function sweepWorkSessions(
   // Runs before the holiday check so stale sessions are closed on company holidays too.
   result.autoCheckouts = await closeStaleWorkSessions(db, settings, date, now);
 
-  // Non-working day for the whole company → nothing to chase.
-  const { data: holiday } = await db
+  // WP 6.8: a holiday for every location ends the run here; a location's own holiday
+  // skips only the people at that location (below).
+  const { data: holidayRows } = await db
     .from("company_holidays")
-    .select("id, is_optional")
+    .select("id, is_optional, location_id")
     .eq("date", date)
-    .eq("is_optional", false)
-    .maybeSingle();
-  if (holiday) return result;
+    .eq("is_optional", false);
+  const dayHolidays = (holidayRows ?? []) as any[];
+  if (dayHolidays.some((h) => !h.location_id)) return result;
 
   const { data: employees } = await db
     .from("employees")
     .select(
-      "id, name, user_id, team_id, active, status, offboarding_status, shift_start_time, shift_end_time",
+      "id, name, user_id, team_id, location_id, active, status, offboarding_status, shift_start_time, shift_end_time",
     )
     .eq("active", true);
 
@@ -302,7 +304,8 @@ export async function sweepWorkSessions(
     (e) =>
       e.user_id &&
       e.status === "active" &&
-      !isArchivedStatus(e.offboarding_status),
+      !isArchivedStatus(e.offboarding_status) &&
+      holidaysForEmployee(dayHolidays, e.location_id ?? null).length === 0,
   );
   if (people.length === 0) return result;
 

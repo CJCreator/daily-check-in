@@ -51,6 +51,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       reporting_manager_id?: string | null;
       skip_level_manager_id?: string | null;
       hr_contact_id?: string | null;
+      location_id?: string | null;
       pan?: string | null;
       uan?: string | null;
       esi_number?: string | null;
@@ -126,6 +127,8 @@ export const saveEmployee = createServerFn({ method: "POST" })
           ? String(input.skip_level_manager_id)
           : null,
         hr_contact_id: input.hr_contact_id ? String(input.hr_contact_id) : null,
+        // Omitted (or blank) keeps the current location on edit and uses the default office on create.
+        location_id: input.location_id ? String(input.location_id) : null,
         pan: input.pan ? String(input.pan).trim().toUpperCase() : null,
         uan: input.uan ? String(input.uan).trim() : null,
         esi_number: input.esi_number ? String(input.esi_number).trim() : null,
@@ -174,10 +177,22 @@ export const saveEmployee = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
+    // WP 6.8: only an HR edit changes an employee's location, and only to an active one.
+    if (data.location_id) {
+      const { data: loc } = await db
+        .from("locations")
+        .select("id, active")
+        .eq("id", data.location_id)
+        .maybeSingle();
+      if (!loc) throw new Error("Location not found.");
+      if (!loc.active) throw new Error("That location is inactive.");
+    }
+
     const payload = {
       name: data.name,
       email: data.email,
       team_id: data.team_id,
+      ...(data.location_id ? { location_id: data.location_id } : {}),
       join_date: data.join_date,
       phone_number: data.phone_number,
       employee_code: data.employee_code,

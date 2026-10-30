@@ -33,6 +33,11 @@ import {
   computeInputFingerprint,
 } from "@/lib/payroll-run";
 import { hasPermission, requirePermission } from "@/lib/authz.server";
+import {
+  holidayDatesForEmployee,
+  holidayFingerprintEntries,
+  payrollCalendarForEmployee,
+} from "@/lib/holidays";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -623,15 +628,17 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     }
 
     // Fetch mandatory company holidays in this period to auto-credit
+    // WP 6.8: each employee gets the all-location holidays plus those of their own location.
     const { data: holidays } = await db
       .from("company_holidays")
-      .select("date")
+      .select("date, location_id")
       .eq("is_optional", false)
       .gte("date", run.period_start)
       .lte("date", run.period_end);
-    const holidayDates = new Set(
-      ((holidays ?? []) as any[]).map((h) => h.date as string),
-    );
+    const holidayRows = ((holidays ?? []) as any[]).map((h) => ({
+      date: h.date as string,
+      location_id: (h.location_id ?? null) as string | null,
+    }));
 
     // F34: recalculation must keep only the deductions HR explicitly
     // overrode (setPayslipDeduction marks them in `manual_deductions`);
@@ -796,33 +803,32 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         start === run.period_start && effectiveEnd === run.period_end;
 
       const employeeRule = ruleFor(snapshot, employee.team_id);
+      const holidayDates = holidayDatesForEmployee(
+        holidayRows,
+        employee.location_id,
+      );
 
-      // Auto-apply company holidays within scopedDays if not already marked
-      const codes = [...(byEmployee.get(employee.id) ?? [])];
+      // Auto-apply company holidays (the employee's own calendar) and scheduled
+      // week-offs within scopedDays when the day is not already marked.
       const markedDates = datesMarkedByEmployee.get(employee.id) ?? new Set();
-      for (const hDate of holidayDates) {
-        if (hDate >= start && hDate <= countUntil && !markedDates.has(hDate)) {
-          codes.push("PH");
-        }
-      }
-
-      // Auto-apply scheduled week-offs within scopedDays if not marked and not holiday
-      if (start <= countUntil) {
-        for (const dStr of periodDates) {
-          if (dStr < start || dStr > countUntil) continue;
-          if (!markedDates.has(dStr) && !holidayDates.has(dStr)) {
-            if (
-              isWeekOff(
-                dStr,
-                employeeRule.week_off_pattern,
-                employeeRule.custom_week_off_days,
-              )
-            ) {
-              codes.push("WO");
-            }
-          }
-        }
-      }
+      const employeeIsWeekOff = (d: string) =>
+        isWeekOff(
+          d,
+          employeeRule.week_off_pattern,
+          employeeRule.custom_week_off_days,
+        );
+      const calendar = payrollCalendarForEmployee({
+        periodDates,
+        start,
+        countUntil,
+        markedDates,
+        holidayDates,
+        isWeekOff: employeeIsWeekOff,
+      });
+      const codes = [
+        ...(byEmployee.get(employee.id) ?? []),
+        ...calendar.implicitCodes,
+      ];
 
       const prevDeductions = manualDeductionsByEmployee.get(employee.id);
 
@@ -847,19 +853,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         }
       }
 
-      let workingDaysInPeriod = 0;
-      for (const dStr of periodDates) {
-        if (
-          !holidayDates.has(dStr) &&
-          !isWeekOff(
-            dStr,
-            employeeRule.week_off_pattern,
-            employeeRule.custom_week_off_days,
-          )
-        ) {
-          workingDaysInPeriod++;
-        }
-      }
+      const workingDaysInPeriod = calendar.workingDaysInPeriod;
 
       const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
       const breakdown = computePayslip({
@@ -935,7 +929,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     const inputHash = await computeInputFingerprint(
       entries,
       employees,
-      [...holidayDates],
+      holidayFingerprintEntries(holidayRows),
       (codes ?? []) as any[],
       (leaveRuleRowsForFingerprint ?? []) as any[],
       taxInputs.fingerprint,
@@ -1249,7 +1243,7 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       );
       const { data: currentHolidays } = await db
         .from("company_holidays")
-        .select("date")
+        .select("date, location_id")
         .eq("is_optional", false)
         .gte("date", run.period_start)
         .lte("date", run.period_end);
@@ -1271,7 +1265,7 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       const currentHash = await computeInputFingerprint(
         currentEntries,
         employees,
-        ((currentHolidays ?? []) as any[]).map((h) => h.date as string),
+        holidayFingerprintEntries((currentHolidays ?? []) as any[]),
         (currentCodes ?? []) as any[],
         (currentLeaveRules ?? []) as any[],
         (

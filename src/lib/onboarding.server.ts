@@ -3,6 +3,7 @@
  * bulk upload go through these helpers so the rules never drift apart.
  */
 
+import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasPermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
@@ -32,6 +33,8 @@ export type NewAccount = {
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
+  /** Office (WP 6.8); blank uses the default office. */
+  locationId?: string | null;
   /** The HR user performing the onboarding; recorded on the compensation audit row. */
   actorUserId: string;
 };
@@ -244,6 +247,7 @@ export async function createPendingAccount(
     hr_contact_id: input.hrContactId ?? null,
   };
   row["join_date"] = joinDate;
+  if (input.locationId) row["location_id"] = input.locationId;
   if (input.baseSalary !== null && input.baseSalary !== undefined)
     row["base_salary"] = input.baseSalary;
   if (input.taxRegime) {
@@ -297,4 +301,24 @@ export async function createPendingAccount(
   }
 
   return created.id as string;
+}
+
+/**
+ * createPendingAccount plus the new hire's onboarding checklist and probation dates (WP 6.5).
+ * The hire is already complete when the checklist step runs, so a failure there never rolls the
+ * hire back: it is audited and returned as `checklist.warning` for the caller to show.
+ */
+export async function createPendingAccountWithChecklist(
+  admin: any,
+  input: NewAccount,
+): Promise<{ employeeId: string; checklist: ChecklistResult }> {
+  const employeeId = await createPendingAccount(admin, input);
+  const { createOnboardingChecklist } =
+    await import("@/lib/onboarding-checklist.server");
+  const checklist = await createOnboardingChecklist(admin, {
+    employeeId,
+    joinDate: normalizeJoinDate(input.joinDate),
+    actorUserId: input.actorUserId,
+  });
+  return { employeeId, checklist };
 }

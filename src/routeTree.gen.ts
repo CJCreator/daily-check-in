@@ -24,10 +24,13 @@ import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authentica
 import { Route as AuthenticatedHolidaysRouteImport } from './routes/_authenticated/holidays'
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated/home'
 import { Route as AuthenticatedHrReportsRouteImport } from './routes/_authenticated/hr-reports'
+import { Route as AuthenticatedLettersRouteImport } from './routes/_authenticated/letters'
+import { Route as AuthenticatedLocationsRouteImport } from './routes/_authenticated/locations'
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
 import { Route as AuthenticatedMyDocumentsRouteImport } from './routes/_authenticated/my-documents'
 import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authenticated/my-payslips'
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
+import { Route as AuthenticatedOnboardingChecklistRouteImport } from './routes/_authenticated/onboarding-checklist'
 import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenticated/payroll-runs'
 import { Route as AuthenticatedPoliciesRouteImport } from './routes/_authenticated/policies'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
@@ -48,6 +51,7 @@ import { Route as ApiPublicCronDocumentExpiryRouteImport } from './routes/api/pu
 import { Route as ApiPublicCronLeaveAccrualRouteImport } from './routes/api/public/cron/leave-accrual'
 import { Route as ApiPublicCronLeaveRolloverRouteImport } from './routes/api/public/cron/leave-rollover'
 import { Route as ApiPublicCronOffboardingAdvanceRouteImport } from './routes/api/public/cron/offboarding-advance'
+import { Route as ApiPublicCronProbationReviewRouteImport } from './routes/api/public/cron/probation-review'
 import { Route as ApiPublicCronRetentionRouteImport } from './routes/api/public/cron/retention'
 import { Route as ApiPublicCronWorkSessionsRouteImport } from './routes/api/public/cron/work-sessions'
 
@@ -126,6 +130,16 @@ const AuthenticatedHrReportsRoute = AuthenticatedHrReportsRouteImport.update({
   path: '/hr-reports',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedLettersRoute = AuthenticatedLettersRouteImport.update({
+  id: '/letters',
+  path: '/letters',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLocationsRoute = AuthenticatedLocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedMarkRoute = AuthenticatedMarkRouteImport.update({
   id: '/mark',
   path: '/mark',
@@ -147,6 +161,12 @@ const AuthenticatedOnboardRoute = AuthenticatedOnboardRouteImport.update({
   path: '/onboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedOnboardingChecklistRoute =
+  AuthenticatedOnboardingChecklistRouteImport.update({
+    id: '/onboarding-checklist',
+    path: '/onboarding-checklist',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPayrollRunsRoute =
   AuthenticatedPayrollRunsRouteImport.update({
     id: '/payroll-runs',
@@ -261,6 +281,12 @@ const ApiPublicCronOffboardingAdvanceRoute =
     path: '/api/public/cron/offboarding-advance',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronProbationReviewRoute =
+  ApiPublicCronProbationReviewRouteImport.update({
+    id: '/api/public/cron/probation-review',
+    path: '/api/public/cron/probation-review',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronRetentionRoute = ApiPublicCronRetentionRouteImport.update({
   id: '/api/public/cron/retention',
   path: '/api/public/cron/retention',
@@ -288,10 +314,13 @@ export interface FileRoutesByFullPath {
   '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/hr-reports': typeof AuthenticatedHrReportsRoute
+  '/letters': typeof AuthenticatedLettersRoute
+  '/locations': typeof AuthenticatedLocationsRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
+  '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -312,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
+  '/api/public/cron/probation-review': typeof ApiPublicCronProbationReviewRoute
   '/api/public/cron/retention': typeof ApiPublicCronRetentionRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -330,10 +360,13 @@ export interface FileRoutesByTo {
   '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/hr-reports': typeof AuthenticatedHrReportsRoute
+  '/letters': typeof AuthenticatedLettersRoute
+  '/locations': typeof AuthenticatedLocationsRoute
   '/mark': typeof AuthenticatedMarkRoute
   '/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
+  '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -354,6 +387,7 @@ export interface FileRoutesByTo {
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
+  '/api/public/cron/probation-review': typeof ApiPublicCronProbationReviewRoute
   '/api/public/cron/retention': typeof ApiPublicCronRetentionRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -374,10 +408,13 @@ export interface FileRoutesById {
   '/_authenticated/holidays': typeof AuthenticatedHolidaysRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
   '/_authenticated/hr-reports': typeof AuthenticatedHrReportsRoute
+  '/_authenticated/letters': typeof AuthenticatedLettersRoute
+  '/_authenticated/locations': typeof AuthenticatedLocationsRoute
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
   '/_authenticated/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/_authenticated/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
+  '/_authenticated/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/_authenticated/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/_authenticated/policies': typeof AuthenticatedPoliciesRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
@@ -398,6 +435,7 @@ export interface FileRoutesById {
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
+  '/api/public/cron/probation-review': typeof ApiPublicCronProbationReviewRoute
   '/api/public/cron/retention': typeof ApiPublicCronRetentionRoute
   '/api/public/cron/work-sessions': typeof ApiPublicCronWorkSessionsRoute
 }
@@ -418,10 +456,13 @@ export interface FileRouteTypes {
     | '/holidays'
     | '/home'
     | '/hr-reports'
+    | '/letters'
+    | '/locations'
     | '/mark'
     | '/my-documents'
     | '/my-payslips'
     | '/onboard'
+    | '/onboarding-checklist'
     | '/payroll-runs'
     | '/policies'
     | '/profile'
@@ -442,6 +483,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
+    | '/api/public/cron/probation-review'
     | '/api/public/cron/retention'
     | '/api/public/cron/work-sessions'
   fileRoutesByTo: FileRoutesByTo
@@ -460,10 +502,13 @@ export interface FileRouteTypes {
     | '/holidays'
     | '/home'
     | '/hr-reports'
+    | '/letters'
+    | '/locations'
     | '/mark'
     | '/my-documents'
     | '/my-payslips'
     | '/onboard'
+    | '/onboarding-checklist'
     | '/payroll-runs'
     | '/policies'
     | '/profile'
@@ -484,6 +529,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
+    | '/api/public/cron/probation-review'
     | '/api/public/cron/retention'
     | '/api/public/cron/work-sessions'
   id:
@@ -503,10 +549,13 @@ export interface FileRouteTypes {
     | '/_authenticated/holidays'
     | '/_authenticated/home'
     | '/_authenticated/hr-reports'
+    | '/_authenticated/letters'
+    | '/_authenticated/locations'
     | '/_authenticated/mark'
     | '/_authenticated/my-documents'
     | '/_authenticated/my-payslips'
     | '/_authenticated/onboard'
+    | '/_authenticated/onboarding-checklist'
     | '/_authenticated/payroll-runs'
     | '/_authenticated/policies'
     | '/_authenticated/profile'
@@ -527,6 +576,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
+    | '/api/public/cron/probation-review'
     | '/api/public/cron/retention'
     | '/api/public/cron/work-sessions'
   fileRoutesById: FileRoutesById
@@ -544,6 +594,7 @@ export interface RootRouteChildren {
   ApiPublicCronLeaveAccrualRoute: typeof ApiPublicCronLeaveAccrualRoute
   ApiPublicCronLeaveRolloverRoute: typeof ApiPublicCronLeaveRolloverRoute
   ApiPublicCronOffboardingAdvanceRoute: typeof ApiPublicCronOffboardingAdvanceRoute
+  ApiPublicCronProbationReviewRoute: typeof ApiPublicCronProbationReviewRoute
   ApiPublicCronRetentionRoute: typeof ApiPublicCronRetentionRoute
   ApiPublicCronWorkSessionsRoute: typeof ApiPublicCronWorkSessionsRoute
 }
@@ -655,6 +706,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedHrReportsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/letters': {
+      id: '/_authenticated/letters'
+      path: '/letters'
+      fullPath: '/letters'
+      preLoaderRoute: typeof AuthenticatedLettersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/locations': {
+      id: '/_authenticated/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof AuthenticatedLocationsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/mark': {
       id: '/_authenticated/mark'
       path: '/mark'
@@ -681,6 +746,13 @@ declare module '@tanstack/react-router' {
       path: '/onboard'
       fullPath: '/onboard'
       preLoaderRoute: typeof AuthenticatedOnboardRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/onboarding-checklist': {
+      id: '/_authenticated/onboarding-checklist'
+      path: '/onboarding-checklist'
+      fullPath: '/onboarding-checklist'
+      preLoaderRoute: typeof AuthenticatedOnboardingChecklistRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/payroll-runs': {
@@ -823,6 +895,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronOffboardingAdvanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/probation-review': {
+      id: '/api/public/cron/probation-review'
+      path: '/api/public/cron/probation-review'
+      fullPath: '/api/public/cron/probation-review'
+      preLoaderRoute: typeof ApiPublicCronProbationReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/retention': {
       id: '/api/public/cron/retention'
       path: '/api/public/cron/retention'
@@ -851,10 +930,13 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedHolidaysRoute: typeof AuthenticatedHolidaysRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedHrReportsRoute: typeof AuthenticatedHrReportsRoute
+  AuthenticatedLettersRoute: typeof AuthenticatedLettersRoute
+  AuthenticatedLocationsRoute: typeof AuthenticatedLocationsRoute
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
   AuthenticatedMyDocumentsRoute: typeof AuthenticatedMyDocumentsRoute
   AuthenticatedMyPayslipsRoute: typeof AuthenticatedMyPayslipsRoute
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
+  AuthenticatedOnboardingChecklistRoute: typeof AuthenticatedOnboardingChecklistRoute
   AuthenticatedPayrollRunsRoute: typeof AuthenticatedPayrollRunsRoute
   AuthenticatedPoliciesRoute: typeof AuthenticatedPoliciesRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
@@ -881,10 +963,13 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedHolidaysRoute: AuthenticatedHolidaysRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedHrReportsRoute: AuthenticatedHrReportsRoute,
+  AuthenticatedLettersRoute: AuthenticatedLettersRoute,
+  AuthenticatedLocationsRoute: AuthenticatedLocationsRoute,
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
   AuthenticatedMyDocumentsRoute: AuthenticatedMyDocumentsRoute,
   AuthenticatedMyPayslipsRoute: AuthenticatedMyPayslipsRoute,
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
+  AuthenticatedOnboardingChecklistRoute: AuthenticatedOnboardingChecklistRoute,
   AuthenticatedPayrollRunsRoute: AuthenticatedPayrollRunsRoute,
   AuthenticatedPoliciesRoute: AuthenticatedPoliciesRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
@@ -919,6 +1004,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCronLeaveAccrualRoute: ApiPublicCronLeaveAccrualRoute,
   ApiPublicCronLeaveRolloverRoute: ApiPublicCronLeaveRolloverRoute,
   ApiPublicCronOffboardingAdvanceRoute: ApiPublicCronOffboardingAdvanceRoute,
+  ApiPublicCronProbationReviewRoute: ApiPublicCronProbationReviewRoute,
   ApiPublicCronRetentionRoute: ApiPublicCronRetentionRoute,
   ApiPublicCronWorkSessionsRoute: ApiPublicCronWorkSessionsRoute,
 }

@@ -46,7 +46,7 @@ export const getHrReportsFn = createServerFn({ method: "GET" })
       db
         .from("employees")
         .select(
-          "id, name, employee_code, team_id, classification, offboarding_status, join_date, last_working_day, exit_date",
+          "id, name, employee_code, team_id, location_id, classification, offboarding_status, join_date, last_working_day, exit_date",
         )
         .is("deleted_at", null)
         .order("id")
@@ -60,7 +60,7 @@ export const getHrReportsFn = createServerFn({ method: "GET" })
         .select("id, short_code, label, day_weight, payroll_treatment"),
       db
         .from("company_holidays")
-        .select("date, is_optional")
+        .select("date, is_optional, location_id")
         .gte("date", start)
         .lte("date", end),
       db

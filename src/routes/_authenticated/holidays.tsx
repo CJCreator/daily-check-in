@@ -20,7 +20,10 @@ import {
 } from "@/components/ui/select";
 import { HolidayDialogs } from "@/features/holidays/HolidayDialogs";
 import type { Draft } from "@/features/holidays/types";
+import { LocationSelect } from "@/features/locations/LocationSelect";
 import { meQuery } from "@/lib/data";
+import { holidaysForEmployee } from "@/lib/holidays";
+import { locationsQuery } from "@/lib/locations.queries";
 import {
   parseHolidayImportRow,
   type ParsedHolidayRow,
@@ -59,6 +62,12 @@ function HolidaysPage() {
   const currentYear = getCurrentYearInIst();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // "" = every location; otherwise show the holidays that apply to that office.
+  const [locationFilter, setLocationFilter] = useState("");
+  const [importLocationId, setImportLocationId] = useState("");
+  const { data: locations = [] } = useQuery(locationsQuery);
+  const locationNameById = new Map(locations.map((l) => [l.id, l.name]));
+  const myLocationId = me?.employee?.location_id ?? null;
   const [importPreview, setImportPreview] = useState<Array<{
     holiday_date: string;
     name: string;
@@ -134,7 +143,14 @@ function HolidaysPage() {
         is_optional: boolean;
       }>,
     ) => {
-      return bulkImportFn({ data: { holidays: items } });
+      return bulkImportFn({
+        data: {
+          holidays: items.map((i) => ({
+            ...i,
+            location_id: importLocationId || null,
+          })),
+        },
+      });
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({
@@ -145,6 +161,9 @@ function HolidaysPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const visibleHolidays = (rows: CompanyHoliday[]) =>
+    locationFilter ? holidaysForEmployee(rows, locationFilter) : rows;
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -234,6 +253,19 @@ function HolidaysPage() {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-2">
+            <span className="text-xs text-muted-foreground">Location:</span>
+            <LocationSelect
+              id="holiday-location-filter"
+              ariaLabel="Filter holidays by location"
+              value={locationFilter}
+              onChange={setLocationFilter}
+              locations={locations}
+              allLabel="All locations"
+              includeInactive
+              className="h-8 rounded-md border bg-background px-2 text-xs font-medium"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 mr-2">
             <span className="text-xs text-muted-foreground">Year:</span>
             <Select
               value={String(selectedYear)}
@@ -280,6 +312,7 @@ function HolidaysPage() {
                     holiday_date: `${selectedYear}-01-01`,
                     name: "",
                     is_optional: false,
+                    location_id: locationFilter || null,
                   })
                 }
               >
@@ -309,13 +342,13 @@ function HolidaysPage() {
 
       <QueryState
         query={holidaysQuery}
-        isEmpty={(rows) => rows.length === 0}
+        isEmpty={(rows) => visibleHolidays(rows).length === 0}
         empty={{
           heading: `No company holidays configured for ${selectedYear}`,
           subtext: 'Use "Add holiday" to register official dates.',
         }}
       >
-        {(holidays) => (
+        {(allHolidays) => (
           <DataTableFrame className="rounded-md border bg-card text-card-foreground">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-xs">
@@ -332,13 +365,16 @@ function HolidaysPage() {
                   <th className="px-3 py-2 text-left font-medium text-foreground">
                     Designation
                   </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Applies to
+                  </th>
                   <th className="px-3 py-2 text-right font-medium text-foreground">
                     Actions
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {holidays.map((holiday) => {
+                {visibleHolidays(allHolidays).map((holiday) => {
                   const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
                   const dayName = dateObj.toLocaleDateString("en-US", {
                     weekday: "short",
@@ -372,9 +408,17 @@ function HolidaysPage() {
                           }
                         />
                       </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        {holiday.location_id
+                          ? (locationNameById.get(holiday.location_id) ??
+                            "One location")
+                          : "All locations"}
+                      </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {holiday.is_optional &&
+                            (!holiday.location_id ||
+                              holiday.location_id === myLocationId) &&
                             (isClaimed ? (
                               <span className="text-xs text-emerald-800 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
                                 Claimed
@@ -409,6 +453,7 @@ function HolidaysPage() {
                                     holiday_date: holiday.holiday_date,
                                     name: holiday.name,
                                     is_optional: holiday.is_optional,
+                                    location_id: holiday.location_id,
                                   })
                                 }
                               >
@@ -448,6 +493,9 @@ function HolidaysPage() {
         holidayToDelete={holidayToDelete}
         setHolidayToDelete={setHolidayToDelete}
         deleteMutation={deleteMutation}
+        locations={locations}
+        importLocationId={importLocationId}
+        setImportLocationId={setImportLocationId}
       />
     </AppShell>
   );

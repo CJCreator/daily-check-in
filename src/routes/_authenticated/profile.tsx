@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Badge } from "@/components/ui/badge";
 import { MyAssetsSection } from "@/features/assets/MyAssetsSection";
+import { MyOnboardingSection } from "@/features/onboarding/components/MyOnboardingSection";
 import { myProfile, type MyProfile } from "@/lib/profile.functions";
 
 export const Route = createFileRoute("/_authenticated/profile")({
@@ -101,6 +102,7 @@ function ProfilePage() {
                 </p>
               </section>
               <MyAssetsSection />
+              <MyOnboardingSection />
             </div>
           )
         }

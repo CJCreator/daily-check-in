@@ -19,7 +19,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { codesQuery, leaveBalancesQuery, meQuery } from "@/lib/data";
+import {
+  codesQuery,
+  holidaysQuery,
+  leaveBalancesQuery,
+  meQuery,
+} from "@/lib/data";
+import { holidayDatesForEmployee } from "@/lib/holidays";
 import { getTodayInIst, addDaysIso } from "@/lib/timezone";
 import {
   getLeavePresetDates,
@@ -58,6 +64,15 @@ export function LeaveRequestSheet({
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: weekOffRules } = useQuery(weekOffRulesQuery);
+  const { data: companyHolidays } = useQuery(holidaysQuery);
+  // WP 6.8: the employee's own mandatory holidays (all locations plus their office).
+  const employeeLocationId = me?.employee?.location_id ?? null;
+  const holidayList = useMemo(
+    () => [
+      ...holidayDatesForEmployee(companyHolidays ?? [], employeeLocationId),
+    ],
+    [companyHolidays, employeeLocationId],
+  );
   const employeeTeamId = me?.employee?.team_id ?? null;
   const isWeekOffDay = useMemo(
     () => weekOffTest({ team_id: employeeTeamId }, weekOffRules ?? []),
@@ -125,9 +140,18 @@ export function LeaveRequestSheet({
         note,
         today,
         maxDays: 30,
+        holidays: holidayList,
         isWeekOffDay,
       }),
-    [startDate, endDate, selectedCodeId, note, today, isWeekOffDay],
+    [
+      startDate,
+      endDate,
+      selectedCodeId,
+      note,
+      today,
+      holidayList,
+      isWeekOffDay,
+    ],
   );
 
   // Balance projection

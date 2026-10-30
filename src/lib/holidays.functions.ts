@@ -36,6 +36,8 @@ export type CompanyHoliday = {
   name: string;
   is_optional: boolean;
   year: number;
+  /** Null: the holiday applies to every location. */
+  location_id: string | null;
   created_at: string;
 };
 
@@ -65,6 +67,7 @@ export const listCompanyHolidays = createServerFn({ method: "GET" })
       name: r.name,
       is_optional: r.is_optional,
       year: r.year,
+      location_id: (r as any).location_id ?? null,
       created_at: r.created_at,
     })) as CompanyHoliday[];
   });
@@ -89,6 +92,49 @@ export async function assertHolidayNotInLockedPayroll(
   }
 }
 
+/** The unique rule is one row per date for all locations plus one per date per location. */
+async function assertLocationUsable(
+  db: AdminClient,
+  locationId: string | null,
+) {
+  if (!locationId) return;
+  const { data } = await (db as any)
+    .from("locations")
+    .select("id, active")
+    .eq("id", locationId)
+    .maybeSingle();
+  if (!data) throw new Error("Location not found.");
+  if (!data.active) throw new Error("That location is inactive.");
+}
+
+type HolidayWrite = {
+  date: string;
+  name: string;
+  is_optional: boolean;
+  year: number;
+  location_id: string | null;
+};
+
+/** Insert, or update the row that already holds this date for the same location scope. */
+async function upsertHoliday(db: AdminClient, row: HolidayWrite) {
+  const d = db as any;
+  let q = d.from("company_holidays").select("id").eq("date", row.date);
+  q = row.location_id
+    ? q.eq("location_id", row.location_id)
+    : q.is("location_id", null);
+  const { data: existing } = await q.maybeSingle();
+  const { error } = existing
+    ? await d.from("company_holidays").update(row).eq("id", existing.id)
+    : await d.from("company_holidays").insert(row);
+  if (error) throw new Error(friendlyHolidayError(error.message));
+}
+
+function friendlyHolidayError(message: string): string {
+  return /company_holidays_(all_locations|location)_date/.test(message)
+    ? "A holiday already exists on that date for this location."
+    : message;
+}
+
 /* ------------------------------------------------------------- save holiday */
 
 export const saveCompanyHoliday = createServerFn({ method: "POST" })
@@ -100,6 +146,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
         holiday_date: fields.isoDate("Holiday date"),
         name: fields.requiredText("Holiday name"),
         is_optional: z.coerce.boolean().optional().default(false),
+        location_id: z.string().uuid().nullable().optional().default(null),
       }),
     ),
   )
@@ -111,6 +158,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
       "Only HR Admins can perform this action.",
     );
     const db = await admin();
+    await assertLocationUsable(db, data.location_id);
 
     if (data.id) {
       const { data: existing } = await db
@@ -130,19 +178,17 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
       name: data.name,
       is_optional: data.is_optional,
       year,
+      location_id: data.location_id,
     };
 
     if (data.id) {
-      const { error } = await db
+      const { error } = await (db as any)
         .from("company_holidays")
         .update(payload)
         .eq("id", data.id);
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(friendlyHolidayError(error.message));
     } else {
-      const { error } = await db
-        .from("company_holidays")
-        .upsert(payload, { onConflict: "date" });
-      if (error) throw new Error(error.message);
+      await upsertHoliday(db, payload);
     }
 
     return { ok: true as const };
@@ -192,6 +238,12 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
               holiday_date: fields.isoDate("Holiday date"),
               name: fields.requiredText("Name"),
               is_optional: z.coerce.boolean().optional().default(false),
+              location_id: z
+                .string()
+                .uuid()
+                .nullable()
+                .optional()
+                .default(null),
             }),
             { required_error: "No holidays provided for import." },
           )
@@ -217,19 +269,19 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
     for (const h of data.holidays) {
       await assertHolidayNotInLockedPayroll(db, h.holiday_date);
     }
+    for (const id of new Set(data.holidays.map((h) => h.location_id))) {
+      await assertLocationUsable(db, id);
+    }
 
-    const items = data.holidays.map((h) => ({
-      date: h.holiday_date,
-      name: h.name,
-      is_optional: h.is_optional,
-      year: h.year,
-    }));
-
-    const { error } = await db
-      .from("company_holidays")
-      .upsert(items, { onConflict: "date" });
-
-    if (error) throw new Error(error.message);
+    for (const h of data.holidays) {
+      await upsertHoliday(db, {
+        date: h.holiday_date,
+        name: h.name,
+        is_optional: h.is_optional,
+        year: h.year,
+        location_id: h.location_id,
+      });
+    }
     return { ok: true as const, count: data.holidays.length };
   });
 
@@ -307,6 +359,11 @@ export async function claimOptionalHolidayCore({
     .maybeSingle();
 
   if (!employee) throw new Error("Employee record not found.");
+
+  // WP 6.8: a location's own holiday can only be claimed by people at that location.
+  if (holiday.location_id && holiday.location_id !== employee.location_id) {
+    throw new Error("This holiday does not apply to your location.");
+  }
 
   await assertHolidayNotInLockedPayroll(db, holiday.date);
 

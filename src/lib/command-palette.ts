@@ -102,6 +102,11 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         category: "Management",
       },
       {
+        path: "/onboarding-checklist",
+        label: "Onboarding Checklist",
+        category: "Management",
+      },
+      {
         path: "/report",
         label: "Attendance Matrix Report",
         category: "Management",
@@ -137,8 +142,18 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         category: "Administration",
       },
       {
+        path: "/letters",
+        label: "HR Letters",
+        category: "Administration",
+      },
+      {
         path: "/holidays",
         label: "Company Holidays",
+        category: "Administration",
+      },
+      {
+        path: "/locations",
+        label: "Locations",
         category: "Administration",
       },
       {

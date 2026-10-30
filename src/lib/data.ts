@@ -28,6 +28,8 @@ export type Employee = {
   name: string;
   email: string;
   team_id: string | null;
+  /** Office the person works from (WP 6.8); selects their holiday calendar. */
+  location_id?: string | null;
   join_date: string;
   exit_date?: string | null;
   active: boolean;
@@ -60,7 +62,7 @@ export type Employee = {
  * listBaseSalaries), which record an audit entry for every read.
  */
 export const EMPLOYEE_COLUMNS =
-  "id, user_id, name, email, team_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, is_pf_eligible, pf_capped, is_esi_eligible, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
+  "id, user_id, name, email, team_id, location_id, join_date, exit_date, active, status, first_login_at, phone_number, employee_code, reporting_manager_id, skip_level_manager_id, hr_contact_id, is_pf_eligible, pf_capped, is_esi_eligible, offboarding_status, last_working_day, resignation_date, exit_reason, shift_start_time, shift_end_time";
 
 export type Team = {
   id: string;
@@ -715,6 +717,8 @@ export type CompanyHoliday = {
   name: string;
   date: string;
   is_optional: boolean;
+  /** Null: applies to every location. */
+  location_id: string | null;
 };
 
 export const holidaysQuery = queryOptions({
@@ -722,7 +726,7 @@ export const holidaysQuery = queryOptions({
   queryFn: async (): Promise<CompanyHoliday[]> => {
     const { data, error } = await supabase
       .from("company_holidays")
-      .select("id, name, date, is_optional")
+      .select("id, name, date, is_optional, location_id")
       .order("date", { ascending: true });
     if (error) throw error;
     return ((data ?? []) as any[]).map((h) => ({
@@ -730,6 +734,7 @@ export const holidaysQuery = queryOptions({
       name: h.name,
       date: h.date,
       is_optional: Boolean(h.is_optional),
+      location_id: (h.location_id ?? null) as string | null,
     }));
   },
   staleTime: REFERENCE_DATA_TTL_MS,

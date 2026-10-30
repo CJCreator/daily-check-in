@@ -14,6 +14,7 @@ export type NavPath =
   | "/tax-declaration"
   | "/my-documents"
   | "/documents"
+  | "/letters"
   | "/profile"
   | "/approvals"
   | "/report"
@@ -24,12 +25,14 @@ export type NavPath =
   | "/employees/offboarding"
   | "/assets"
   | "/onboard"
+  | "/onboarding-checklist"
   | "/chains"
   | "/salary-rules"
   | "/policies"
   | "/hr-reports"
   | "/payroll-runs"
   | "/holidays"
+  | "/locations"
   | "/settings/organization"
   | "/data-retention"
   | "/system-health";
@@ -77,6 +80,12 @@ const APPROVER: NavItem[] = [
 
 const MANAGER: NavItem[] = [{ to: "/employees", label: "People & Teams" }];
 
+// Tasks and probation reviews for the people a lead or manager looks after (people.view in scope).
+const ONBOARDING_CHECKLIST: NavItem = {
+  to: "/onboarding-checklist",
+  label: "Onboarding",
+};
+
 const HR_POLICIES: NavItem = {
   to: "/policies",
   label: "Policies",
@@ -84,6 +93,7 @@ const HR_POLICIES: NavItem = {
     { to: "/policies", label: "Shifts, Leave & Exit Policy" },
     { to: "/chains", label: "Approval Chains" },
     { to: "/holidays", label: "Holidays" },
+    { to: "/locations", label: "Locations" },
     { to: "/codes", label: "Attendance Codes" },
     { to: "/salary-rules", label: "Salary Rules" },
   ],
@@ -106,9 +116,11 @@ const HR_PEOPLE: NavItem = {
     { to: "/employees", label: "Directory & Teams" },
     { to: "/work-hours", label: "Daily Hours Dashboard" },
     { to: "/onboard", label: "Onboard Employee" },
+    { to: "/onboarding-checklist", label: "Onboarding Checklist" },
     { to: "/employees/offboarding", label: "Offboarding & F&F" },
     { to: "/assets", label: "Assets" },
     { to: "/documents", label: "Employee Documents" },
+    { to: "/letters", label: "HR Letters" },
   ],
 };
 
@@ -124,8 +136,8 @@ const BASE_HR = BASE.filter((item) => item.to !== "/holidays");
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   employee: BASE,
-  team_lead: [...BASE, ...APPROVER],
-  manager: [...BASE, ...APPROVER, ...MANAGER],
+  team_lead: [...BASE, ...APPROVER, ONBOARDING_CHECKLIST],
+  manager: [...BASE, ...APPROVER, ...MANAGER, ONBOARDING_CHECKLIST],
   hr_admin: [...BASE_HR, ...APPROVER, ...HR_WORKSPACES],
 };
 
@@ -206,11 +218,18 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       { to: "/work-hours", label: "Daily Hours Dashboard" },
       { to: "/onboard", label: "Onboard Employee" },
     ];
+    peopleLinks.push({
+      to: "/onboarding-checklist",
+      label: "Onboarding Checklist",
+    });
     if (holdsAtLeast(roles, "reports.hr", "org")) {
       peopleLinks.push({ to: "/hr-reports", label: "HR Reports" });
     }
     if (holdsAtLeast(roles, "documents.manage", "org")) {
       peopleLinks.push({ to: "/documents", label: "Employee Documents" });
+    }
+    if (holdsAtLeast(roles, "letters.issue", "org")) {
+      peopleLinks.push({ to: "/letters", label: "HR Letters" });
     }
     if (isHr) {
       peopleLinks.push({
@@ -264,6 +283,7 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
         { to: "/policies", label: "Shifts, Leave & Exit Policy" },
         { to: "/chains", label: "Approval Chains" },
         { to: "/holidays", label: "Company Holidays" },
+        { to: "/locations", label: "Locations" },
         { to: "/codes", label: "Attendance Codes" },
         { to: "/salary-rules", label: "Salary Rules" },
       ],
@@ -375,6 +395,17 @@ export function canReachPath(
     cleanPath === "/documents" &&
     !holdsAtLeast(roles, "documents.manage", "org")
   )
+    return false;
+
+  // Locations are managed with `policies.manage` at org scope.
+  if (
+    cleanPath === "/locations" &&
+    !holdsAtLeast(roles, "policies.manage", "org")
+  )
+    return false;
+
+  // HR letters need `letters.issue` at org scope.
+  if (cleanPath === "/letters" && !holdsAtLeast(roles, "letters.issue", "org"))
     return false;
 
   const canOffboard = holdsAtLeast(roles, "people.offboard", "org");

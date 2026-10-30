@@ -98,6 +98,9 @@ export async function computeInputFingerprint(
     )
     .sort()
     .join("\n");
+  // Location only matters once a location-specific holiday exists, so single-office
+  // fingerprints (and runs calculated before WP 6.8) are unchanged.
+  const hasLocationHolidays = holidayDates.some((h) => h.includes(":"));
   const employeeFingerprint = employees
     .map((e) =>
       [
@@ -110,6 +113,7 @@ export async function computeInputFingerprint(
         e.join_date,
         e.exit_date,
         e.team_id,
+        ...(hasLocationHolidays ? [e.location_id ?? ""] : []),
       ].join("|"),
     )
     .sort()

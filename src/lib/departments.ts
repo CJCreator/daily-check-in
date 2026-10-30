@@ -1,6 +1,7 @@
 import type { Employee, Team } from "@/lib/data";
 import { isWeekOff } from "@/lib/payroll";
 import { isArchivedStatus } from "@/lib/fnf";
+import { holidaysForEmployee } from "@/lib/holidays";
 import {
   deriveWorkSession,
   formatMinutes,
@@ -189,7 +190,8 @@ export interface BuildDailyHoursDashboardParams {
         end_date?: string | undefined;
       }[]
     | undefined;
-  companyHolidays?: { date: string }[] | undefined;
+  companyHolidays?:
+    { date: string; location_id?: string | null | undefined }[] | undefined;
   salaryRules?: any[] | undefined;
   now?: Date | undefined;
 }
@@ -257,7 +259,8 @@ export function buildDailyHoursDashboard({
       .map((r) => r.employee_id),
   );
 
-  const isHoliday = (companyHolidays ?? []).some((h) => h.date === date);
+  // WP 6.8: holidays that fall on `date`, resolved per employee location below.
+  const todaysHolidays = (companyHolidays ?? []).filter((h) => h.date === date);
 
   const records: EmployeeDayRecord[] = activeEmployees.map((emp) => {
     const team = emp.team_id ? (teamById.get(emp.team_id) ?? null) : null;
@@ -302,7 +305,9 @@ export function buildDailyHoursDashboard({
     } else {
       if (approvedLeaveEmployees.has(emp.id)) {
         liveStatus = "on_leave";
-      } else if (isHoliday) {
+      } else if (
+        holidaysForEmployee(todaysHolidays, emp.location_id).length > 0
+      ) {
         liveStatus = "holiday";
       } else {
         const empRule =

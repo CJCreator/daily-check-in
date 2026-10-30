@@ -42,6 +42,12 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
     },
     { key: "hr_contact_email", label: "HR Contact Email", example: "" },
     {
+      key: "location_code",
+      label: "Location Code",
+      example: "HO",
+      hint: "Optional. Blank uses Head Office",
+    },
+    {
       key: "join_date",
       label: "Join Date",
       required: true,
@@ -56,5 +62,6 @@ export const TEMPLATE_NOTES = [
   "Team must match an existing team name exactly — you can create missing teams on the review screen.",
   "Role must be one of: employee, team_lead, manager, hr_admin.",
   "Manager / skip-level / HR contact emails must belong to people who already have an account.",
+  "Location Code is optional (HR / Admin only) and must match an active location code; blank means Head Office.",
   "Delete the example row and the hint row before uploading.",
 ];

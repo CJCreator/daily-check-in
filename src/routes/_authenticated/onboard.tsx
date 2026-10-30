@@ -20,6 +20,8 @@ import {
   type Role,
 } from "@/lib/data";
 import { onboardUser } from "@/lib/onboarding.functions";
+import { defaultLocation } from "@/lib/locations";
+import { locationsQuery } from "@/lib/locations.queries";
 import { resendInvitation } from "@/lib/employee.functions";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
@@ -50,6 +52,7 @@ function OnboardPage() {
   const { data: me } = meQ;
   const { data: teams = [] } = useQuery(teamsQuery);
   const employeesQ = useQuery(employeesQuery);
+  const { data: locations = [] } = useQuery(locationsQuery);
   const { data: employees = [] } = employeesQ;
   const onboard = useServerFn(onboardUser);
 
@@ -92,6 +95,9 @@ function OnboardPage() {
   const [reportingManagerId, setReportingManagerId] = useState("");
   const [skipLevelManagerId, setSkipLevelManagerId] = useState("");
   const [hrContactId, setHrContactId] = useState("");
+  const [locationId, setLocationId] = useState("");
+  const effectiveLocationId =
+    locationId || defaultLocation(locations)?.id || "";
   const [baseSalary, setBaseSalary] = useState("");
   const [salaryEffectiveDate, setSalaryEffectiveDate] = useState("");
   const [taxRegime, setTaxRegime] = useState<"new" | "old">("new");
@@ -112,6 +118,7 @@ function OnboardPage() {
           reportingManagerId: reportingManagerId || null,
           skipLevelManagerId: skipLevelManagerId || null,
           hrContactId: hrContactId || null,
+          locationId: isHr ? effectiveLocationId || null : null,
           joinDate,
           ...(isHr
             ? {
@@ -125,7 +132,7 @@ function OnboardPage() {
           redirectTo: `${window.location.origin}/set-password`,
         },
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
       setName("");
@@ -144,6 +151,7 @@ function OnboardPage() {
       toast.success(
         "Invitation sent. They'll set their own password from the email.",
       );
+      if (result?.checklistWarning) toast.warning(result.checklistWarning);
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -272,6 +280,25 @@ function OnboardPage() {
               onChange={(e) => setEmployeeCode(e.target.value)}
             />
           </div>
+          {isHr && (
+            <div className="space-y-1.5">
+              <Label htmlFor="on-location">Location</Label>
+              <select
+                id="on-location"
+                value={effectiveLocationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                {locations
+                  .filter((l) => l.active)
+                  .map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           {[
             {
               id: "on-rm",

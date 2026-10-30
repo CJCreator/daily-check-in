@@ -69,6 +69,7 @@ export function useEmployeeMutations({
         reporting_manager_id: d.reporting_manager_id || null,
         skip_level_manager_id: d.skip_level_manager_id || null,
         hr_contact_id: d.hr_contact_id || null,
+        location_id: d.location_id || null,
         pan: d.pan.trim() || null,
         uan: d.uan.trim() || null,
         esi_number: d.esi_number.trim() || null,

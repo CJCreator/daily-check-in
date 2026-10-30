@@ -3,6 +3,8 @@ export type Draft = {
   holiday_date: string;
   name: string;
   is_optional: boolean;
+  /** Null: every location. */
+  location_id: string | null;
 };
 
 export type ImportRow = {

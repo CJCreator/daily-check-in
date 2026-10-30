@@ -3,6 +3,7 @@
  * Dates are YYYY-MM-DD strings (IST calendar dates); `month` is a YYYY-MM key.
  */
 import { sanitizeCsvField } from "@/lib/csv";
+import { holidayDatesForEmployee } from "@/lib/holidays";
 import { resolveWeekOff, type WeekOffRuleRow } from "@/lib/week-off";
 
 export type HrEmployeeRow = {
@@ -10,6 +11,8 @@ export type HrEmployeeRow = {
   name: string;
   employee_code: string | null;
   team_id: string | null;
+  /** Office the person works from; selects their holiday calendar. */
+  location_id?: string | null;
   /** Employment type: full_time, part_time, contractor, intern, hourly. */
   classification: string;
   /** Offboarding status: active, notice_period, clearance_pending, ... */
@@ -59,7 +62,12 @@ export type HrWorkSessionRow = {
   check_out_at: string | null;
 };
 
-export type HrHolidayRow = { date: string; is_optional: boolean };
+export type HrHolidayRow = {
+  date: string;
+  is_optional: boolean;
+  /** Null: a holiday for every location. */
+  location_id?: string | null;
+};
 
 /** A printable table. The same shape feeds the screen and the CSV export. */
 export type ReportTable = {
@@ -465,9 +473,6 @@ export function attendanceExceptions(args: {
 }): AttendanceExceptionRow[] {
   const { month, asOf, employees, teams, entries, sessions, holidays } = args;
   const { start, end } = monthBounds(month);
-  const holidaySet = new Set(
-    holidays.filter((h) => !h.is_optional).map((h) => h.date),
-  );
   const days = datesInMonth(month);
 
   const entriesBy = new Map<string, HrAttendanceEntryRow[]>();
@@ -497,6 +502,8 @@ export function attendanceExceptions(args: {
       ...myEntries.map((e) => e.date),
       ...mySessions.map((s) => s.date),
     ]);
+    // The person's own calendar: all-location holidays plus their location's.
+    const holidaySet = holidayDatesForEmployee(holidays, emp.location_id);
     let workingDays = 0;
     let unmarkedDays = 0;
     for (const day of days) {

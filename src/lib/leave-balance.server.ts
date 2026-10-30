@@ -5,6 +5,7 @@
  */
 
 import { prorateMonthlyAllowance } from "@/lib/leave-proration";
+import { holidaysForEmployee } from "@/lib/holidays";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -579,17 +580,21 @@ export async function creditCompOffIfEligible(
 
   const { data: emp } = await db
     .from("employees")
-    .select("id, user_id, team_id")
+    .select("id, user_id, team_id, location_id")
     .eq("id", params.employeeId)
     .maybeSingle();
 
   // 1. Check if date is a mandatory company holiday
-  const { data: holiday } = await db
+  // WP 6.8: the employee's own calendar (all-location rows plus their location).
+  const { data: holidayRows } = await db
     .from("company_holidays")
-    .select("id, name, is_optional")
+    .select("id, name, is_optional, date, location_id")
     .eq("date", params.date)
-    .eq("is_optional", false)
-    .maybeSingle();
+    .eq("is_optional", false);
+  const holiday = holidaysForEmployee(
+    (holidayRows ?? []) as any[],
+    emp?.location_id ?? null,
+  )[0];
 
   let isEligibleDay = Boolean(holiday);
 

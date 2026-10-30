@@ -11,6 +11,7 @@ export type Draft = {
   reporting_manager_id: string;
   skip_level_manager_id: string;
   hr_contact_id: string;
+  location_id: string;
   pan: string;
   uan: string;
   esi_number: string;
