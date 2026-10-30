@@ -18,11 +18,13 @@ import { Route as AuthenticatedAccessRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
 import { Route as AuthenticatedAssetsRouteImport } from './routes/_authenticated/assets'
 import { Route as AuthenticatedAuditLogRouteImport } from './routes/_authenticated/audit-log'
+import { Route as AuthenticatedBalancesImportRouteImport } from './routes/_authenticated/balances-import'
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedDataRetentionRouteImport } from './routes/_authenticated/data-retention'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
+import { Route as AuthenticatedGoLiveRouteImport } from './routes/_authenticated/go-live'
 import { Route as AuthenticatedHolidaysRouteImport } from './routes/_authenticated/holidays'
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated/home'
 import { Route as AuthenticatedHrReportsRouteImport } from './routes/_authenticated/hr-reports'
@@ -34,6 +36,7 @@ import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authentic
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedOnboardingChecklistRouteImport } from './routes/_authenticated/onboarding-checklist'
 import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenticated/payroll-runs'
+import { Route as AuthenticatedPilotReconciliationRouteImport } from './routes/_authenticated/pilot-reconciliation'
 import { Route as AuthenticatedPoliciesRouteImport } from './routes/_authenticated/policies'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedReimbursementsRouteImport } from './routes/_authenticated/reimbursements'
@@ -102,6 +105,12 @@ const AuthenticatedAuditLogRoute = AuthenticatedAuditLogRouteImport.update({
   path: '/audit-log',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedBalancesImportRoute =
+  AuthenticatedBalancesImportRouteImport.update({
+    id: '/balances-import',
+    path: '/balances-import',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChainsRoute = AuthenticatedChainsRouteImport.update({
   id: '/chains',
   path: '/chains',
@@ -126,6 +135,11 @@ const AuthenticatedDocumentsRoute = AuthenticatedDocumentsRouteImport.update({
 const AuthenticatedEmployeesRoute = AuthenticatedEmployeesRouteImport.update({
   id: '/employees',
   path: '/employees',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGoLiveRoute = AuthenticatedGoLiveRouteImport.update({
+  id: '/go-live',
+  path: '/go-live',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedHolidaysRoute = AuthenticatedHolidaysRouteImport.update({
@@ -184,6 +198,12 @@ const AuthenticatedPayrollRunsRoute =
   AuthenticatedPayrollRunsRouteImport.update({
     id: '/payroll-runs',
     path: '/payroll-runs',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPilotReconciliationRoute =
+  AuthenticatedPilotReconciliationRouteImport.update({
+    id: '/pilot-reconciliation',
+    path: '/pilot-reconciliation',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedPoliciesRoute = AuthenticatedPoliciesRouteImport.update({
@@ -327,11 +347,13 @@ export interface FileRoutesByFullPath {
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/assets': typeof AuthenticatedAssetsRoute
   '/audit-log': typeof AuthenticatedAuditLogRoute
+  '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
+  '/go-live': typeof AuthenticatedGoLiveRoute
   '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/hr-reports': typeof AuthenticatedHrReportsRoute
@@ -343,6 +365,7 @@ export interface FileRoutesByFullPath {
   '/onboard': typeof AuthenticatedOnboardRoute
   '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/pilot-reconciliation': typeof AuthenticatedPilotReconciliationRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/reimbursements': typeof AuthenticatedReimbursementsRoute
@@ -376,11 +399,13 @@ export interface FileRoutesByTo {
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/assets': typeof AuthenticatedAssetsRoute
   '/audit-log': typeof AuthenticatedAuditLogRoute
+  '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
+  '/go-live': typeof AuthenticatedGoLiveRoute
   '/holidays': typeof AuthenticatedHolidaysRoute
   '/home': typeof AuthenticatedHomeRoute
   '/hr-reports': typeof AuthenticatedHrReportsRoute
@@ -392,6 +417,7 @@ export interface FileRoutesByTo {
   '/onboard': typeof AuthenticatedOnboardRoute
   '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/pilot-reconciliation': typeof AuthenticatedPilotReconciliationRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/reimbursements': typeof AuthenticatedReimbursementsRoute
@@ -427,11 +453,13 @@ export interface FileRoutesById {
   '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
   '/_authenticated/assets': typeof AuthenticatedAssetsRoute
   '/_authenticated/audit-log': typeof AuthenticatedAuditLogRoute
+  '/_authenticated/balances-import': typeof AuthenticatedBalancesImportRoute
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/data-retention': typeof AuthenticatedDataRetentionRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
+  '/_authenticated/go-live': typeof AuthenticatedGoLiveRoute
   '/_authenticated/holidays': typeof AuthenticatedHolidaysRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
   '/_authenticated/hr-reports': typeof AuthenticatedHrReportsRoute
@@ -443,6 +471,7 @@ export interface FileRoutesById {
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/_authenticated/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/_authenticated/pilot-reconciliation': typeof AuthenticatedPilotReconciliationRoute
   '/_authenticated/policies': typeof AuthenticatedPoliciesRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/reimbursements': typeof AuthenticatedReimbursementsRoute
@@ -478,11 +507,13 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/assets'
     | '/audit-log'
+    | '/balances-import'
     | '/chains'
     | '/codes'
     | '/data-retention'
     | '/documents'
     | '/employees'
+    | '/go-live'
     | '/holidays'
     | '/home'
     | '/hr-reports'
@@ -494,6 +525,7 @@ export interface FileRouteTypes {
     | '/onboard'
     | '/onboarding-checklist'
     | '/payroll-runs'
+    | '/pilot-reconciliation'
     | '/policies'
     | '/profile'
     | '/reimbursements'
@@ -527,11 +559,13 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/assets'
     | '/audit-log'
+    | '/balances-import'
     | '/chains'
     | '/codes'
     | '/data-retention'
     | '/documents'
     | '/employees'
+    | '/go-live'
     | '/holidays'
     | '/home'
     | '/hr-reports'
@@ -543,6 +577,7 @@ export interface FileRouteTypes {
     | '/onboard'
     | '/onboarding-checklist'
     | '/payroll-runs'
+    | '/pilot-reconciliation'
     | '/policies'
     | '/profile'
     | '/reimbursements'
@@ -577,11 +612,13 @@ export interface FileRouteTypes {
     | '/_authenticated/approvals'
     | '/_authenticated/assets'
     | '/_authenticated/audit-log'
+    | '/_authenticated/balances-import'
     | '/_authenticated/chains'
     | '/_authenticated/codes'
     | '/_authenticated/data-retention'
     | '/_authenticated/documents'
     | '/_authenticated/employees'
+    | '/_authenticated/go-live'
     | '/_authenticated/holidays'
     | '/_authenticated/home'
     | '/_authenticated/hr-reports'
@@ -593,6 +630,7 @@ export interface FileRouteTypes {
     | '/_authenticated/onboard'
     | '/_authenticated/onboarding-checklist'
     | '/_authenticated/payroll-runs'
+    | '/_authenticated/pilot-reconciliation'
     | '/_authenticated/policies'
     | '/_authenticated/profile'
     | '/_authenticated/reimbursements'
@@ -701,6 +739,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAuditLogRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/balances-import': {
+      id: '/_authenticated/balances-import'
+      path: '/balances-import'
+      fullPath: '/balances-import'
+      preLoaderRoute: typeof AuthenticatedBalancesImportRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/chains': {
       id: '/_authenticated/chains'
       path: '/chains'
@@ -734,6 +779,13 @@ declare module '@tanstack/react-router' {
       path: '/employees'
       fullPath: '/employees'
       preLoaderRoute: typeof AuthenticatedEmployeesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/go-live': {
+      id: '/_authenticated/go-live'
+      path: '/go-live'
+      fullPath: '/go-live'
+      preLoaderRoute: typeof AuthenticatedGoLiveRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/holidays': {
@@ -811,6 +863,13 @@ declare module '@tanstack/react-router' {
       path: '/payroll-runs'
       fullPath: '/payroll-runs'
       preLoaderRoute: typeof AuthenticatedPayrollRunsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pilot-reconciliation': {
+      id: '/_authenticated/pilot-reconciliation'
+      path: '/pilot-reconciliation'
+      fullPath: '/pilot-reconciliation'
+      preLoaderRoute: typeof AuthenticatedPilotReconciliationRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/policies': {
@@ -982,11 +1041,13 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedApprovalsRoute: typeof AuthenticatedApprovalsRoute
   AuthenticatedAssetsRoute: typeof AuthenticatedAssetsRoute
   AuthenticatedAuditLogRoute: typeof AuthenticatedAuditLogRoute
+  AuthenticatedBalancesImportRoute: typeof AuthenticatedBalancesImportRoute
   AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedDataRetentionRoute: typeof AuthenticatedDataRetentionRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
+  AuthenticatedGoLiveRoute: typeof AuthenticatedGoLiveRoute
   AuthenticatedHolidaysRoute: typeof AuthenticatedHolidaysRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedHrReportsRoute: typeof AuthenticatedHrReportsRoute
@@ -998,6 +1059,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedOnboardingChecklistRoute: typeof AuthenticatedOnboardingChecklistRoute
   AuthenticatedPayrollRunsRoute: typeof AuthenticatedPayrollRunsRoute
+  AuthenticatedPilotReconciliationRoute: typeof AuthenticatedPilotReconciliationRoute
   AuthenticatedPoliciesRoute: typeof AuthenticatedPoliciesRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedReimbursementsRoute: typeof AuthenticatedReimbursementsRoute
@@ -1018,11 +1080,13 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedApprovalsRoute: AuthenticatedApprovalsRoute,
   AuthenticatedAssetsRoute: AuthenticatedAssetsRoute,
   AuthenticatedAuditLogRoute: AuthenticatedAuditLogRoute,
+  AuthenticatedBalancesImportRoute: AuthenticatedBalancesImportRoute,
   AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedDataRetentionRoute: AuthenticatedDataRetentionRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
+  AuthenticatedGoLiveRoute: AuthenticatedGoLiveRoute,
   AuthenticatedHolidaysRoute: AuthenticatedHolidaysRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedHrReportsRoute: AuthenticatedHrReportsRoute,
@@ -1034,6 +1098,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedOnboardingChecklistRoute: AuthenticatedOnboardingChecklistRoute,
   AuthenticatedPayrollRunsRoute: AuthenticatedPayrollRunsRoute,
+  AuthenticatedPilotReconciliationRoute: AuthenticatedPilotReconciliationRoute,
   AuthenticatedPoliciesRoute: AuthenticatedPoliciesRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedReimbursementsRoute: AuthenticatedReimbursementsRoute,

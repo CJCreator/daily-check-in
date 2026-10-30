@@ -207,8 +207,8 @@ const PATHS: Path[] = [
   },
   // Leave balance
   {
-    file: "leave-balance.functions.ts",
-    fn: "updateLeaveBalance",
+    file: "leave-balance.server.ts",
+    fn: "adjustLeaveBalance",
     action: "leave_balance_adjusted",
     critical: true,
   },
@@ -216,6 +216,12 @@ const PATHS: Path[] = [
     file: "leave-balance.server.ts",
     fn: "approveCompOffCredit",
     action: "comp_off_approved",
+    critical: true,
+  },
+  {
+    file: "balances-import.server.ts",
+    fn: "finishBalancesImport",
+    action: "leave_balances_imported",
     critical: true,
   },
   // Salary rules, bulk salaries, attendance codes, chains

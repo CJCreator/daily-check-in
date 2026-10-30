@@ -1,4 +1,9 @@
-import { canOpenAccess, canViewAuditLog } from "@/lib/nav";
+import {
+  canOpenAccess,
+  canViewAuditLog,
+  canViewGoLive,
+  canViewPilotReconciliation,
+} from "@/lib/nav";
 import type { Role } from "@/lib/roles";
 import {
   holdsAtLeast,
@@ -162,6 +167,15 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         label: "Locations",
         category: "Administration",
       },
+      ...(holdsAtLeast(roles, "leave.balance.adjust", "org")
+        ? [
+            {
+              path: "/balances-import",
+              label: "Opening Leave Balances",
+              category: "Administration" as const,
+            },
+          ]
+        : []),
       {
         path: "/hr-reports",
         label: "HR Reports",
@@ -192,6 +206,14 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
     );
   }
 
+  if (canViewPilotReconciliation(roles)) {
+    routes.push({
+      path: "/pilot-reconciliation",
+      label: "Pilot Reconciliation",
+      category: "Administration",
+    });
+  }
+
   if (canOpenAccess(roles)) {
     routes.push({
       path: "/access",
@@ -204,6 +226,14 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
     routes.push({
       path: "/audit-log",
       label: "Audit log",
+      category: "Administration",
+    });
+  }
+
+  if (canViewGoLive(roles)) {
+    routes.push({
+      path: "/go-live",
+      label: "Go-live readiness",
       category: "Administration",
     });
   }

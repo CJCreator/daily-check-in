@@ -729,3 +729,144 @@ export async function approveCompOffCredit(
 
   return { approved: true };
 }
+
+export type AdjustLeaveBalanceParams = {
+  employeeId: string;
+  codeId: string;
+  year: number;
+  actorUserId: string;
+  /** Required: every manual adjustment says why. Kept in the audit row. */
+  reason: string;
+  /** Leave a value out to keep what the row holds now. */
+  accruedDays?: number;
+  carriedForwardDays?: number;
+  usedDays?: number;
+  /** Extra audit metadata, for example the import batch id. */
+  metadata?: Record<string, unknown>;
+};
+
+export type AdjustLeaveBalanceResult = {
+  balanceId: string;
+  created: boolean;
+  before: {
+    carried_forward_days: number;
+    accrued_days: number;
+    used_days: number;
+  };
+  after: {
+    carried_forward_days: number;
+    accrued_days: number;
+    used_days: number;
+  };
+};
+
+/**
+ * The one audited path for changing a leave balance by hand (the Leave Balances panel and the
+ * opening-balance import both call it). It requires a reason, takes the row through
+ * `lock_leave_balance` (which creates it the way an accrual would when it is missing), updates
+ * only if the row still holds the values it just read, writes a `critical` audit row with the
+ * before and after values, and puts the old values back when the audit row cannot be written, so
+ * there is no change without an audit trail. The audit row is the balance-change history.
+ */
+export async function adjustLeaveBalance(
+  db: Db,
+  params: AdjustLeaveBalanceParams,
+): Promise<AdjustLeaveBalanceResult> {
+  const reason = params.reason?.trim() ?? "";
+  if (!reason)
+    throw new Error("A reason is required for a balance adjustment.");
+  if (reason.length > 500) {
+    throw new Error("The reason must be 500 characters or fewer.");
+  }
+
+  const { data: existing, error: existingError } = await db
+    .from("leave_balances")
+    .select("id")
+    .eq("employee_id", params.employeeId)
+    .eq("code_id", params.codeId)
+    .eq("year", params.year)
+    .maybeSingle();
+  if (existingError) throw new Error(existingError.message);
+
+  const { data: locked, error: lockError } = await (
+    db as unknown as {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{
+        data: {
+          id: string;
+          carried_forward_days: number | string;
+          accrued_days: number | string;
+          used_days: number | string;
+        } | null;
+        error: { message: string } | null;
+      }>;
+    }
+  ).rpc("lock_leave_balance", {
+    _employee_id: params.employeeId,
+    _code_id: params.codeId,
+    _year: params.year,
+  });
+  if (lockError) throw new Error(lockError.message);
+  if (!locked) throw new Error("Leave balance not found.");
+
+  const before = {
+    carried_forward_days: Number(locked.carried_forward_days),
+    accrued_days: Number(locked.accrued_days),
+    used_days: Number(locked.used_days),
+  };
+  const after = {
+    carried_forward_days:
+      params.carriedForwardDays ?? before.carried_forward_days,
+    accrued_days: params.accruedDays ?? before.accrued_days,
+    used_days: params.usedDays ?? before.used_days,
+  };
+
+  const { data: updated, error: updateError } = await db
+    .from("leave_balances")
+    .update({ ...after, updated_at: new Date().toISOString() })
+    .eq("id", locked.id)
+    .eq("carried_forward_days", before.carried_forward_days)
+    .eq("accrued_days", before.accrued_days)
+    .eq("used_days", before.used_days)
+    .select("id");
+  if (updateError) throw new Error(updateError.message);
+  if (!updated || updated.length === 0) {
+    throw new Error(
+      "The balance changed while it was being updated. Try again.",
+    );
+  }
+
+  try {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId: params.actorUserId,
+        entityType: "leave_balance",
+        entityId: locked.id,
+        action: "leave_balance_adjusted",
+        metadata: {
+          ...(params.metadata ?? {}),
+          reason,
+          employee_id: params.employeeId,
+          code_id: params.codeId,
+          year: params.year,
+          before,
+          after,
+        },
+      },
+      { critical: true },
+    );
+  } catch (err) {
+    // No audit row, no change: put the old values back.
+    await db
+      .from("leave_balances")
+      .update({ ...before, updated_at: new Date().toISOString() })
+      .eq("id", locked.id);
+    throw err;
+  }
+
+  return { balanceId: locked.id, created: !existing, before, after };
+}

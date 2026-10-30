@@ -32,13 +32,16 @@ export type NavPath =
   | "/policies"
   | "/hr-reports"
   | "/payroll-runs"
+  | "/pilot-reconciliation"
   | "/holidays"
   | "/locations"
   | "/settings/organization"
   | "/data-retention"
   | "/system-health"
   | "/access"
-  | "/audit-log";
+  | "/balances-import"
+  | "/audit-log"
+  | "/go-live";
 
 export type NavSubItem = { to: NavPath; label: string };
 export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
@@ -120,6 +123,7 @@ const HR_PEOPLE: NavItem = {
   children: [
     { to: "/employees", label: "Directory & Teams" },
     { to: "/work-hours", label: "Daily Hours Dashboard" },
+    { to: "/balances-import", label: "Opening Leave Balances" },
     { to: "/onboard", label: "Onboard Employee" },
     { to: "/onboarding-checklist", label: "Onboarding Checklist" },
     { to: "/employees/offboarding", label: "Offboarding & F&F" },
@@ -131,7 +135,14 @@ const HR_PEOPLE: NavItem = {
 
 const HR_WORKSPACES: NavItem[] = [
   HR_PEOPLE,
-  { to: "/payroll-runs", label: "Payroll" },
+  {
+    to: "/payroll-runs",
+    label: "Payroll",
+    children: [
+      { to: "/payroll-runs", label: "Payroll Runs" },
+      { to: "/pilot-reconciliation", label: "Pilot Reconciliation" },
+    ],
+  },
   { to: "/hr-reports", label: "Reports" },
   HR_POLICIES,
   HR_SETTINGS,
@@ -143,6 +154,9 @@ const ADMIN_ACCESS: NavItem = { to: "/access", label: "Roles & access" };
 
 // Audit log viewer: listed only for holders of `audit.view` at org scope (see canViewAuditLog).
 const ADMIN_AUDIT: NavItem = { to: "/audit-log", label: "Audit log" };
+
+// Go-live readiness checklist: listed only for holders of `system.health` at org scope (see canViewGoLive).
+const ADMIN_GO_LIVE: NavItem = { to: "/go-live", label: "Go-live readiness" };
 
 const BASE_HR = BASE.filter((item) => item.to !== "/holidays");
 
@@ -156,8 +170,9 @@ const NAV_BY_ROLE: Record<Role, NavItem[]> = {
     ...HR_WORKSPACES,
     ADMIN_ACCESS,
     ADMIN_AUDIT,
+    ADMIN_GO_LIVE,
   ],
-  admin: [...BASE, ADMIN_ACCESS, ADMIN_AUDIT],
+  admin: [...BASE, ADMIN_ACCESS, ADMIN_AUDIT, ADMIN_GO_LIVE],
 };
 
 export type ManageHub = {
@@ -276,6 +291,12 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
         label: "Bulk Salaries",
       });
     }
+    if (holdsAtLeast(roles, "payroll.run", "org")) {
+      payrollLinks.push({
+        to: "/pilot-reconciliation",
+        label: "Pilot Reconciliation",
+      });
+    }
     payrollLinks.push({ to: "/report", label: "Organization Report" });
 
     hubs.push({
@@ -363,7 +384,23 @@ export function getNavForRole(
 
   return items
     .filter((item) => item.to !== "/access" || canOpenAccess(roles))
-    .filter((item) => item.to !== "/audit-log" || canViewAuditLog(roles));
+    .filter((item) => item.to !== "/audit-log" || canViewAuditLog(roles))
+    .filter((item) => item.to !== "/go-live" || canViewGoLive(roles))
+    .map((item) =>
+      item.children && !canViewPilotReconciliation(roles)
+        ? {
+            ...item,
+            children: item.children.filter(
+              (c) => c.to !== "/pilot-reconciliation",
+            ),
+          }
+        : item,
+    );
+}
+
+/** Pilot reconciliation and its server function need `payroll.run` at org scope. */
+export function canViewPilotReconciliation(roles: Role[]): boolean {
+  return holdsAtLeast(roles, "payroll.run", "org");
 }
 
 export type HomeKind = Role;
@@ -383,6 +420,11 @@ export function canOpenAccess(roles: Role[]): boolean {
 /** The audit log viewer and its server functions need `audit.view` at org scope. */
 export function canViewAuditLog(roles: Role[]): boolean {
   return holdsAtLeast(roles, "audit.view", "org");
+}
+
+/** The go-live readiness page and its server function need `system.health` at org scope. */
+export function canViewGoLive(roles: Role[]): boolean {
+  return holdsAtLeast(roles, "system.health", "org");
 }
 
 /** The HR reports screen and its server functions need `reports.hr` at org scope. */
@@ -442,11 +484,28 @@ export function canReachPath(
   if (cleanPath === "/letters" && !holdsAtLeast(roles, "letters.issue", "org"))
     return false;
 
+  // Pilot reconciliation needs `payroll.run` at org scope.
+  if (
+    cleanPath === "/pilot-reconciliation" &&
+    !canViewPilotReconciliation(roles)
+  )
+    return false;
+
+  // Loading opening leave balances needs `leave.balance.adjust` at org scope.
+  if (
+    cleanPath === "/balances-import" &&
+    !holdsAtLeast(roles, "leave.balance.adjust", "org")
+  )
+    return false;
+
   // Roles & access needs `roles.assign` or `teams.manage` at org scope.
   if (cleanPath === "/access" && !canOpenAccess(roles)) return false;
 
   // The audit log needs `audit.view` at org scope.
   if (cleanPath === "/audit-log" && !canViewAuditLog(roles)) return false;
+
+  // Go-live readiness needs `system.health` at org scope.
+  if (cleanPath === "/go-live" && !canViewGoLive(roles)) return false;
 
   const canOffboard = holdsAtLeast(roles, "people.offboard", "org");
 

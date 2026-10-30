@@ -43,65 +43,27 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
     );
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
-    const { recordAuditLog } = await import("@/lib/security");
+    const { adjustLeaveBalance } = await import("@/lib/leave-balance.server");
 
-    const { data: before, error: readError } = await supabaseAdmin
+    const { data: row, error: readError } = await supabaseAdmin
       .from("leave_balances")
-      .select("carried_forward_days, accrued_days, used_days")
+      .select("employee_id, code_id, year")
       .eq("id", data.id)
       .maybeSingle();
     if (readError) throw new Error(readError.message);
-    if (!before) throw new Error("Leave balance not found.");
+    if (!row) throw new Error("Leave balance not found.");
 
-    const { error } = await supabaseAdmin
-      .from("leave_balances")
-      .update({
-        carried_forward_days: data.carriedForwardDays,
-        accrued_days: data.accruedDays,
-        used_days: data.usedDays,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", data.id);
-
-    if (error) throw new Error(error.message);
-
-    try {
-      await recordAuditLog(
-        supabaseAdmin,
-        {
-          actorUserId: context.userId,
-          entityType: "leave_balance",
-          entityId: data.id,
-          action: "leave_balance_adjusted",
-          metadata: {
-            reason: data.reason,
-            before: {
-              carried_forward_days: Number(before.carried_forward_days),
-              accrued_days: Number(before.accrued_days),
-              used_days: Number(before.used_days),
-            },
-            after: {
-              carried_forward_days: data.carriedForwardDays,
-              accrued_days: data.accruedDays,
-              used_days: data.usedDays,
-            },
-          },
-        },
-        { critical: true },
-      );
-    } catch (err) {
-      // No audit row, no change: put the old values back.
-      await supabaseAdmin
-        .from("leave_balances")
-        .update({
-          carried_forward_days: Number(before.carried_forward_days),
-          accrued_days: Number(before.accrued_days),
-          used_days: Number(before.used_days),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", data.id);
-      throw err;
-    }
+    // The shared audited path: reason required, row locked, critical audit row, rollback on failure.
+    await adjustLeaveBalance(supabaseAdmin, {
+      employeeId: row.employee_id,
+      codeId: row.code_id,
+      year: row.year,
+      actorUserId: context.userId,
+      reason: data.reason,
+      carriedForwardDays: data.carriedForwardDays,
+      accruedDays: data.accruedDays,
+      usedDays: data.usedDays,
+    });
 
     return { ok: true as const };
   });
