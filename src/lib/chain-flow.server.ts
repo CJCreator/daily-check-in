@@ -1,17 +1,33 @@
 /**
  * Server-side movement of a leave request through its approval chain.
- * One place decides which stage is actionable, which stages get skipped for
- * lack of an active approver, and how timed-out stages auto-advance.
+ * Status changes go through the transition_request SQL function (migration
+ * 0077), which decides authority, the next stage and the balance in one
+ * transaction. This module reads the chain, calls that function and sends the
+ * notifications that follow from its result.
  */
 
 import {
   resolveVisibleStatus,
   type ChainStage,
   type RequestStatus,
+  type VisibleStatus,
 } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
 
 type Db = any;
+
+/** What transition_request returns (see 0077). */
+export type TransitionResult = {
+  status: RequestStatus;
+  visible_status: VisibleStatus;
+  stage_order_completed: number | null;
+  next_stage_order: number | null;
+  skipped_stage_orders: number[];
+  needs_review: boolean;
+  owner_employee_id: string;
+  approver_role_of_next_stage: Role | null;
+  notify_admin: boolean;
+};
 
 export async function loadStages(
   db: Db,
@@ -25,6 +41,26 @@ export async function loadStages(
   return ((data ?? []) as ChainStage[])
     .slice()
     .sort((a, b) => a.stage_order - b.stage_order);
+}
+
+/**
+ * Call the single transition function. `client` must be a signed-in client for
+ * decisions and withdrawals (the function reads auth.uid()); the scheduler
+ * calls it with the service role for "timeout".
+ */
+export async function callTransition(
+  client: Db,
+  requestId: string,
+  action: string,
+  comment: string | null,
+): Promise<TransitionResult> {
+  const { data, error } = await client.rpc("transition_request", {
+    _request_id: requestId,
+    _action: action,
+    _comment: comment,
+  });
+  if (error) throw new Error(error.message);
+  return data as TransitionResult;
 }
 
 /** Recompute status + visible_status from the full event log and sync the entry. */
@@ -140,12 +176,131 @@ export async function recordSkips(
 }
 
 /**
- * Auto-advance stages past their timeout. An auto-approval only makes the
- * entry "approved" when the timed-out stage was a manager / HR stage.
+ * Send the notifications that follow a transition. Runs after the RPC has
+ * committed, so a notification never announces a change that did not happen.
+ * `action` is the name passed to transition_request.
+ */
+export async function notifyAfterTransition(
+  db: Db,
+  request: { id: string; employee_id: string; date: string },
+  stages: ChainStage[],
+  action: string,
+  result: TransitionResult,
+  options: { forced: boolean; comment: string | null },
+): Promise<void> {
+  const { notify, notifyRunsReady, employeeUserId, usersWithRole } =
+    await import("@/lib/notify.server");
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+  const entity = { entityType: "leave_request", entityId: request.id };
+  const toOwner = (type: string, message: string) => ({
+    userId: ownerUserId,
+    type,
+    ...entity,
+    message,
+  });
+
+  if (result.status === "rejected") {
+    await notify(db, [
+      toOwner(
+        "request_rejected",
+        options.forced
+          ? `Your leave request for ${request.date} was rejected by HR Admin: ${options.comment}`
+          : `Your leave request for ${request.date} was rejected: ${options.comment}`,
+      ),
+    ]);
+    await notifyRunsReady(db, request);
+    return;
+  }
+
+  if (result.status === "approved") {
+    const message = options.forced
+      ? `Your leave request for ${request.date} was approved by HR Admin.`
+      : action === "timeout"
+        ? `Your leave request for ${request.date} was auto-approved.`
+        : `Your leave request for ${request.date} was approved.`;
+    await notify(db, [toOwner("request_approved", message)]);
+    await notifyRunsReady(db, request);
+    return;
+  }
+
+  if (result.status === "withdrawn") {
+    await notifyRunsReady(db, request);
+    return;
+  }
+
+  // Still pending. Only a stage decision or a timeout moves it on.
+  if (result.stage_order_completed === null) return;
+
+  const completed = stages.find(
+    (s) => s.stage_order === result.stage_order_completed,
+  );
+  if (action === "timeout" && completed) {
+    const skippedApprovers = await activeApproverUserIds(
+      db,
+      completed,
+      request.employee_id,
+    );
+    await notify(
+      db,
+      skippedApprovers.map((uid) => ({
+        userId: uid,
+        type: "approval_escalated",
+        ...entity,
+        message: `A leave request for ${request.date} was auto-approved past your stage after ${completed.timeout_days} day(s).`,
+      })),
+    );
+  }
+
+  await notify(db, [
+    toOwner(
+      "request_stage",
+      action === "timeout"
+        ? `Your leave request for ${request.date} moved on to the next approver.`
+        : `Your leave request for ${request.date} passed step ${result.stage_order_completed} and is now with the next approver.`,
+    ),
+  ]);
+
+  if (result.needs_review) {
+    // The HR stage has nobody to act on it. HR / Admin must look at it (L5).
+    const hrUserIds = await usersWithRole(db, "hr_admin");
+    await notify(
+      db,
+      hrUserIds.map((uid) => ({
+        userId: uid,
+        type: "approval_waiting",
+        ...entity,
+        message: `A leave request for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
+      })),
+    );
+    return;
+  }
+
+  const next = stages.find((s) => s.stage_order === result.next_stage_order);
+  if (next) {
+    const nextApprovers = await activeApproverUserIds(
+      db,
+      next,
+      request.employee_id,
+    );
+    await notify(
+      db,
+      nextApprovers.map((uid) => ({
+        userId: uid,
+        type: "approval_waiting",
+        ...entity,
+        message: `A leave request for ${request.date} is waiting for your decision.`,
+      })),
+    );
+  }
+}
+
+/**
+ * Auto-advance stages past their timeout. Each step is one call to
+ * transition_request, which only moves a stage that is overdue, has a timeout
+ * and is not the final stage (L6). Returns how many steps were taken.
  */
 export async function sweepApprovalTimeouts(db: Db): Promise<number> {
-  const { notify, notifyRunsReady, employeeUserId } =
-    await import("@/lib/notify.server");
+  const { notify } = await import("@/lib/notify.server");
 
   const { data: pending } = await db
     .from("leave_requests")
@@ -199,173 +354,19 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
     }
     try {
       const stages = await loadStages(db, request.chain_id);
-      let stage: ChainStage | undefined = stages.find(
-        (s) => s.stage_order === request.current_stage,
-      );
-      let enteredAt = new Date(request.stage_entered_at).getTime();
-      let guard = 0;
-
-      while (stage && stage.timeout_days !== null && guard++ < 20) {
-        const due = enteredAt + stage.timeout_days * 86_400_000;
-        if (due > Date.now()) break;
-
-        // F92: If the timed-out stage is HR Admin and requester is an HR Admin with no other HR approver,
-        // do not auto-approve their own request without human review.
-        if (stage.approver_role === "hr_admin") {
-          const approvers = await activeApproverUserIds(
-            db,
-            stage,
-            request.employee_id,
-          );
-          if (approvers.length === 0) {
-            stage = undefined;
-            break;
-          }
-        }
-
-        // Claim the stage first so two concurrent sweeps can't both record it.
-        const claim = await db
-          .from("leave_requests")
-          .update({ stage_entered_at: new Date().toISOString() })
-          .eq("id", request.id)
-          .eq("status", "pending")
-          .eq("current_stage", stage.stage_order)
-          .lte("stage_entered_at", new Date(due).toISOString())
-          .select("id");
-        if (!claim.data || claim.data.length === 0) break;
-
-        const current: ChainStage = stage;
-        await db.from("leave_request_events").insert({
-          request_id: request.id,
-          stage_order: current.stage_order,
-          action: "auto_approved",
-          actor_role: current.approver_role,
-          comment: `No decision within ${current.timeout_days} day(s).`,
-        });
+      for (let guard = 0; guard < 20; guard++) {
+        const result = await callTransition(db, request.id, "timeout", null);
+        if (result.stage_order_completed === null) break;
         advanced += 1;
-
-        const skippedApprovers = await activeApproverUserIds(
+        await notifyAfterTransition(
           db,
-          current,
-          request.employee_id,
-        );
-        await notify(
-          db,
-          skippedApprovers.map((uid) => ({
-            userId: uid,
-            type: "approval_escalated",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `A leave request for ${request.date} was auto-approved past your stage after ${current.timeout_days} day(s).`,
-          })),
-        );
-        const ownerUserId = await employeeUserId(db, request.employee_id);
-
-        const { stage: next, skipped } = await findActionableStage(
-          db,
+          request as { id: string; employee_id: string; date: string },
           stages,
-          current.stage_order + 1,
-          request.employee_id,
+          "timeout",
+          result,
+          { forced: false, comment: null },
         );
-        await recordSkips(db, request.id, skipped);
-
-        if (!next) {
-          const { data: finalRows } = await db
-            .from("leave_requests")
-            .update({ status: "approved" })
-            .eq("id", request.id)
-            .eq("status", "pending")
-            .eq("current_stage", current.stage_order)
-            .select("id");
-          if (!finalRows || finalRows.length === 0) {
-            stage = undefined;
-            break;
-          }
-
-          try {
-            await syncRequest(db, request.id, "approved");
-            const year = parseInt(request.date.slice(0, 4), 10);
-            const { data: codeRow } = await db
-              .from("attendance_codes")
-              .select("short_code")
-              .eq("id", request.code_id)
-              .maybeSingle();
-            const { weightOf } = await import("@/lib/attendance");
-            const weight = weightOf(codeRow?.short_code ?? "");
-            const { recordLeaveConsumption } =
-              await import("@/lib/leave-balance.server");
-            await recordLeaveConsumption(
-              db,
-              request.employee_id,
-              year,
-              weight,
-              request.code_id,
-            );
-          } catch (consumeErr) {
-            // F28: If balance deduction or attendance sync fails, revert state to pending
-            await db
-              .from("leave_requests")
-              .update({ status: "pending" })
-              .eq("id", request.id);
-            throw consumeErr;
-          }
-
-          await notify(db, [
-            {
-              userId: ownerUserId,
-              type: "request_approved",
-              entityType: "leave_request",
-              entityId: request.id as string,
-              message: `Your leave request for ${request.date} was auto-approved.`,
-            },
-          ]);
-          await notifyRunsReady(
-            db,
-            request as { employee_id: string; date: string },
-          );
-          stage = undefined;
-          break;
-        }
-
-        const now = new Date().toISOString();
-        const { data: advRows } = await db
-          .from("leave_requests")
-          .update({ current_stage: next.stage_order, stage_entered_at: now })
-          .eq("id", request.id)
-          .eq("status", "pending")
-          .eq("current_stage", current.stage_order)
-          .select("id");
-        if (!advRows || advRows.length === 0) {
-          stage = undefined;
-          break;
-        }
-        await syncRequest(db, request.id, "pending");
-        await notify(db, [
-          {
-            userId: ownerUserId,
-            type: "request_stage",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `Your leave request for ${request.date} moved on to the next approver.`,
-          },
-        ]);
-        const nextApprovers = await activeApproverUserIds(
-          db,
-          next,
-          request.employee_id,
-        );
-        await notify(
-          db,
-          nextApprovers.map((uid) => ({
-            userId: uid,
-            type: "approval_waiting",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `A leave request for ${request.date} is waiting for your decision.`,
-          })),
-        );
-        stage = next;
-        enteredAt = Date.now();
+        if (result.status !== "pending") break;
       }
     } catch (err) {
       console.error(

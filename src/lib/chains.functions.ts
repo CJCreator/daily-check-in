@@ -184,6 +184,22 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
 
     const existingList = existingStages ?? [];
 
+    // Insert new stages first. The last stage must stay timeout-free at every
+    // step (migration 0077), and a longer chain is only valid once its new
+    // last stage is in place.
+    if (data.stages.length > existingList.length) {
+      const newRows = data.stages.slice(existingList.length).map((s, idx) => ({
+        chain_id: chainId!,
+        stage_order: existingList.length + idx + 1,
+        approver_role: s.approver_role,
+        timeout_days: s.timeout_days,
+      }));
+      const { error: insErr } = await db
+        .from("approval_chain_stages")
+        .insert(newRows);
+      if (insErr) throw new Error(insErr.message);
+    }
+
     // Update matching existing stages
     for (
       let i = 0;
@@ -202,20 +218,6 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         })
         .eq("id", existing.id);
       if (updErr) throw new Error(updErr.message);
-    }
-
-    // Insert new stages if the new chain is longer
-    if (data.stages.length > existingList.length) {
-      const newRows = data.stages.slice(existingList.length).map((s, idx) => ({
-        chain_id: chainId!,
-        stage_order: existingList.length + idx + 1,
-        approver_role: s.approver_role,
-        timeout_days: s.timeout_days,
-      }));
-      const { error: insErr } = await db
-        .from("approval_chain_stages")
-        .insert(newRows);
-      if (insErr) throw new Error(insErr.message);
     }
 
     // Delete excess stages if the new chain is shorter

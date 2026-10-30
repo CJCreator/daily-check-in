@@ -1,8 +1,11 @@
 /**
  * Leave Approval — the one module that owns what happens when someone decides
- * a leave request. Callers hand it a command and an actor; it loads the chain,
- * checks authority, moves the step or resolves the request, consumes balance
- * and notifies the people affected.
+ * a leave request. Callers hand it a command and an actor. Decisions and
+ * withdrawals go through the transition_request SQL function (migration 0077),
+ * which checks authority and writes the status, events, attendance entry and
+ * balance in one transaction. This module picks the action, calls the function
+ * and sends the notifications. The skip-level override still writes directly
+ * and moves to the same function in WP 4.4.
  */
 
 import {
@@ -10,7 +13,6 @@ import {
   SKIP_OVERRIDE_REJECT,
   type ChainStage,
 } from "@/lib/approval";
-import { canEmployeeActOnStage } from "@/lib/approval-authority.server";
 import type { Role } from "@/lib/roles";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -27,6 +29,12 @@ export type LeaveDecisionActor = {
   employeeId: string;
   name?: string | null;
   roles: Role[];
+  /**
+   * A signed-in client for the caller. transition_request reads auth.uid(), so
+   * decisions must run through the caller's own session, not the service role.
+   * Falls back to `db` when absent.
+   */
+  client?: Db;
 };
 
 export type LeaveDecisionResult = {
@@ -108,255 +116,53 @@ export async function decide(
   const { requestId, action, comment } = command;
   assertRejectionReason(action, comment);
 
-  const {
-    loadStages,
-    findActionableStage,
-    recordSkips,
-    syncRequest,
-    activeApproverUserIds,
-  } = flowFns;
+  const { loadStages, callTransition, notifyAfterTransition } = flowFns;
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, code_id, chain_id, current_stage, status")
+    .select("id, employee_id, date, chain_id, current_stage")
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
-  if (request.status !== "pending")
-    throw new Error("This request is already resolved.");
-
-  // A person can never approve or reject their own request.
+  // Fast fail before the call. transition_request checks this too (L5).
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot approve or reject your own request.");
   }
 
   let stages: ChainStage[] = [];
-  let stage: ChainStage | undefined;
+  let hasStage = false;
   if (request.chain_id) {
     stages = await loadStages(db, request.chain_id);
-    stage = stages.find((s) => s.stage_order === request.current_stage);
+    hasStage = stages.some((s) => s.stage_order === request.current_stage);
   }
 
-  if (!stage) {
-    if (holdsAtLeast(actor.roles, "request.approve", "org")) {
-      const targetStatus = action === "approve" ? "approved" : "rejected";
-      const { data: casUpdate, error: casErr } = await db
-        .from("leave_requests")
-        .update({ status: targetStatus })
-        .eq("id", request.id)
-        .eq("status", "pending")
-        .select("id");
-      if (casErr) throw casErr;
-      if (!casUpdate || casUpdate.length === 0) {
-        throw new Error(
-          "Concurrent modification: this request was already decided by another user.",
-        );
-      }
-
-      await db.from("leave_request_events").insert({
-        request_id: request.id,
-        stage_order: null,
-        action: action === "approve" ? "approved" : "rejected",
-        actor_employee_id: actor.employeeId,
-        actor_role: "hr_admin",
-        comment: comment || "Force-resolved by HR Admin",
-      });
-
-      const { notify, notifyRunsReady, employeeUserId } =
-        await import("@/lib/notify.server");
-      const ownerUserId = await employeeUserId(db, request.employee_id);
-
-      if (action === "reject") {
-        const visible = await syncRequest(db, request.id, "rejected");
-        await notify(db, [
-          {
-            userId: ownerUserId,
-            type: "request_rejected",
-            entityType: "leave_request",
-            entityId: request.id as string,
-            message: `Your leave request for ${request.date} was rejected by HR Admin: ${comment}`,
-          },
-        ]);
-        await notifyRunsReady(
-          db,
-          request as { employee_id: string; date: string },
-        );
-        return { ok: true, visible_status: visible };
-      }
-
-      const visible = await syncRequest(db, request.id, "approved");
-      await consumeBalance(db, request);
-      await notify(db, [
-        {
-          userId: ownerUserId,
-          type: "request_approved",
-          entityType: "leave_request",
-          entityId: request.id as string,
-          message: `Your leave request for ${request.date} was approved by HR Admin.`,
-        },
-      ]);
-      await notifyRunsReady(
-        db,
-        request as { employee_id: string; date: string },
-      );
-      return { ok: true, visible_status: visible };
-    }
-    if (!request.chain_id)
-      throw new Error("This request has no approval chain.");
-    throw new Error("This request's approval step no longer exists.");
-  }
-
-  const allowed = await canEmployeeActOnStage(
-    db,
-    stage,
-    { employeeId: actor.employeeId, roles: actor.roles },
-    request.employee_id,
-  );
-  if (!allowed) throw new Error("You can't act on this step.");
-
-  const actualActorRole = resolveActorRole(actor.roles, stage.approver_role);
-
-  const { notify, notifyRunsReady, employeeUserId } =
-    await import("@/lib/notify.server");
-  const ownerUserId = await employeeUserId(db, request.employee_id);
-
-  if (action === "reject") {
-    const { data: casUpdate, error: casErr } = await db
-      .from("leave_requests")
-      .update({ status: "rejected" })
-      .eq("id", request.id)
-      .eq("status", "pending")
-      .eq("current_stage", request.current_stage)
-      .select("id");
-    if (casErr) throw casErr;
-    if (!casUpdate || casUpdate.length === 0) {
+  // With no current stage, only HR / Admin can resolve the request, and the
+  // resolution is forced. The function rechecks both rules.
+  let rpcAction: string = action;
+  let forced = false;
+  if (!hasStage) {
+    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
       throw new Error(
-        "Concurrent modification: this request was already decided or advanced by another user.",
+        request.chain_id
+          ? "This request's approval step no longer exists."
+          : "This request has no approval chain.",
       );
     }
-
-    await db.from("leave_request_events").insert({
-      request_id: request.id,
-      stage_order: stage.stage_order,
-      action: "rejected",
-      actor_employee_id: actor.employeeId,
-      actor_role: actualActorRole,
-      comment,
-    });
-
-    const visible = await syncRequest(db, request.id, "rejected");
-    await notify(db, [
-      {
-        userId: ownerUserId,
-        type: "request_rejected",
-        entityType: "leave_request",
-        entityId: request.id as string,
-        message: `Your leave request for ${request.date} was rejected: ${comment}`,
-      },
-    ]);
-    await notifyRunsReady(db, request as { employee_id: string; date: string });
-    return { ok: true, visible_status: visible };
+    forced = true;
+    rpcAction = action === "approve" ? "force_approve" : "force_reject";
   }
 
-  const { stage: next, skipped } = await findActionableStage(
-    db,
-    stages,
-    stage.stage_order + 1,
-    request.employee_id,
+  const result = await callTransition(
+    actor.client ?? db,
+    requestId,
+    rpcAction,
+    comment,
   );
-  await recordSkips(db, request.id, skipped);
-
-  if (next) {
-    const { data: casUpdate, error: casErr } = await db
-      .from("leave_requests")
-      .update({
-        current_stage: next.stage_order,
-        stage_entered_at: new Date().toISOString(),
-      })
-      .eq("id", request.id)
-      .eq("status", "pending")
-      .eq("current_stage", request.current_stage)
-      .select("id");
-    if (casErr) throw casErr;
-    if (!casUpdate || casUpdate.length === 0) {
-      throw new Error(
-        "Concurrent modification: this request was already decided or advanced by another user.",
-      );
-    }
-
-    await db.from("leave_request_events").insert({
-      request_id: request.id,
-      stage_order: stage.stage_order,
-      action: "approved",
-      actor_employee_id: actor.employeeId,
-      actor_role: actualActorRole,
-      comment,
-    });
-
-    const visible = await syncRequest(db, request.id, "pending");
-    await notify(db, [
-      {
-        userId: ownerUserId,
-        type: "request_stage",
-        entityType: "leave_request",
-        entityId: request.id as string,
-        message: `Your leave request for ${request.date} passed step ${stage.stage_order} and is now with the next approver.`,
-      },
-    ]);
-    const nextApprovers = await activeApproverUserIds(
-      db,
-      next,
-      request.employee_id,
-    );
-    await notify(
-      db,
-      nextApprovers.map((uid: string) => ({
-        userId: uid,
-        type: "approval_waiting",
-        entityType: "leave_request",
-        entityId: request.id as string,
-        message: `A leave request for ${request.date} is waiting for your decision.`,
-      })),
-    );
-    return { ok: true, visible_status: visible };
-  }
-
-  const { data: casUpdate, error: casErr } = await db
-    .from("leave_requests")
-    .update({ status: "approved" })
-    .eq("id", request.id)
-    .eq("status", "pending")
-    .eq("current_stage", request.current_stage)
-    .select("id");
-  if (casErr) throw casErr;
-  if (!casUpdate || casUpdate.length === 0) {
-    throw new Error(
-      "Concurrent modification: this request was already decided or advanced by another user.",
-    );
-  }
-
-  await db.from("leave_request_events").insert({
-    request_id: request.id,
-    stage_order: stage.stage_order,
-    action: "approved",
-    actor_employee_id: actor.employeeId,
-    actor_role: actualActorRole,
+  await notifyAfterTransition(db, request, stages, rpcAction, result, {
+    forced,
     comment,
   });
-
-  const visible = await syncRequest(db, request.id, "approved");
-  await consumeBalance(db, request);
-  await notify(db, [
-    {
-      userId: ownerUserId,
-      type: "request_approved",
-      entityType: "leave_request",
-      entityId: request.id as string,
-      message: `Your leave request for ${request.date} was approved.`,
-    },
-  ]);
-  await notifyRunsReady(db, request as { employee_id: string; date: string });
-  return { ok: true, visible_status: visible };
+  return { ok: true, visible_status: result.visible_status };
 }
 
 export async function decideBatch(
@@ -396,45 +202,19 @@ export async function withdraw(
   db: Db,
   flowFns: FlowFns,
   command: { requestId: string },
-  actor: { employeeId: string },
+  actor: { employeeId: string; client?: Db },
 ): Promise<{ ok: true }> {
-  const { syncRequest } = flowFns;
+  const { callTransition } = flowFns;
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, status, code_id")
+    .select("id, employee_id, date")
     .eq("id", command.requestId)
     .maybeSingle();
-  if (!request || request.employee_id !== actor.employeeId)
-    throw new Error("Request not found.");
-  if (request.status !== "pending" && request.status !== "approved")
-    throw new Error("Only a request in progress or approved can be withdrawn.");
+  if (!request) throw new Error("Request not found.");
 
-  const wasApproved = request.status === "approved";
-
-  const { data: casUpdate, error: casErr } = await db
-    .from("leave_requests")
-    .update({ status: "withdrawn" })
-    .eq("id", request.id)
-    .in("status", ["pending", "approved"])
-    .select("id");
-  if (casErr) throw casErr;
-  if (!casUpdate || casUpdate.length === 0) {
-    throw new Error(
-      "Could not withdraw request: it may have already been updated.",
-    );
-  }
-
-  await db.from("leave_request_events").insert({
-    request_id: request.id,
-    action: "withdrawn",
-    actor_employee_id: actor.employeeId,
-  });
-  await syncRequest(db, request.id, "withdrawn");
-
-  if (wasApproved) {
-    await restoreApprovedLeaveBalance(db, request);
-  }
+  // The function checks ownership, the status and the balance restore.
+  await callTransition(actor.client ?? db, request.id, "withdraw", null);
 
   const { notifyRunsReady } = await import("@/lib/notify.server");
   await notifyRunsReady(db, request as { employee_id: string; date: string });

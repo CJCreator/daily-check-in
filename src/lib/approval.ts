@@ -75,6 +75,13 @@ export function validateChain(stages: ChainStage[]): {
         "The last stage must be a Manager or HR / Admin stage — a chain cannot end in a Team Lead stage.",
     };
   }
+  // The final stage is where a human decides; it can never time out (L6).
+  if (last.timeout_days !== null) {
+    return {
+      ok: false,
+      message: "The last stage cannot have an auto-approve timeout.",
+    };
+  }
   if (
     ordered.some(
       (s) =>
@@ -88,12 +95,6 @@ export function validateChain(stages: ChainStage[]): {
   }
   return { ok: true };
 }
-
-/**
- * A skipped stage is *not* an approval — nobody decided anything. Only a real
- * decision (manual or by timeout) can colour the day in.
- */
-const APPROVING_ACTIONS = new Set(["approved", "auto_approved"]);
 
 /** Out-of-band actions a skip-level manager can take, outside the configured route. */
 export const SKIP_OVERRIDE_APPROVE = "skip_level_override";
@@ -112,8 +113,9 @@ export function isSkipLevelOverrider(
 }
 
 /**
- * Applied until an approving event (manual or by timeout) is recorded whose
- * actor role at the time of the action was manager or hr_admin.
+ * "Approved" only once the last actionable stage has been decided (L4). A
+ * stage decision by a manager or HR leaves the request "applied" while later
+ * stages remain. A skip-level override always signs a request off.
  */
 export function resolveVisibleStatus(
   status: RequestStatus,
@@ -121,15 +123,9 @@ export function resolveVisibleStatus(
 ): VisibleStatus {
   if (status === "rejected") return "rejected";
   if (status === "withdrawn") return "withdrawn";
-  // The route only reaches "approved" once every stage has been decided.
   if (status === "approved") return "approved";
-  const finalized = events.some(
-    (e) =>
-      // A skip-level override always signs a request off, whatever stage it sat on.
-      e.action === SKIP_OVERRIDE_APPROVE ||
-      (APPROVING_ACTIONS.has(e.action) && isFinalizingRole(e.actor_role)),
-  );
-  return finalized ? "approved" : "applied";
+  const overridden = events.some((e) => e.action === SKIP_OVERRIDE_APPROVE);
+  return overridden ? "approved" : "applied";
 }
 
 export const VISIBLE_STATUS_LABEL: Record<VisibleStatus, string> = {
@@ -150,6 +146,7 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
   escalated_to_admin:
     "Escalated to HR / Admin (no active approver on the chain)",
+  needs_review: "Needs HR / Admin review (no eligible approver)",
 };
 
 /** Attendance cell styling with CSS custom properties for dual-theme calibration. */

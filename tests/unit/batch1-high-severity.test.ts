@@ -11,10 +11,7 @@ import {
   getOrInitializeLeaveBalance,
   recordLeaveConsumption,
 } from "../../src/lib/leave-balance.server";
-import {
-  sweepApprovalTimeouts,
-  syncRequest,
-} from "../../src/lib/chain-flow.server";
+import { syncRequest } from "../../src/lib/chain-flow.server";
 
 test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurrency-safe", async () => {
   const db = new InMemoryTestDatabase();
@@ -45,56 +42,6 @@ test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurren
     updated.used_days,
     3,
     "Concurrent increments must not lose updates",
-  );
-});
-
-test("Batch 1 High Fix 1: sweepApprovalTimeouts increments used_days in leave balance upon terminal auto-approval", async () => {
-  const db = new InMemoryTestDatabase();
-  await seedDatabase(db);
-  const client = db.createClient();
-
-  const empId = TEST_IDS.employees.employee;
-  // Get initial leave balance used_days
-  const initial = await getOrInitializeLeaveBalance(
-    client,
-    empId,
-    2026,
-    CL_CODE_ID,
-  );
-  const initialUsed = initial.used_days;
-
-  // Add a pending request past timeout that terminates in approval
-  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
-  db.tables.leave_requests.push({
-    id: "req-sweep-terminal-approval",
-    employee_id: empId,
-    date: "2026-06-15",
-    code_id: TEST_IDS.codes.requiresApproval,
-    chain_id: TEST_IDS.chains.endingInManager,
-    current_stage: 1, // Manager stage, timeout is 2 days
-    stage_entered_at: tenDaysAgo,
-    status: "pending",
-    visible_status: "applied",
-  });
-
-  const swept = await sweepApprovalTimeouts(client);
-  assert.ok(swept >= 1);
-
-  const req = db.tables.leave_requests.find(
-    (r) => r.id === "req-sweep-terminal-approval",
-  );
-  assert.equal(req?.status, "approved");
-
-  const balance = await getOrInitializeLeaveBalance(
-    client,
-    empId,
-    2026,
-    CL_CODE_ID,
-  );
-  assert.equal(
-    balance.used_days,
-    initialUsed + 1,
-    "Used days must increment upon terminal auto-approval",
   );
 });
 

@@ -56,7 +56,7 @@ async function myContext(supabase: any, userId: string) {
     supabase
       .from("employees")
       .select(
-        "id, name, team_id, offboarding_status, last_working_day, exit_date",
+        "id, name, team_id, join_date, offboarding_status, last_working_day, exit_date",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -68,6 +68,7 @@ async function myContext(supabase: any, userId: string) {
       id: string;
       name: string | null;
       team_id: string | null;
+      join_date?: string | null;
       offboarding_status?: string | null;
       last_working_day?: string | null;
       exit_date?: string | null;
@@ -598,7 +599,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         action: data.action,
         comment: data.comment,
       },
-      { employeeId: employee.id, roles },
+      { employeeId: employee.id, roles, client: supabase },
     );
   });
 
@@ -649,7 +650,7 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
         action: data.action,
         comment: data.comment,
       },
-      { employeeId: employee.id, roles },
+      { employeeId: employee.id, roles, client: supabase },
     );
   });
 
@@ -694,7 +695,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       data.requestIds,
       data.action,
       data.comment,
-      { employeeId: employee.id, roles },
+      { employeeId: employee.id, roles, client: supabase },
     );
     return {
       ok: true as const,
@@ -726,7 +727,7 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
       db,
       flowFns,
       { requestId: data.requestId },
-      { employeeId: employee.id },
+      { employeeId: employee.id, client: supabase },
     );
   });
 
@@ -1526,6 +1527,12 @@ export const punchAttendance = createServerFn({ method: "POST" })
 
     const { getTodayInIst } = await import("@/lib/timezone");
     const today = getTodayInIst();
+    const { checkPunchBounds } = await import("@/lib/punch-bounds");
+    const bounds = checkPunchBounds(today, {
+      joinDate: employee.join_date ?? null,
+      lastWorkingDay: employee.last_working_day ?? employee.exit_date ?? null,
+    });
+    if (!bounds.allowed) throw new Error(bounds.message);
 
     const db = await admin();
     const flowFns = await flow();
@@ -1620,29 +1627,21 @@ export const punchAttendance = createServerFn({ method: "POST" })
     );
     if (upsertErr) throw upsertErr;
 
-    // Work session insert if not already open (split shifts support)
-    const { data: existingSessions } = await db
+    // One work session per day (D5). Opening today's session is a no-op if it exists.
+    const { data: todaySession } = await db
       .from("work_sessions")
-      .select("id, check_in_at, check_out_at, punch_sequence")
+      .select("id")
       .eq("employee_id", employee.id)
       .eq("date", today)
-      .order("punch_sequence", { ascending: false });
-
-    const openSession = existingSessions?.find((s: any) => !s.check_out_at);
-    if (!openSession) {
-      const nextSequence =
-        existingSessions && existingSessions.length > 0
-          ? Math.max(
-              ...existingSessions.map((s: any) => s.punch_sequence ?? 1),
-            ) + 1
-          : 1;
-
-      await db.from("work_sessions").insert({
+      .maybeSingle();
+    if (!todaySession) {
+      const { error: sessionErr } = await db.from("work_sessions").insert({
         employee_id: employee.id,
         date: today,
         check_in_at: new Date().toISOString(),
-        punch_sequence: nextSequence,
       });
+      // 23505 means a concurrent punch opened the session first: that is fine.
+      if (sessionErr && sessionErr.code !== "23505") throw sessionErr;
     }
 
     const { data: punchCode } = await db

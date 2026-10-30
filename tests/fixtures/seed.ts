@@ -431,7 +431,7 @@ export async function seedDatabase(db: InMemoryTestDatabase | any) {
       chain_id: TEST_IDS.chains.orgDefault,
       stage_order: 2,
       approver_role: "manager",
-      timeout_days: 3,
+      timeout_days: null,
     },
 
     // Team Alpha override stages: 1: team_lead -> 2: hr_admin
@@ -447,7 +447,7 @@ export async function seedDatabase(db: InMemoryTestDatabase | any) {
       chain_id: TEST_IDS.chains.teamOverride,
       stage_order: 2,
       approver_role: "hr_admin",
-      timeout_days: 2,
+      timeout_days: null,
     },
 
     // Chain ending in team_lead
@@ -465,7 +465,7 @@ export async function seedDatabase(db: InMemoryTestDatabase | any) {
       chain_id: TEST_IDS.chains.endingInManager,
       stage_order: 1,
       approver_role: "manager",
-      timeout_days: 2,
+      timeout_days: null,
     },
 
     // Orphaned stage (Team Delta has no lead and no manager assigned!)
@@ -481,7 +481,7 @@ export async function seedDatabase(db: InMemoryTestDatabase | any) {
       chain_id: TEST_IDS.chains.unassignedNoApprover,
       stage_order: 2,
       approver_role: "manager",
-      timeout_days: 1,
+      timeout_days: null,
     },
   ];
 

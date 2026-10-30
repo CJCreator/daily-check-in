@@ -39,16 +39,24 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
   // Chain ending in manager is valid
   const validMgr = validateChain([
     { stage_order: 1, approver_role: "team_lead", timeout_days: 2 },
-    { stage_order: 2, approver_role: "manager", timeout_days: 3 },
+    { stage_order: 2, approver_role: "manager", timeout_days: null },
   ]);
   assert.equal(validMgr.ok, true);
 
   // Chain ending in hr_admin is valid
   const validHr = validateChain([
     { stage_order: 1, approver_role: "manager", timeout_days: 1 },
-    { stage_order: 2, approver_role: "hr_admin", timeout_days: 1 },
+    { stage_order: 2, approver_role: "hr_admin", timeout_days: null },
   ]);
   assert.equal(validHr.ok, true);
+
+  // The final stage cannot time out (L6), even if the stage before it can
+  const finalTimeout = validateChain([
+    { stage_order: 1, approver_role: "team_lead", timeout_days: 2 },
+    { stage_order: 2, approver_role: "manager", timeout_days: 3 },
+  ]);
+  assert.equal(finalTimeout.ok, false);
+  assert.match(finalTimeout.message!, /last stage cannot have/i);
 
   // Invalid timeout (> 365 or < 1)
   const invalidTimeout = validateChain([
@@ -133,23 +141,26 @@ test("Approval: resolveVisibleStatus correctly marks applied vs approved across 
   ]);
   assert.equal(tlApproved, "applied");
 
-  // 3. Pending request approved by manager -> turns 'approved'
+  // 3. Pending request approved at a manager stage -> stays 'applied' while later stages remain (L4)
   const mgrApproved = resolveVisibleStatus("pending", [
     { action: "approved", actor_role: "manager" },
   ]);
-  assert.equal(mgrApproved, "approved");
+  assert.equal(mgrApproved, "applied");
 
-  // 4. Pending request approved by hr_admin -> turns 'approved'
+  // 4. Pending request approved at an hr_admin stage -> stays 'applied' (L4)
   const hrApproved = resolveVisibleStatus("pending", [
     { action: "approved", actor_role: "hr_admin" },
   ]);
-  assert.equal(hrApproved, "approved");
+  assert.equal(hrApproved, "applied");
 
-  // 5. Auto-approved by timeout at a manager stage -> turns 'approved'
+  // 5. Auto-approved by timeout at a manager stage -> stays 'applied' (L4)
   const autoApproved = resolveVisibleStatus("pending", [
     { action: "auto_approved", actor_role: "manager" },
   ]);
-  assert.equal(autoApproved, "approved");
+  assert.equal(autoApproved, "applied");
+
+  // 5b. Only a status of 'approved' (last stage done) shows approved
+  assert.equal(resolveVisibleStatus("approved", []), "approved");
 
   // 6. Skipped stage is NOT an approval
   const skippedOnly = resolveVisibleStatus("pending", [
@@ -253,8 +264,8 @@ test("Approval Property 3: Non-circular strictly terminating chain resolution (f
   );
 });
 
-test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts server flow", async () => {
-  const { loadStages, syncRequest, recordSkips, sweepApprovalTimeouts } =
+test("Approval: loadStages, syncRequest and recordSkips server flow", async () => {
+  const { loadStages, syncRequest, recordSkips } =
     await import("../../src/lib/chain-flow.server");
 
   const db = new InMemoryTestDatabase();
@@ -285,53 +296,8 @@ test("Approval: loadStages, syncRequest, recordSkips, and sweepApprovalTimeouts 
   const visible = await syncRequest(client, reqId, "approved");
   assert.equal(visible, "approved");
 
-  // 4. sweepApprovalTimeouts
-  // Create a pending request entered 10 days ago (timeout is 2 days)
-  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
-  db.tables.leave_requests.push({
-    id: "req-timed-out",
-    employee_id: TEST_IDS.employees.employee,
-    date: "2026-09-01",
-    chain_id: TEST_IDS.chains.orgDefault,
-    // F15: recordLeaveConsumption (called on terminal auto-approval) now
-    // requires a codeId — balances are keyed (employee_id, code_id, year).
-    code_id: TEST_IDS.codes.requiresApproval,
-    current_stage: 1,
-    stage_entered_at: tenDaysAgo,
-    status: "pending",
-    visible_status: "applied",
-  });
-
-  const sweptCount = await sweepApprovalTimeouts(client);
-  assert.ok(
-    sweptCount >= 1,
-    "Timed out request should be auto-advanced or auto-approved",
-  );
-
-  // 5. sweepApprovalTimeouts advancing to next stage (next !== null)
-  // Employee in Team Alpha where Stage 1 is Team Lead and Stage 2 is Manager with active approver
-  const reqIdMulti = "req-multi-stage-advance";
-  db.tables.leave_requests.push({
-    id: reqIdMulti,
-    employee_id: TEST_IDS.employees.employee,
-    date: "2026-09-02",
-    chain_id: TEST_IDS.chains.teamOverride, // Stage 1: TL -> Stage 2: HR Admin
-    current_stage: 1,
-    stage_entered_at: tenDaysAgo,
-    status: "pending",
-    visible_status: "applied",
-  });
-
-  const sweptMulti = await sweepApprovalTimeouts(client);
-  assert.ok(sweptMulti >= 1);
-  const updatedMulti = db.tables.leave_requests.find(
-    (r) => r.id === reqIdMulti,
-  );
-  assert.equal(
-    updatedMulti?.current_stage,
-    2,
-    "Request should advance from stage 1 to stage 2",
-  );
+  // The timeout sweep itself now runs inside transition_request and is tested
+  // against real Postgres in tests/integration/real-db-transition-request.test.ts.
 });
 
 test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, and codes", async () => {
