@@ -149,8 +149,9 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
       expect(content).toContain("Recorded Days");
     });
 
-    it("F100: locked day dialog hides all action buttons for past dates and guides to team lead", () => {
-      expect(content).toContain("Ask your team lead");
+    it("F100: locked day dialog hides all action buttons for past dates and offers a correction request", () => {
+      expect(content).toContain("Request correction");
+      expect(content).not.toContain("Ask your team lead");
       expect(content).toContain("selectedDay < today");
     });
   });

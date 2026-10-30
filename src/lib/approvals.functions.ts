@@ -1798,7 +1798,7 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
 
     if (data.date !== getTodayInIst()) {
       throw new Error(
-        "You can only clear today's attendance. Ask your team lead to correct past days.",
+        "You can only clear today's attendance. Request a correction for past days from the Attendance page.",
       );
     }
 

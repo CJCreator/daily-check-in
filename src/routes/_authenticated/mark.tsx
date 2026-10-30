@@ -27,6 +27,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import {
   contrastText,
   formatDays,
   summarize,
@@ -44,6 +52,7 @@ import {
   submitLeaveRequest,
 } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
+import { requestRegularization } from "@/lib/regularization.functions";
 import {
   currentMonthKey,
   daysInMonth,
@@ -54,7 +63,7 @@ import {
 } from "@/lib/month";
 import { type Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   deriveWorkSession,
   formatMinutes,
@@ -107,6 +116,10 @@ function MarkPage() {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [brushMode, setBrushMode] = useState<string | "clear" | null>(null);
+  // Attendance correction dialog (WP 4.3): the day being corrected, and its form.
+  const [correctionDay, setCorrectionDay] = useState<string | null>(null);
+  const [correctionCode, setCorrectionCode] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
 
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -131,6 +144,7 @@ function MarkPage() {
   const apply = useServerFn(submitLeaveRequest);
   const clearFn = useServerFn(clearAttendanceEntry);
   const punch = useServerFn(punchAttendance);
+  const requestCorrectionFn = useServerFn(requestRegularization);
 
   const setMonth = (newMonth: string) => {
     navigate({
@@ -194,7 +208,7 @@ function MarkPage() {
       // now always requires another approver or HR (via Report).
       if (date < today) {
         throw new Error(
-          "Past attendance is locked. Please contact your team lead or manager to update attendance for past days.",
+          "Past attendance can't be changed here. Request a correction for this day instead.",
         );
       }
       if (date > today && !code?.requires_approval) {
@@ -286,6 +300,19 @@ function MarkPage() {
     onSettled: () => {
       refresh();
     },
+  });
+
+  const correction = useMutation({
+    mutationFn: async (input: { date: string; codeId: string; reason: string }) =>
+      requestCorrectionFn({ data: input }),
+    onSuccess: () => {
+      toast.success(
+        "Correction requested. The day stays unmarked until your approver decides.",
+      );
+      setCorrectionDay(null);
+      refresh();
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const clear = useMutation({
@@ -770,16 +797,31 @@ function MarkPage() {
             <div className="space-y-3">
               <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
                 <strong>Locked:</strong> Past attendance cannot be marked or
-                modified directly. If you missed marking this day, please
-                contact your Team Lead or Reporting Manager to update it before
-                payroll generation. Unmarked days count as Loss of Pay.
+                modified directly. Unmarked days count as Loss of Pay until a
+                correction is approved.
               </div>
-              <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground flex items-center justify-between">
-                <span>Need an attendance correction?</span>
-                <span className="font-semibold text-foreground">
-                  Ask your team lead
-                </span>
-              </div>
+              {!selectedEntry &&
+                (selectedDay >= addDaysIso(today, -30) ? (
+                  <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                    <span>Missed marking this day?</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setCorrectionDay(selectedDay);
+                        setCorrectionCode("");
+                        setCorrectionReason("");
+                        setSelectedDay(null);
+                      }}
+                    >
+                      Request correction
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Corrections can be requested for the last 30 days only.
+                  </p>
+                ))}
               {selectedEntry && (
                 <div className="text-xs text-muted-foreground pt-1">
                   Recorded status:{" "}
@@ -874,6 +916,73 @@ function MarkPage() {
               )}
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!correctionDay}
+        onOpenChange={(open) => !open && setCorrectionDay(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request correction for {correctionDay}</DialogTitle>
+            <DialogDescription>
+              Your approver decides this request. Until it is approved, the day
+              stays unmarked.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="correction-code">Status for this day</Label>
+              <Select value={correctionCode} onValueChange={setCorrectionCode}>
+                <SelectTrigger id="correction-code" className="w-full">
+                  <SelectValue placeholder="Pick a status" />
+                </SelectTrigger>
+                <SelectContent>
+                  {activeCodes
+                    .filter((c) => c.payroll_treatment !== "leave_deduction")
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {c.short_code} — {c.label}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="correction-reason">Reason</Label>
+              <Textarea
+                id="correction-reason"
+                value={correctionReason}
+                maxLength={500}
+                rows={3}
+                onChange={(e) => setCorrectionReason(e.target.value)}
+                placeholder="Why this day was not marked"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setCorrectionDay(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  correction.isPending ||
+                  !correctionCode ||
+                  !correctionReason.trim()
+                }
+                onClick={() =>
+                  correctionDay &&
+                  correction.mutate({
+                    date: correctionDay,
+                    codeId: correctionCode,
+                    reason: correctionReason.trim(),
+                  })
+                }
+              >
+                Submit request
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </AppShell>

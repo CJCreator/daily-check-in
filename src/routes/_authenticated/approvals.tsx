@@ -354,6 +354,7 @@ function ApprovalsPage() {
     return requests.filter(
       (r) =>
         r.status === "pending" &&
+        r.request_kind !== "regularization" &&
         !waitingIds.has(r.id) &&
         !hiddenIds.has(r.id) &&
         isSkipLevelOverrider(employeeById.get(r.employee_id), myEmployeeId),
@@ -949,6 +950,11 @@ function ApprovalsPage() {
                 </span>
                 {codeChip(request.code_id)}
                 <StatusChip status={visible} />
+                {request.request_kind === "regularization" && (
+                  <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    Attendance correction
+                  </span>
+                )}
                 {isStepIn && (
                   <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
                     Step-in

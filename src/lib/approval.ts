@@ -54,6 +54,8 @@ export type LeaveRequest = {
   visible_status: VisibleStatus;
   stage_entered_at: string;
   created_at: string;
+  /** 'regularization' for an attendance correction (migration 0086). Absent on older rows. */
+  request_kind?: "leave" | "regularization";
 };
 
 /** Only a manager or HR can finalize an approval so the entry turns "approved". */

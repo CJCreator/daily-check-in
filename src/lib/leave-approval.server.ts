@@ -120,7 +120,7 @@ export async function decide(
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, chain_id, current_stage")
+    .select("id, employee_id, date, chain_id, current_stage, request_kind")
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
@@ -371,12 +371,19 @@ export async function override(
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, code_id, status")
+    .select("id, employee_id, date, code_id, status, request_kind")
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
   if (request.status !== "pending")
     throw new Error("This request is already resolved.");
+  // The skip-level override writes the balance itself. A correction moves no balance, so it goes
+  // through the normal approval steps.
+  if (request.request_kind === "regularization") {
+    throw new Error(
+      "Attendance corrections are decided by the approval steps, not by skip-level override.",
+    );
+  }
 
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot override your own request.");

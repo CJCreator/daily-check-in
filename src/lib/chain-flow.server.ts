@@ -182,7 +182,12 @@ export async function recordSkips(
  */
 export async function notifyAfterTransition(
   db: Db,
-  request: { id: string; employee_id: string; date: string },
+  request: {
+    id: string;
+    employee_id: string;
+    date: string;
+    request_kind?: string | null;
+  },
   stages: ChainStage[],
   action: string,
   result: TransitionResult,
@@ -198,14 +203,19 @@ export async function notifyAfterTransition(
     ...entity,
     message,
   });
+  // Attendance corrections share this flow. Only the wording differs.
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
 
   if (result.status === "rejected") {
     await notify(db, [
       toOwner(
         "request_rejected",
         options.forced
-          ? `Your leave request for ${request.date} was rejected by HR Admin: ${options.comment}`
-          : `Your leave request for ${request.date} was rejected: ${options.comment}`,
+          ? `Your ${noun} for ${request.date} was rejected by HR Admin: ${options.comment}`
+          : `Your ${noun} for ${request.date} was rejected: ${options.comment}`,
       ),
     ]);
     await notifyRunsReady(db, request);
@@ -214,10 +224,10 @@ export async function notifyAfterTransition(
 
   if (result.status === "approved") {
     const message = options.forced
-      ? `Your leave request for ${request.date} was approved by HR Admin.`
+      ? `Your ${noun} for ${request.date} was approved by HR Admin.`
       : action === "timeout"
-        ? `Your leave request for ${request.date} was auto-approved.`
-        : `Your leave request for ${request.date} was approved.`;
+        ? `Your ${noun} for ${request.date} was auto-approved.`
+        : `Your ${noun} for ${request.date} was approved.`;
     await notify(db, [toOwner("request_approved", message)]);
     await notifyRunsReady(db, request);
     return;
@@ -246,7 +256,7 @@ export async function notifyAfterTransition(
         userId: uid,
         type: "approval_escalated",
         ...entity,
-        message: `A leave request for ${request.date} was auto-approved past your stage after ${completed.timeout_days} day(s).`,
+        message: `A ${noun} for ${request.date} was auto-approved past your stage after ${completed.timeout_days} day(s).`,
       })),
     );
   }
@@ -255,8 +265,8 @@ export async function notifyAfterTransition(
     toOwner(
       "request_stage",
       action === "timeout"
-        ? `Your leave request for ${request.date} moved on to the next approver.`
-        : `Your leave request for ${request.date} passed step ${result.stage_order_completed} and is now with the next approver.`,
+        ? `Your ${noun} for ${request.date} moved on to the next approver.`
+        : `Your ${noun} for ${request.date} passed step ${result.stage_order_completed} and is now with the next approver.`,
     ),
   ]);
 
@@ -269,7 +279,7 @@ export async function notifyAfterTransition(
         userId: uid,
         type: "approval_waiting",
         ...entity,
-        message: `A leave request for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
+        message: `A ${noun} for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
       })),
     );
     return;
@@ -288,7 +298,7 @@ export async function notifyAfterTransition(
         userId: uid,
         type: "approval_waiting",
         ...entity,
-        message: `A leave request for ${request.date} is waiting for your decision.`,
+        message: `A ${noun} for ${request.date} is waiting for your decision.`,
       })),
     );
   }

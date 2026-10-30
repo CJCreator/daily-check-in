@@ -379,7 +379,7 @@ function mapRequests(rows: any[]): RequestWithEvents[] {
 }
 
 const REQUEST_SELECT =
-  "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
+  "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, request_kind, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
 
 export function myRequestsQuery(employeeId?: string | null) {
   return queryOptions({
