@@ -167,8 +167,8 @@ export const setBaseSalary = createServerFn({ method: "POST" })
       .eq("id", data.employeeId);
     if (error) throw new Error(error.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: context.userId,
       action: "set_base_salary",
       entityType: "employee",
@@ -378,6 +378,19 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       }
       throw new Error(error.message);
     }
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "create_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id as string,
+      metadata: {
+        runId: run.id,
+        periodStart: from,
+        periodEnd: to,
+        teamId: data.teamId,
+      },
+    });
     return {
       ok: true as const,
       runId: run.id as string,
@@ -470,6 +483,20 @@ export const overrideBlocker = createServerFn({ method: "POST" })
       );
       if (error) throw new Error(error.message);
     }
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "override_payroll_blocker",
+      entityType: "payroll_runs",
+      entityId: data.runId,
+      metadata: {
+        runId: data.runId,
+        kind: data.kind,
+        employeeId: data.employeeId,
+        leaveRequestId: data.leaveRequestId,
+        note: data.note,
+      },
+    });
     return { ok: true as const };
   });
 
@@ -1194,6 +1221,24 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       })
       .eq("id", data.payslipId);
     if (error) throw new Error(error.message);
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "set_payslip_deduction",
+      entityType: "payslips",
+      entityId: data.payslipId,
+      metadata: {
+        payslipId: data.payslipId,
+        before: {
+          pf: Number((payslip as any).deduction_pf ?? 0),
+          esi: Number((payslip as any).deduction_esi ?? 0),
+          pt: Number((payslip as any).deduction_pt ?? 0),
+          tds: Number((payslip as any).deduction_tds ?? 0),
+          other: Number((payslip as any).deduction_other ?? 0),
+        },
+        after: { pf, esi, pt, tds, other, total, net },
+      },
+    });
     return { ok: true as const };
   });
 
@@ -1409,8 +1454,8 @@ export const deletePayrollRun = createServerFn({ method: "POST" })
       .eq("id", run.id);
     if (runErr) throw new Error(runErr.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: context.userId,
       action: "delete_payroll_run",
       entityType: "payroll_runs",

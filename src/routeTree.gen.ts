@@ -14,8 +14,10 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
+import { Route as AuthenticatedAccessRouteImport } from './routes/_authenticated/access'
 import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
 import { Route as AuthenticatedAssetsRouteImport } from './routes/_authenticated/assets'
+import { Route as AuthenticatedAuditLogRouteImport } from './routes/_authenticated/audit-log'
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
 import { Route as AuthenticatedDataRetentionRouteImport } from './routes/_authenticated/data-retention'
@@ -80,6 +82,11 @@ const SetPasswordRoute = SetPasswordRouteImport.update({
   path: '/set-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAccessRoute = AuthenticatedAccessRouteImport.update({
+  id: '/access',
+  path: '/access',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedApprovalsRoute = AuthenticatedApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
@@ -88,6 +95,11 @@ const AuthenticatedApprovalsRoute = AuthenticatedApprovalsRouteImport.update({
 const AuthenticatedAssetsRoute = AuthenticatedAssetsRouteImport.update({
   id: '/assets',
   path: '/assets',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAuditLogRoute = AuthenticatedAuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedChainsRoute = AuthenticatedChainsRouteImport.update({
@@ -311,8 +323,10 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
+  '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/assets': typeof AuthenticatedAssetsRoute
+  '/audit-log': typeof AuthenticatedAuditLogRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
@@ -358,8 +372,10 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
+  '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/assets': typeof AuthenticatedAssetsRoute
+  '/audit-log': typeof AuthenticatedAuditLogRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
@@ -407,8 +423,10 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
+  '/_authenticated/access': typeof AuthenticatedAccessRoute
   '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
   '/_authenticated/assets': typeof AuthenticatedAssetsRoute
+  '/_authenticated/audit-log': typeof AuthenticatedAuditLogRoute
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
   '/_authenticated/data-retention': typeof AuthenticatedDataRetentionRoute
@@ -456,8 +474,10 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
+    | '/access'
     | '/approvals'
     | '/assets'
+    | '/audit-log'
     | '/chains'
     | '/codes'
     | '/data-retention'
@@ -503,8 +523,10 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
+    | '/access'
     | '/approvals'
     | '/assets'
+    | '/audit-log'
     | '/chains'
     | '/codes'
     | '/data-retention'
@@ -551,8 +573,10 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
+    | '/_authenticated/access'
     | '/_authenticated/approvals'
     | '/_authenticated/assets'
+    | '/_authenticated/audit-log'
     | '/_authenticated/chains'
     | '/_authenticated/codes'
     | '/_authenticated/data-retention'
@@ -649,6 +673,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/access': {
+      id: '/_authenticated/access'
+      path: '/access'
+      fullPath: '/access'
+      preLoaderRoute: typeof AuthenticatedAccessRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/approvals': {
       id: '/_authenticated/approvals'
       path: '/approvals'
@@ -661,6 +692,13 @@ declare module '@tanstack/react-router' {
       path: '/assets'
       fullPath: '/assets'
       preLoaderRoute: typeof AuthenticatedAssetsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/audit-log': {
+      id: '/_authenticated/audit-log'
+      path: '/audit-log'
+      fullPath: '/audit-log'
+      preLoaderRoute: typeof AuthenticatedAuditLogRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/chains': {
@@ -940,8 +978,10 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAccessRoute: typeof AuthenticatedAccessRoute
   AuthenticatedApprovalsRoute: typeof AuthenticatedApprovalsRoute
   AuthenticatedAssetsRoute: typeof AuthenticatedAssetsRoute
+  AuthenticatedAuditLogRoute: typeof AuthenticatedAuditLogRoute
   AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
   AuthenticatedDataRetentionRoute: typeof AuthenticatedDataRetentionRoute
@@ -974,8 +1014,10 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAccessRoute: AuthenticatedAccessRoute,
   AuthenticatedApprovalsRoute: AuthenticatedApprovalsRoute,
   AuthenticatedAssetsRoute: AuthenticatedAssetsRoute,
+  AuthenticatedAuditLogRoute: AuthenticatedAuditLogRoute,
   AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
   AuthenticatedDataRetentionRoute: AuthenticatedDataRetentionRoute,

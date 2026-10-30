@@ -54,6 +54,7 @@ import {
   ROLE_LABEL,
   scopedRequestsQuery,
 } from "@/lib/data";
+import { roleLabelFor } from "@/lib/roles";
 import {
   getManageHubs,
   getPrimaryNav,
@@ -118,13 +119,7 @@ export function AppShell({
   const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
   const primaryRoleBadge = isSettledAlumni
     ? "Alumni"
-    : roles.includes("hr_admin")
-      ? resolveRoleLabel("hr_admin", aliases)
-      : roles.includes("manager")
-        ? resolveRoleLabel("manager", aliases)
-        : roles.includes("team_lead")
-          ? resolveRoleLabel("team_lead", aliases)
-          : null;
+    : roleLabelFor(roles, aliases);
   const { data: skipLevelOverride = false } = useQuery(
     isSkipLevelOverriderQuery(me?.employee?.id),
   );

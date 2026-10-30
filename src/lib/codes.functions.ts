@@ -107,8 +107,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       if (updateError) throw new Error(updateError.message);
 
-      const { recordAuditLog } = await import("@/lib/security");
-      await recordAuditLog(db, {
+      const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+      await recordCriticalAudit(db, {
         actorUserId: userId,
         action: "update_attendance_code",
         entityType: "attendance_codes",
@@ -143,8 +143,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       codeId = created.id;
 
-      const { recordAuditLog } = await import("@/lib/security");
-      await recordAuditLog(db, {
+      const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+      await recordCriticalAudit(db, {
         actorUserId: userId,
         action: "create_attendance_code",
         entityType: "attendance_codes",
@@ -268,8 +268,8 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
 
     if (deleteError) throw new Error(deleteError.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "delete_attendance_code",
       entityType: "attendance_codes",
@@ -312,8 +312,8 @@ export const toggleArchiveAttendanceCode = createServerFn({ method: "POST" })
 
     if (updateError) throw new Error(updateError.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "toggle_archive_attendance_code",
       entityType: "attendance_codes",

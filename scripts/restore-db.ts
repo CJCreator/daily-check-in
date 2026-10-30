@@ -17,6 +17,9 @@ import type { BackupManifest } from "./backup-db";
  * DEFERRED_RESTORE_COLUMNS and restored in a second pass. tests/integration/real-db-backup-coverage
  * checks this order against the live schema, so a new table or foreign key cannot slip past it.
  */
+/** Tables restored with ON CONFLICT DO NOTHING because a trigger refuses UPDATE on them. */
+export const INSERT_ONLY_TABLES: ReadonlySet<string> = new Set(["audit_logs"]);
+
 export const RESTORE_TABLE_ORDER = [
   "app_config",
   "permissions",
@@ -279,7 +282,12 @@ export async function executeRestore(
       const batch = rows
         .slice(i, i + BATCH_SIZE)
         .map((row) => firstPassRow(table, row));
-      const res = await client.from(table).upsert(batch);
+      // audit_logs is append-only (migration 0097): insert missing rows, never update.
+      const res = INSERT_ONLY_TABLES.has(table)
+        ? await client
+            .from(table)
+            .upsert(batch, { onConflict: "id", ignoreDuplicates: true })
+        : await client.from(table).upsert(batch);
       if (res.error) {
         throw new Error(
           `Failed to restore batch into table ${table} at offset ${i}: ${res.error.message}`,

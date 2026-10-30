@@ -14,26 +14,7 @@ async function admin(): Promise<AdminClient> {
 }
 
 import { hasPermission, requirePermission } from "@/lib/authz.server";
-
-async function countActiveHrAdmins(db: AdminClient): Promise<number> {
-  const { data: hrRoles } = await db
-    .from("user_roles")
-    .select("user_id")
-    .eq("role", "hr_admin");
-
-  const hrUserIds = Array.from(
-    new Set(((hrRoles ?? []) as { user_id: string }[]).map((r) => r.user_id)),
-  );
-  if (hrUserIds.length === 0) return 0;
-
-  const { data: activeEmployees } = await db
-    .from("employees")
-    .select("id")
-    .in("user_id", hrUserIds)
-    .eq("active", true);
-
-  return (activeEmployees ?? []).length;
-}
+import { roleGrantsAtLeast } from "@/lib/permissions";
 
 /* ------------------------------------------------------------- save employee */
 
@@ -221,15 +202,47 @@ export const saveEmployee = createServerFn({ method: "POST" })
       tax_regime: data.tax_regime,
     };
 
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     if (data.id) {
+      // Which fields changed is recorded by name only: the master record holds bank, PAN and pay
+      // details that must not be copied into the audit trail.
+      const { data: before, error: beforeError } = await db
+        .from("employees")
+        .select(Object.keys(payload).join(", "))
+        .eq("id", data.id)
+        .maybeSingle();
+      if (beforeError) throw new Error(beforeError.message);
+      if (!before) throw new Error("Employee not found.");
       const { error } = await db
         .from("employees")
         .update(payload)
         .eq("id", data.id);
       if (error) throw new Error(error.message);
+      const previous = before as unknown as Record<string, unknown>;
+      const changedFields = Object.entries(payload)
+        .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
+        .map(([key]) => key);
+      await recordCriticalAudit(db, {
+        actorUserId: userId,
+        action: "employee_updated",
+        entityType: "employees",
+        entityId: data.id,
+        metadata: { employeeId: data.id, changedFields },
+      });
     } else {
-      const { error } = await db.from("employees").insert(payload);
+      const { data: created, error } = await db
+        .from("employees")
+        .insert(payload)
+        .select("id")
+        .single();
       if (error) throw new Error(error.message);
+      await recordCriticalAudit(db, {
+        actorUserId: userId,
+        action: "employee_created",
+        entityType: "employees",
+        entityId: created.id,
+        metadata: { employeeId: created.id, name: data.name },
+      });
     }
 
     return { ok: true as const };
@@ -237,83 +250,81 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
 /* ----------------------------------------------------------- set employee role */
 
+/**
+ * Role changes from the People screen and onboarding follow-ups. Every one goes through the audited
+ * core in role-grants.server.ts (`grantRole`, `revokeRole`), the same code the Roles & access screen
+ * uses, so the rules are the same everywhere: changing HR or Admin needs `roles.assign` and a written
+ * reason, nobody revokes their own Admin role, the last active Admin stays, and each change writes a
+ * critical `role_granted` / `role_revoked` audit row. HR (holding `teams.manage`) can still grant and
+ * revoke Team Lead and Manager.
+ */
+const ROLE_INPUT = z.enum(
+  ["employee", "team_lead", "manager", "hr_admin", "admin"],
+  { errorMap: () => ({ message: "Invalid role." }) },
+);
+const REASON_INPUT = z.string().max(500, "The reason is too long.").optional();
+
 export const setEmployeeRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     parseInput(
       z.object({
         userId: fields.id("User ID"),
-        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
-          errorMap: () => ({ message: "Invalid role." }),
-        }),
+        role: ROLE_INPUT,
+        reason: REASON_INPUT,
       }),
     ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await requirePermission(
-      supabase,
-      "roles.assign",
-      "Only HR Admins can perform this action.",
-    );
+    const core = await import("@/lib/role-grants.server");
+    const actor = await core.loadRoleActor(supabase, callerId);
     const db = await admin();
+    const target = await core.resolveRoleTarget(db, data.userId);
 
-    // Check zero-admin guardrail if changing role away from hr_admin
-    if (data.role !== "hr_admin") {
-      const { data: targetRoles } = await db
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", data.userId);
-      const isTargetHr = ((targetRoles ?? []) as { role: Role }[]).some(
-        (r) => r.role === "hr_admin",
-      );
-
-      if (isTargetHr) {
-        const activeHrCount = await countActiveHrAdmins(db);
-        if (activeHrCount <= 1) {
-          throw new Error(
-            "Cannot remove the last active HR Admin. At least one active HR Admin is required to manage the organization.",
-          );
-        }
-      }
-    }
-
-    const { error: delError } = await db
+    // "Set" means this is the person's role: grant it, then end the others (Employee stays).
+    const { data: held, error } = await db
       .from("user_roles")
-      .delete()
+      .select("role")
       .eq("user_id", data.userId);
-    if (delError) throw new Error(delError.message);
+    if (error) throw new Error(error.message);
+    const others = ((held ?? []) as { role: Role }[])
+      .map((r) => r.role)
+      .filter((r) => r !== data.role && r !== "employee");
 
-    const { error: insError } = await db
-      .from("user_roles")
-      .insert({ user_id: data.userId, role: data.role });
-    if (insError) throw new Error(insError.message);
-
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId: callerId,
-      action: "set_employee_role",
-      entityType: "user_roles",
-      entityId: data.userId,
-      metadata: { targetUserId: data.userId, role: data.role },
-    });
-
-    return { ok: true as const };
+    const granted = await core.grantRole(
+      db,
+      actor,
+      target,
+      data.role,
+      data.reason,
+    );
+    const warnings = new Set<string>(granted.warnings);
+    for (const role of others) {
+      const result = await core.revokeRole(
+        db,
+        actor,
+        target,
+        role,
+        data.reason,
+      );
+      for (const w of result.warnings) warnings.add(w);
+    }
+    return { ok: true as const, warnings: [...warnings] };
   });
 
 /**
  * D6/F93: a person may hold several roles at once (`CONTEXT.md`'s
  * highest-rank-wins navigation, plus the persona switcher). `setEmployeeRole`
- * above replaces the whole role set with exactly one — it can't be used to
- * build a checkbox-style "Manager + Team Lead" assignment control, and
- * `setTeamLead` already grants `team_lead` additively rather than through
- * it. These two give the People screen a proper multi-role add/remove path.
+ * above replaces the role set with exactly one, so it can't build a
+ * checkbox-style "Manager + Team Lead" control. These two give the People
+ * screen a proper multi-role add/remove path.
  */
 /**
- * D6: the two guardrails a role removal must pass, factored out as pure
- * logic so they're unit-testable without a database. `activeHrAdminCount`
- * is only meaningful (and only needs to be fetched by the caller) when
- * `role === "hr_admin"`.
+ * D6: the guardrail a role removal must pass before the core's own rules, factored out as pure
+ * logic so it is unit-testable without a database. A person's only role cannot be removed.
+ * `activeHrAdminCount` is the old last-HR floor; the core now treats the last active HR holder as a
+ * warning rather than a block (role-grants.ts), so callers pass Infinity.
  */
 export function assertRoleRemovable(
   currentRoles: Role[],
@@ -339,44 +350,25 @@ export const addEmployeeRole = createServerFn({ method: "POST" })
     parseInput(
       z.object({
         userId: fields.id("User ID"),
-        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
-          errorMap: () => ({ message: "Invalid role." }),
-        }),
+        role: ROLE_INPUT,
+        reason: REASON_INPUT,
       }),
     ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await requirePermission(
-      supabase,
-      "roles.assign",
-      "Only HR Admins can perform this action.",
-    );
+    const core = await import("@/lib/role-grants.server");
+    const actor = await core.loadRoleActor(supabase, callerId);
     const db = await admin();
-
-    const { data: existing } = await db
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", data.userId)
-      .eq("role", data.role)
-      .maybeSingle();
-    if (existing) return { ok: true as const }; // idempotent — already held
-
-    const { error } = await db
-      .from("user_roles")
-      .insert({ user_id: data.userId, role: data.role });
-    if (error) throw new Error(error.message);
-
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId: callerId,
-      action: "add_employee_role",
-      entityType: "user_roles",
-      entityId: data.userId,
-      metadata: { targetUserId: data.userId, role: data.role },
-    });
-
-    return { ok: true as const };
+    const target = await core.resolveRoleTarget(db, data.userId);
+    const result = await core.grantRole(
+      db,
+      actor,
+      target,
+      data.role,
+      data.reason,
+    );
+    return { ok: true as const, warnings: result.warnings };
   });
 
 export const removeEmployeeRole = createServerFn({ method: "POST" })
@@ -385,80 +377,34 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
     parseInput(
       z.object({
         userId: fields.id("User ID"),
-        role: z.enum(["employee", "team_lead", "manager", "hr_admin"], {
-          errorMap: () => ({ message: "Invalid role." }),
-        }),
+        role: ROLE_INPUT,
+        reason: REASON_INPUT,
       }),
     ),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId: callerId } = context;
-    await requirePermission(
-      supabase,
-      "roles.assign",
-      "Only HR Admins can perform this action.",
-    );
+    const core = await import("@/lib/role-grants.server");
+    const actor = await core.loadRoleActor(supabase, callerId);
     const db = await admin();
+    const target = await core.resolveRoleTarget(db, data.userId);
 
-    const { data: currentRoles } = await db
+    const { data: currentRoles, error } = await db
       .from("user_roles")
       .select("role")
       .eq("user_id", data.userId);
-    const roles = ((currentRoles ?? []) as { role: Role }[]).map((r) => r.role);
-    if (!roles.includes(data.role)) return { ok: true as const }; // idempotent
-
-    const activeHrCount =
-      data.role === "hr_admin" ? await countActiveHrAdmins(db) : Infinity;
-    assertRoleRemovable(roles, data.role, activeHrCount);
-
-    const { error } = await db
-      .from("user_roles")
-      .delete()
-      .eq("user_id", data.userId)
-      .eq("role", data.role);
     if (error) throw new Error(error.message);
+    const roles = ((currentRoles ?? []) as { role: Role }[]).map((r) => r.role);
+    assertRoleRemovable(roles, data.role, Infinity);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId: callerId,
-      action: "remove_employee_role",
-      entityType: "user_roles",
-      entityId: data.userId,
-      metadata: { targetUserId: data.userId, role: data.role },
-    });
-
-    // Removing team_lead must also end any team lead assignment: otherwise
-    // teams.lead_employee_id still names this person as lead.
-    if (data.role === "team_lead") {
-      const { data: leadEmployee } = await db
-        .from("employees")
-        .select("id")
-        .eq("user_id", data.userId)
-        .maybeSingle();
-      if (leadEmployee) {
-        const { data: clearedTeams, error: clearError } = await db
-          .from("teams")
-          .update({ lead_employee_id: null })
-          .eq("lead_employee_id", leadEmployee.id)
-          .select("id");
-        if (clearError) throw new Error(clearError.message);
-        if (clearedTeams && clearedTeams.length > 0) {
-          await recordAuditLog(db, {
-            actorUserId: callerId,
-            action: "clear_team_lead_on_role_removal",
-            entityType: "teams",
-            entityId: null,
-            metadata: {
-              targetUserId: data.userId,
-              employeeId: leadEmployee.id,
-              teamIds: clearedTeams.map((t: { id: string }) => t.id),
-            },
-          });
-        }
-      }
-    }
-
-    return { ok: true as const };
+    const result = await core.revokeRole(
+      db,
+      actor,
+      target,
+      data.role,
+      data.reason,
+    );
+    return { ok: true as const, warnings: result.warnings };
   });
 
 /* ----------------------------------------------------- team lead / team assignment */
@@ -530,6 +476,20 @@ export const setTeamLead = createServerFn({ method: "POST" })
       );
     }
 
+    // Grant the team_lead role through the audited core (additive: D6, a person may hold several
+    // roles). Done before the team rows change, so a refusal leaves the team as it was. A pending
+    // employee with no user_id yet has no user_roles row to grant.
+    if (candidate.user_id) {
+      const core = await import("@/lib/role-grants.server");
+      const actor = await core.loadRoleActor(supabase, userId);
+      await core.grantRole(
+        db,
+        actor,
+        { userId: candidate.user_id, employeeId: candidate.id },
+        "team_lead",
+      );
+    }
+
     // One team per lead: clear this person as lead of any other team.
     const { data: otherLeadTeams } = await db
       .from("teams")
@@ -551,25 +511,6 @@ export const setTeamLead = createServerFn({ method: "POST" })
       .update({ lead_employee_id: data.employeeId })
       .eq("id", data.teamId);
     if (error) throw new Error(error.message);
-
-    // Grant the team_lead role if they don't already hold it — additive
-    // (D6: a person may hold several roles), never removing an existing
-    // role the way the single-role setEmployeeRole path does. A pending
-    // employee with no user_id yet has no user_roles row to grant.
-    if (candidate.user_id) {
-      const { data: existingRoles } = await db
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", candidate.user_id);
-      const alreadyHasRole = ((existingRoles ?? []) as { role: Role }[]).some(
-        (r) => r.role === "team_lead",
-      );
-      if (!alreadyHasRole) {
-        await db
-          .from("user_roles")
-          .insert({ user_id: candidate.user_id, role: "team_lead" });
-      }
-    }
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -654,8 +595,8 @@ export const assignTeam = createServerFn({ method: "POST" })
         .eq("lead_employee_id", data.employeeId);
     }
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "assign_team",
       entityType: "employee",
@@ -808,8 +749,8 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       .order("name");
     if (error) throw new Error(error.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "read_statutory_identifiers",
       entityType: "employee",
@@ -867,7 +808,12 @@ export const resendInvitation = createServerFn({ method: "POST" })
       .eq("user_id", userId);
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
-    const isManager = roles.includes("manager");
+    const isManager = roleGrantsAtLeast(
+      roles,
+      "manager",
+      "people.onboard",
+      "managed",
+    );
     if (!isHr && !isManager) {
       throw new Error("Only HR Admins or Managers can resend invitations.");
     }
@@ -953,7 +899,12 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
       .eq("user_id", userId);
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
-    const isManager = roles.includes("manager");
+    const isManager = roleGrantsAtLeast(
+      roles,
+      "manager",
+      "people.view",
+      "managed",
+    );
     if (!isHr && !isManager) {
       throw new Error("Only HR Admins or Managers can send a reset link.");
     }
@@ -1055,23 +1006,19 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
     if (histErr) throw new Error(histErr.message);
 
     // 4. Record audit log
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(
-      db,
-      {
-        actorUserId: userId,
-        action: "record_salary_revision",
-        entityType: "employee_salary_history",
-        entityId: data.employeeId,
-        metadata: {
-          previousSalary,
-          newBaseSalary: data.newBaseSalary,
-          effectiveFrom: data.effectiveFrom,
-          reason: data.reason,
-        },
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "record_salary_revision",
+      entityType: "employee_salary_history",
+      entityId: data.employeeId,
+      metadata: {
+        previousSalary,
+        newBaseSalary: data.newBaseSalary,
+        effectiveFrom: data.effectiveFrom,
+        reason: data.reason,
       },
-      { critical: true },
-    );
+    });
 
     return { ok: true as const };
   });
@@ -1133,6 +1080,16 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       "Only HR Admins can perform this action.",
     );
     const db = await admin();
+
+    // A salary read by HR leaves a critical row, like the statutory and base-salary list reads.
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "read_salary_as_of",
+      entityType: "employee",
+      entityId: data.employeeId,
+      metadata: { employeeId: data.employeeId, asOfDate: data.asOfDate },
+    });
 
     // Query salary history valid on asOfDate
     const { data: record } = await db

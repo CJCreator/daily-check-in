@@ -57,11 +57,11 @@ export function DisplayAliasesTab({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="alias-hr">HR / Admin Display Label</Label>
+          <Label htmlFor="alias-hr">HR Display Label</Label>
           <Input
             id="alias-hr"
             value={profileDraft.display_aliases?.["hr_admin"] ?? ""}
-            placeholder="HR / Admin (e.g. People Operations)"
+            placeholder="HR (e.g. People Operations)"
             onChange={(e) =>
               setProfileDraft({
                 ...profileDraft,

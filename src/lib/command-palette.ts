@@ -1,3 +1,4 @@
+import { canOpenAccess, canViewAuditLog } from "@/lib/nav";
 import type { Role } from "@/lib/roles";
 import {
   holdsAtLeast,
@@ -189,6 +190,22 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         category: "Administration",
       },
     );
+  }
+
+  if (canOpenAccess(roles)) {
+    routes.push({
+      path: "/access",
+      label: "Roles & access",
+      category: "Administration",
+    });
+  }
+
+  if (canViewAuditLog(roles)) {
+    routes.push({
+      path: "/audit-log",
+      label: "Audit log",
+      category: "Administration",
+    });
   }
 
   return routes;

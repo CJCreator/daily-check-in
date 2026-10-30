@@ -25,6 +25,9 @@ import { locationsQuery } from "@/lib/locations.queries";
 import { resendInvitation } from "@/lib/employee.functions";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
+/** Onboarding grants an ordinary role; Admin is granted from Roles & access. */
+type OnboardRole = Exclude<Role, "admin">;
+
 export const Route = createFileRoute("/_authenticated/onboard")({
   head: () => ({
     meta: [
@@ -82,13 +85,13 @@ function OnboardPage() {
     () => (isHr ? teams : teams.filter((t) => myTeamIds.includes(t.id))),
     [isHr, teams, myTeamIds],
   );
-  const availableRoles: Role[] = isHr
+  const availableRoles: OnboardRole[] = isHr
     ? ["employee", "team_lead", "manager", "hr_admin"]
     : ["employee", "team_lead"];
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("employee");
+  const [role, setRole] = useState<OnboardRole>("employee");
   const [teamId, setTeamId] = useState("");
   const [phone, setPhone] = useState("");
   const [employeeCode, setEmployeeCode] = useState("");
@@ -235,7 +238,7 @@ function OnboardPage() {
             <select
               id="on-role"
               value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
+              onChange={(e) => setRole(e.target.value as OnboardRole)}
               className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             >
               {availableRoles.map((r) => (

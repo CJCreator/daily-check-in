@@ -225,6 +225,14 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
       .update(payload)
       .eq("id", data.ruleId);
     if (error) throw new Error(error.message);
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "salary_rule_saved",
+      entityType: "salary_rules",
+      entityId: data.ruleId,
+      metadata: { teamId: existing.team_id, changes: payload },
+    });
     return { ok: true as const };
   });
 
@@ -269,6 +277,14 @@ export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
       .from("salary_rules")
       .insert({ team_id: data.teamId });
     if (error) throw new Error(error.message);
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "salary_rule_override_added",
+      entityType: "salary_rules",
+      entityId: null,
+      metadata: { teamId: data.teamId },
+    });
     return { ok: true as const };
   });
 
@@ -302,5 +318,13 @@ export const removeTeamSalaryRuleOverride = createServerFn({
       .delete()
       .eq("id", data.ruleId);
     if (error) throw new Error(error.message);
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "salary_rule_override_removed",
+      entityType: "salary_rules",
+      entityId: data.ruleId,
+      metadata: { teamId: rule.team_id },
+    });
     return { ok: true as const };
   });

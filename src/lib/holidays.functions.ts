@@ -191,6 +191,15 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
       await upsertHoliday(db, payload);
     }
 
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "holiday_saved",
+      entityType: "company_holidays",
+      entityId: data.id ?? null,
+      metadata: { ...payload },
+    });
+
     return { ok: true as const };
   });
 
@@ -222,6 +231,14 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "holiday_deleted",
+      entityType: "company_holidays",
+      entityId: data.id,
+      metadata: { date: existing?.date ?? null },
+    });
     return { ok: true as const };
   });
 
@@ -282,6 +299,17 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
         location_id: h.location_id,
       });
     }
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "holidays_bulk_imported",
+      entityType: "company_holidays",
+      entityId: null,
+      metadata: {
+        count: data.holidays.length,
+        dates: data.holidays.map((h) => h.holiday_date),
+      },
+    });
     return { ok: true as const, count: data.holidays.length };
   });
 

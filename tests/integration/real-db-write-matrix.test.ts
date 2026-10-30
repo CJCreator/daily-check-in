@@ -2,7 +2,8 @@
  * Role x write matrix against a real Postgres (TEST_DATABASE_URL). For each hostile write, an
  * employee, a team lead and a manager on the fixture team try it through the data API's role
  * (`authenticated`, RLS on). Every write must be refused — by a missing privilege, an RLS check,
- * or by matching no rows — except the one recorded exception below.
+ * or by matching no rows. There are no exceptions: the shift-time exception ended with migration 0098,
+ * which moved that write to the setEmployeeShift server function.
  *
  * Origin: audit finding N5 (a manager could rewrite payroll-relevant employee fields) and the
  * Batch 5.1 / earlier-audit D16 requirement for a complete role x restricted-action matrix.
@@ -109,12 +110,9 @@ const ATTACKS: Attack[] = [
       tx`INSERT INTO public.employees (name, email, team_id) VALUES ('X', 'x@example.test', ${f.teamId})`,
   },
   {
-    name: "change a teammate's shift times (recorded exception: manager)",
+    name: "change a teammate's shift times (server function only since 0098)",
     run: (tx, f) =>
       tx`UPDATE public.employees SET shift_start_time = '10:00' WHERE id = ${f.teammateEmployeeId}`,
-    // The HR work-hours dashboard writes these two columns from the browser; the row policy lets a
-    // team's manager do the same for their own people. Judged acceptable: it affects no pay figure.
-    allowed: ["manager"],
   },
   {
     name: "change an attendance code's payroll treatment",

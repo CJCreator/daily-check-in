@@ -66,6 +66,10 @@ function fakeAdmin(
           },
         };
       }
+      // The role grant and the hire each write a critical audit row (WP 3.6).
+      if (table === "audit_logs") {
+        return { insert: async () => ({ error: null }) };
+      }
       throw new Error(`unexpected table ${table}`);
     },
     auth: {

@@ -715,13 +715,17 @@ export async function approveCompOffCredit(
   if (error) throw new Error(error.message);
 
   const { recordAuditLog } = await import("@/lib/security");
-  await recordAuditLog(db, {
-    actorUserId: params.approverUserId,
-    entityType: "comp_off_credit",
-    entityId: params.creditId,
-    action: "comp_off_approved",
-    metadata: { date: credit.date, employee_id: credit.employee_id },
-  });
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: params.approverUserId,
+      entityType: "comp_off_credit",
+      entityId: params.creditId,
+      action: "comp_off_approved",
+      metadata: { date: credit.date, employee_id: credit.employee_id },
+    },
+    { critical: true },
+  );
 
   return { approved: true };
 }

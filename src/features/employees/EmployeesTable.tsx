@@ -9,7 +9,7 @@ import type { Employee, Team } from "@/lib/data";
 import type { listStatutoryDetails } from "@/lib/employee.functions";
 import { canManageTeam } from "@/lib/nav";
 import { formatMoney } from "@/lib/payroll";
-import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
 
 import type { EmployeesSearchParams } from "./employee-filter";
 import { ASSIGNEE_ROLES, type Draft } from "./types";
@@ -228,7 +228,7 @@ export function EmployeesTable({
                               person may hold several roles at once. */}
                         <div className="flex flex-col gap-0.5">
                           {ASSIGNEE_ROLES.map((r) => {
-                            const checked = roles.includes(r);
+                            const checked = hasRole(roles, r);
                             const lastRole = checked && roles.length === 1;
                             const soleAdmin =
                               r === "hr_admin" &&

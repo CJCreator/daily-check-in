@@ -7,7 +7,7 @@ import { fetchAll } from "@/lib/fetch-all";
 import { monthRange } from "@/lib/month";
 import { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
 
-import type { Role } from "@/lib/roles";
+import { holdsElevatedRole, type Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import type { ChainStage, LeaveRequest, RequestEvent } from "@/lib/approval";
 import type {
@@ -79,7 +79,7 @@ export type Me = {
 };
 
 export function canSeeReport(roles: Role[]) {
-  return roles.some((r) => r !== "employee");
+  return holdsElevatedRole(roles);
 }
 
 export function canManage(roles: Role[]) {

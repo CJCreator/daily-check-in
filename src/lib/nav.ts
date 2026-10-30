@@ -36,7 +36,9 @@ export type NavPath =
   | "/locations"
   | "/settings/organization"
   | "/data-retention"
-  | "/system-health";
+  | "/system-health"
+  | "/access"
+  | "/audit-log";
 
 export type NavSubItem = { to: NavPath; label: string };
 export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
@@ -46,6 +48,7 @@ export const ROLE_RANK: Record<Role, number> = {
   team_lead: 1,
   manager: 2,
   hr_admin: 3,
+  admin: 0,
 };
 
 export function primaryRole(roles: Role[]): Role {
@@ -134,13 +137,27 @@ const HR_WORKSPACES: NavItem[] = [
   HR_SETTINGS,
 ];
 
+// Admin area: who holds which role, manager teams, grant history. Listed only for holders of
+// `roles.assign` or `teams.manage` at org scope (see canOpenAccess).
+const ADMIN_ACCESS: NavItem = { to: "/access", label: "Roles & access" };
+
+// Audit log viewer: listed only for holders of `audit.view` at org scope (see canViewAuditLog).
+const ADMIN_AUDIT: NavItem = { to: "/audit-log", label: "Audit log" };
+
 const BASE_HR = BASE.filter((item) => item.to !== "/holidays");
 
 const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   employee: BASE,
   team_lead: [...BASE, ...APPROVER, ONBOARDING_CHECKLIST],
   manager: [...BASE, ...APPROVER, ...MANAGER, ONBOARDING_CHECKLIST],
-  hr_admin: [...BASE_HR, ...APPROVER, ...HR_WORKSPACES],
+  hr_admin: [
+    ...BASE_HR,
+    ...APPROVER,
+    ...HR_WORKSPACES,
+    ADMIN_ACCESS,
+    ADMIN_AUDIT,
+  ],
+  admin: [...BASE, ADMIN_ACCESS, ADMIN_AUDIT],
 };
 
 export type ManageHub = {
@@ -344,13 +361,28 @@ export function getNavForRole(
     items.push({ to: "/approvals", label: "Approvals" });
   }
 
-  return items;
+  return items
+    .filter((item) => item.to !== "/access" || canOpenAccess(roles))
+    .filter((item) => item.to !== "/audit-log" || canViewAuditLog(roles));
 }
 
 export type HomeKind = Role;
 
 export function getHomeTitleForRole(roles: Role[]): HomeKind {
   return primaryRole(roles);
+}
+
+/** Roles & access opens for `roles.assign` or `teams.manage` at org scope; each tab checks its own. */
+export function canOpenAccess(roles: Role[]): boolean {
+  return (
+    holdsAtLeast(roles, "roles.assign", "org") ||
+    holdsAtLeast(roles, "teams.manage", "org")
+  );
+}
+
+/** The audit log viewer and its server functions need `audit.view` at org scope. */
+export function canViewAuditLog(roles: Role[]): boolean {
+  return holdsAtLeast(roles, "audit.view", "org");
 }
 
 /** The HR reports screen and its server functions need `reports.hr` at org scope. */
@@ -409,6 +441,12 @@ export function canReachPath(
   // HR letters need `letters.issue` at org scope.
   if (cleanPath === "/letters" && !holdsAtLeast(roles, "letters.issue", "org"))
     return false;
+
+  // Roles & access needs `roles.assign` or `teams.manage` at org scope.
+  if (cleanPath === "/access" && !canOpenAccess(roles)) return false;
+
+  // The audit log needs `audit.view` at org scope.
+  if (cleanPath === "/audit-log" && !canViewAuditLog(roles)) return false;
 
   const canOffboard = holdsAtLeast(roles, "people.offboard", "org");
 

@@ -230,8 +230,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       if (delErr) throw new Error(delErr.message);
     }
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "save_approval_chain",
       entityType: "approval_chains",
@@ -241,6 +241,7 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         codeId: data.codeId,
         teamId: data.teamId,
         stageCount: data.stages.length,
+        stages: data.stages,
       },
     });
 
@@ -288,8 +289,8 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
 
     if (delError) throw new Error(delError.message);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
       actorUserId: userId,
       action: "delete_approval_chain",
       entityType: "approval_chains",

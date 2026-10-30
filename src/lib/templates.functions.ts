@@ -85,6 +85,14 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
       const { error } = await db.from("notification_templates").insert(payload);
       if (error) throw new Error(error.message);
     }
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "notification_template_saved",
+      entityType: "notification_templates",
+      entityId: data.id ?? null,
+      metadata: { title: data.title, templateType: data.template_type },
+    });
     return { ok: true as const };
   });
 
@@ -103,5 +111,12 @@ export const deleteNotificationTemplate = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "notification_template_deleted",
+      entityType: "notification_templates",
+      entityId: data.id,
+    });
     return { ok: true as const };
   });

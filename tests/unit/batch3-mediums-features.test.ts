@@ -86,7 +86,7 @@ describe("Batch 3: Mediums and Features", () => {
 
   describe("1. Display Alias resolution", () => {
     it("returns default role labels when no aliases are configured", () => {
-      expect(resolveRoleLabel("hr_admin")).toBe("HR / Admin");
+      expect(resolveRoleLabel("hr_admin")).toBe("HR");
       expect(resolveRoleLabel("manager")).toBe("Manager");
       expect(resolveRoleLabel("team_lead")).toBe("Team Lead");
       expect(resolveRoleLabel("employee")).toBe("Employee");

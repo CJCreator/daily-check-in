@@ -14,6 +14,7 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Employee } from "@/lib/data";
+import { primaryRole } from "@/lib/roles";
 import { currentMonthKey, isoDate, monthLabel, shiftMonth } from "@/lib/month";
 import { exportCsv, exportExcel } from "@/features/reports/exports";
 import { ReportBulkBar } from "@/features/reports/ReportBulkBar";
@@ -104,6 +105,7 @@ function ReportPage() {
     rows,
     activeCodes,
   } = useReportData(month, team, search);
+  const primary = primaryRole(roles);
 
   const {
     cell,
@@ -290,9 +292,9 @@ function ReportPage() {
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
-            {roles.includes("hr_admin")
+            {primary === "hr_admin"
               ? "Organization-Wide Attendance Matrix"
-              : roles.includes("manager")
+              : primary === "manager"
                 ? "Departmental Attendance Matrix"
                 : "Team Attendance Matrix"}
           </span>

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
@@ -20,7 +21,7 @@ import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { setEmployeeShift } from "@/lib/shift.functions";
 import {
   buildDailyHoursDashboard,
   type EmployeeDayRecord,
@@ -119,16 +120,12 @@ export function HrWorkHoursDashboard() {
     leaveRequests,
   ]);
 
+  const setShift = useServerFn(setEmployeeShift);
   const saveEmployeeShift = useMutation({
     mutationFn: async (input: { id: string; start: string; end: string }) => {
-      const { error } = await supabase
-        .from("employees")
-        .update({
-          shift_start_time: input.start ? input.start : null,
-          shift_end_time: input.end ? input.end : null,
-        })
-        .eq("id", input.id);
-      if (error) throw error;
+      await setShift({
+        data: { employeeId: input.id, start: input.start, end: input.end },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });

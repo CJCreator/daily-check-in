@@ -13,7 +13,8 @@ import {
   updateTeamDepartment as updateTeamDepartmentFn,
 } from "@/lib/employee.functions";
 import { setBaseSalary } from "@/lib/payroll.functions";
-import type { Role } from "@/lib/roles";
+import { reasonRequired } from "@/lib/role-grants";
+import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 import type { Draft } from "./types";
 
@@ -110,15 +111,35 @@ export function useEmployeeMutations({
         throw new Error(
           "This person hasn't signed in yet, so no role can be set.",
         );
-      const data = { userId: employee.user_id, role };
+      // Changing the HR role needs a written reason (the Roles & access rules).
+      let reason: string | undefined;
+      if (reasonRequired(role)) {
+        const entered = window.prompt(
+          `Reason for ${checked ? "giving" : "removing"} the ${ROLE_LABEL[role]} role for ${employee.name}`,
+        );
+        if (!entered?.trim()) {
+          throw new Error("A reason is required to change this role.");
+        }
+        reason = entered.trim();
+      }
+      const data = {
+        userId: employee.user_id,
+        role,
+        ...(reason ? { reason } : {}),
+      };
       return checked
         ? addEmployeeRoleServer({ data })
         : removeEmployeeRoleServer({ data });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success("Role updated");
+      if (result?.warnings?.includes("last_hr_admin")) {
+        toast.warning(
+          "That was the last active HR user. Assign HR to someone.",
+        );
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });

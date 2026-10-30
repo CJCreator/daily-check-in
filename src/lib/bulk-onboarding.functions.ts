@@ -470,5 +470,19 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       })
       .eq("id", data.batchId);
 
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(supabaseAdmin, {
+      actorUserId: userId,
+      action: "commit_employee_batch",
+      entityType: "bulk_upload_batches",
+      entityId: data.batchId,
+      metadata: {
+        batchId: data.batchId,
+        createdCount: created.length,
+        failedCount: failed.length,
+        employeeIds: created.map((c) => c.employeeId),
+      },
+    });
+
     return { created, failed };
   });

@@ -5,13 +5,15 @@
 
 import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
-import { hasPermission } from "@/lib/authz.server";
+import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 
 export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
 export type OnboardScope = {
   isHr: boolean;
+  /** Holds roles.assign at org scope: needed to onboard someone straight into the HR role. */
+  canAssignRoles: boolean;
   isManager: boolean;
   employeeId: string | null;
   managedTeamIds: string[];
@@ -84,7 +86,11 @@ export async function loadScope(
     );
   }
 
-  return { isHr, isManager, employeeId, managedTeamIds };
+  const canAssignRoles = isHr
+    ? await hasOrgPermission(supabase, "roles.assign")
+    : false;
+
+  return { isHr, canAssignRoles, isManager, employeeId, managedTeamIds };
 }
 
 /** Throws a user-facing message when a row falls outside the caller's scope. */
@@ -93,6 +99,12 @@ export function assertAllowed(
   role: Role,
   teamId: string | null,
 ) {
+  // The same rule as grantRole (role-grants.ts): the HR role is given only by someone who can assign roles.
+  if (role === "hr_admin" && !scope.canAssignRoles) {
+    throw new Error(
+      "Only people who can assign roles may onboard someone as HR.",
+    );
+  }
   if (scope.isHr) return;
   if (role !== "employee" && role !== "team_lead") {
     throw new Error("Managers can onboard employees and team leads only.");
@@ -264,18 +276,27 @@ export async function createPendingAccount(
 
   if (input.baseSalary !== null && input.baseSalary !== undefined) {
     const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(admin, {
-      actorUserId: input.actorUserId,
-      action: "set_employee_compensation",
-      entityType: "employees",
-      entityId: created.id,
-      metadata: {
-        baseSalary: input.baseSalary,
-        taxRegime: input.taxRegime ?? "new",
-        effectiveDate: input.salaryEffectiveDate ?? null,
-        joinDate,
-      },
-    });
+    try {
+      await recordAuditLog(
+        admin,
+        {
+          actorUserId: input.actorUserId,
+          action: "set_employee_compensation",
+          entityType: "employees",
+          entityId: created.id,
+          metadata: {
+            baseSalary: input.baseSalary,
+            taxRegime: input.taxRegime ?? "new",
+            effectiveDate: input.salaryEffectiveDate ?? null,
+            joinDate,
+          },
+        },
+        { critical: true },
+      );
+    } catch (err) {
+      await admin.from("employees").delete().eq("id", created.id);
+      throw err;
+    }
   }
 
   const invite = await admin.auth.admin.inviteUserByEmail(input.email, {
@@ -298,6 +319,56 @@ export async function createPendingAccount(
       invite.data.user.id,
     );
     throw new Error(roleInsertError.message);
+  }
+
+  // The role grant and the new hire must leave an audit row; without one, undo both.
+  try {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      admin,
+      {
+        actorUserId: input.actorUserId,
+        action: "role_granted",
+        entityType: "user_roles",
+        entityId: invite.data.user.id,
+        // The same fields grantRole writes, so the Roles & access history can name the person.
+        metadata: {
+          targetUserId: invite.data.user.id,
+          targetEmployeeId: created.id,
+          role: input.role,
+          previousRoles: [],
+          roles: [input.role],
+          reason: "Granted at onboarding",
+          employeeId: created.id,
+          userId: invite.data.user.id,
+          via: "onboarding",
+        },
+      },
+      { critical: true },
+    );
+    await recordAuditLog(
+      admin,
+      {
+        actorUserId: input.actorUserId,
+        action: "employee_onboarded",
+        entityType: "employees",
+        entityId: created.id,
+        metadata: {
+          name: input.name,
+          teamId: input.teamId,
+          role: input.role,
+          joinDate,
+        },
+      },
+      { critical: true },
+    );
+  } catch (err) {
+    await rollbackPendingAccount(
+      admin,
+      created.id as string,
+      invite.data.user.id,
+    );
+    throw err;
   }
 
   return created.id as string;

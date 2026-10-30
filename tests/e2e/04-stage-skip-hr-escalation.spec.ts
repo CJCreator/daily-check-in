@@ -18,7 +18,7 @@ test.describe("HR: approvals safety net", () => {
     await authenticateAs(page, "hrAdmin");
     const screen = await openScreen(page, "/approvals", "Approvals");
 
-    await expect(page.getByText("[HR / Admin]")).toBeVisible();
+    await expect(page.getByText("[HR]")).toBeVisible();
     await expect(
       page.getByRole("heading", {
         level: 2,

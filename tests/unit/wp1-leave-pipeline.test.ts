@@ -379,7 +379,7 @@ test("WP1 / F89 & F102: getStageSummary generates honest, accurate status labels
         ? "John Doe"
         : "Someone";
 
-  // 1. Approved by HR (with nameOf: "Approved by HR / Admin (John Doe)", without: "Approved by HR / Admin")
+  // 1. Approved by HR (with nameOf: "Approved by HR (John Doe)", without: "Approved by HR")
   const hrApprovedEvents: RequestEvent[] = [
     {
       id: "ev-1",
@@ -393,10 +393,10 @@ test("WP1 / F89 & F102: getStageSummary generates honest, accurate status labels
     },
   ];
   const summaryHr = getStageSummary(hrApprovedEvents, "approved", { nameOf });
-  assert.equal(summaryHr, "Approved by HR / Admin (John Doe)");
+  assert.equal(summaryHr, "Approved by HR (John Doe)");
 
   const summaryHrNoName = getStageSummary(hrApprovedEvents, "approved");
-  assert.equal(summaryHrNoName, "Approved by HR / Admin");
+  assert.equal(summaryHrNoName, "Approved by HR");
 
   // 2. Auto-approved by timeout
   const timeoutEvents: RequestEvent[] = [

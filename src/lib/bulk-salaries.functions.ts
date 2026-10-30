@@ -328,8 +328,8 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       })
       .eq("id", data.batchId);
 
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(supabaseAdmin, {
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(supabaseAdmin, {
       actorUserId: context.userId,
       action: "commit_salary_batch",
       entityType: "bulk_upload_batches",
@@ -338,6 +338,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         batchId: data.batchId,
         createdCount: created.length,
         failedCount: failed.length,
+        employeeIds: created.map((c) => c.employeeId),
       },
     });
 

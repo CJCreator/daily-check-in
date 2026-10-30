@@ -216,6 +216,14 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "fnf_settings_saved",
+      entityType: "fnf_settings",
+      entityId: "1",
+      metadata: { settings: data },
+    });
     return { ok: true as const };
   });
 
@@ -290,6 +298,16 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
       });
       if (error) throw new Error(error.message);
     }
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: data.id
+        ? "clearance_checkpoint_updated"
+        : "clearance_checkpoint_created",
+      entityType: "clearance_checkpoints_catalog",
+      entityId: data.id ?? null,
+      metadata: { title: data.title, department: data.department },
+    });
     return { ok: true as const };
   });
 
@@ -311,6 +329,13 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "clearance_checkpoint_deleted",
+      entityType: "clearance_checkpoints_catalog",
+      entityId: data.id,
+    });
     return { ok: true as const };
   });
 
@@ -474,6 +499,22 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     });
     if (assetSyncErr) throw new Error(assetSyncErr.message);
 
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "fnf_offboarding_initiated",
+      entityType: "fnf_settlements",
+      entityId: settlement.id,
+      metadata: {
+        employeeId: data.employee_id,
+        resignationDate: data.resignation_date,
+        lastWorkingDay: data.last_working_day,
+        exitReason: data.exit_reason,
+        noticePeriodDays: data.notice_period_days,
+        offboardingStatus: newStatus,
+      },
+    });
+
     return { ok: true as const, settlementId: settlement.id };
   });
 
@@ -542,6 +583,20 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       })
       .eq("id", data.settlement_id);
+
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "fnf_clearance_updated",
+      entityType: "fnf_settlements",
+      entityId: data.settlement_id,
+      metadata: {
+        clearanceId: data.clearance_id,
+        status: data.status,
+        recoveryAmount: data.recovery_amount,
+        totalAssetRecovery,
+      },
+    });
 
     return { ok: true as const, totalAssetRecovery };
   });
@@ -917,6 +972,22 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       .update({ offboarding_status: "settlement_drafted" })
       .eq("id", calculated.employee_id);
 
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: context.userId,
+      action: "fnf_draft_saved",
+      entityType: "fnf_settlements",
+      entityId: data.settlement_id,
+      metadata: {
+        employeeId: calculated.employee_id,
+        noticeWaived: data.notice_waived,
+        gratuityWaived: data.gratuity_waived,
+        grossSettlement: calculated.gross_settlement,
+        netSettlement: calculated.net_settlement,
+        settlementTds: data.settlement_tds ?? calculated.settlement_tds,
+      },
+    });
+
     return { ok: true as const };
   });
 
@@ -1133,17 +1204,21 @@ export async function finalizeAndSettleFnfCore(
 
   if (actorUserId) {
     const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId,
-      action: "finalize_fnf_settlement",
-      entityType: "fnf_settlements",
-      entityId: settlement.id,
-      metadata: {
-        settlementId: settlement.id,
-        employeeId: settlement.employee_id,
-        settledAt,
+    await recordAuditLog(
+      db,
+      {
+        actorUserId,
+        action: "finalize_fnf_settlement",
+        entityType: "fnf_settlements",
+        entityId: settlement.id,
+        metadata: {
+          settlementId: settlement.id,
+          employeeId: settlement.employee_id,
+          settledAt,
+        },
       },
-    });
+      { critical: true },
+    );
   }
 
   return { ok: true as const, stage: "settled" as const, settledAt };

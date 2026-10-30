@@ -23,6 +23,25 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
+/** Every statutory export leaves an audit row; if it cannot be written the export fails. */
+async function auditExport(
+  db: AdminClient,
+  actorUserId: string,
+  action: string,
+  runId: string,
+  filename: string | null,
+  recordCount: number,
+) {
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId,
+    action,
+    entityType: "payroll_runs",
+    entityId: runId,
+    metadata: { runId, filename, recordCount },
+  });
+}
+
 /**
  * Server function: Generates financial audit summary report of a payroll run.
  */
@@ -55,7 +74,7 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
       .eq("payroll_run_id", data.runId);
     if (pErr || !payslips) throw new Error("Failed to load payslips for run.");
 
-    return generatePayrollRunSummary({
+    const report = generatePayrollRunSummary({
       payrollRunId: run.id,
       periodStart: run.period_start,
       periodEnd: run.period_end,
@@ -75,6 +94,15 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
         deduction_other: Number(p.deduction_other || 0),
       })),
     });
+    await auditExport(
+      db,
+      context.userId,
+      "payroll_export_run_summary",
+      data.runId,
+      null,
+      payslips.length,
+    );
+    return report;
   });
 
 /**
@@ -150,6 +178,14 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
 
     const content = generateEpfEcrFile(records);
     const filename = `epfo_ecr_${run.period_start.slice(0, 7)}.txt`;
+    await auditExport(
+      db,
+      context.userId,
+      "statutory_export_epf_ecr",
+      data.runId,
+      filename,
+      records.length,
+    );
     return { content, filename, recordCount: records.length };
   });
 
@@ -229,6 +265,14 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
 
     const content = generateEsicReturnCsv(records);
     const filename = `esic_return_${run.period_start.slice(0, 7)}.csv`;
+    await auditExport(
+      db,
+      context.userId,
+      "statutory_export_esic_return",
+      data.runId,
+      filename,
+      records.length,
+    );
     return { content, filename, recordCount: records.length };
   });
 
@@ -292,6 +336,14 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     const monthStr = run.period_start.slice(0, 7);
     const content = generatePtReturnCsv(monthStr, records);
     const filename = `karnataka_pt_form5_${monthStr}.csv`;
+    await auditExport(
+      db,
+      context.userId,
+      "statutory_export_pt_return",
+      data.runId,
+      filename,
+      records.length,
+    );
     return { content, filename, recordCount: records.length };
   });
 
@@ -377,5 +429,13 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
 
     const content = generateForm24QCsv(financialYear, quarter, records);
     const filename = `form24q_${financialYear}_${quarter}_${run.period_start.slice(0, 7)}.csv`;
+    await auditExport(
+      db,
+      context.userId,
+      "statutory_export_form24q",
+      data.runId,
+      filename,
+      records.length,
+    );
     return { content, filename, recordCount: records.length };
   });

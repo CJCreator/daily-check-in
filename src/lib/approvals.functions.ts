@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { pickChain, validateChain } from "@/lib/approval";
 import { isArchivedStatus } from "@/lib/fnf";
 import { holidayDatesForEmployee } from "@/lib/holidays";
-import type { Role } from "@/lib/roles";
+import { primaryRole, type Role } from "@/lib/roles";
 import {
   assertValidOverrideDate,
   assertUsableOverrideCode,
@@ -37,6 +37,16 @@ import {
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
+
+/** How a notification names the person who changed a record: HR, the manager or the team lead. */
+function actorRoleWording(roles: Role[]): string {
+  const role = primaryRole(roles);
+  return role === "hr_admin"
+    ? "HR / Admin"
+    : role === "manager"
+      ? "your manager"
+      : "your team lead";
+}
 
 async function admin(fallback?: any): Promise<any> {
   if (
@@ -1239,11 +1249,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       },
     });
 
-    const actorRoleLabel = roles.includes("hr_admin")
-      ? "HR / Admin"
-      : roles.includes("manager")
-        ? "your manager"
-        : "your team lead";
+    const actorRoleLabel = actorRoleWording(roles);
     const { data: targetUser } = await db
       .from("employees")
       .select("user_id")
@@ -1588,11 +1594,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       });
     }
 
-    const actorRoleLabel = roles.includes("hr_admin")
-      ? "HR / Admin"
-      : roles.includes("manager")
-        ? "your manager"
-        : "your team lead";
+    const actorRoleLabel = actorRoleWording(roles);
     const changedEmpIds = Array.from(
       new Set(changedCells.map((e) => e.employeeId)),
     );

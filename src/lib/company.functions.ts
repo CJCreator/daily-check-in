@@ -155,6 +155,15 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "company_profile_saved",
+      entityType: "company_profile",
+      entityId: "1",
+      // Field names only: the profile holds PAN, GSTIN and CIN, which are not copied into the log.
+      metadata: { fields: Object.keys(profilePayload) },
+    });
     return { ok: true as const };
   });
 

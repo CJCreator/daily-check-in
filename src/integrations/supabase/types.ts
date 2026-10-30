@@ -2417,6 +2417,47 @@ export type Database = {
           },
         ];
       };
+      permissions: {
+        Row: {
+          description: string;
+          key: string;
+        };
+        Insert: {
+          description: string;
+          key: string;
+        };
+        Update: {
+          description?: string;
+          key?: string;
+        };
+        Relationships: [];
+      };
+      role_permissions: {
+        Row: {
+          permission_key: string;
+          role_key: string;
+          scope: string;
+        };
+        Insert: {
+          permission_key: string;
+          role_key: string;
+          scope: string;
+        };
+        Update: {
+          permission_key?: string;
+          role_key?: string;
+          scope?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "role_permissions_permission_key_fkey";
+            columns: ["permission_key"];
+            isOneToOne: false;
+            referencedRelation: "permissions";
+            referencedColumns: ["key"];
+          },
+        ];
+      };
       reimbursement_categories: {
         Row: {
           active: boolean;
@@ -3013,6 +3054,13 @@ export type Database = {
         Returns: boolean;
       };
       has_org_permission: { Args: { _perm: string }; Returns: boolean };
+      revoke_role_guarded: {
+        Args: {
+          _user_id: string;
+          _role: Database["public"]["Enums"]["app_role"];
+        };
+        Returns: boolean;
+      };
       sync_asset_clearances: { Args: { _employee: string }; Returns: number };
       can_manage_team: { Args: { _team_id: string }; Returns: boolean };
       can_override: { Args: { _employee_id: string }; Returns: boolean };

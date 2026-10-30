@@ -116,6 +116,14 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
       const { error } = await db.from("leave_rules").insert(payload);
       if (error) throw new Error(error.message);
     }
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "leave_rule_saved",
+      entityType: "leave_rules",
+      entityId: data.id ?? null,
+      metadata: { ...payload },
+    });
     return { ok: true as const };
   });
 
@@ -131,5 +139,12 @@ export const deleteLeaveRule = createServerFn({ method: "POST" })
     const db = await admin();
     const { error } = await db.from("leave_rules").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
+    const { recordRoutineAudit } = await import("@/lib/audit-events.server");
+    await recordRoutineAudit(db, {
+      actorUserId: context.userId,
+      action: "leave_rule_deleted",
+      entityType: "leave_rules",
+      entityId: data.id,
+    });
     return { ok: true as const };
   });

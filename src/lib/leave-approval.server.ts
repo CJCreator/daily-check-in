@@ -13,7 +13,7 @@ import {
   SKIP_OVERRIDE_REJECT,
   type ChainStage,
 } from "@/lib/approval";
-import type { Role } from "@/lib/roles";
+import { primaryRole, type Role } from "@/lib/roles";
 import { holdsAtLeast } from "@/lib/permissions";
 
 type Db = any;
@@ -58,10 +58,7 @@ function assertRejectionReason(
 }
 
 export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
-  if (roles.includes("hr_admin")) return "hr_admin";
-  if (roles.includes("manager")) return "manager";
-  if (roles.includes("team_lead")) return "team_lead";
-  return fallbackRole;
+  return primaryRole(roles) ?? fallbackRole;
 }
 
 async function resolveCodeWeight(db: Db, codeId: string): Promise<number> {
