@@ -145,7 +145,7 @@ export const Route = createFileRoute("/_authenticated/employees")({
   },
   head: () => ({
     meta: [
-      { title: "People — Attendance Tracker" },
+      { title: "People — CheckInDaily" },
       {
         name: "description",
         content: "Employee directory, team memberships and role management.",

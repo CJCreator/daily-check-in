@@ -1,0 +1,473 @@
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { AlertTriangle, ArrowRight, UserCheck } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { StatusChip } from "@/components/StatusChip";
+import { Empty, Panel } from "@/components/home/HomeBits";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { requestsAwaiting } from "@/lib/approval";
+import { canActorActOnStage } from "@/lib/approval-authority";
+import { batchOverrideAttendanceEntries } from "@/lib/approvals.functions";
+import {
+  chainsQuery,
+  codesQuery,
+  dayEntriesQuery,
+  employeesQuery,
+  holidaysQuery,
+  managerLinksQuery,
+  meQuery,
+  salaryRulesQuery,
+  scopedRequestsQuery,
+  teamsQuery,
+} from "@/lib/data";
+import {
+  approvalRequestSearch,
+  buildBulkMarkPlan,
+  orderRoster,
+} from "@/lib/home-team";
+import { holdsAtLeast } from "@/lib/permissions";
+import { getTodayInIst } from "@/lib/timezone";
+import { filterTodayRoster } from "@/lib/today-roster";
+
+/**
+ * Home "Team" block for approvers: one roster (unmarked first), bulk mark with a confirmation that
+ * names who and which code, and pending approvals that deep-link to the specific request.
+ * The page decides whether to render it (permission-based, see `canSeeTeamBlock` in home.tsx).
+ */
+export function TeamBlock() {
+  const queryClient = useQueryClient();
+  const today = getTodayInIst();
+
+  const { data: me } = useQuery(meQuery);
+  const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: entries = [] } = useQuery(dayEntriesQuery(today));
+  const { data: codes = [] } = useQuery(codesQuery);
+  const { data: teams = [] } = useQuery(teamsQuery);
+  const { data: holidays = [] } = useQuery(holidaysQuery);
+  const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
+  const { data: managerLinks = [] } = useQuery(managerLinksQuery);
+  const { data: requests = [] } = useQuery(scopedRequestsQuery);
+  const { data: chains = [] } = useQuery(chainsQuery);
+  const batchOverride = useServerFn(batchOverrideAttendanceEntries);
+
+  const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
+  const myEmployeeId = me?.employee?.id ?? null;
+  const canMarkForOthers = holdsAtLeast(roles, "attendance.correct", "team");
+  const seesWholeOrg =
+    holdsAtLeast(roles, "attendance.correct", "org") ||
+    holdsAtLeast(roles, "request.approve", "org");
+
+  const managedTeamIds = useMemo(
+    () =>
+      new Set(
+        managerLinks
+          .filter((l) => l.manager_employee_id === myEmployeeId)
+          .map((l) => l.team_id),
+      ),
+    [managerLinks, myEmployeeId],
+  );
+  const leadTeamIds = useMemo(
+    () =>
+      new Set(
+        teams
+          .filter((t) => t.lead_employee_id === myEmployeeId)
+          .map((t) => t.id),
+      ),
+    [teams, myEmployeeId],
+  );
+  const scopedTeamIds = useMemo(
+    () =>
+      seesWholeOrg ? null : [...new Set([...managedTeamIds, ...leadTeamIds])],
+    [seesWholeOrg, managedTeamIds, leadTeamIds],
+  );
+  const teamById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
+  const employeeById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+  const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
+
+  const noCoverage = scopedTeamIds !== null && scopedTeamIds.length === 0;
+
+  const roster = useMemo(() => {
+    if (noCoverage) return null;
+    return filterTodayRoster({
+      employees,
+      today,
+      entries,
+      codes,
+      salaryRules,
+      holidays,
+      teamIds: scopedTeamIds,
+    });
+  }, [
+    noCoverage,
+    employees,
+    today,
+    entries,
+    codes,
+    salaryRules,
+    holidays,
+    scopedTeamIds,
+  ]);
+
+  // The roster is the viewer's reports, never the viewer.
+  const ordered = useMemo(
+    () =>
+      roster
+        ? orderRoster(
+            roster.statuses.filter((s) => s.employee.id !== myEmployeeId),
+          )
+        : [],
+    [roster, myEmployeeId],
+  );
+  const unmarked = useMemo(
+    () => ordered.filter((s) => s.kind === "unmarked").map((s) => s.employee),
+    [ordered],
+  );
+
+  const waiting = useMemo(
+    () =>
+      requestsAwaiting(requests, chains, roles, myEmployeeId).filter(
+        ({ request, stage }) => {
+          const targetTeamId =
+            employeeById.get(request.employee_id)?.team_id ?? null;
+          return canActorActOnStage(
+            stage,
+            { employeeId: myEmployeeId ?? "", roles },
+            {
+              targetTeamId,
+              isTeamLeadOfTeam: targetTeamId
+                ? leadTeamIds.has(targetTeamId)
+                : false,
+              isManagerOfTeam: targetTeamId
+                ? managedTeamIds.has(targetTeamId)
+                : false,
+            },
+          );
+        },
+      ),
+    [
+      requests,
+      chains,
+      roles,
+      myEmployeeId,
+      employeeById,
+      leadTeamIds,
+      managedTeamIds,
+    ],
+  );
+
+  const presentCode = useMemo(
+    () =>
+      codes.find((c) => !c.archived && c.short_code.toUpperCase() === "P") ??
+      codes.find((c) => !c.archived),
+    [codes],
+  );
+  const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
+
+  // Everyone unmarked is selected by default, so a bulk mark takes few clicks.
+  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  const [chosenCodeId, setChosenCodeId] = useState<string>("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reason, setReason] = useState("");
+
+  const codeId = chosenCodeId || presentCode?.id || "";
+  const selectedIds = useMemo(
+    () =>
+      new Set(unmarked.filter((u) => !deselected.has(u.id)).map((u) => u.id)),
+    [unmarked, deselected],
+  );
+  const plan = useMemo(
+    () => buildBulkMarkPlan(unmarked, selectedIds, today, codeId),
+    [unmarked, selectedIds, today, codeId],
+  );
+  const chosenCode = codeById.get(codeId);
+  const peopleWord = plan.people.length === 1 ? "person" : "people";
+
+  const toggle = (id: string) =>
+    setDeselected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const markMutation = useMutation({
+    mutationFn: async () => {
+      await batchOverride({
+        data: { entries: plan.entries, reason: reason.trim() },
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      toast.success(
+        `Marked ${plan.people.length} ${peopleWord} as ${chosenCode?.short_code ?? "present"}.`,
+      );
+      setConfirmOpen(false);
+      setReason("");
+      setDeselected(new Set());
+    },
+    onError: (err: Error) => toast.error(err.message || "Could not mark"),
+  });
+
+  if (noCoverage) {
+    return (
+      <Panel title="Team today">
+        <div className="rounded border border-dashed p-4 text-center text-xs text-muted-foreground">
+          No teams are assigned to you yet. Ask an admin to link your team.
+        </div>
+      </Panel>
+    );
+  }
+
+  const visibleWaiting = waiting.slice(0, 5);
+
+  return (
+    <div className="space-y-4" data-testid="home-team-block">
+      <Panel
+        title="Waiting for your approval"
+        action={
+          <Link
+            to="/approvals"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+          >
+            All approvals ({waiting.length}) <ArrowRight className="size-3" />
+          </Link>
+        }
+      >
+        {waiting.length === 0 ? (
+          <Empty>Nothing waiting for you.</Empty>
+        ) : (
+          <ul className="grid gap-2">
+            {visibleWaiting.map(({ request }) => {
+              const emp = employeeById.get(request.employee_id);
+              const code = codeById.get(request.code_id);
+              return (
+                <li
+                  key={request.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card/60 p-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">
+                      {emp?.name ?? "Employee"}
+                    </span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {request.date}
+                    </span>
+                    {code && (
+                      <StatusChip
+                        code={code.short_code}
+                        status={code.short_code}
+                      />
+                    )}
+                  </div>
+                  <Link
+                    to="/approvals"
+                    search={approvalRequestSearch(request.id)}
+                    data-testid="btn-review-request"
+                    className="rounded border border-border px-2 py-1 font-medium hover:bg-accent"
+                  >
+                    Review
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel
+        title={`Team today — ${today}`}
+        action={
+          <Link
+            to="/report"
+            search={{ month: undefined, teamId: undefined, search: undefined }}
+            className="text-xs text-muted-foreground hover:text-foreground"
+          >
+            Open report
+          </Link>
+        }
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-4 text-sm">
+            <span>
+              <strong className="tabular-nums">{unmarked.length}</strong> not
+              marked
+            </span>
+            <span className="text-muted-foreground">
+              <strong className="tabular-nums text-foreground">
+                {ordered.filter((s) => s.kind === "marked").length}
+              </strong>{" "}
+              marked
+            </span>
+          </div>
+
+          {canMarkForOthers && unmarked.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="team-bulk-code" className="sr-only">
+                Mark selected as
+              </label>
+              <select
+                id="team-bulk-code"
+                value={codeId}
+                onChange={(e) => setChosenCodeId(e.target.value)}
+                className="h-8 rounded border border-border bg-background px-2 text-xs"
+              >
+                {activeCodes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.short_code} — {c.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                data-testid="btn-bulk-mark"
+                disabled={plan.entries.length === 0}
+                onClick={() => setConfirmOpen(true)}
+                className="h-8 gap-1 text-xs"
+              >
+                <UserCheck className="size-3.5" />
+                Mark {plan.people.length} as {chosenCode?.short_code ?? "..."}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {ordered.length === 0 ? (
+          <Empty>No people in this scope.</Empty>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full border-collapse text-xs">
+              <tbody>
+                {ordered.map(({ employee: person, kind, entry, code }) => (
+                  <tr key={person.id} className="border-t first:border-t-0">
+                    <td className="w-8 py-2 pr-2">
+                      {canMarkForOthers && kind === "unmarked" && (
+                        <input
+                          type="checkbox"
+                          checked={!deselected.has(person.id)}
+                          onChange={() => toggle(person.id)}
+                          aria-label={`Select ${person.name}`}
+                          className="size-4 cursor-pointer accent-primary"
+                        />
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 font-medium">{person.name}</td>
+                    <td className="py-2 pr-3 text-muted-foreground">
+                      {person.team_id
+                        ? (teamById.get(person.team_id) ?? "—")
+                        : "No team"}
+                    </td>
+                    <td className="py-2 text-right">
+                      {kind === "marked" && code ? (
+                        <StatusChip
+                          code={code.short_code}
+                          status={
+                            entry?.approval_state === "approved"
+                              ? code.short_code
+                              : "applied"
+                          }
+                          label={
+                            entry?.approval_state === "approved"
+                              ? code.short_code
+                              : `${code.short_code} (Applied)`
+                          }
+                        />
+                      ) : kind === "week_off" ? (
+                        <StatusChip variant="neutral" label="Week-off" />
+                      ) : kind === "holiday" ? (
+                        <StatusChip variant="neutral" label="Holiday" />
+                      ) : (
+                        <StatusChip variant="neutral" label="Not marked" />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-4 text-amber-800 dark:text-amber-200" />
+              Mark {plan.people.length} {peopleWord} as {chosenCode?.short_code}
+              ?
+            </DialogTitle>
+            <DialogDescription>
+              This records {chosenCode?.label ?? chosenCode?.short_code} for{" "}
+              {today} for the people below. The change is audited with your
+              reason.
+            </DialogDescription>
+          </DialogHeader>
+          <ul
+            className="max-h-48 space-y-1 overflow-auto rounded border p-2 text-xs"
+            data-testid="bulk-mark-people"
+          >
+            {plan.people.map((p) => (
+              <li key={p.id} className="flex justify-between">
+                <span>{p.name}</span>
+                <span className="font-medium">{chosenCode?.short_code}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-1">
+            <label
+              htmlFor="team-bulk-reason"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Reason (required)
+            </label>
+            <Input
+              id="team-bulk-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why are you marking these for them?"
+              className="h-8"
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              data-testid="btn-confirm-bulk-mark"
+              disabled={
+                !reason.trim() ||
+                plan.entries.length === 0 ||
+                markMutation.isPending
+              }
+              onClick={() => markMutation.mutate()}
+            >
+              Confirm and mark
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

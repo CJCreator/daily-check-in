@@ -125,6 +125,11 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         label: "Company Holidays",
         category: "Administration",
       },
+      {
+        path: "/policies",
+        label: "Policies (Shifts, Leave, Exit)",
+        category: "Administration",
+      },
       { path: "/codes", label: "Attendance Codes", category: "Administration" },
       { path: "/chains", label: "Approval Chains", category: "Administration" },
       {

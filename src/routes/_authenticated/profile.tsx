@@ -9,7 +9,7 @@ import { myProfile, type MyProfile } from "@/lib/profile.functions";
 export const Route = createFileRoute("/_authenticated/profile")({
   head: () => ({
     meta: [
-      { title: "My Profile — Attendance Tracker" },
+      { title: "My Profile — CheckInDaily" },
       {
         name: "description",
         content:

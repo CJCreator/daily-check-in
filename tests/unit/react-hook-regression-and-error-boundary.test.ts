@@ -249,7 +249,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
         children: React.createElement("div", { id: "child" }, "Child Body"),
       });
 
-      expect(html).toContain("Attendance &amp; Payroll");
+      expect(html).toContain("CheckInDaily");
       expect(html).toContain("Child Body");
     });
 

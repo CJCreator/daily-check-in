@@ -82,6 +82,11 @@ export const Route = createFileRoute("/_authenticated/approvals")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  // ?request=<id> opens and highlights that request (deep link from Home).
+  validateSearch: (search: Record<string, unknown>) =>
+    typeof search["request"] === "string" && search["request"]
+      ? { request: search["request"] }
+      : {},
   component: ApprovalsPage,
 });
 
@@ -128,7 +133,8 @@ function ApprovalsPage() {
     isError: creditsError,
   } = useQuery({ ...pendingCompOffCreditsQuery, enabled: canApproveCompOff });
 
-  const [open, setOpen] = useState<string | null>(null);
+  const { request: deepLinkRequestId } = Route.useSearch();
+  const [open, setOpen] = useState<string | null>(deepLinkRequestId ?? null);
   const [comment, setComment] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -472,6 +478,18 @@ function ApprovalsPage() {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
     queryClient.invalidateQueries({ queryKey: ["notifications"] });
   }, [decide, override, queryClient]);
+
+  // Deep link: expand and scroll to the requested item once it is in the list.
+  const deepLinkVisible = visibleWaiting.some(
+    ({ request }) => request.id === deepLinkRequestId,
+  );
+  useEffect(() => {
+    if (!deepLinkRequestId || !deepLinkVisible) return;
+    setOpen(deepLinkRequestId);
+    document
+      .getElementById(`approval-${deepLinkRequestId}`)
+      ?.scrollIntoView({ block: "center" });
+  }, [deepLinkRequestId, deepLinkVisible]);
 
   // Commit on unmount / navigation
   useEffect(() => {
@@ -1011,11 +1029,15 @@ function ApprovalsPage() {
           return (
             <div
               key={request.id}
+              id={`approval-${request.id}`}
+              data-deep-linked={
+                deepLinkRequestId === request.id ? "true" : undefined
+              }
               tabIndex={isItemFocused ? 0 : -1}
               aria-current={isItemFocused ? "true" : undefined}
               className={cn(
                 "rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:outline-none",
-                isItemFocused
+                isItemFocused || deepLinkRequestId === request.id
                   ? "ring-2 ring-primary ring-offset-2 border-primary/50 bg-card"
                   : bulkMode && isChecked
                     ? "border-primary/40 bg-primary/5"

@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -10,7 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { validatePasswordComplexity } from "@/lib/security";
+import {
+  MIN_PASSWORD_LENGTH,
+  validatePasswordComplexity,
+} from "@/lib/security";
 
 export const Route = createFileRoute("/set-password")({
   ssr: false,
@@ -37,27 +40,71 @@ export const Route = createFileRoute("/set-password")({
   component: SetPasswordPage,
 });
 
+type LinkKind = "invite" | "recovery" | "unknown";
+
+const PASSWORD_RULES = [
+  `At least ${MIN_PASSWORD_LENGTH} characters`,
+  "One uppercase letter (A-Z)",
+  "One lowercase letter (a-z)",
+  "One number (0-9)",
+];
+
+/** Reads what Supabase put in the URL: link type and any link error (expired, used). */
+function readLinkParams(): { kind: LinkKind; linkError: boolean } {
+  if (typeof window === "undefined")
+    return { kind: "unknown", linkError: false };
+  const params = new URLSearchParams(
+    `${window.location.hash.replace(/^#/, "")}&${window.location.search.replace(/^\?/, "")}`,
+  );
+  const type = params.get("type");
+  const kind: LinkKind =
+    type === "recovery" ? "recovery" : type === "invite" ? "invite" : "unknown";
+  const linkError = Boolean(params.get("error") || params.get("error_code"));
+  return { kind, linkError };
+}
+
 function SetPasswordPage() {
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [kind, setKind] = useState<LinkKind>("unknown");
+  const [linkError, setLinkError] = useState(false);
+  const [resendEmail, setResendEmail] = useState("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resent, setResent] = useState(false);
   const navigate = useNavigate();
   const { data: profile } = useQuery(companyProfileQuery);
 
   useEffect(() => {
     let active = true;
+    const params = readLinkParams();
+    setKind(params.kind);
+    setLinkError(params.linkError);
     supabase.auth.getSession().then(({ data }) => {
-      if (active) setReady(!!data.session);
+      if (!active) return;
+      setReady(!!data.session);
+      setChecked(true);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) setReady(true);
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setKind("recovery");
+      if (session) {
+        setReady(true);
+        setChecked(true);
+      }
     });
     return () => {
       active = false;
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  const isReset = kind === "recovery";
+  // No session once the check has finished: the link is missing, used or
+  // expired. Offer a fresh one instead of a dead form.
+  const expired = checked && !ready;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,6 +113,9 @@ function SetPasswordPage() {
       const validation = validatePasswordComplexity(password);
       if (!validation.valid) {
         throw new Error(validation.error);
+      }
+      if (password !== confirm) {
+        throw new Error("The two passwords do not match.");
       }
 
       const { error } = await supabase.auth.updateUser({ password });
@@ -77,12 +127,8 @@ function SetPasswordPage() {
       if (markError) {
         console.error("mark_first_login failed:", markError.message);
       }
-      toast.success("Password set. Welcome!");
-      navigate({
-        to: "/mark",
-        replace: true,
-        search: { month: undefined, employeeId: undefined },
-      });
+      toast.success(isReset ? "Password updated." : "Password set. Welcome!");
+      navigate({ to: "/home", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -90,14 +136,34 @@ function SetPasswordPage() {
     }
   }
 
+  async function onSendNewLink(e: React.FormEvent) {
+    e.preventDefault();
+    setResendBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(resendEmail, {
+        redirectTo: `${window.location.origin}/set-password`,
+      });
+      if (error) throw error;
+      setResent(true);
+      toast.success("If that email has an account, a new link is on its way.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setResendBusy(false);
+    }
+  }
+
+  const title = isReset ? "Reset your password" : "Set your password";
+  const intro = expired
+    ? linkError
+      ? "This link has expired or was already used."
+      : "Open this page from the link in your email."
+    : isReset
+      ? "Choose a new password for your account."
+      : "Welcome to CheckInDaily. Create a password to finish setting up your account.";
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
-      <Link
-        to="/"
-        className="mb-4 inline-flex min-h-[44px] items-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-      >
-        Back to CheckInDaily
-      </Link>
       <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
           {profile?.logo_url && !logoFailed ? (
@@ -117,32 +183,78 @@ function SetPasswordPage() {
             />
           )}
           <h1 className="text-base font-semibold tracking-tight text-foreground">
-            Set your password
+            {title}
           </h1>
         </div>
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {ready
-            ? "Create a secure password to complete setting up your account."
-            : "Please open this page from the invitation link delivered to your email."}
-        </p>
+        <p className="mt-1.5 text-xs text-muted-foreground">{intro}</p>
 
-        <form onSubmit={onSubmit} className="mt-5 space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="new-password">New password</Label>
-            <Input
-              id="new-password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-          <Button type="submit" className="w-full" disabled={busy || !ready}>
-            {busy ? "Please wait…" : "Save password"}
-          </Button>
-        </form>
+        {expired ? (
+          <form onSubmit={onSendNewLink} className="mt-5 space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="resend-email">Email</Label>
+              <Input
+                id="resend-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={resendEmail}
+                onChange={(e) => setResendEmail(e.target.value)}
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={resendBusy}>
+              {resendBusy ? "Please wait…" : "Send me a new link"}
+            </Button>
+            {resent && (
+              <p className="text-xs text-muted-foreground">
+                Check your inbox for the new link, then open it on this device.
+              </p>
+            )}
+            <a
+              href="/auth"
+              className="block text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+            >
+              Back to sign in
+            </a>
+          </form>
+        ) : (
+          <form onSubmit={onSubmit} className="mt-5 space-y-3">
+            <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+              <p className="font-medium text-foreground">Your password needs</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {PASSWORD_RULES.map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-password">New password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-password">Confirm password</Label>
+              <Input
+                id="confirm-password"
+                type="password"
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={busy || !ready}>
+              {busy ? "Please wait…" : "Save password"}
+            </Button>
+          </form>
+        )}
       </main>
     </div>
   );

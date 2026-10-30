@@ -5,7 +5,7 @@ import { HrWorkHoursDashboard } from "@/components/HrWorkHoursDashboard";
 export const Route = createFileRoute("/_authenticated/work-hours")({
   head: () => ({
     meta: [
-      { title: "Daily Hours & Breaks Dashboard — Attendance Tracker" },
+      { title: "Daily Hours & Breaks Dashboard — CheckInDaily" },
       {
         name: "description",
         content:

@@ -222,7 +222,7 @@ export const Route = createFileRoute("/_authenticated/report")({
   }),
   head: () => ({
     meta: [
-      { title: "Attendance Report — Attendance Tracker" },
+      { title: "Attendance Report — CheckInDaily" },
       {
         name: "description",
         content:

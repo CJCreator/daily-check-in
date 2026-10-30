@@ -10,7 +10,6 @@ import {
   Clock,
   Copy,
   Database,
-  Edit2,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -22,31 +21,18 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
-import { getCurrentYearInIst } from "@/lib/timezone";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScheduledJobsHealth } from "@/components/ScheduledJobsHealth";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import {
   cronRunsQuery,
-  employeesQuery,
   isHrAdmin,
-  leaveBalancesQuery,
   latestCronRunQuery,
   meQuery,
-  type LeaveBalance,
 } from "@/lib/data";
-import { updateLeaveBalance } from "@/lib/leave-balance.functions";
+import { holdsAtLeast } from "@/lib/permissions";
 import {
   getDatabaseHealthReport,
   type DatabaseHealthReport,
@@ -62,11 +48,11 @@ import {
 export const Route = createFileRoute("/_authenticated/system-health")({
   head: () => ({
     meta: [
-      { title: "System Health & Balances — Attendance Tracker" },
+      { title: "System Health — Attendance Tracker" },
       {
         name: "description",
         content:
-          "Monitor scheduled approval sweeps, database integrity, and inspect or adjust employee leave balances.",
+          "Monitor scheduled approval sweeps, database integrity, and background jobs.",
       },
     ],
   }),
@@ -77,9 +63,11 @@ function SystemHealthPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);
+  // Database and performance internals need the system-health permission, not just HR access.
+  const canSeeInternals = holdsAtLeast(me?.roles ?? [], "system.health", "org");
 
   const [activeTab, setActiveTab] = useState<
-    "sweeps" | "balances" | "db-health" | "performance"
+    "sweeps" | "db-health" | "performance"
   >("sweeps");
   const [perfDateRange, setPerfDateRange] = useState<"24h" | "7d" | "30d">(
     "7d",
@@ -100,9 +88,6 @@ function SystemHealthPage() {
       fromTimestamp: now - duration,
     });
   }, [telemetryStore, perfDateRange]);
-  const [selectedYear, setSelectedYear] = useState<number>(
-    getCurrentYearInIst(),
-  );
   const [dbCategoryFilter, setDbCategoryFilter] = useState<string>("all");
   const [dbStatusFilter, setDbStatusFilter] = useState<
     "all" | "attention" | "passed"
@@ -119,7 +104,7 @@ function SystemHealthPage() {
   } = useQuery({
     queryKey: ["admin", "database-health"],
     queryFn: async () => getDbHealthServer(),
-    enabled: isHr,
+    enabled: isHr && canSeeInternals,
     staleTime: 60_000,
   });
 
@@ -134,16 +119,6 @@ function SystemHealthPage() {
   const { data: cronRuns = [], isLoading: runsLoading } =
     useQuery(cronRunsQuery);
   const { data: latestCron } = useQuery(latestCronRunQuery);
-
-  // Leave balances queries
-  const { data: employees = [] } = useQuery(employeesQuery);
-  const { data: balances = [], isLoading: balancesLoading } =
-    useQuery(leaveBalancesQuery);
-
-  const empMap = useMemo(
-    () => new Map(employees.map((e) => [e.id, e.name])),
-    [employees],
-  );
 
   // Sweep trigger
   const runSweepServer = useServerFn(runApprovalTimeouts);
@@ -162,52 +137,11 @@ function SystemHealthPage() {
     },
   });
 
-  // Edit leave balance
-  const [editBalance, setEditBalance] = useState<{
-    id: string;
-    employeeName: string;
-    year: number;
-    carriedForwardDays: number;
-    accruedDays: number;
-    usedDays: number;
-    reason: string;
-  } | null>(null);
-
-  const updateBalanceServer = useServerFn(updateLeaveBalance);
-  const saveBalance = useMutation({
-    mutationFn: async (data: {
-      id: string;
-      carriedForwardDays: number;
-      accruedDays: number;
-      usedDays: number;
-      reason: string;
-    }) => updateBalanceServer({ data }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
-      setEditBalance(null);
-      toast.success("Leave balance updated successfully.");
-    },
-    onError: (err: any) => {
-      toast.error(`Failed to update balance: ${err.message}`);
-    },
-  });
-
-  const filteredBalances = useMemo(() => {
-    return balances.filter((b) => b.year === selectedYear);
-  }, [balances, selectedYear]);
-
-  const yearsAvailable = useMemo(() => {
-    const current = new Date().getFullYear();
-    const set = new Set([current, current - 1, ...balances.map((b) => b.year)]);
-    return Array.from(set).sort((a, b) => b - a);
-  }, [balances]);
-
   if (!isHr) {
     return (
       <AppShell>
         <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You need HR / Admin privileges to access System Health & Leave
-          Balances.
+          You need HR / Admin privileges to access System Health.
         </div>
       </AppShell>
     );
@@ -219,11 +153,11 @@ function SystemHealthPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-base font-semibold tracking-tight">
-              System Health & Balances
+              System Health
             </h1>
             <p className="text-xs text-muted-foreground">
               Monitor background approval sweeps, inspect execution logs, and
-              manage leave balance ledgers.
+              job health. Leave balance adjustments live under Policies.
             </p>
           </div>
 
@@ -240,44 +174,37 @@ function SystemHealthPage() {
               >
                 Approval Sweeps ({cronRuns.length})
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("balances")}
-                className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "balances"
-                    ? "bg-background shadow-xs text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Leave Balances ({balances.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("db-health")}
-                className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "db-health"
-                    ? "bg-background shadow-xs text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Database className="size-3.5" />
-                Database Diagnostics
-                {dbHealth && !dbHealth.isHealthy && (
-                  <span className="size-2 rounded-full bg-destructive animate-pulse" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("performance")}
-                className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "performance"
-                    ? "bg-background shadow-xs text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Activity className="size-3.5" />
-                Performance (RUM)
-              </button>
+              {canSeeInternals && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("db-health")}
+                    className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
+                      activeTab === "db-health"
+                        ? "bg-background shadow-xs text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Database className="size-3.5" />
+                    Database Diagnostics
+                    {dbHealth && !dbHealth.isHealthy && (
+                      <span className="size-2 rounded-full bg-destructive animate-pulse" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("performance")}
+                    className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
+                      activeTab === "performance"
+                        ? "bg-background shadow-xs text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Activity className="size-3.5" />
+                    Performance (RUM)
+                  </button>
+                </>
+              )}
             </div>
 
             {activeTab === "sweeps" && (
@@ -295,7 +222,7 @@ function SystemHealthPage() {
               </Button>
             )}
 
-            {activeTab === "db-health" && (
+            {canSeeInternals && activeTab === "db-health" && (
               <Button
                 size="sm"
                 variant="outline"
@@ -469,151 +396,7 @@ function SystemHealthPage() {
           </div>
         )}
 
-        {activeTab === "balances" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Label
-                  htmlFor="year-select"
-                  className="text-xs text-muted-foreground"
-                >
-                  Calendar Year:
-                </Label>
-                <select
-                  id="year-select"
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(Number(e.target.value))}
-                  className="h-8 rounded-md border bg-background px-2 text-xs"
-                >
-                  {yearsAvailable.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="text-xs text-muted-foreground">
-                Showing balances for {filteredBalances.length} employee(s) in{" "}
-                {selectedYear}
-              </div>
-            </div>
-
-            <div className="overflow-hidden rounded-md border bg-card">
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label={`Leave balances for ${filteredBalances.length} employee(s) in ${selectedYear}`}
-                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <table className="w-full text-xs">
-                  <thead className="border-b bg-muted/30 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Employee
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Carried Forward
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Accrued
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">Used</th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Closing Balance
-                      </th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Last Updated
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Action
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {balancesLoading ? (
-                      <tr>
-                        <td
-                          colSpan={7}
-                          className="py-8 text-center text-muted-foreground"
-                        >
-                          Loading leave balances...
-                        </td>
-                      </tr>
-                    ) : filteredBalances.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={7}
-                          className="py-8 text-center text-muted-foreground"
-                        >
-                          No leave balance records found for year {selectedYear}
-                          . Records are created on leave application or
-                          rollover.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredBalances.map((b) => {
-                        const closing =
-                          Number(b.carried_forward_days) +
-                          Number(b.accrued_days) -
-                          Number(b.used_days);
-                        const empName =
-                          empMap.get(b.employee_id) ?? b.employee_id;
-                        return (
-                          <tr key={b.id} className="hover:bg-muted/10">
-                            <td className="px-3 py-2 font-medium">{empName}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {b.carried_forward_days}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {b.accrued_days}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                              {b.used_days}
-                            </td>
-                            <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
-                              {closing.toFixed(1)}
-                            </td>
-                            <td className="px-3 py-2 text-muted-foreground">
-                              {b.updated_at
-                                ? new Date(b.updated_at).toLocaleDateString()
-                                : "—"}
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() =>
-                                  setEditBalance({
-                                    id: b.id,
-                                    employeeName: empName,
-                                    reason: "",
-                                    year: b.year,
-                                    carriedForwardDays: Number(
-                                      b.carried_forward_days,
-                                    ),
-                                    accruedDays: Number(b.accrued_days),
-                                    usedDays: Number(b.used_days),
-                                  })
-                                }
-                                className="h-7 gap-1 px-2 text-xs"
-                              >
-                                <Edit2 className="size-3" />
-                                Edit
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "db-health" && (
+        {canSeeInternals && activeTab === "db-health" && (
           <div className="space-y-4">
             {/* Status Summary Banner */}
             <div className="grid gap-3 sm:grid-cols-4">
@@ -982,7 +765,7 @@ function SystemHealthPage() {
         )}
 
         {/* Performance (RUM) Tab (Ticket 03) */}
-        {activeTab === "performance" && (
+        {canSeeInternals && activeTab === "performance" && (
           <div className="space-y-4">
             {/* RUM Controls & Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4">
@@ -1312,128 +1095,6 @@ function SystemHealthPage() {
           </div>
         )}
       </div>
-
-      {/* Edit Balance Dialog */}
-      <Dialog
-        open={!!editBalance}
-        onOpenChange={(open) => !open && setEditBalance(null)}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Edit Leave Balance</DialogTitle>
-            <DialogDescription>
-              Adjust {editBalance?.employeeName}&apos;s leave balance ledger for{" "}
-              {editBalance?.year}.
-            </DialogDescription>
-          </DialogHeader>
-          {editBalance && (
-            <div className="space-y-3 py-2 text-xs">
-              <div className="space-y-1">
-                <Label htmlFor="cf-days">
-                  Carried Forward (from prev year)
-                </Label>
-                <Input
-                  id="cf-days"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={editBalance.carriedForwardDays}
-                  onChange={(e) =>
-                    setEditBalance({
-                      ...editBalance,
-                      carriedForwardDays: Number(e.target.value),
-                    })
-                  }
-                  className="h-8 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="acc-days">
-                  Accrued Days (earned this year)
-                </Label>
-                <Input
-                  id="acc-days"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={editBalance.accruedDays}
-                  onChange={(e) =>
-                    setEditBalance({
-                      ...editBalance,
-                      accruedDays: Number(e.target.value),
-                    })
-                  }
-                  className="h-8 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="used-days">Used Days (consumed leaves)</Label>
-                <Input
-                  id="used-days"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={editBalance.usedDays}
-                  onChange={(e) =>
-                    setEditBalance({
-                      ...editBalance,
-                      usedDays: Number(e.target.value),
-                    })
-                  }
-                  className="h-8 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="balance-reason" className="text-xs">
-                  Reason (required, recorded in the audit log)
-                </Label>
-                <Input
-                  id="balance-reason"
-                  value={editBalance.reason}
-                  maxLength={500}
-                  onChange={(e) =>
-                    setEditBalance({
-                      ...editBalance,
-                      reason: e.target.value,
-                    })
-                  }
-                  className="h-8 text-xs"
-                />
-              </div>
-
-              <div className="rounded border bg-muted/30 p-2.5 text-right font-medium">
-                Closing Balance:{" "}
-                <span className="font-bold text-emerald-800 dark:text-emerald-400">
-                  {(
-                    editBalance.carriedForwardDays +
-                    editBalance.accruedDays -
-                    editBalance.usedDays
-                  ).toFixed(1)}{" "}
-                  days
-                </span>
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setEditBalance(null)}
-              disabled={saveBalance.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => editBalance && saveBalance.mutate(editBalance)}
-              disabled={saveBalance.isPending || !editBalance?.reason.trim()}
-            >
-              {saveBalance.isPending ? "Saving..." : "Save Adjustments"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </AppShell>
   );
 }

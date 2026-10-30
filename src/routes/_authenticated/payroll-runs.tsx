@@ -77,7 +77,7 @@ import {
 export const Route = createFileRoute("/_authenticated/payroll-runs")({
   head: () => ({
     meta: [
-      { title: "Payroll Runs — Attendance Tracker" },
+      { title: "Payroll Runs — CheckInDaily" },
       {
         name: "description",
         content:

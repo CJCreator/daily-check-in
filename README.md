@@ -1,4 +1,4 @@
-# Daily Check-In
+# CheckInDaily
 
 Build a simple, clean attendance tracking web app. No AI features anywhere —
 

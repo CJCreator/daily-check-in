@@ -14,7 +14,6 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
@@ -25,6 +24,7 @@ import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/m
 import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authenticated/my-payslips'
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenticated/payroll-runs'
+import { Route as AuthenticatedPoliciesRouteImport } from './routes/_authenticated/policies'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
@@ -65,11 +65,6 @@ const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
 const SetPasswordRoute = SetPasswordRouteImport.update({
   id: '/set-password',
   path: '/set-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedApprovalsRoute = AuthenticatedApprovalsRouteImport.update({
@@ -123,6 +118,11 @@ const AuthenticatedPayrollRunsRoute =
     path: '/payroll-runs',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPoliciesRoute = AuthenticatedPoliciesRouteImport.update({
+  id: '/policies',
+  path: '/policies',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -226,7 +226,6 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
@@ -237,6 +236,7 @@ export interface FileRoutesByFullPath {
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
@@ -260,7 +260,6 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
@@ -271,6 +270,7 @@ export interface FileRoutesByTo {
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
@@ -296,7 +296,6 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
@@ -307,6 +306,7 @@ export interface FileRoutesById {
   '/_authenticated/my-payslips': typeof AuthenticatedMyPayslipsRoute
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/payroll-runs': typeof AuthenticatedPayrollRunsRoute
+  '/_authenticated/policies': typeof AuthenticatedPoliciesRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
@@ -332,7 +332,6 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
-    | '/sitemap.xml'
     | '/approvals'
     | '/chains'
     | '/codes'
@@ -343,6 +342,7 @@ export interface FileRouteTypes {
     | '/my-payslips'
     | '/onboard'
     | '/payroll-runs'
+    | '/policies'
     | '/profile'
     | '/report'
     | '/requests'
@@ -366,7 +366,6 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
-    | '/sitemap.xml'
     | '/approvals'
     | '/chains'
     | '/codes'
@@ -377,6 +376,7 @@ export interface FileRouteTypes {
     | '/my-payslips'
     | '/onboard'
     | '/payroll-runs'
+    | '/policies'
     | '/profile'
     | '/report'
     | '/requests'
@@ -401,7 +401,6 @@ export interface FileRouteTypes {
     | '/auth'
     | '/robots.txt'
     | '/set-password'
-    | '/sitemap.xml'
     | '/_authenticated/approvals'
     | '/_authenticated/chains'
     | '/_authenticated/codes'
@@ -412,6 +411,7 @@ export interface FileRouteTypes {
     | '/_authenticated/my-payslips'
     | '/_authenticated/onboard'
     | '/_authenticated/payroll-runs'
+    | '/_authenticated/policies'
     | '/_authenticated/profile'
     | '/_authenticated/report'
     | '/_authenticated/requests'
@@ -437,7 +437,6 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SetPasswordRoute: typeof SetPasswordRoute
-  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronAlumniExpiryRoute: typeof ApiPublicCronAlumniExpiryRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
@@ -482,13 +481,6 @@ declare module '@tanstack/react-router' {
       path: '/set-password'
       fullPath: '/set-password'
       preLoaderRoute: typeof SetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/approvals': {
@@ -559,6 +551,13 @@ declare module '@tanstack/react-router' {
       path: '/payroll-runs'
       fullPath: '/payroll-runs'
       preLoaderRoute: typeof AuthenticatedPayrollRunsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/policies': {
+      id: '/_authenticated/policies'
+      path: '/policies'
+      fullPath: '/policies'
+      preLoaderRoute: typeof AuthenticatedPoliciesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/profile': {
@@ -694,6 +693,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMyPayslipsRoute: typeof AuthenticatedMyPayslipsRoute
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedPayrollRunsRoute: typeof AuthenticatedPayrollRunsRoute
+  AuthenticatedPoliciesRoute: typeof AuthenticatedPoliciesRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
@@ -717,6 +717,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMyPayslipsRoute: AuthenticatedMyPayslipsRoute,
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedPayrollRunsRoute: AuthenticatedPayrollRunsRoute,
+  AuthenticatedPoliciesRoute: AuthenticatedPoliciesRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
@@ -741,7 +742,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SetPasswordRoute: SetPasswordRoute,
-  SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronAlumniExpiryRoute: ApiPublicCronAlumniExpiryRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,

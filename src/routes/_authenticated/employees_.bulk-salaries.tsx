@@ -18,7 +18,7 @@ export const Route = createFileRoute(
 )({
   head: () => ({
     meta: [
-      { title: "Bulk salary update — Attendance Tracker" },
+      { title: "Bulk salary update — CheckInDaily" },
       {
         name: "description",
         content:

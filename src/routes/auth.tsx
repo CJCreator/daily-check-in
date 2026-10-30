@@ -1,5 +1,5 @@
 import logoMark from "@/assets/logo-mark-cropped.png";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -11,7 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 
-import { validatePasswordComplexity } from "@/lib/security";
+import {
+  MIN_PASSWORD_LENGTH,
+  validatePasswordComplexity,
+} from "@/lib/security";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -119,12 +122,6 @@ function AuthPage() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
-      <Link
-        to="/"
-        className="mb-4 inline-flex min-h-[44px] items-center text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-      >
-        Back to CheckInDaily
-      </Link>
       <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
         <div className="flex items-center gap-2">
           {hasCustomBrand && profile?.logo_url ? (
@@ -215,7 +212,7 @@ function AuthPage() {
                 id="password"
                 type="password"
                 required
-                minLength={6}
+                minLength={mode === "signin" ? undefined : MIN_PASSWORD_LENGTH}
                 autoComplete={
                   mode === "signin" ? "current-password" : "new-password"
                 }
@@ -258,16 +255,6 @@ function AuthPage() {
           </p>
         )}
       </main>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>New to CheckInDaily?</span>
-        <Link
-          to="/"
-          hash="demo"
-          className="inline-flex min-h-[44px] items-center font-medium text-foreground underline-offset-2 hover:underline"
-        >
-          Request a demo
-        </Link>
-      </div>
     </div>
   );
 }

@@ -2,14 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Eraser,
-  Paintbrush,
-} from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -24,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -49,7 +41,6 @@ import {
 import {
   clearAttendanceEntry,
   punchAttendance,
-  submitLeaveRequest,
 } from "@/lib/approvals.functions";
 import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
 import { requestRegularization } from "@/lib/regularization.functions";
@@ -72,6 +63,7 @@ import {
   workBreaksQuery,
 } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
+import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 
 export const Route = createFileRoute("/_authenticated/mark")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -87,11 +79,11 @@ export const Route = createFileRoute("/_authenticated/mark")({
   }),
   head: () => ({
     meta: [
-      { title: "Attendance — Attendance Tracker" },
+      { title: "Attendance — CheckInDaily" },
       {
         name: "description",
         content:
-          "Review your monthly attendance history, calendar, brush, and work session timeline.",
+          "Review your monthly attendance history, calendar and work session timeline.",
       },
       { property: "og:title", content: "Attendance Calendar & Timeline" },
       {
@@ -114,14 +106,13 @@ function MarkPage() {
   const month = search.month ?? currentMonthKey();
 
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [brushMode, setBrushMode] = useState<string | "clear" | null>(null);
   // Attendance correction dialog (WP 4.3): the day being corrected, and its form.
   const [correctionDay, setCorrectionDay] = useState<string | null>(null);
   const [correctionCode, setCorrectionCode] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
 
   const queryClient = useQueryClient();
+  const { openLeaveSheet } = useLeaveSheet();
   const { data: me } = useQuery(meQuery);
   const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
@@ -133,6 +124,7 @@ function MarkPage() {
   const employeeId =
     isManagement && search.employeeId ? search.employeeId : me?.employee?.id;
 
+  const isOwnCalendar = !!employeeId && employeeId === me?.employee?.id;
   const isSettled = isArchivedStatus(me?.employee?.offboarding_status);
   const lastWorkingDay =
     me?.employee?.last_working_day || me?.employee?.exit_date;
@@ -141,7 +133,6 @@ function MarkPage() {
     enabled: !!employeeId && !isSettled,
   });
 
-  const apply = useServerFn(submitLeaveRequest);
   const clearFn = useServerFn(clearAttendanceEntry);
   const punch = useServerFn(punchAttendance);
   const requestCorrectionFn = useServerFn(requestRegularization);
@@ -161,9 +152,6 @@ function MarkPage() {
     [entries],
   );
   const activeCodes = codes.filter((c) => !c.archived);
-  const brushCodes = activeCodes.filter(
-    (c) => c.requires_approval || c.self_punchable,
-  );
   const today = getTodayInIst();
 
   /** Only approved days count towards the month-to-date totals. */
@@ -185,6 +173,7 @@ function MarkPage() {
     queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
   };
 
+  /** Self-mark a self-punchable code (P/WFH) for today. Every other day goes through the leave sheet. */
   const save = useMutation({
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
       if (!employeeId)
@@ -199,62 +188,40 @@ function MarkPage() {
           `Cannot mark attendance after your Last Working Day (${lastWorkingDay}).`,
         );
       }
+      if (date !== today) {
+        throw new Error(
+          "You can only mark today here. Apply for leave or request a correction for other days.",
+        );
+      }
       const code = codeById.get(codeId);
-      // F26: Mark is always self-service — the previous approver/admin
-      // bypass let a team lead, manager or HR unlock editing *their own*
-      // past attendance on this screen, sidestepping the second-approver
-      // rule the Report override endpoint enforces for self-edits. Past
-      // days here are locked for every role; correcting your own past day
-      // now always requires another approver or HR (via Report).
-      if (date < today) {
-        throw new Error(
-          "Past attendance can't be changed here. Request a correction for this day instead.",
-        );
-      }
-      if (date > today && !code?.requires_approval) {
-        throw new Error(
-          "Direct presence cannot be marked for future dates. Please apply for leave if planning future absence.",
-        );
-      }
       const existingEntry = entryByDate.get(date);
       if (existingEntry?.leave_request_id) {
         throw new Error(
-          "This day is attached to an active leave request. Please withdraw the request in My Requests before marking attendance.",
+          "This day is attached to a leave request. Please withdraw the request in My Requests before marking attendance.",
         );
       }
       if (existingEntry?.approval_state === "applied") {
         throw new Error(
-          "This day is currently awaiting leave approval. Please withdraw the request in My Requests before marking attendance.",
+          "This day is currently awaiting approval. Please withdraw the request in My Requests before marking attendance.",
         );
       }
-      if (code?.requires_approval) {
-        await apply({ data: { date, codeId, note: note.trim() || null } });
-        return "applied" as const;
-      }
-      // F17: a non-approval code may only be self-marked straight to
-      // "approved" if it's flagged self-punchable — otherwise it's a
-      // system/manager-assigned code (Week Off, Paid Holiday, Late
-      // Arrival) that an employee must not be able to set on themselves.
-      // A database trigger (migration 0036) enforces this even if this
-      // client-side check is bypassed.
-      if (!code?.self_punchable) {
+      // F17: only self-punchable codes (P, WFH) may be self-marked. A database trigger
+      // (migration 0036) enforces this even if this client-side check is bypassed.
+      if (!code?.self_punchable || code.requires_approval) {
         throw new Error(
           "This attendance code can only be set by your manager or HR.",
         );
       }
-      const mode = code?.short_code === "WFH" ? "wfh" : "office";
+      const mode = code.short_code === "WFH" ? "wfh" : "office";
       await punch({ data: { codeId, mode } });
-      return "approved" as const;
     },
     onMutate: async ({ date, codeId }) => {
       if (!employeeId) return;
-      const code = codeById.get(codeId);
       const queryKey = ["entries", month, employeeId];
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
 
       if (previous) {
-        const approvalState = code?.requires_approval ? "applied" : "approved";
         const idx = previous.findIndex((e) => e.date === date);
         let updated: AttendanceEntry[];
         if (idx >= 0) {
@@ -262,8 +229,7 @@ function MarkPage() {
           updated[idx] = {
             ...updated[idx]!,
             code_id: codeId,
-            note: note.trim() || null,
-            approval_state: approvalState,
+            approval_state: "approved",
           };
         } else {
           updated = [
@@ -273,8 +239,8 @@ function MarkPage() {
               employee_id: employeeId,
               date,
               code_id: codeId,
-              note: note.trim() || null,
-              approval_state: approvalState,
+              note: null,
+              approval_state: "approved",
               leave_request_id: null,
               created_by: me?.userId ?? null,
             },
@@ -283,7 +249,6 @@ function MarkPage() {
         queryClient.setQueryData(queryKey, updated);
       }
       setSelectedDay(null);
-      setNote("");
       return { previous, queryKey };
     },
     onError: (e: Error, _, context) => {
@@ -292,10 +257,8 @@ function MarkPage() {
       }
       toast.error(e.message);
     },
-    onSuccess: (result) => {
-      toast.success(
-        result === "applied" ? "Request sent for approval" : "Attendance saved",
-      );
+    onSuccess: () => {
+      toast.success("Attendance saved");
     },
     onSettled: () => {
       refresh();
@@ -343,7 +306,6 @@ function MarkPage() {
         );
       }
       setSelectedDay(null);
-      setNote("");
       return { previous, queryKey };
     },
     onError: (e: Error, _, context) => {
@@ -404,21 +366,13 @@ function MarkPage() {
     }
   };
 
-  function openDay(date: string) {
-    setSelectedDay(date);
-    setNote(entryByDate.get(date)?.note ?? "");
-  }
-
   function handleCellClick(date: string) {
-    if (brushMode === "clear") {
-      clear.mutate(date);
+    // A future day goes straight to the one leave flow (WP 5.2).
+    if (isOwnCalendar && date > today) {
+      openLeaveSheet({ startDate: date });
       return;
     }
-    if (brushMode) {
-      save.mutate({ date, codeId: brushMode });
-      return;
-    }
-    openDay(date);
+    setSelectedDay(date);
   }
 
   const selectedEntry = selectedDay ? entryByDate.get(selectedDay) : undefined;
@@ -440,7 +394,7 @@ function MarkPage() {
 
   if (isSettled) {
     return (
-      <AppShell title="Mark Attendance">
+      <AppShell title="Attendance">
         <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
           <div className="inline-flex items-center justify-center size-12 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-400 mx-auto text-xl">
             🏛️
@@ -458,7 +412,7 @@ function MarkPage() {
           </div>
           <div>
             <Button asChild variant="default" size="sm">
-              <Link to="/">Go to Alumni Vault</Link>
+              <Link to="/home">Go to Alumni Vault</Link>
             </Button>
           </div>
         </div>
@@ -581,66 +535,6 @@ function MarkPage() {
             })}
           </div>
         )}
-      </div>
-
-      {/* Fast-Mark Brush Toolbar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2">
-          <Paintbrush className="size-3.5 text-primary" />
-          <span className="font-semibold text-foreground">
-            1-Click Fast-Mark Brush:
-          </span>
-          <span className="text-[11px] text-muted-foreground hidden sm:inline">
-            {brushMode
-              ? "Active: Click any date to mark it in 1 tap!"
-              : "Select a brush to mark days in 1 click without popups"}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {brushCodes.map((c) => {
-            const isSelected = brushMode === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => setBrushMode(isSelected ? null : c.id)}
-                className={cn(
-                  "rounded-md border px-2 py-1 text-[11px] font-medium transition-all cursor-pointer",
-                  isSelected
-                    ? "border-primary bg-primary text-primary-foreground font-semibold shadow-xs"
-                    : "border-border/80 bg-background hover:bg-muted text-foreground",
-                )}
-              >
-                {c.short_code} • {c.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            aria-pressed={brushMode === "clear"}
-            onClick={() => setBrushMode(brushMode === "clear" ? null : "clear")}
-            className={cn(
-              "rounded-md border px-2 py-1 text-[11px] font-medium transition-all flex items-center gap-1 cursor-pointer",
-              brushMode === "clear"
-                ? "border-destructive bg-destructive text-destructive-foreground font-semibold shadow-xs"
-                : "border-border/80 bg-background hover:bg-muted text-muted-foreground",
-            )}
-          >
-            <Eraser className="size-3" /> Eraser
-          </button>
-          {brushMode && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setBrushMode(null)}
-              className="h-6 px-1.5 text-[11px] text-muted-foreground"
-            >
-              Turn Off
-            </Button>
-          )}
-        </div>
       </div>
 
       {me && !employeeId && (
@@ -791,9 +685,9 @@ function MarkPage() {
               {selectedState && <StatusChip status={selectedState} />}
             </DialogTitle>
             <DialogDescription>
-              {selectedDay && selectedDay > today
-                ? "Future date: Select a leave code to submit an advance request for approval."
-                : "Pick a status for this day."}
+              {selectedDay && selectedDay < today
+                ? "Past days are locked."
+                : "Mark your attendance for today."}
             </DialogDescription>
           </DialogHeader>
           {selectedDay && selectedDay < today ? (
@@ -804,21 +698,35 @@ function MarkPage() {
                 correction is approved.
               </div>
               {!selectedEntry &&
+                isOwnCalendar &&
                 (selectedDay >= addDaysIso(today, -30) ? (
                   <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
                     <span>Missed marking this day?</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setCorrectionDay(selectedDay);
-                        setCorrectionCode("");
-                        setCorrectionReason("");
-                        setSelectedDay(null);
-                      }}
-                    >
-                      Request correction
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const day = selectedDay;
+                          setSelectedDay(null);
+                          openLeaveSheet({ startDate: day });
+                        }}
+                      >
+                        Apply for leave
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setCorrectionDay(selectedDay);
+                          setCorrectionCode("");
+                          setCorrectionReason("");
+                          setSelectedDay(null);
+                        }}
+                      >
+                        Request correction
+                      </Button>
+                    </div>
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
@@ -835,88 +743,80 @@ function MarkPage() {
                 </div>
               )}
             </div>
+          ) : !isOwnCalendar ? (
+            <p className="text-xs text-muted-foreground">
+              {selectedEntry
+                ? `Recorded status: ${
+                    activeCodes.find((c) => c.id === selectedEntry.code_id)
+                      ?.label ?? "Marked"
+                  }`
+                : "Not marked."}{" "}
+              Use the Report screen to correct another person's attendance.
+            </p>
           ) : (
             <>
-              {selectedDay && selectedDay > today && (
-                <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-                  Direct presence cannot be marked in advance. Only leave types
-                  requiring approval are permitted.
-                </div>
-              )}
               <div className="grid grid-cols-3 gap-2">
-                {activeCodes.map((c) => {
-                  const active = selectedEntry?.code_id === c.id;
-                  const isDisallowedFuture = selectedDay
-                    ? selectedDay > today && !c.requires_approval
-                    : false;
-                  const disabled = save.isPending || isDisallowedFuture;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() =>
-                        selectedDay &&
-                        save.mutate({ date: selectedDay, codeId: c.id })
-                      }
-                      style={{
-                        borderColor: c.color,
-                        backgroundColor:
-                          active && selectedState === "approved"
-                            ? c.color
-                            : undefined,
-                        color:
-                          active && selectedState === "approved"
-                            ? contrastText(c.color)
-                            : undefined,
-                      }}
-                      className={cn(
-                        "rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent",
-                        isDisallowedFuture &&
-                          "opacity-30 cursor-not-allowed hover:bg-transparent",
-                      )}
-                      title={
-                        isDisallowedFuture
-                          ? "Presence cannot be marked for future dates"
-                          : undefined
-                      }
+                {activeCodes
+                  .filter((c) => c.self_punchable && !c.requires_approval)
+                  .map((c) => {
+                    const active = selectedEntry?.code_id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={save.isPending}
+                        onClick={() =>
+                          selectedDay &&
+                          save.mutate({ date: selectedDay, codeId: c.id })
+                        }
+                        style={{
+                          borderColor: c.color,
+                          backgroundColor:
+                            active && selectedState === "approved"
+                              ? c.color
+                              : undefined,
+                          color:
+                            active && selectedState === "approved"
+                              ? contrastText(c.color)
+                              : undefined,
+                        }}
+                        className="rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent"
+                      >
+                        <div className="font-semibold">{c.short_code}</div>
+                        <div className="text-[11px] opacity-80">{c.label}</div>
+                      </button>
+                    );
+                  })}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const day = selectedDay ?? today;
+                    setSelectedDay(null);
+                    openLeaveSheet({ startDate: day });
+                  }}
+                >
+                  Apply for leave
+                </Button>
+                {selectedEntry?.leave_request_id ? (
+                  <Link to="/requests" className="text-xs underline">
+                    Manage this request in My Requests
+                  </Link>
+                ) : (
+                  selectedEntry && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => selectedDay && clear.mutate(selectedDay)}
+                      disabled={clear.isPending}
                     >
-                      <div className="font-semibold">{c.short_code}</div>
-                      <div className="text-[11px] opacity-80">{c.label}</div>
-                      {isDisallowedFuture && (
-                        <div className="text-[11px] text-destructive-text">
-                          N/A future
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
+                      Clear entry
+                    </Button>
+                  )
+                )}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="note">Note (optional)</Label>
-                <Input
-                  id="note"
-                  value={note}
-                  maxLength={200}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Short note"
-                />
-              </div>
-              {selectedEntry?.leave_request_id ? (
-                <Link to="/requests" className="text-xs underline">
-                  Manage this request in My Requests
-                </Link>
-              ) : (
-                selectedEntry && (
-                  <Button
-                    variant="outline"
-                    onClick={() => selectedDay && clear.mutate(selectedDay)}
-                    disabled={clear.isPending}
-                  >
-                    Clear entry
-                  </Button>
-                )
-              )}
             </>
           )}
         </DialogContent>

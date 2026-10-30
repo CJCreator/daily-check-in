@@ -32,23 +32,23 @@ import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
 
-export type AdaptiveLeaveSheetProps = {
+export type LeaveRequestSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialStartDate?: string;
-  initialEndDate?: string;
-  initialCodeId?: string;
-  onSuccess?: () => void;
+  initialStartDate?: string | undefined;
+  initialEndDate?: string | undefined;
+  initialCodeId?: string | undefined;
+  onSuccess?: (() => void) | undefined;
 };
 
-export function AdaptiveLeaveSheet({
+export function LeaveRequestSheet({
   open,
   onOpenChange,
   initialStartDate,
   initialEndDate,
   initialCodeId,
   onSuccess,
-}: AdaptiveLeaveSheetProps) {
+}: LeaveRequestSheetProps) {
   const queryClient = useQueryClient();
   const today = getTodayInIst();
 
@@ -78,16 +78,23 @@ export function AdaptiveLeaveSheet({
   const [note, setNote] = useState("");
   const [activePreset, setActivePreset] = useState<LeavePreset | null>(null);
 
+  // Each time the sheet opens, start from the requested dates (or today) with a clean form.
   useEffect(() => {
-    if (open) {
-      if (initialStartDate) setStartDate(initialStartDate);
-      if (initialEndDate) setEndDate(initialEndDate);
-      if (initialCodeId) setSelectedCodeId(initialCodeId);
-      else if (!selectedCodeId && leaveCodes.length > 0) {
-        setSelectedCodeId(leaveCodes[0]!.id);
-      }
+    if (!open) return;
+    setStartDate(initialStartDate || today);
+    setEndDate(initialEndDate || initialStartDate || today);
+    setNote("");
+    setActivePreset(null);
+    setSelectedCodeId(initialCodeId || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialStartDate, initialEndDate, initialCodeId]);
+
+  // Default the leave type to the first one once the codes have loaded.
+  useEffect(() => {
+    if (open && !selectedCodeId && leaveCodes.length > 0) {
+      setSelectedCodeId(leaveCodes[0]!.id);
     }
-  }, [open, initialStartDate, initialEndDate, initialCodeId, leaveCodes]);
+  }, [open, selectedCodeId, leaveCodes]);
 
   const applyRange = useServerFn(submitLeaveRequestRange);
 

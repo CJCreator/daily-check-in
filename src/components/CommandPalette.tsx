@@ -38,12 +38,12 @@ import {
 import { employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
+import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { myWorkSessionQuery } from "@/lib/worktime";
 
 export type CommandPaletteProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onOpenApplyLeave?: () => void;
   onSelectPerson?: (personId: string) => void;
 };
 
@@ -52,10 +52,10 @@ const RECENT_KEY = "app:palette-recent";
 export function CommandPalette({
   open,
   onOpenChange,
-  onOpenApplyLeave,
   onSelectPerson,
 }: CommandPaletteProps) {
   const navigate = useNavigate();
+  const { openLeaveSheet } = useLeaveSheet();
   const [search, setSearch] = useState("");
   const [recent, setRecent] = useState<
     Array<{ id: string; label: string; path?: string }>
@@ -145,11 +145,7 @@ export function CommandPalette({
     if (action.id === "start-day") {
       navigate({ to: "/home" as any });
     } else if (action.id === "apply-leave") {
-      if (onOpenApplyLeave) {
-        onOpenApplyLeave();
-      } else {
-        navigate({ to: "/requests" as any });
-      }
+      openLeaveSheet();
     } else if (action.id === "approve-next") {
       navigate({ to: "/approvals" as any });
     } else if (action.id === "find-employee") {

@@ -85,18 +85,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "CheckInDaily — Attendance, leave and payroll" },
+        { title: "CheckInDaily" },
+        { name: "robots", content: "noindex,nofollow" },
         { name: "color-scheme", content: "light dark" },
         {
           name: "description",
           content:
-            "Attendance, leave, approvals and payroll in one daily record for Indian teams.",
+            "CheckInDaily: attendance, leave, approvals and payroll for your team.",
         },
         { property: "og:title", content: "CheckInDaily" },
         {
           property: "og:description",
           content:
-            "Attendance, leave, approvals and payroll in one daily record for Indian teams.",
+            "CheckInDaily: attendance, leave, approvals and payroll for your team.",
         },
         { property: "og:type", content: "website" },
       ],

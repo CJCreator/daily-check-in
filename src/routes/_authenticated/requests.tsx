@@ -20,8 +20,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AdaptiveLeaveSheet } from "@/components/leave/AdaptiveLeaveSheet";
-import { contrastText } from "@/lib/attendance";
+import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
+import {
+  formatDateRange,
+  groupLeaveRequests,
+  type LeaveRequestGroup,
+} from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
 import { withdrawLeaveRequest } from "@/lib/approvals.functions";
 import {
@@ -30,14 +34,14 @@ import {
   leaveBalancesQuery,
   meQuery,
   myRequestsQuery,
+  type RequestWithEvents,
 } from "@/lib/data";
-import { isoDate } from "@/lib/month";
 import { getStageSummary } from "@/lib/stage-view";
 
 export const Route = createFileRoute("/_authenticated/requests")({
   head: () => ({
     meta: [
-      { title: "My Requests — Attendance Tracker" },
+      { title: "My Requests — CheckInDaily" },
       {
         name: "description",
         content:
@@ -70,7 +74,7 @@ function RequestsPage() {
     date: string;
     events: RequestEvent[];
   } | null>(null);
-  const [applyOpen, setApplyOpen] = useState(false);
+  const { openLeaveSheet } = useLeaveSheet();
   const [pendingWithdrawals, setPendingWithdrawals] = useState<
     Map<string, { timeoutId: any; cancelFn: () => void }>
   >(new Map());
@@ -82,11 +86,21 @@ function RequestsPage() {
     () => new Map(employees.map((e) => [e.id, e.name])),
     [employees],
   );
-  const handleWithdrawWithUndo = (requestId: string) => {
-    // 5-second deferred commit
+  const groups = useMemo(() => groupLeaveRequests(requests), [requests]);
+
+  /** Withdraws every day of a grouped application, after a 5-second undo window. */
+  const handleWithdrawWithUndo = (
+    group: LeaveRequestGroup<RequestWithEvents>,
+  ) => {
+    const requestId = group.key;
     const timeoutId = setTimeout(async () => {
       try {
-        const res = await withdraw({ data: { requestId } });
+        let outcome: string | undefined;
+        for (const id of group.ids) {
+          const res = await withdraw({ data: { requestId: id } });
+          outcome = res.outcome;
+        }
+        const res = { outcome };
         queryClient.invalidateQueries({ queryKey: ["requests"] });
         queryClient.invalidateQueries({ queryKey: ["entries"] });
         queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
@@ -137,7 +151,7 @@ function RequestsPage() {
       actions={
         <Button
           size="sm"
-          onClick={() => setApplyOpen(true)}
+          onClick={() => openLeaveSheet()}
           className="gap-1.5 min-h-[44px] sm:min-h-0"
         >
           <Plus className="size-4" /> Apply for Leave
@@ -169,7 +183,9 @@ function RequestsPage() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {requests.map((request) => {
+            {groups.map((group) => {
+              const request = group.requests[0]!;
+              const range = formatDateRange(group.startDate, group.endDate);
               const code = codeById.get(request.code_id);
               const visible = resolveVisibleStatus(
                 request.status,
@@ -186,11 +202,16 @@ function RequestsPage() {
 
               return (
                 <tr
-                  key={request.id}
+                  key={group.key}
                   className="hover:bg-muted/30 transition-colors"
                 >
                   <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
-                    {request.date}
+                    {range}
+                    {group.days > 1 && (
+                      <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                        {group.days} days
+                      </span>
+                    )}
                   </td>
                   <td className="px-3.5 py-3">
                     <div className="flex items-center gap-2">
@@ -236,8 +257,8 @@ function RequestsPage() {
                         className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs gap-1"
                         onClick={() =>
                           setActiveHistory({
-                            id: request.id,
-                            date: request.date,
+                            id: group.key,
+                            date: range,
                             events: request.events,
                           })
                         }
@@ -245,13 +266,13 @@ function RequestsPage() {
                         <History className="size-3.5" />
                         View history
                       </Button>
-                      {pendingWithdrawals.has(request.id) ? (
+                      {pendingWithdrawals.has(group.key) ? (
                         <Button
                           variant="outline"
                           size="sm"
                           className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
                           onClick={() =>
-                            pendingWithdrawals.get(request.id)?.cancelFn()
+                            pendingWithdrawals.get(group.key)?.cancelFn()
                           }
                         >
                           <Undo2 className="size-3" /> Undo Withdrawal
@@ -261,7 +282,7 @@ function RequestsPage() {
                           variant="outline"
                           size="sm"
                           className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
-                          onClick={() => handleWithdrawWithUndo(request.id)}
+                          onClick={() => handleWithdrawWithUndo(group)}
                         >
                           Withdraw request
                         </Button>
@@ -319,9 +340,6 @@ function RequestsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Adaptive Leave Application Sheet (<= 3 actions, presets, live balance preview) */}
-      <AdaptiveLeaveSheet open={applyOpen} onOpenChange={setApplyOpen} />
     </AppShell>
   );
 }

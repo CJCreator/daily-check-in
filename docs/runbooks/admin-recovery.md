@@ -4,7 +4,7 @@
 
 This runbook covers the emergency recovery procedure when all active HR Administrators have been deactivated, locked out, or removed from the organization.
 
-The Attendance & Payroll Tracker enforces a **Zero-Admin Guardrail** at the application and API layers, forbidding the deactivation or role downgrading of the last active HR Administrator. However, in break-glass incidents or disaster recovery scenarios, direct CLI intervention may be needed.
+The CheckInDaily enforces a **Zero-Admin Guardrail** at the application and API layers, forbidding the deactivation or role downgrading of the last active HR Administrator. However, in break-glass incidents or disaster recovery scenarios, direct CLI intervention may be needed.
 
 ---
 

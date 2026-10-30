@@ -250,3 +250,101 @@ export function formatRollingDayCode(
   if (iso < today) return "·";
   return "—";
 }
+
+/* ------------------------------------------------------- leave request groups */
+
+/** The fields of a leave request that decide whether two day-rows belong to one application. */
+export type GroupableRequest = {
+  id: string;
+  employee_id: string;
+  code_id: string;
+  date: string;
+  status: string;
+  chain_id: string | null;
+  note?: string | null;
+  created_at?: string;
+  request_kind?: string;
+};
+
+export type LeaveRequestGroup<T extends GroupableRequest> = {
+  /** Stable key: the id of the earliest day in the group. */
+  key: string;
+  startDate: string;
+  endDate: string;
+  /** Number of request rows (working days) in the group. */
+  days: number;
+  /** Rows in ascending date order. */
+  requests: T[];
+  ids: string[];
+};
+
+/** Rows of one application are inserted together, so their created_at differs by well under this. */
+const SAME_BATCH_MS = 10_000;
+/** A weekend plus a holiday can sit between two working days of one application. */
+const MAX_GAP_DAYS = 5;
+
+function dayNumber(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Math.floor(Date.UTC(y!, m! - 1, d!) / 86_400_000);
+}
+
+function sameApplication(a: GroupableRequest, b: GroupableRequest): boolean {
+  if (
+    a.employee_id !== b.employee_id ||
+    a.code_id !== b.code_id ||
+    a.status !== b.status ||
+    (a.chain_id ?? null) !== (b.chain_id ?? null) ||
+    (a.request_kind ?? "leave") !== (b.request_kind ?? "leave") ||
+    (a.note ?? null) !== (b.note ?? null)
+  ) {
+    return false;
+  }
+  if (dayNumber(b.date) - dayNumber(a.date) > MAX_GAP_DAYS) return false;
+  if (a.created_at && b.created_at) {
+    const delta = Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at));
+    if (Number.isFinite(delta) && delta > SAME_BATCH_MS) return false;
+  }
+  return true;
+}
+
+/**
+ * Collapses the per-day request rows of a multi-day leave application into one group each, so the
+ * Leave screen shows one row with a date range. Groups come back newest first. Rows only group
+ * when they share employee, code, status, chain, kind and note, were created together, and are
+ * at most five calendar days apart (a weekend plus a holiday).
+ */
+export function groupLeaveRequests<T extends GroupableRequest>(
+  requests: T[],
+): LeaveRequestGroup<T>[] {
+  const sorted = [...requests].sort(
+    (a, b) =>
+      a.employee_id.localeCompare(b.employee_id) ||
+      a.code_id.localeCompare(b.code_id) ||
+      a.date.localeCompare(b.date),
+  );
+  const groups: T[][] = [];
+  for (const row of sorted) {
+    const current = groups[groups.length - 1];
+    const last = current?.[current.length - 1];
+    if (current && last && sameApplication(last, row)) current.push(row);
+    else groups.push([row]);
+  }
+  return groups
+    .map((rows) => {
+      const ordered = rows.sort((a, b) => a.date.localeCompare(b.date));
+      return {
+        key: ordered[0]!.id,
+        startDate: ordered[0]!.date,
+        endDate: ordered[ordered.length - 1]!.date,
+        days: ordered.length,
+        requests: ordered,
+        ids: ordered.map((r) => r.id),
+      };
+    })
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+}
+
+/** "2026-10-26" or "2026-10-26 to 2026-10-28". */
+export function formatDateRange(startDate: string, endDate: string): string {
+  return startDate === endDate ? startDate : `${startDate} to ${endDate}`;
+}

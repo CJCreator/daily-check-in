@@ -40,7 +40,7 @@ import { holdsAtLeast } from "@/lib/permissions";
 export const Route = createFileRoute("/_authenticated/codes")({
   head: () => ({
     meta: [
-      { title: "Attendance Codes — Attendance Tracker" },
+      { title: "Attendance Codes — CheckInDaily" },
       {
         name: "description",
         content:

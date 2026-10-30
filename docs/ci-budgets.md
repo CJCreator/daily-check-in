@@ -75,8 +75,9 @@ Core user jobs must adhere to strict action-count ceilings. The following attach
 
 | Job | Maximum Allowed Actions | Target Surface | Measurement Attachment Points / Selectors |
 |---|---|---|---|
-| **Check-in** | 1 action | Home Cockpit | `[data-testid='quick-punch-today']`, `[data-testid='btn-start-day']` |
-| **Apply for leave** | ≤ 3 actions | Adaptive Leave Sheet | Preset chips `[data-testid='leave-preset-chip']`, submit button `[data-testid='btn-submit-leave']` |
-| **Approve one request** | 1 action (+ 5s Undo) | Approvals Queue | Keyboard `A` or `[data-testid='btn-approve-single']` |
+| **Check-in** | 1 action | Home (Me block) | `[data-testid='quick-punch-today']`, `[data-testid='btn-start-day']` |
+| **Apply for leave** | ≤ 3 actions | Home (Me block, `[data-testid='btn-apply-leave']`) opening the leave sheet | Preset chips `[data-testid='leave-preset-chip']`, submit button `[data-testid='btn-submit-leave']` |
+| **Approve one request** | 1 action (+ 5s Undo) | Approvals Queue; Home Team block links in via `/approvals?request=<id>` (`[data-testid='btn-review-request']`) | Keyboard `A` or `[data-testid='btn-approve-single']` |
 | **Fix missing attendance** | ≤ 3 actions | Attendance Calendar | Day cell `[data-testid='calendar-day-cell']`, code select `[data-testid='code-select']` |
 | **Complete a payroll run** | ≤ 5 actions (excl. blockers) | Payroll Wizard | Create draft `[data-testid='btn-create-draft']`, finalize `[data-testid='btn-finalize-run']` |
+| **Bulk mark unmarked team members** | ≤ 3 actions (open, select/confirm) with confirmation dialog listing who and which code | Home (Team block) | `[data-testid='btn-bulk-mark']`, `[data-testid='btn-confirm-bulk-mark']` (reason typed in the dialog) |

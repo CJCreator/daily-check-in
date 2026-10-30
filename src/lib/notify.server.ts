@@ -76,7 +76,7 @@ export async function sendZohoCliqEvent(
 /**
  * Legacy text entry point. The text argument is intentionally NOT forwarded:
  * the Cliq message is chosen from the card title, so free text passed by a
- * caller (announcement bodies, demo request fields, names) can never reach
+ * caller (announcement bodies, names) can never reach
  * the shared channel.
  */
 export async function sendZohoCliqNotification(

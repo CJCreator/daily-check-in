@@ -27,7 +27,7 @@ import { payslipDownloadUrl } from "@/lib/payroll.functions";
 export const Route = createFileRoute("/_authenticated/my-payslips")({
   head: () => ({
     meta: [
-      { title: "My Payslips — Attendance Tracker" },
+      { title: "My Payslips — CheckInDaily" },
       {
         name: "description",
         content: "View and download your published payslips by pay period.",

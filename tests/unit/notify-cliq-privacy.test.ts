@@ -94,7 +94,7 @@ describe("S10: Zoho Cliq payloads never contain employee names, dates or free te
   it("an unrecognised title falls back to generic text, never the caller's text", async () => {
     await sendZohoCliqNotification(
       "Rohan Joshi on 2026-09-18: medical appointment",
-      "New demo request",
+      "Some other title",
     );
 
     expect(sentPayloads).toHaveLength(1);

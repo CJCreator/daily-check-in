@@ -26,6 +26,8 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
+import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
@@ -52,6 +54,7 @@ import {
   chainsQuery,
   codesQuery,
   employeesQuery,
+  leaveBalancesQuery,
   meQuery,
   monthEntriesQuery,
   myRequestsQuery,
@@ -95,6 +98,7 @@ import { cn } from "@/lib/utils";
  */
 export function CockpitHome() {
   const queryClient = useQueryClient();
+  const { openLeaveSheet } = useLeaveSheet();
   const today = getTodayInIst();
   const month = currentMonthKey();
 
@@ -115,6 +119,7 @@ export function CockpitHome() {
     enabled: !!employeeId,
   });
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
+  const { data: balances = [] } = useQuery(leaveBalancesQuery);
   // Split shifts: query all sessions for today
   const { data: todaySessions = [] } = useQuery(
     myWorkSessionsQuery(today, employeeId),
@@ -196,9 +201,6 @@ export function CockpitHome() {
   const endBreak = useServerFn(endWorkBreak);
   const checkOut = useServerFn(checkOutWorkSession);
 
-  const [inlineSelectedDay, setInlineSelectedDay] = useState<string | null>(
-    null,
-  );
   const [leaveCollisionOpen, setLeaveCollisionOpen] = useState(false);
   const [pendingPunchMode, setPendingPunchMode] = useState<
     "office" | "wfh" | null
@@ -368,7 +370,7 @@ export function CockpitHome() {
       <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
-          <span>Operational Hub: Asia/Kolkata (IST)</span>
+          <span>India time (IST)</span>
           <span className="text-foreground font-medium">
             • Target Shift: {targetLabel}
           </span>
@@ -571,26 +573,29 @@ export function CockpitHome() {
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Rolling 10-Day Attendance Matrix
+                Last 10 days
               </span>
               <span className="text-[11px] text-muted-foreground">
-                Click any day for instant status
+                Tap a day to open it in your calendar
               </span>
             </div>
 
             {/* Interactive Timeline Rail */}
             <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-5 md:grid-cols-10">
               {rollingDays.map((item) => (
-                <button
+                <Link
                   key={item.date}
-                  type="button"
-                  onClick={() => setInlineSelectedDay(item.date)}
+                  to="/mark"
+                  search={{
+                    month: item.date.slice(0, 7),
+                    employeeId: undefined,
+                  }}
+                  aria-label={`${item.label}: ${item.code || "not marked"}`}
                   className={cn(
                     "flex flex-col items-center justify-center rounded-md border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
                     item.isToday
                       ? "border-primary bg-primary/10 ring-2 ring-primary/40 font-bold"
                       : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
-                    inlineSelectedDay === item.date && "ring-2 ring-foreground",
                   )}
                 >
                   <span className="text-[11px] text-muted-foreground">
@@ -602,37 +607,33 @@ export function CockpitHome() {
                   <span className="mt-1 text-[11px] font-semibold">
                     {item.code || "—"}
                   </span>
-                </button>
+                </Link>
               ))}
             </div>
+          </div>
 
-            {/* Inline Action Details Box if clicked */}
-            {inlineSelectedDay && (
-              <div className="mt-3 rounded-md border border-primary/20 bg-primary/5 p-3 text-xs flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-foreground">
-                    Date Selected: {inlineSelectedDay}
-                  </span>
-                  <p className="text-[11px] text-muted-foreground">
-                    {inlineSelectedDay === today
-                      ? "Today's live attendance record"
-                      : "Past/scheduled attendance log"}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    asChild
-                    className="text-xs h-7"
-                  >
-                    <Link to="/mark" search={{ month, employeeId: undefined }}>
-                      Full Calendar &rarr;
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            )}
+          {/* Balances and apply leave */}
+          <div className="space-y-2 border-t border-border/50 pt-2">
+            <LeaveBalanceSummary
+              balances={balances}
+              codes={codes}
+              year={Number(today.slice(0, 4))}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="btn-apply-leave"
+              onClick={() =>
+                openLeaveSheet({
+                  onSuccess: () =>
+                    void queryClient.invalidateQueries({
+                      queryKey: ["requests"],
+                    }),
+                })
+              }
+            >
+              <Calendar className="mr-1.5 size-3.5" /> Apply leave
+            </Button>
           </div>
 
           {/* Pending Requests & Month Summary */}

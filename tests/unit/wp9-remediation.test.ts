@@ -210,6 +210,16 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
       const content = fs.readFileSync(healthPath, "utf8");
       expect(content).toContain("06:50 AM IST Daily");
       expect(content).not.toContain("pg_cron");
+    });
+
+    it("keeps the IST calendar year for leave balances (now under Policies)", () => {
+      const content = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "src/components/policies/LeaveBalancesPanel.tsx",
+        ),
+        "utf8",
+      );
       expect(content).toContain("getCurrentYearInIst()");
     });
   });

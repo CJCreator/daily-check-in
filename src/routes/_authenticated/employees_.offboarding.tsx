@@ -67,7 +67,7 @@ import {
 export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
   head: () => ({
     meta: [
-      { title: "Employee Offboarding & F&F — Attendance Tracker" },
+      { title: "Employee Offboarding & F&F — CheckInDaily" },
       {
         name: "description",
         content:

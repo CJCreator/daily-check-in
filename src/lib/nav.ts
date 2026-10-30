@@ -22,6 +22,7 @@ export type NavPath =
   | "/onboard"
   | "/chains"
   | "/salary-rules"
+  | "/policies"
   | "/payroll-runs"
   | "/holidays"
   | "/settings/organization"
@@ -69,9 +70,10 @@ const APPROVER: NavItem[] = [
 const MANAGER: NavItem[] = [{ to: "/employees", label: "People & Teams" }];
 
 const HR_POLICIES: NavItem = {
-  to: "/chains",
+  to: "/policies",
   label: "Policies",
   children: [
+    { to: "/policies", label: "Shifts, Leave & Exit Policy" },
     { to: "/chains", label: "Approval Chains" },
     { to: "/holidays", label: "Holidays" },
     { to: "/codes", label: "Attendance Codes" },
@@ -84,7 +86,7 @@ const HR_SETTINGS: NavItem = {
   label: "Settings",
   children: [
     { to: "/settings/organization", label: "Organization & Payslips" },
-    { to: "/system-health", label: "System Health & Balances" },
+    { to: "/system-health", label: "System Health" },
   ],
 };
 
@@ -236,9 +238,10 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       id: "policies",
       label: "Policies",
       description:
-        "Approval escalation chains, holiday schedules, codes, and salary rules.",
-      primaryAction: { to: "/chains", label: "Approval Chains" },
+        "Shifts, leave rules, exit policy, balance adjustments, approval chains, holidays, codes, and salary rules.",
+      primaryAction: { to: "/policies", label: "Shifts, Leave & Exit Policy" },
       links: [
+        { to: "/policies", label: "Shifts, Leave & Exit Policy" },
         { to: "/chains", label: "Approval Chains" },
         { to: "/holidays", label: "Company Holidays" },
         { to: "/codes", label: "Attendance Codes" },
@@ -257,7 +260,7 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       primaryAction: { to: "/settings/organization", label: "Organization" },
       links: [
         { to: "/settings/organization", label: "Organization & Payslips" },
-        { to: "/system-health", label: "System Health & Diagnostics" },
+        { to: "/system-health", label: "System Health" },
       ],
     });
   }

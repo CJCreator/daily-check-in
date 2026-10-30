@@ -9,13 +9,10 @@ import {
   Sliders,
   Plus,
   Trash2,
-  Calendar,
   Save,
-  CheckCircle2,
-  LogOut,
   Upload,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -47,27 +44,12 @@ import {
   removeCompanyLogo,
   type CompanyProfile,
 } from "@/lib/company.functions";
-import { codesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
-import {
-  listLeaveRules,
-  saveLeaveRule,
-  deleteLeaveRule,
-  type LeaveRule,
-} from "@/lib/leave-rules.functions";
+import { isHrAdmin, meQuery } from "@/lib/data";
 import {
   listNotificationTemplates,
   saveNotificationTemplate,
   deleteNotificationTemplate,
-  type NotificationTemplate,
 } from "@/lib/templates.functions";
-import {
-  getFnfSettings,
-  saveFnfSettings,
-  listClearanceCatalog,
-  saveClearanceCheckpoint,
-  deleteClearanceCheckpoint,
-} from "@/lib/fnf.functions";
-import type { FnfSettings, ClearanceCheckpointCatalog } from "@/lib/fnf";
 
 export const Route = createFileRoute("/_authenticated/settings_/organization")({
   head: () => ({
@@ -76,7 +58,7 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
       {
         name: "description",
         content:
-          "Configure company profile, letterhead, payslip options, display aliases, notification templates, and leave rules.",
+          "Configure company profile, letterhead, payslip options, display aliases and notification templates.",
       },
       { property: "og:title", content: "Organization Settings" },
       {
@@ -91,6 +73,69 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
   component: OrganizationSettingsPage,
 });
 
+type ProfileTab = "profile" | "payslip" | "aliases";
+
+const PROFILE_TAB_FIELDS: Record<
+  ProfileTab,
+  readonly (keyof CompanyProfile)[]
+> = {
+  profile: [
+    "legal_name",
+    "brand_name",
+    "address_line1",
+    "address_line2",
+    "city",
+    "state",
+    "pincode",
+    "cin",
+    "gstin",
+    "pan",
+    "signatory_name",
+    "signatory_designation",
+  ],
+  payslip: [
+    "payslip_title",
+    "other_deductions_label",
+    "payslip_disclaimer",
+    "show_late_arrivals",
+    "show_comp_off",
+    "optional_holiday_quota",
+  ],
+  aliases: ["display_aliases"],
+};
+
+const PROFILE_TAB_LABEL: Record<
+  ProfileTab,
+  { name: string; save: string; success: string }
+> = {
+  profile: {
+    name: "Company profile",
+    save: "Save Company Profile",
+    success: "Company profile saved",
+  },
+  payslip: {
+    name: "Payslip template",
+    save: "Save Payslip Template",
+    success: "Payslip template saved",
+  },
+  aliases: {
+    name: "Display aliases",
+    save: "Save Display Aliases",
+    success: "Display aliases saved",
+  },
+};
+
+function isProfileTabDirty(
+  tab: ProfileTab,
+  saved: CompanyProfile | undefined,
+  draft: CompanyProfile | null,
+): boolean {
+  if (!saved || !draft) return false;
+  return PROFILE_TAB_FIELDS[tab].some(
+    (key) => JSON.stringify(saved[key]) !== JSON.stringify(draft[key]),
+  );
+}
+
 function OrganizationSettingsPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -102,14 +147,6 @@ function OrganizationSettingsPage() {
   const fetchTemplates = useServerFn(listNotificationTemplates);
   const mutateTemplate = useServerFn(saveNotificationTemplate);
   const removeTemplate = useServerFn(deleteNotificationTemplate);
-  const fetchLeaveRules = useServerFn(listLeaveRules);
-  const mutateLeaveRule = useServerFn(saveLeaveRule);
-  const removeLeaveRule = useServerFn(deleteLeaveRule);
-  const fetchFnf = useServerFn(getFnfSettings);
-  const mutateFnf = useServerFn(saveFnfSettings);
-  const fetchClearanceCatalog = useServerFn(listClearanceCatalog);
-  const mutateClearanceCheckpoint = useServerFn(saveClearanceCheckpoint);
-  const removeClearanceCheckpoint = useServerFn(deleteClearanceCheckpoint);
   const uploadLogoFn = useServerFn(uploadCompanyLogo);
   const removeLogoFn = useServerFn(removeCompanyLogo);
 
@@ -123,37 +160,6 @@ function OrganizationSettingsPage() {
     queryKey: ["notification-templates"],
     queryFn: () => fetchTemplates(),
   });
-
-  const { data: leaveRules = [] } = useQuery({
-    queryKey: ["leave-rules"],
-    queryFn: () => fetchLeaveRules(),
-  });
-
-  const { data: fnfConfig } = useQuery({
-    queryKey: ["fnf-settings"],
-    queryFn: () => fetchFnf(),
-  });
-
-  const { data: clearanceCatalog = [] } = useQuery({
-    queryKey: ["clearance-checkpoints-catalog"],
-    queryFn: () => fetchClearanceCatalog(),
-  });
-
-  const { data: codes = [] } = useQuery(codesQuery);
-  const { data: teams = [] } = useQuery(teamsQuery);
-
-  const [fnfDraft, setFnfDraft] = useState<FnfSettings | null>(null);
-  useEffect(() => {
-    if (fnfConfig && !fnfDraft) setFnfDraft(fnfConfig);
-  }, [fnfConfig, fnfDraft]);
-
-  const [checkpointDraft, setCheckpointDraft] = useState<{
-    id?: string;
-    title: string;
-    department: string;
-    description: string;
-    sort_order: number;
-  } | null>(null);
 
   // Profile Draft state
   const [profileDraft, setProfileDraft] = useState<CompanyProfile | null>(null);
@@ -306,28 +312,23 @@ function OrganizationSettingsPage() {
     body: string;
   } | null>(null);
 
-  // Leave Rule Draft modal state
-  const [leaveRuleDraft, setLeaveRuleDraft] = useState<{
-    id?: string;
-    code_id: string;
-    team_id: string | null;
-    monthly_allowance: number;
-    annual_quota: number | null;
-    max_carry_forward: number;
-    requires_balance_check: boolean;
-    policy_warning_threshold: number | null;
-  } | null>(null);
-
-  // Profile save mutation
+  // Each tab saves only its own fields, merged onto the last saved profile.
   const saveProfileMutation = useMutation({
-    mutationFn: async (draft: CompanyProfile) => {
-      await mutateProfile({ data: draft });
+    mutationFn: async (tab: ProfileTab) => {
+      if (!profile || !profileDraft) return tab;
+      const merged = { ...profile } as Record<string, unknown>;
+      for (const key of PROFILE_TAB_FIELDS[tab]) {
+        merged[key] = profileDraft[key];
+      }
+      await mutateProfile({ data: merged as CompanyProfile });
+      return tab;
     },
-    onSuccess: () => {
+    onSuccess: (tab) => {
       queryClient.invalidateQueries({ queryKey: ["company-profile"] });
-      toast.success("Organization profile saved successfully");
+      toast.success(PROFILE_TAB_LABEL[tab].success);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error, tab) =>
+      toast.error(`${PROFILE_TAB_LABEL[tab].name}: ${e.message}`),
   });
 
   // Template save mutation
@@ -355,69 +356,6 @@ function OrganizationSettingsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  // Leave Rule save mutation
-  const saveLeaveRuleMutation = useMutation({
-    mutationFn: async (d: NonNullable<typeof leaveRuleDraft>) => {
-      await mutateLeaveRule({ data: d });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave-rules"] });
-      setLeaveRuleDraft(null);
-      toast.success("Leave rule saved");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  // Leave Rule delete mutation
-  const deleteLeaveRuleMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await removeLeaveRule({ data: { id } });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leave-rules"] });
-      toast.success("Leave rule removed");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const saveFnfMutation = useMutation({
-    mutationFn: async (d: FnfSettings) => {
-      await mutateFnf({ data: d });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["fnf-settings"] });
-      toast.success("Separation & F&F policies saved.");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const saveCheckpointMutation = useMutation({
-    mutationFn: async (d: NonNullable<typeof checkpointDraft>) => {
-      await mutateClearanceCheckpoint({ data: d });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["clearance-checkpoints-catalog"],
-      });
-      setCheckpointDraft(null);
-      toast.success("Clearance checkpoint saved");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const deleteCheckpointMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await removeClearanceCheckpoint({ data: { id } });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["clearance-checkpoints-catalog"],
-      });
-      toast.success("Clearance checkpoint removed");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   if (!isHr) {
     return (
       <AppShell title="Organization Settings">
@@ -438,36 +376,32 @@ function OrganizationSettingsPage() {
     );
   }
 
-  const teamName = (id: string | null) =>
-    id
-      ? (teams.find((t) => t.id === id)?.name ?? "Unknown team")
-      : "All teams (org default)";
-  const codeLabel = (id: string) => {
-    const c = codes.find((code) => code.id === id);
-    return c ? `${c.label} (${c.short_code})` : id;
-  };
-
-  return (
-    <AppShell
-      title="Organization Settings"
-      actions={
+  const tabSaveBar = (tab: ProfileTab) => {
+    const dirty = isProfileTabDirty(tab, profile, profileDraft);
+    return (
+      <div className="flex items-center justify-end gap-3 border-t pt-4">
+        {dirty && (
+          <span className="text-xs text-muted-foreground">Unsaved changes</span>
+        )}
         <Button
           size="sm"
-          disabled={saveProfileMutation.isPending}
-          onClick={() =>
-            profileDraft && saveProfileMutation.mutate(profileDraft)
-          }
+          disabled={saveProfileMutation.isPending || !dirty}
+          onClick={() => saveProfileMutation.mutate(tab)}
           className="gap-1.5"
         >
           <Save className="size-4" />
-          Save Settings
+          {PROFILE_TAB_LABEL[tab].save}
         </Button>
-      }
-    >
+      </div>
+    );
+  };
+
+  return (
+    <AppShell title="Organization Settings">
       <div className="space-y-6">
         <Tabs defaultValue="profile" className="space-y-6">
           <div className="sticky top-12 z-20 bg-background/95 backdrop-blur py-1">
-            <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 h-auto p-1 bg-muted/60">
+            <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 h-auto p-1 bg-muted/60">
               <TabsTrigger value="profile" className="text-xs py-2 gap-1.5">
                 <Building2 className="size-3.5" />
                 Company Profile
@@ -483,14 +417,6 @@ function OrganizationSettingsPage() {
               <TabsTrigger value="templates" className="text-xs py-2 gap-1.5">
                 <Mail className="size-3.5" />
                 Email Templates
-              </TabsTrigger>
-              <TabsTrigger value="leaves" className="text-xs py-2 gap-1.5">
-                <Calendar className="size-3.5" />
-                Leave Rules
-              </TabsTrigger>
-              <TabsTrigger value="fnf" className="text-xs py-2 gap-1.5">
-                <LogOut className="size-3.5" />
-                Exit &amp; Settlement
               </TabsTrigger>
             </TabsList>
           </div>
@@ -865,6 +791,7 @@ function OrganizationSettingsPage() {
                 )}
               </div>
             </div>
+            {tabSaveBar("profile")}
           </TabsContent>
 
           {/* TAB 2: PAYSLIP TEMPLATE */}
@@ -1089,6 +1016,7 @@ function OrganizationSettingsPage() {
                 </div>
               </div>
             </div>
+            {tabSaveBar("payslip")}
           </TabsContent>
 
           {/* TAB 3: DISPLAY ALIASES */}
@@ -1175,6 +1103,7 @@ function OrganizationSettingsPage() {
                 </div>
               </div>
             </div>
+            {tabSaveBar("aliases")}
           </TabsContent>
 
           {/* TAB 4: NOTIFICATION TEMPLATES */}
@@ -1261,447 +1190,6 @@ function OrganizationSettingsPage() {
                                 size="sm"
                                 onClick={() =>
                                   deleteTemplateMutation.mutate(t.id)
-                                }
-                              >
-                                Delete
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </DataTableFrame>
-            </div>
-          </TabsContent>
-
-          {/* TAB 5: LEAVE RULES */}
-          <TabsContent value="leaves" className="space-y-6">
-            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Leave Rules &amp; Allowances
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Define monthly accruals, annual limits, carry-forward caps,
-                    and policy thresholds for each leave code.
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    setLeaveRuleDraft({
-                      code_id: codes[0]?.id ?? "",
-                      team_id: null,
-                      monthly_allowance: 1.5,
-                      annual_quota: null,
-                      max_carry_forward: 0,
-                      requires_balance_check: true,
-                      policy_warning_threshold: null,
-                    })
-                  }
-                  className="gap-1.5"
-                >
-                  <Plus className="size-4" />
-                  Add Leave Rule
-                </Button>
-              </div>
-
-              <DataTableFrame className="rounded-md border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/60 text-xs">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Leave Code
-                      </th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Team Scope
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Monthly Accrual
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Annual Quota
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Max Carry Forward
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {leaveRules.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="p-4 text-center text-xs text-muted-foreground"
-                        >
-                          No customized leave rules configured yet. Default
-                          casual leave settings apply.
-                        </td>
-                      </tr>
-                    ) : (
-                      leaveRules.map((rule) => (
-                        <tr
-                          key={rule.id}
-                          className="border-t hover:bg-muted/30 transition-colors"
-                        >
-                          <td className="px-3 py-2 font-medium">
-                            {codeLabel(rule.code_id)}
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">
-                            {teamName(rule.team_id)}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.monthly_allowance} days
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.annual_quota !== null
-                              ? `${rule.annual_quota} days`
-                              : "Unlimited"}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {rule.max_carry_forward !== null
-                              ? `${rule.max_carry_forward} days`
-                              : "0 days"}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            <div className="flex justify-end gap-1.5">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setLeaveRuleDraft({ ...rule })}
-                              >
-                                Edit
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  deleteLeaveRuleMutation.mutate(rule.id)
-                                }
-                              >
-                                Delete
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </DataTableFrame>
-            </div>
-          </TabsContent>
-
-          {/* TAB 6: EXIT & SETTLEMENT */}
-          <TabsContent value="fnf" className="space-y-6">
-            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Leave Encashment Policy
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Determines how accrued, unavailed leaves are valued at
-                    employee separation.
-                  </p>
-                </div>
-                {fnfDraft && (
-                  <Button
-                    size="sm"
-                    disabled={saveFnfMutation.isPending}
-                    onClick={() => saveFnfMutation.mutate(fnfDraft)}
-                    className="gap-1.5"
-                  >
-                    <Save className="size-3.5" /> Save Policies
-                  </Button>
-                )}
-              </div>
-
-              {fnfDraft && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="encash-basis">Encashment Wage Basis</Label>
-                    <Select
-                      value={fnfDraft.encashment_wage_basis}
-                      onValueChange={(val: "basic_only" | "gross_salary") =>
-                        setFnfDraft({ ...fnfDraft, encashment_wage_basis: val })
-                      }
-                    >
-                      <SelectTrigger id="encash-basis">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="basic_only">
-                          Basic Wage Only (Standard Corporate)
-                        </SelectItem>
-                        <SelectItem value="gross_salary">
-                          Gross Salary (Factories / Industrial Standard)
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <p className="text-[11px] text-muted-foreground">
-                      Base salary component applied to calculate the daily leave
-                      encashment rate.
-                    </p>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="encash-divisor">Day Divisor Formula</Label>
-                    <Select
-                      value={fnfDraft.encashment_divisor}
-                      onValueChange={(
-                        val:
-                          "standard_days" | "calendar_days" | "fixed_30_days",
-                      ) =>
-                        setFnfDraft({ ...fnfDraft, encashment_divisor: val })
-                      }
-                    >
-                      <SelectTrigger id="encash-divisor">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="standard_days">
-                          Standard Rule Days (from Team Salary Rule)
-                        </SelectItem>
-                        <SelectItem value="fixed_30_days">
-                          Fixed 30 Days Basis
-                        </SelectItem>
-                        <SelectItem value="calendar_days">
-                          Actual Calendar Days in Exit Month
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <p className="text-[11px] text-muted-foreground">
-                      Denominator used to derive per-day wage value for
-                      encashment and notice recovery.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
-              <div className="border-b pb-3">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Notice Period &amp; Gratuity Standards
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Statutory gratuity thresholds under Payment of Gratuity Act
-                  1972 and separation notice defaults.
-                </p>
-              </div>
-
-              {fnfDraft && (
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-notice">
-                      Default Notice Period (Days)
-                    </Label>
-                    <Input
-                      id="fnf-notice"
-                      type="number"
-                      value={fnfDraft.default_notice_days}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          default_notice_days: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-years">
-                      Gratuity Min Tenure (Years)
-                    </Label>
-                    <Input
-                      id="fnf-grat-years"
-                      type="number"
-                      step="0.5"
-                      value={fnfDraft.gratuity_min_years}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          gratuity_min_years: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-cap">
-                      Statutory Gratuity Cap (₹)
-                    </Label>
-                    <Input
-                      id="fnf-grat-cap"
-                      type="number"
-                      step="50000"
-                      value={fnfDraft.gratuity_statutory_cap}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          gratuity_statutory_cap: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-mult">
-                      Gratuity Days Multiplier
-                    </Label>
-                    <Input
-                      id="fnf-grat-mult"
-                      type="number"
-                      value={fnfDraft.gratuity_days_multiplier}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          gratuity_days_multiplier: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-grat-div">Gratuity Month Divisor</Label>
-                    <Input
-                      id="fnf-grat-div"
-                      type="number"
-                      value={fnfDraft.gratuity_month_divisor}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          gratuity_month_divisor: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="fnf-alumni">
-                      Alumni Vault Access (Days)
-                    </Label>
-                    <Input
-                      id="fnf-alumni"
-                      type="number"
-                      value={fnfDraft.alumni_portal_days}
-                      onChange={(e) =>
-                        setFnfDraft({
-                          ...fnfDraft,
-                          alumni_portal_days: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Departmental Clearance Catalog
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Checkpoints automatically scaffolded when an employee enters
-                    separation clearance.
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    setCheckpointDraft({
-                      title: "",
-                      department: "IT",
-                      description: "",
-                      sort_order: 10,
-                    })
-                  }
-                  className="gap-1.5"
-                >
-                  <Plus className="size-3.5" /> Add Checkpoint
-                </Button>
-              </div>
-
-              <DataTableFrame className="rounded-md border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/60 text-xs">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Checkpoint
-                      </th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Department
-                      </th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Description
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Order
-                      </th>
-                      <th className="px-3 py-2 text-right font-medium">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {clearanceCatalog.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="p-4 text-center text-xs text-muted-foreground"
-                        >
-                          No clearance checkpoints in catalog.
-                        </td>
-                      </tr>
-                    ) : (
-                      clearanceCatalog.map((c) => (
-                        <tr
-                          key={c.id}
-                          className="border-t hover:bg-muted/30 transition-colors"
-                        >
-                          <td className="px-3 py-2 font-medium">{c.title}</td>
-                          <td className="px-3 py-2 text-xs">
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
-                              {c.department}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">
-                            {c.description || "—"}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {c.sort_order}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            <div className="flex justify-end gap-1.5">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  setCheckpointDraft({
-                                    id: c.id,
-                                    title: c.title,
-                                    department: c.department,
-                                    description: c.description || "",
-                                    sort_order: c.sort_order,
-                                  })
-                                }
-                              >
-                                Edit
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  deleteCheckpointMutation.mutate(c.id)
                                 }
                               >
                                 Delete
@@ -1824,271 +1312,6 @@ function OrganizationSettingsPage() {
               disabled={saveTemplateMutation.isPending}
             >
               Save Template
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* LEAVE RULE MODAL */}
-      <Dialog
-        open={!!leaveRuleDraft}
-        onOpenChange={(open) => !open && setLeaveRuleDraft(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {leaveRuleDraft?.id ? "Edit Leave Rule" : "New Leave Rule"}
-            </DialogTitle>
-            <DialogDescription>
-              Configure monthly allowances and carry-forward limits for an
-              attendance code.
-            </DialogDescription>
-          </DialogHeader>
-          {leaveRuleDraft && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="lr-code">Attendance Code</Label>
-                <Select
-                  value={leaveRuleDraft.code_id}
-                  onValueChange={(val) =>
-                    setLeaveRuleDraft({ ...leaveRuleDraft, code_id: val })
-                  }
-                >
-                  <SelectTrigger id="lr-code">
-                    <SelectValue placeholder="Select code" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {codes.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.label} ({c.short_code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="lr-team">Team Scope</Label>
-                <Select
-                  value={leaveRuleDraft.team_id ?? "all"}
-                  onValueChange={(val) =>
-                    setLeaveRuleDraft({
-                      ...leaveRuleDraft,
-                      team_id: val === "all" ? null : val,
-                    })
-                  }
-                >
-                  <SelectTrigger id="lr-team">
-                    <SelectValue placeholder="Select team scope" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">
-                      All teams (Organization Default)
-                    </SelectItem>
-                    {teams.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="lr-monthly">Monthly Accrual (days)</Label>
-                  <Input
-                    id="lr-monthly"
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={leaveRuleDraft.monthly_allowance}
-                    onChange={(e) =>
-                      setLeaveRuleDraft({
-                        ...leaveRuleDraft,
-                        monthly_allowance: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="lr-annual">Annual Quota</Label>
-                  <Input
-                    id="lr-annual"
-                    type="number"
-                    min={0}
-                    step="1"
-                    placeholder="Unlimited"
-                    value={leaveRuleDraft.annual_quota ?? ""}
-                    onChange={(e) =>
-                      setLeaveRuleDraft({
-                        ...leaveRuleDraft,
-                        annual_quota: e.target.value
-                          ? Number(e.target.value)
-                          : null,
-                      })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="lr-carry">Max Carry Forward (days)</Label>
-                <Input
-                  id="lr-carry"
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={leaveRuleDraft.max_carry_forward}
-                  onChange={(e) =>
-                    setLeaveRuleDraft({
-                      ...leaveRuleDraft,
-                      max_carry_forward: Number(e.target.value),
-                    })
-                  }
-                />
-              </div>
-
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <Label htmlFor="lr-check" className="text-sm font-normal">
-                  Enforce Balance Check
-                </Label>
-                <Switch
-                  id="lr-check"
-                  checked={leaveRuleDraft.requires_balance_check}
-                  onCheckedChange={(v) =>
-                    setLeaveRuleDraft({
-                      ...leaveRuleDraft,
-                      requires_balance_check: v,
-                    })
-                  }
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setLeaveRuleDraft(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() =>
-                leaveRuleDraft && saveLeaveRuleMutation.mutate(leaveRuleDraft)
-              }
-              disabled={saveLeaveRuleMutation.isPending}
-            >
-              Save Rule
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* CLEARANCE CHECKPOINT MODAL */}
-      <Dialog
-        open={!!checkpointDraft}
-        onOpenChange={(open) => !open && setCheckpointDraft(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {checkpointDraft?.id
-                ? "Edit Clearance Checkpoint"
-                : "New Clearance Checkpoint"}
-            </DialogTitle>
-            <DialogDescription>
-              Configure an offboarding clearance item automatically assigned
-              during separation.
-            </DialogDescription>
-          </DialogHeader>
-          {checkpointDraft && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-title">Checkpoint Title</Label>
-                <Input
-                  id="cp-title"
-                  value={checkpointDraft.title}
-                  placeholder="e.g. Laptop & Hardware Handover"
-                  onChange={(e) =>
-                    setCheckpointDraft({
-                      ...checkpointDraft,
-                      title: e.target.value,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-dept">Department</Label>
-                <Select
-                  value={checkpointDraft.department}
-                  onValueChange={(val) =>
-                    setCheckpointDraft({ ...checkpointDraft, department: val })
-                  }
-                >
-                  <SelectTrigger id="cp-dept">
-                    <SelectValue placeholder="Select Department" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="IT">IT &amp; Assets</SelectItem>
-                    <SelectItem value="Finance">
-                      Finance &amp; Accounts
-                    </SelectItem>
-                    <SelectItem value="Operations">Operations</SelectItem>
-                    <SelectItem value="HR">Human Resources</SelectItem>
-                    <SelectItem value="Administration">
-                      Administration &amp; Facilities
-                    </SelectItem>
-                    <SelectItem value="Legal">
-                      Legal &amp; Compliance
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-desc">Description / Instructions</Label>
-                <Input
-                  id="cp-desc"
-                  value={checkpointDraft.description}
-                  placeholder="e.g. Confirm return of laptop charger, access card, and peripherals"
-                  onChange={(e) =>
-                    setCheckpointDraft({
-                      ...checkpointDraft,
-                      description: e.target.value,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-sort">Sort Order</Label>
-                <Input
-                  id="cp-sort"
-                  type="number"
-                  value={checkpointDraft.sort_order}
-                  onChange={(e) =>
-                    setCheckpointDraft({
-                      ...checkpointDraft,
-                      sort_order: Number(e.target.value) || 0,
-                    })
-                  }
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCheckpointDraft(null)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                !checkpointDraft?.title || saveCheckpointMutation.isPending
-              }
-              onClick={() =>
-                checkpointDraft &&
-                saveCheckpointMutation.mutate(checkpointDraft)
-              }
-            >
-              Save Checkpoint
             </Button>
           </DialogFooter>
         </DialogContent>

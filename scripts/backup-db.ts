@@ -29,7 +29,6 @@ export const ALL_DATABASE_TABLES = [
   "company_profile",
   "cron_job_runs",
   "cron_secrets",
-  "demo_requests",
   "employee_salary_history",
   "employee_tax_declarations",
   "employees",

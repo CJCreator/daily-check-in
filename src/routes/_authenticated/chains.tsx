@@ -38,7 +38,7 @@ import { ROLE_LABEL, type Role } from "@/lib/roles";
 export const Route = createFileRoute("/_authenticated/chains")({
   head: () => ({
     meta: [
-      { title: "Approval Chains — Attendance Tracker" },
+      { title: "Approval Chains — CheckInDaily" },
       {
         name: "description",
         content:

@@ -139,9 +139,10 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
       expect(content).toContain('aria-current={isToday ? "date" : undefined}');
     });
 
-    it("F81: brush toolbar buttons expose aria-pressed attribute", () => {
-      expect(content).toContain("aria-pressed={isSelected}");
-      expect(content).toContain('aria-pressed={brushMode === "clear"}');
+    it("WP 5.2: the brush and eraser are gone from the attendance screen", () => {
+      expect(content).not.toContain("brushMode");
+      expect(content).not.toContain("Eraser");
+      expect(content).toContain("openLeaveSheet");
     });
 
     it("F84: displays missing-day glyph (·) on past unmarked days in Mark calendar", () => {

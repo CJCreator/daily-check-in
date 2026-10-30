@@ -55,7 +55,7 @@ test.describe("Employee: home and requests", () => {
 
     const nav = page.getByRole("banner");
     await expect(nav.getByRole("link", { name: "Check In" })).toBeVisible();
-    // (Not /Payroll/: the brand link reads "Attendance & Payroll".)
+    // (Not /Payroll/: keep the match exact so unrelated links do not count.)
     await expect(nav.getByRole("link", { name: "Payroll Runs" })).toHaveCount(
       0,
     );

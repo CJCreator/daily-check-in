@@ -43,7 +43,7 @@ const WEEKDAY_LABELS = [
 export const Route = createFileRoute("/_authenticated/salary-rules")({
   head: () => ({
     meta: [
-      { title: "Salary Rules — Attendance Tracker" },
+      { title: "Salary Rules — CheckInDaily" },
       {
         name: "description",
         content:

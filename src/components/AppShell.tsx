@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CommandPalette } from "@/components/CommandPalette";
-import { AdaptiveLeaveSheet } from "@/components/leave/AdaptiveLeaveSheet";
+import { LeaveSheetHost } from "@/components/leave/LeaveSheetHost";
 import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -192,7 +192,6 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
@@ -366,7 +365,7 @@ export function AppShell({
                 />
               )}
               <span className="hidden whitespace-nowrap sm:inline">
-                Attendance &amp; Payroll
+                CheckInDaily
               </span>
             </Link>
 
@@ -669,18 +668,14 @@ export function AppShell({
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        onOpenApplyLeave={() => setLeaveSheetOpen(true)}
         onSelectPerson={(id) => {
           setSelectedPersonId(id);
           setProfileOpen(true);
         }}
       />
 
-      {/* Global Adaptive Leave Application Sheet */}
-      <AdaptiveLeaveSheet
-        open={leaveSheetOpen}
-        onOpenChange={setLeaveSheetOpen}
-      />
+      {/* The one leave sheet; open it with useLeaveSheet() */}
+      <LeaveSheetHost />
 
       <Dialog
         open={countdownSeconds !== null}

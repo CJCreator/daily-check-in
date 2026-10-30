@@ -22,7 +22,7 @@ import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
   head: () => ({
     meta: [
-      { title: "Bulk onboarding — Attendance Tracker" },
+      { title: "Bulk onboarding — CheckInDaily" },
       {
         name: "description",
         content:

@@ -47,7 +47,7 @@ import {
 export const Route = createFileRoute("/_authenticated/holidays")({
   head: () => ({
     meta: [
-      { title: "Company Holidays — Attendance Tracker" },
+      { title: "Company Holidays — CheckInDaily" },
       {
         name: "description",
         content:

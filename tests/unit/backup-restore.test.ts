@@ -19,7 +19,6 @@ describe("WP6 / F19: Database Backup & Restore Engine", () => {
     expect(ALL_DATABASE_TABLES).toContain("company_profile");
     expect(ALL_DATABASE_TABLES).toContain("work_sessions");
     expect(ALL_DATABASE_TABLES).toContain("work_breaks");
-    expect(ALL_DATABASE_TABLES).toContain("demo_requests");
     expect(ALL_DATABASE_TABLES.length).toBeGreaterThanOrEqual(30);
   });
 
@@ -32,7 +31,6 @@ describe("WP6 / F19: Database Backup & Restore Engine", () => {
     expect(teamsIndex).toBeLessThan(employeesIndex);
     expect(employeesIndex).toBeLessThan(payrollRunsIndex);
     expect(payrollRunsIndex).toBeLessThan(payslipsIndex);
-    expect(RESTORE_TABLE_ORDER).toContain("demo_requests");
   });
 
   it("executeBackup exports data, verifies count, and writes sha256 checksums", async () => {

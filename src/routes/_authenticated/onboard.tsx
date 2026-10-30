@@ -25,7 +25,7 @@ import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 export const Route = createFileRoute("/_authenticated/onboard")({
   head: () => ({
     meta: [
-      { title: "Onboard users — Attendance Tracker" },
+      { title: "Onboard users — CheckInDaily" },
       {
         name: "description",
         content:
