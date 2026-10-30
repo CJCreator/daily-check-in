@@ -1,0 +1,256 @@
+/**
+ * Pure rules for employee tax declarations and the TDS that payroll takes from them (spec D10).
+ * No database access here, so every rule can be tested directly. The server side is in
+ * tax-payroll.server.ts (payroll) and tax.functions.ts (screens).
+ */
+import type { TaxDeclarations, TaxRegime } from "@/lib/tax";
+
+/* ------------------------------------------------------------ financial year */
+
+/** Financial year of an ISO date, written the way the database stores it: "2026-27". */
+export function financialYearOf(isoDate: string): string {
+  const year = Number(isoDate.slice(0, 4));
+  const month = Number(isoDate.slice(5, 7));
+  const start = month >= 4 ? year : year - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+export function isFinancialYear(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}$/.test(value)) return false;
+  const start = Number(value.slice(0, 4));
+  return Number(value.slice(5)) === (start + 1) % 100;
+}
+
+/** First and last day of a financial year, as ISO dates. */
+export function financialYearBounds(fy: string): {
+  start: string;
+  end: string;
+} {
+  if (!isFinancialYear(fy)) throw new Error("Invalid financial year.");
+  const start = Number(fy.slice(0, 4));
+  return { start: `${start}-04-01`, end: `${start + 1}-03-31` };
+}
+
+/** "2026-27" to "2027-28". The assessment year follows the financial year. */
+export function assessmentYearOf(fy: string): string {
+  const start = Number(fy.slice(0, 4)) + 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+/** Position of an ISO date's month in the financial year: April is 0, March is 11. */
+export function fiscalMonthIndex(isoDate: string): number {
+  const month = Number(isoDate.slice(5, 7));
+  return (month + 8) % 12;
+}
+
+/* -------------------------------------------------------------- declarations */
+
+export type DeclarationFields = TaxDeclarations & {
+  landlord_pan: string | null;
+};
+
+export const DEFAULT_DECLARATION: DeclarationFields = {
+  regime: "new",
+  section_80c: 0,
+  section_80d: 0,
+  section_80ccd_1b: 0,
+  section_80e: 0,
+  section_80g: 0,
+  section_80tta: 0,
+  section_24b: 0,
+  annual_rent_paid: 0,
+  landlord_pan: null,
+  metro_city: false,
+  other_exemptions: 0,
+};
+
+const AMOUNT_LIMITS: {
+  key: keyof DeclarationFields;
+  label: string;
+  max: number | null;
+}[] = [
+  { key: "section_80c", label: "Section 80C", max: 150000 },
+  { key: "section_80d", label: "Section 80D", max: 100000 },
+  { key: "section_80ccd_1b", label: "Section 80CCD(1B)", max: 50000 },
+  { key: "section_80e", label: "Section 80E", max: null },
+  { key: "section_80g", label: "Section 80G", max: null },
+  { key: "section_80tta", label: "Section 80TTA", max: 10000 },
+  { key: "section_24b", label: "Section 24(b)", max: 200000 },
+  { key: "annual_rent_paid", label: "Annual rent paid", max: null },
+  { key: "other_exemptions", label: "Other exemptions", max: null },
+];
+
+/** Rent above this a year needs the landlord's PAN (Rule 2A). */
+export const RENT_PAN_THRESHOLD = 100000;
+
+/**
+ * Validates what an employee typed. Throws a message the screen can show. Amounts are rupees with 2
+ * decimals; the limits match the table's check constraints so the database never has to refuse.
+ */
+export function normalizeDeclaration(raw: unknown): DeclarationFields {
+  if (!raw || typeof raw !== "object") throw new Error("Missing declaration.");
+  const input = raw as Record<string, unknown>;
+  const regime = input["regime"];
+  if (regime !== "old" && regime !== "new")
+    throw new Error("Choose the old or the new tax regime.");
+
+  const out: DeclarationFields = { ...DEFAULT_DECLARATION, regime };
+  for (const { key, label, max } of AMOUNT_LIMITS) {
+    const value = Number(input[key] ?? 0);
+    if (!Number.isFinite(value) || value < 0)
+      throw new Error(`${label} must be zero or more.`);
+    if (max !== null && value > max)
+      throw new Error(
+        `${label} cannot be more than ${max.toLocaleString("en-IN")}.`,
+      );
+    (out as Record<string, unknown>)[key] = Math.round(value * 100) / 100;
+  }
+  out.metro_city = input["metro_city"] === true;
+
+  const pan = String(input["landlord_pan"] ?? "")
+    .trim()
+    .toUpperCase();
+  if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan))
+    throw new Error("Landlord PAN must look like ABCDE1234F.");
+  out.landlord_pan = pan || null;
+  if (out.annual_rent_paid > RENT_PAN_THRESHOLD && !out.landlord_pan)
+    throw new Error(
+      "Enter the landlord PAN when rent is over 1,00,000 a year.",
+    );
+  return out;
+}
+
+/* ----------------------------------------------------------------- YTD sums */
+
+export type YtdTotals = {
+  monthsProcessed: number;
+  gross: number;
+  basic: number;
+  hra: number;
+  pf: number;
+  esi: number;
+  pt: number;
+  tds: number;
+};
+
+export const EMPTY_YTD: YtdTotals = {
+  monthsProcessed: 0,
+  gross: 0,
+  basic: 0,
+  hra: 0,
+  pf: 0,
+  esi: 0,
+  pt: 0,
+  tds: 0,
+};
+
+export type YtdPayslip = {
+  gross_pay: number | string | null;
+  basic_wage: number | string | null;
+  hra: number | string | null;
+  deduction_pf: number | string | null;
+  deduction_esi: number | string | null;
+  deduction_pt: number | string | null;
+  deduction_tds: number | string | null;
+};
+
+const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
+
+/** Adds up the payslips an employee already has in a financial year. One payslip is one month. */
+export function sumYtd(payslips: YtdPayslip[]): YtdTotals {
+  const t = { ...EMPTY_YTD };
+  for (const p of payslips) {
+    t.monthsProcessed += 1;
+    t.gross += money(p.gross_pay);
+    t.basic += money(p.basic_wage);
+    t.hra += money(p.hra);
+    t.pf += money(p.deduction_pf);
+    t.esi += money(p.deduction_esi);
+    t.pt += money(p.deduction_pt);
+    t.tds += money(p.deduction_tds);
+  }
+  for (const key of Object.keys(t) as (keyof YtdTotals)[])
+    t[key] = money(t[key]);
+  return t;
+}
+
+/* --------------------------------------------------------- TDS resolution */
+
+/** Where this month's TDS for an employee comes from. */
+export type TdsSource = "hr_override" | "declaration" | "default_new_regime";
+
+export type ResolvedTds = {
+  source: TdsSource;
+  /** Pass to computePayslip as `monthlyTds`. Non-zero only for an HR override. */
+  monthlyTds: number;
+  /** Pass to computePayslip as `taxProfile`. Absent for an HR override. */
+  taxProfile?: {
+    regime: TaxRegime;
+    ytdGross: number;
+    ytdTdsDeducted: number;
+    monthsCompleted: number;
+    declarations: Partial<TaxDeclarations>;
+  };
+};
+
+/**
+ * Decides how an employee's TDS is worked out for a run.
+ *
+ * Precedence: a flat monthly TDS that HR set on the employee (above zero) wins and is used as is. Zero
+ * means "not set", so the declaration decides. An employee with no declaration is taxed under the new
+ * regime with no investments, and the run says so. A per-payslip TDS edit made on the run screen sits
+ * above all of this and is applied by computePayslip.
+ */
+export function resolveTds(params: {
+  flatMonthlyTds: number;
+  declaration: DeclarationFields | null;
+  ytd: YtdTotals;
+  periodEnd: string;
+}): ResolvedTds {
+  const flat = Math.round(Number(params.flatMonthlyTds || 0) * 100) / 100;
+  if (flat > 0) return { source: "hr_override", monthlyTds: flat };
+
+  const declaration = params.declaration;
+  return {
+    source: declaration ? "declaration" : "default_new_regime",
+    monthlyTds: 0,
+    taxProfile: {
+      regime: declaration?.regime ?? "new",
+      ytdGross: params.ytd.gross,
+      ytdTdsDeducted: params.ytd.tds,
+      monthsCompleted: fiscalMonthIndex(params.periodEnd),
+      declarations: declaration ?? {},
+    },
+  };
+}
+
+/**
+ * Text that goes into the run's input fingerprint, so a declaration edited or a year-to-date total
+ * changed after calculation forces a recalculation before finalize.
+ */
+export function taxInputFingerprint(
+  rows: {
+    employeeId: string;
+    source: TdsSource;
+    regime: TaxRegime | "";
+    declarationUpdatedAt: string;
+    ytdGross: number;
+    ytdTds: number;
+    months: number;
+  }[],
+): string {
+  return rows
+    .map((r) =>
+      [
+        r.employeeId,
+        r.source,
+        r.regime,
+        r.declarationUpdatedAt,
+        r.ytdGross,
+        r.ytdTds,
+        r.months,
+      ].join("|"),
+    )
+    .sort()
+    .join("\n");
+}

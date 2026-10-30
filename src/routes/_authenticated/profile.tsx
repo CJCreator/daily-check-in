@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Badge } from "@/components/ui/badge";
+import { MyAssetsSection } from "@/features/assets/MyAssetsSection";
 import { myProfile, type MyProfile } from "@/lib/profile.functions";
 
 export const Route = createFileRoute("/_authenticated/profile")({
@@ -99,6 +100,7 @@ function ProfilePage() {
                   on your behalf. Ask HR to update them if anything looks wrong.
                 </p>
               </section>
+              <MyAssetsSection />
             </div>
           )
         }

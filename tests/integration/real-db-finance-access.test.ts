@@ -60,13 +60,21 @@ describe.skipIf(!testDbUrl)("real Postgres: finance tables are HR-only", () => {
   }
 
   test("a manager cannot change another employee's tax declaration", async () => {
+    // Since 0089 the browser role has no UPDATE privilege on the table, so the statement is refused
+    // outright instead of matching no rows. Either way nothing changes.
     const changed = await asRole(
       "authenticated",
-      async (tx, f) =>
-        (
-          await tx`UPDATE public.employee_tax_declarations SET status = 'submitted'
-                   WHERE employee_id = ${f.colleagueEmployeeId}`
-        ).count,
+      async (tx, f) => {
+        try {
+          return (
+            await tx`UPDATE public.employee_tax_declarations SET status = 'submitted'
+                     WHERE employee_id = ${f.colleagueEmployeeId}`
+          ).count;
+        } catch (e) {
+          expect(String((e as Error).message)).toContain("permission denied");
+          return 0;
+        }
+      },
       { persona: "manager", extraSeed: plantFinance },
     );
     expect(changed).toBe(0);

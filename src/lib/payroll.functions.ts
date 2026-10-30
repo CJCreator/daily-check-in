@@ -542,11 +542,19 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     // recognized treatment is backfilled to unpaid_loss_of_pay and surfaced
     // to HR under "items requiring attention" rather than silently paid.
     const codeTreatmentMap: CodeTreatmentMap = {};
-    const itemsRequiringAttention: {
-      kind: "unclassified_code";
-      codeId: string;
-      shortCode: string;
-    }[] = [];
+    const itemsRequiringAttention: (
+      | {
+          kind: "unclassified_code";
+          codeId: string;
+          shortCode: string;
+        }
+      | {
+          kind: "missing_tax_declaration";
+          employeeId: string;
+          employeeName: string;
+          message: string;
+        }
+    )[] = [];
     for (const c of (codes ?? []) as any[]) {
       const shortCode = c.short_code as string;
       const treatment = c.payroll_treatment as string | null;
@@ -666,6 +674,19 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     }
 
     const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
+
+    // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
+    // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
+    const { loadRunTaxInputs } = await import("@/lib/tax-payroll.server");
+    const taxInputs = await loadRunTaxInputs(db, run, employees);
+    for (const missing of taxInputs.missingDeclaration) {
+      itemsRequiringAttention.push({
+        kind: "missing_tax_declaration",
+        employeeId: missing.employeeId,
+        employeeName: missing.employeeName,
+        message: `${missing.employeeName} has no tax declaration for ${taxInputs.financialYear}. TDS was worked out under the new regime with no investments.`,
+      });
+    }
 
     const runYear = parseInt(run.period_start.slice(0, 4), 10);
     const { data: balanceRows } = await db
@@ -840,6 +861,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         }
       }
 
+      const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
       const breakdown = computePayslip({
         approvedCodes: codes,
         scopedDays,
@@ -849,7 +871,10 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         isPfEligible: employee.is_pf_eligible,
         pfCapped: employee.pf_capped,
         isEsiEligible: employee.is_esi_eligible,
-        monthlyTds: Number(employee.monthly_tds ?? 0),
+        monthlyTds: employeeTax?.monthlyTds ?? 0,
+        ...(employeeTax?.taxProfile
+          ? { taxProfile: employeeTax.taxProfile }
+          : {}),
         manualDeductions: prevDeductions,
         codeTreatmentMap,
         fullPeriod,
@@ -913,6 +938,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       [...holidayDates],
       (codes ?? []) as any[],
       (leaveRuleRowsForFingerprint ?? []) as any[],
+      taxInputs.fingerprint,
     );
 
     // F50: replace the previous run's payslips with this one's in a single
@@ -959,6 +985,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
           periodEnd: run.period_end,
           payslipCount: rows.length,
           itemsRequiringAttention: itemsRequiringAttention.length,
+          missingTaxDeclarations: taxInputs.missingDeclaration.length,
         },
       },
       { critical: true },
@@ -1247,6 +1274,11 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
         ((currentHolidays ?? []) as any[]).map((h) => h.date as string),
         (currentCodes ?? []) as any[],
         (currentLeaveRules ?? []) as any[],
+        (
+          await (
+            await import("@/lib/tax-payroll.server")
+          ).loadRunTaxInputs(db, run, employees)
+        ).fingerprint,
       );
       if (run.input_hash && currentHash !== run.input_hash) {
         throw new Error(
@@ -1261,6 +1293,26 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
 
+    // WP 6.2: store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
+    // double count. Calculation reads the payslips directly, so a failure here leaves tax correct
+    // and is recorded in the audit row instead of undoing a finalize that already happened.
+    let ytdRowsUpdated = 0;
+    let ytdError: string | null = null;
+    try {
+      const { rebuildYtdAccumulators } =
+        await import("@/lib/tax-payroll.server");
+      ytdRowsUpdated = await rebuildYtdAccumulators(
+        db,
+        run,
+        employees.map((e) => e.id),
+      );
+    } catch (e) {
+      ytdError =
+        e instanceof Error
+          ? e.message
+          : "Could not update year-to-date totals.";
+    }
+
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
       db,
@@ -1273,6 +1325,8 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
           runId: run.id,
           periodStart: run.period_start,
           periodEnd: run.period_end,
+          ytdRowsUpdated,
+          ytdError,
         },
       },
       { critical: true },

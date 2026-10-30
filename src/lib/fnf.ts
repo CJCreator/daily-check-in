@@ -83,6 +83,8 @@ export type FnfClearance = {
   cleared_by: string | null;
   notes: string | null;
   updated_at: string;
+  /** Set when this checkpoint is "Return <asset>": cleared only by the return or a recorded recovery. */
+  asset_assignment_id?: string | null;
 };
 
 export type FnfSettlement = {

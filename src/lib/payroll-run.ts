@@ -87,6 +87,8 @@ export async function computeInputFingerprint(
     annual_quota?: number | string | null;
     max_carry_forward?: number | string | null;
   }[] = [],
+  /** Tax declarations and year-to-date totals the run's TDS was computed from (WP 6.2). */
+  taxFingerprint = "",
 ): Promise<string> {
   const { createHash } = await import("node:crypto");
   const entryFingerprint = entries
@@ -135,5 +137,10 @@ export async function computeInputFingerprint(
   hash.update(codeTreatmentFingerprint);
   hash.update("\u0000");
   hash.update(leaveRuleFingerprint);
+  // Only mixed in when given, so hashes of runs calculated before WP 6.2 still match.
+  if (taxFingerprint) {
+    hash.update("\u0000");
+    hash.update(taxFingerprint);
+  }
   return hash.digest("hex");
 }

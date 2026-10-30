@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
@@ -24,6 +24,8 @@ import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
 import { formatMoney, type Payslip } from "@/lib/payroll";
 import { payslipDownloadUrl } from "@/lib/payroll.functions";
+import { Form16Button } from "@/features/tax/components/Form16Button";
+import { financialYearOf } from "@/lib/tax-declarations";
 
 export const Route = createFileRoute("/_authenticated/my-payslips")({
   head: () => ({
@@ -55,6 +57,11 @@ function MyPayslipsPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const latest = payslips[0] ?? null;
+  const form16Years = [
+    ...new Set(payslips.map((p) => financialYearOf(p.period_end))),
+  ]
+    .sort()
+    .reverse();
   const totalNet = payslips.reduce((sum, p) => sum + (p.net_pay || 0), 0);
   const avgDays =
     payslips.length > 0
@@ -268,6 +275,25 @@ function MyPayslipsPage() {
             </>
           )}
         </QueryState>
+
+        {form16Years.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-3 text-xs">
+            <span className="font-semibold text-foreground">Form 16</span>
+            {form16Years.map((fy) => (
+              <Form16Button key={fy} financialYear={fy} />
+            ))}
+            <span className="text-muted-foreground">
+              TDS is worked out from{" "}
+              <Link
+                to="/tax-declaration"
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                your tax declaration
+              </Link>
+              .
+            </span>
+          </div>
+        )}
 
         <div className="rounded-md bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">
           <ShieldCheck className="size-4 text-emerald-500 shrink-0" />

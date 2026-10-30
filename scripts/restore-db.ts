@@ -27,6 +27,14 @@ export const RESTORE_TABLE_ORDER = [
   "teams",
   "salary_rules",
   "employees",
+  "assets",
+  "asset_assignments",
+  "retention_policies",
+  "retention_runs",
+  "retention_archive",
+  "document_types",
+  "employee_documents",
+  "document_expiry_notices",
   "user_roles",
   "manager_teams",
   "approval_chains",
@@ -75,9 +83,11 @@ export const SEEDED_CONFIG_TABLES: Record<string, string> = {
   clearance_checkpoints_catalog: "id",
   company_profile: "id",
   cron_secrets: "name",
+  document_types: "id",
   fnf_settings: "id",
   leave_rules: "id",
   notification_templates: "id",
+  retention_policies: "record_type",
   salary_rules: "id",
   teams: "id",
   work_shift_settings: "id",
@@ -91,6 +101,7 @@ export const SEEDED_CONFIG_TABLES: Record<string, string> = {
 export const DEFERRED_RESTORE_COLUMNS: Record<string, string[]> = {
   teams: ["lead_employee_id"],
   employees: ["reporting_manager_id", "skip_level_manager_id", "hr_contact_id"],
+  employee_documents: ["replaces_document_id"],
 };
 
 type Row = Record<string, unknown>;

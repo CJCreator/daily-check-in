@@ -447,7 +447,8 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     const { data: existingClearances } = await db
       .from("fnf_clearances")
       .select("id")
-      .eq("settlement_id", settlement.id);
+      .eq("settlement_id", settlement.id)
+      .is("asset_assignment_id", null);
 
     if (!existingClearances || existingClearances.length === 0) {
       const { data: catalog } = await db
@@ -466,6 +467,12 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
         await db.from("fnf_clearances").insert(rows);
       }
     }
+
+    // 4. Every asset the employee still holds becomes a "Return <asset>" checkpoint.
+    const { error: assetSyncErr } = await db.rpc("sync_asset_clearances", {
+      _employee: data.employee_id,
+    });
+    if (assetSyncErr) throw new Error(assetSyncErr.message);
 
     return { ok: true as const, settlementId: settlement.id };
   });

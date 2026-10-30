@@ -750,6 +750,10 @@ export type PayrollRun = {
     kind: string;
     codeId?: string;
     shortCode?: string;
+    /** Set for `missing_tax_declaration`. */
+    employeeId?: string;
+    employeeName?: string;
+    message?: string;
   }> | null;
 };
 

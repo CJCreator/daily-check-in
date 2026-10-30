@@ -33,6 +33,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDays } from "@/lib/attendance";
 import { monthLabel } from "@/lib/month";
+import { Form16Button } from "@/features/tax/components/Form16Button";
+import { financialYearOf } from "@/lib/tax-declarations";
 import {
   formatMoney,
   PAYSLIP_DAY_COLUMNS,
@@ -142,6 +144,9 @@ export function PayslipTable({
                 <th className="px-2 py-2 text-right font-medium">Deductions</th>
               )}
               <th className="px-2 py-2 text-right font-medium">Net</th>
+              {selected.status === "published" && (
+                <th className="px-2 py-2 text-right font-medium">Form 16</th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -245,6 +250,15 @@ export function PayslipTable({
                 <td className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {formatMoney(payslip.net_pay)}
                 </td>
+                {selected.status === "published" && (
+                  <td className="px-2 py-1.5 text-right">
+                    <Form16Button
+                      financialYear={financialYearOf(selected.period_end)}
+                      employeeId={payslip.employee_id}
+                      label="Form 16"
+                    />
+                  </td>
+                )}
               </tr>
             ))}
             {payslips.length === 0 && (
@@ -252,7 +266,8 @@ export function PayslipTable({
                 <td
                   colSpan={
                     PAYSLIP_DAY_COLUMNS.length +
-                    (viewMode === "detailed" ? 13 : 5)
+                    (viewMode === "detailed" ? 13 : 5) +
+                    (selected.status === "published" ? 1 : 0)
                   }
                   className="px-3 py-6 text-center text-muted-foreground"
                 >

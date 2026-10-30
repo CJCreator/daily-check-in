@@ -1,0 +1,124 @@
+/**
+ * Daily document-expiry reminders. For every current document with an expiry date, the employee
+ * and everyone who manages documents are notified once when the document enters the 30-day window,
+ * once in the 7-day window and once on the day. Each reminder is claimed in
+ * document_expiry_notices before it is sent, so a re-run (or two runs at once) never duplicates it.
+ */
+
+import {
+  reminderMessage,
+  reminderWindowFor,
+  type ReminderWindow,
+} from "@/lib/documents";
+import { userIdsWithOrgPermission } from "@/lib/documents.server";
+import { notify } from "@/lib/notify.server";
+import { addDaysIso } from "@/lib/timezone";
+
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
+export type ExpiryRunResult = { reminders: number; documents: number };
+
+/** The two collaborators the job calls, injectable so tests need no module mocks. */
+export type ExpiryDeps = {
+  notify: typeof notify;
+  userIdsWithOrgPermission: typeof userIdsWithOrgPermission;
+};
+
+const DEFAULT_DEPS: ExpiryDeps = { notify, userIdsWithOrgPermission };
+
+export async function sendDocumentExpiryReminders(
+  db: AdminClient,
+  today: string,
+  deps: ExpiryDeps = DEFAULT_DEPS,
+): Promise<ExpiryRunResult> {
+  // Anything that could be in a window today: expiring in the next 30 days. Expired documents are not reminded about.
+  const { data: docs, error } = await db
+    .from("employee_documents")
+    .select("id, title, expires_on, employee:employees(id, name, user_id)")
+    .is("archived_at", null)
+    .not("expires_on", "is", null)
+    .gte("expires_on", today)
+    .lte("expires_on", addDaysIso(today, 30));
+  if (error) throw new Error(error.message);
+
+  const hrUserIds = await deps.userIdsWithOrgPermission(db, "documents.manage");
+  let reminders = 0;
+
+  for (const doc of (docs ?? []) as unknown as {
+    id: string;
+    title: string;
+    expires_on: string;
+    employee: { id: string; name: string; user_id: string | null } | null;
+  }[]) {
+    const window: ReminderWindow | null = reminderWindowFor(
+      doc.expires_on,
+      today,
+    );
+    if (window === null) continue;
+
+    // Claim first: only the run that inserts the row sends.
+    const { data: claimed, error: claimErr } = await db
+      .from("document_expiry_notices")
+      .upsert(
+        {
+          document_id: doc.id,
+          window_days: window,
+          expires_on: doc.expires_on,
+        },
+        {
+          onConflict: "document_id,window_days,expires_on",
+          ignoreDuplicates: true,
+        },
+      )
+      .select("document_id");
+    if (claimErr) throw new Error(claimErr.message);
+    if (!claimed || claimed.length === 0) continue;
+
+    try {
+      const rows = [
+        {
+          userId: doc.employee?.user_id,
+          type: "document_expiring",
+          entityType: "employee_documents",
+          entityId: doc.id,
+          message: reminderMessage(
+            doc.title,
+            window,
+            doc.expires_on,
+            "employee",
+          ),
+        },
+        ...hrUserIds
+          .filter((id) => id !== doc.employee?.user_id)
+          .map((userId) => ({
+            userId,
+            type: "document_expiring",
+            entityType: "employee_documents",
+            entityId: doc.id,
+            message: reminderMessage(
+              doc.title,
+              window,
+              doc.expires_on,
+              "hr",
+              doc.employee?.name,
+            ),
+          })),
+      ];
+      await deps.notify(db, rows);
+      reminders += 1;
+    } catch (err) {
+      // Release the claim so the next run retries.
+      await db
+        .from("document_expiry_notices")
+        .delete()
+        .eq("document_id", doc.id)
+        .eq("window_days", window)
+        .eq("expires_on", doc.expires_on);
+      throw err;
+    }
+  }
+
+  return { reminders, documents: (docs ?? []).length };
+}

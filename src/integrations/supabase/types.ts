@@ -563,6 +563,104 @@ export type Database = {
         };
         Relationships: [];
       };
+      document_types: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          id: string;
+          key: string;
+          label: string;
+          requires_expiry: boolean;
+          sort_order: number;
+        };
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          id?: string;
+          key: string;
+          label: string;
+          requires_expiry?: boolean;
+          sort_order?: number;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          id?: string;
+          key?: string;
+          label?: string;
+          requires_expiry?: boolean;
+          sort_order?: number;
+        };
+        Relationships: [];
+      };
+      document_expiry_notices: {
+        Row: {
+          document_id: string;
+          expires_on: string;
+          sent_at: string;
+          window_days: number;
+        };
+        Insert: {
+          document_id: string;
+          expires_on: string;
+          sent_at?: string;
+          window_days: number;
+        };
+        Update: {
+          document_id?: string;
+          expires_on?: string;
+          sent_at?: string;
+          window_days?: number;
+        };
+        Relationships: [];
+      };
+      employee_documents: {
+        Row: {
+          archive_reason: string | null;
+          archived_at: string | null;
+          archived_by: string | null;
+          content_type: string;
+          created_at: string;
+          employee_id: string;
+          expires_on: string | null;
+          file_name: string;
+          id: string;
+          issued_on: string | null;
+          replaces_document_id: string | null;
+          size_bytes: number;
+          storage_path: string;
+          title: string;
+          type_id: string;
+          uploaded_by: string | null;
+        };
+        Insert: {
+          archive_reason?: string | null;
+          archived_at?: string | null;
+          archived_by?: string | null;
+          content_type: string;
+          created_at?: string;
+          employee_id: string;
+          expires_on?: string | null;
+          file_name: string;
+          id?: string;
+          issued_on?: string | null;
+          replaces_document_id?: string | null;
+          size_bytes: number;
+          storage_path: string;
+          title: string;
+          type_id: string;
+          uploaded_by?: string | null;
+        };
+        Update: {
+          archive_reason?: string | null;
+          archived_at?: string | null;
+          archived_by?: string | null;
+          expires_on?: string | null;
+          issued_on?: string | null;
+          title?: string;
+        };
+        Relationships: [];
+      };
       employee_salary_history: {
         Row: {
           base_salary: number;
@@ -877,8 +975,105 @@ export type Database = {
           },
         ];
       };
+      assets: {
+        Row: {
+          category: string;
+          created_at: string;
+          id: string;
+          name: string;
+          notes: string | null;
+          purchase_date: string | null;
+          serial_number: string | null;
+          status: string;
+          tag: string;
+          updated_at: string;
+        };
+        Insert: {
+          category?: string;
+          created_at?: string;
+          id?: string;
+          name: string;
+          notes?: string | null;
+          purchase_date?: string | null;
+          serial_number?: string | null;
+          status?: string;
+          tag: string;
+          updated_at?: string;
+        };
+        Update: {
+          category?: string;
+          created_at?: string;
+          id?: string;
+          name?: string;
+          notes?: string | null;
+          purchase_date?: string | null;
+          serial_number?: string | null;
+          status?: string;
+          tag?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      asset_assignments: {
+        Row: {
+          asset_id: string;
+          assigned_by: string | null;
+          assigned_on: string;
+          created_at: string;
+          employee_id: string;
+          id: string;
+          notes: string | null;
+          recovered_on: string | null;
+          recovered_value: number | null;
+          returned_condition: string | null;
+          returned_on: string | null;
+        };
+        Insert: {
+          asset_id: string;
+          assigned_by?: string | null;
+          assigned_on?: string;
+          created_at?: string;
+          employee_id: string;
+          id?: string;
+          notes?: string | null;
+          recovered_on?: string | null;
+          recovered_value?: number | null;
+          returned_condition?: string | null;
+          returned_on?: string | null;
+        };
+        Update: {
+          asset_id?: string;
+          assigned_by?: string | null;
+          assigned_on?: string;
+          created_at?: string;
+          employee_id?: string;
+          id?: string;
+          notes?: string | null;
+          recovered_on?: string | null;
+          recovered_value?: number | null;
+          returned_condition?: string | null;
+          returned_on?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "asset_assignments_asset_id_fkey";
+            columns: ["asset_id"];
+            isOneToOne: false;
+            referencedRelation: "assets";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "asset_assignments_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       fnf_clearances: {
         Row: {
+          asset_assignment_id: string | null;
           checkpoint_name: string;
           cleared_by: string | null;
           department: string;
@@ -890,6 +1085,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          asset_assignment_id?: string | null;
           checkpoint_name: string;
           cleared_by?: string | null;
           department: string;
@@ -901,6 +1097,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          asset_assignment_id?: string | null;
           checkpoint_name?: string;
           cleared_by?: string | null;
           department?: string;
@@ -1483,6 +1680,96 @@ export type Database = {
           related_entity_type?: string | null;
           type?: string;
           user_id?: string;
+        };
+        Relationships: [];
+      };
+      retention_archive: {
+        Row: {
+          archived_at: string;
+          id: string;
+          payload: Json;
+          record_type: string;
+          run_id: string | null;
+          source_id: string;
+        };
+        Insert: {
+          archived_at?: string;
+          id?: string;
+          payload: Json;
+          record_type: string;
+          run_id?: string | null;
+          source_id: string;
+        };
+        Update: {
+          archived_at?: string;
+          id?: string;
+          payload?: Json;
+          record_type?: string;
+          run_id?: string | null;
+          source_id?: string;
+        };
+        Relationships: [];
+      };
+      retention_policies: {
+        Row: {
+          action: string;
+          description: string;
+          enabled: boolean;
+          implemented: boolean;
+          label: string;
+          record_type: string;
+          retention_days: number;
+          statutory_minimum_days: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          action?: string;
+          description?: string;
+          enabled?: boolean;
+          implemented?: boolean;
+          label: string;
+          record_type: string;
+          retention_days: number;
+          statutory_minimum_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          action?: string;
+          description?: string;
+          enabled?: boolean;
+          implemented?: boolean;
+          label?: string;
+          record_type?: string;
+          retention_days?: number;
+          statutory_minimum_days?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
+      retention_runs: {
+        Row: {
+          counts: Json;
+          id: string;
+          mode: string;
+          started_at: string;
+          started_by: string | null;
+        };
+        Insert: {
+          counts?: Json;
+          id?: string;
+          mode: string;
+          started_at?: string;
+          started_by?: string | null;
+        };
+        Update: {
+          counts?: Json;
+          id?: string;
+          mode?: string;
+          started_at?: string;
+          started_by?: string | null;
         };
         Relationships: [];
       };
@@ -2213,6 +2500,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      retention_run: {
+        Args: { _mode: string; _started_by: string | null };
+        Returns: Json;
+      };
       accrue_leave_slot: {
         Args: {
           p_amount: number;
@@ -2244,6 +2535,10 @@ export type Database = {
         Args: { _object_name: string; _user_id: string };
         Returns: boolean;
       };
+      can_read_employee_document_file: {
+        Args: { _object_name: string };
+        Returns: boolean;
+      };
       can_edit_attendance:
         | { Args: { _employee_id: string }; Returns: boolean }
         | {
@@ -2260,6 +2555,7 @@ export type Database = {
         Returns: boolean;
       };
       has_org_permission: { Args: { _perm: string }; Returns: boolean };
+      sync_asset_clearances: { Args: { _employee: string }; Returns: number };
       can_manage_team: { Args: { _team_id: string }; Returns: boolean };
       can_override: { Args: { _employee_id: string }; Returns: boolean };
       can_view_employee: {

@@ -85,6 +85,12 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
     { path: "/mark", label: "Attendance Calendar", category: "Primary" },
     { path: "/requests", label: "My Leave Requests", category: "Primary" },
     { path: "/my-payslips", label: "My Payslips", category: "Primary" },
+    {
+      path: "/tax-declaration",
+      label: "Tax Declaration",
+      category: "Primary",
+    },
+    { path: "/my-documents", label: "My Documents", category: "Primary" },
   ];
 
   if (isApprover) {
@@ -121,8 +127,23 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
         category: "Administration",
       },
       {
+        path: "/assets",
+        label: "Company Assets",
+        category: "Administration",
+      },
+      {
+        path: "/documents",
+        label: "Employee Documents",
+        category: "Administration",
+      },
+      {
         path: "/holidays",
         label: "Company Holidays",
+        category: "Administration",
+      },
+      {
+        path: "/hr-reports",
+        label: "HR Reports",
         category: "Administration",
       },
       {
@@ -135,6 +156,11 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
       {
         path: "/salary-rules",
         label: "Salary Rules & Tax",
+        category: "Administration",
+      },
+      {
+        path: "/data-retention",
+        label: "Data Retention",
         category: "Administration",
       },
       {

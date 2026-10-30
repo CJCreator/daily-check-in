@@ -11,6 +11,9 @@ export type NavPath =
   | "/mark"
   | "/requests"
   | "/my-payslips"
+  | "/tax-declaration"
+  | "/my-documents"
+  | "/documents"
   | "/profile"
   | "/approvals"
   | "/report"
@@ -19,13 +22,16 @@ export type NavPath =
   | "/employees"
   | "/employees/bulk-salaries"
   | "/employees/offboarding"
+  | "/assets"
   | "/onboard"
   | "/chains"
   | "/salary-rules"
   | "/policies"
+  | "/hr-reports"
   | "/payroll-runs"
   | "/holidays"
   | "/settings/organization"
+  | "/data-retention"
   | "/system-health";
 
 export type NavSubItem = { to: NavPath; label: string };
@@ -57,6 +63,8 @@ const BASE: NavItem[] = [
   { to: "/mark", label: "Attendance" },
   { to: "/requests", label: "Requests" },
   { to: "/my-payslips", label: "Payslips" },
+  { to: "/tax-declaration", label: "Tax Declaration" },
+  { to: "/my-documents", label: "Documents" },
   { to: "/profile", label: "My Profile" },
   { to: "/holidays", label: "Holidays" },
 ];
@@ -86,6 +94,7 @@ const HR_SETTINGS: NavItem = {
   label: "Settings",
   children: [
     { to: "/settings/organization", label: "Organization & Payslips" },
+    { to: "/data-retention", label: "Data Retention" },
     { to: "/system-health", label: "System Health" },
   ],
 };
@@ -98,12 +107,15 @@ const HR_PEOPLE: NavItem = {
     { to: "/work-hours", label: "Daily Hours Dashboard" },
     { to: "/onboard", label: "Onboard Employee" },
     { to: "/employees/offboarding", label: "Offboarding & F&F" },
+    { to: "/assets", label: "Assets" },
+    { to: "/documents", label: "Employee Documents" },
   ],
 };
 
 const HR_WORKSPACES: NavItem[] = [
   HR_PEOPLE,
   { to: "/payroll-runs", label: "Payroll" },
+  { to: "/hr-reports", label: "Reports" },
   HR_POLICIES,
   HR_SETTINGS,
 ];
@@ -137,6 +149,7 @@ export function getPrimaryNav(
     return [
       { to: "/home", label: "Alumni Vault" },
       { to: "/my-payslips", label: "My Payslips" },
+      { to: "/my-documents", label: "My Documents" },
       { to: "/profile", label: "My Profile" },
     ];
   }
@@ -158,6 +171,7 @@ export function getPrimaryNav(
   }
 
   items.push({ to: "/my-payslips", label: "Payslips" });
+  items.push({ to: "/my-documents", label: "Documents" });
 
   return items;
 }
@@ -192,6 +206,12 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       { to: "/work-hours", label: "Daily Hours Dashboard" },
       { to: "/onboard", label: "Onboard Employee" },
     ];
+    if (holdsAtLeast(roles, "reports.hr", "org")) {
+      peopleLinks.push({ to: "/hr-reports", label: "HR Reports" });
+    }
+    if (holdsAtLeast(roles, "documents.manage", "org")) {
+      peopleLinks.push({ to: "/documents", label: "Employee Documents" });
+    }
     if (isHr) {
       peopleLinks.push({
         to: "/employees/offboarding",
@@ -260,6 +280,7 @@ export function getManageHubs(roles: Role[]): ManageHub[] {
       primaryAction: { to: "/settings/organization", label: "Organization" },
       links: [
         { to: "/settings/organization", label: "Organization & Payslips" },
+        { to: "/data-retention", label: "Data Retention" },
         { to: "/system-health", label: "System Health" },
       ],
     });
@@ -279,6 +300,7 @@ export function getNavForRole(
     return [
       { to: "/home", label: "Alumni Vault" },
       { to: "/my-payslips", label: "My Payslips" },
+      { to: "/my-documents", label: "My Documents" },
       { to: "/profile", label: "My Profile" },
     ];
   }
@@ -307,6 +329,11 @@ export type HomeKind = Role;
 
 export function getHomeTitleForRole(roles: Role[]): HomeKind {
   return primaryRole(roles);
+}
+
+/** The HR reports screen and its server functions need `reports.hr` at org scope. */
+export function canViewHrReports(roles: Role[]): boolean {
+  return holdsAtLeast(roles, "reports.hr", "org");
 }
 
 export function canReachPath(
@@ -339,6 +366,16 @@ export function canReachPath(
       }
     }
   }
+
+  // HR reports need `reports.hr` at org scope, whatever the nav says.
+  if (cleanPath === "/hr-reports" && !canViewHrReports(roles)) return false;
+
+  // Employee document management needs `documents.manage` at org scope.
+  if (
+    cleanPath === "/documents" &&
+    !holdsAtLeast(roles, "documents.manage", "org")
+  )
+    return false;
 
   const canOffboard = holdsAtLeast(roles, "people.offboard", "org");
 

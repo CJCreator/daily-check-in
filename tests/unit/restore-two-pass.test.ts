@@ -66,6 +66,7 @@ describe("restore: two-pass rows", () => {
 
   it("declares its deferred columns and seeded tables", () => {
     expect(Object.keys(DEFERRED_RESTORE_COLUMNS).sort()).toEqual([
+      "employee_documents",
       "employees",
       "teams",
     ]);

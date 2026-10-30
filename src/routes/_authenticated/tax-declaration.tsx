@@ -1,0 +1,136 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+
+import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
+import { DeclarationForm } from "@/features/tax/components/DeclarationForm";
+import { Form16Button } from "@/features/tax/components/Form16Button";
+import { useSaveTaxDeclaration } from "@/features/tax/hooks/useTaxDeclaration";
+import { employeesQuery, meQuery } from "@/lib/data";
+import { holdsAtLeast } from "@/lib/permissions";
+import { getTaxDeclaration } from "@/lib/tax.functions";
+import { financialYearOf } from "@/lib/tax-declarations";
+import { getTodayInIst } from "@/lib/timezone";
+
+export const Route = createFileRoute("/_authenticated/tax-declaration")({
+  head: () => ({
+    meta: [
+      { title: "Tax Declaration — CheckInDaily" },
+      {
+        name: "description",
+        content:
+          "Choose your tax regime and declare investments so payroll deducts the right TDS.",
+      },
+    ],
+  }),
+  component: TaxDeclarationPage,
+});
+
+function TaxDeclarationPage() {
+  const { data: me } = useQuery(meQuery);
+  const isHr = me ? holdsAtLeast(me.roles, "salary.view", "org") : false;
+  const current = financialYearOf(getTodayInIst());
+  const next = financialYearOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
+  const [financialYear, setFinancialYear] = useState(current);
+  const [employeeId, setEmployeeId] = useState<string>("");
+  const employees = useQuery({ ...employeesQuery, enabled: isHr });
+
+  const load = useServerFn(getTaxDeclaration);
+  const query = useQuery({
+    queryKey: ["tax-declaration", financialYear, employeeId || "me"],
+    queryFn: () =>
+      load({ data: { financialYear, employeeId: employeeId || null } }),
+    enabled: Boolean(me),
+  });
+  const save = useSaveTaxDeclaration(financialYear);
+
+  return (
+    <AppShell title="Tax Declaration">
+      <div className="max-w-3xl space-y-5">
+        <p className="text-sm text-muted-foreground">
+          Payroll uses this to work out the TDS taken from your salary each
+          month. If you do not declare, the new regime applies with no
+          investments. You can change it during the year and the remaining
+          months adjust.
+        </p>
+
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="space-y-1">
+            <label htmlFor="fy" className="text-xs font-medium">
+              Financial year
+            </label>
+            <select
+              id="fy"
+              value={financialYear}
+              onChange={(e) => setFinancialYear(e.target.value)}
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+            >
+              {[current, next].map((fy) => (
+                <option key={fy} value={fy}>
+                  {fy}
+                </option>
+              ))}
+            </select>
+          </div>
+          {isHr && (
+            <div className="space-y-1">
+              <label htmlFor="employee" className="text-xs font-medium">
+                Employee (read only)
+              </label>
+              <select
+                id="employee"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                className="h-9 min-w-56 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">My own declaration</option>
+                {(employees.data ?? []).map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        <QueryState query={query}>
+          {(view) => (
+            <section className="space-y-4 rounded-md border bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold">
+                    {view.readOnly ? view.employeeName : "Your declaration"} for{" "}
+                    {view.financialYear}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {view.filed
+                      ? `Submitted. Last saved ${view.updatedAt?.slice(0, 10) ?? ""}.`
+                      : view.readOnly
+                        ? "Not filed. Payroll uses the new regime with no investments."
+                        : "Not filed yet. Payroll uses the new regime with no investments until you save."}
+                  </p>
+                </div>
+                {view.readOnly && (
+                  <Form16Button
+                    financialYear={view.financialYear}
+                    employeeId={view.employeeId}
+                  />
+                )}
+              </div>
+              <DeclarationForm
+                key={`${view.employeeId}:${view.financialYear}:${view.updatedAt ?? "new"}`}
+                initial={view.declaration}
+                readOnly={view.readOnly}
+                saving={save.isPending}
+                onSave={(declaration) => save.mutate(declaration)}
+              />
+            </section>
+          )}
+        </QueryState>
+      </div>
+    </AppShell>
+  );
+}

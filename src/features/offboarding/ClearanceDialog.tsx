@@ -15,6 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Link } from "@tanstack/react-router";
+
 import type { ClearanceStatus, FnfClearance } from "@/lib/fnf";
 
 import type { OffboardingState } from "./types";
@@ -57,6 +59,7 @@ export function ClearanceDialog({ o }: { o: OffboardingState }) {
                       </span>
                     </div>
                     <Select
+                      disabled={!!c.asset_assignment_id}
                       value={c.status}
                       onValueChange={(val: ClearanceStatus) =>
                         updateClearanceMutation.mutate({
@@ -77,24 +80,35 @@ export function ClearanceDialog({ o }: { o: OffboardingState }) {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground">
-                      Recovery Amount (₹):
-                    </span>
-                    <Input
-                      type="number"
-                      defaultValue={c.recovery_amount}
-                      className="h-7 w-32 text-xs"
-                      onBlur={(e) =>
-                        updateClearanceMutation.mutate({
-                          clearance_id: c.id,
-                          settlement_id: c.settlement_id,
-                          status: c.status,
-                          recovery_amount: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </div>
+                  {c.asset_assignment_id ? (
+                    <p className="text-muted-foreground">
+                      {c.status === "pending"
+                        ? "Not cleared until the asset is returned or recorded as recovered with an amount. "
+                        : `Recovered amount deducted: ₹${c.recovery_amount}. `}
+                      <Link to="/assets" className="underline">
+                        Open the asset register
+                      </Link>
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground">
+                        Recovery Amount (₹):
+                      </span>
+                      <Input
+                        type="number"
+                        defaultValue={c.recovery_amount}
+                        className="h-7 w-32 text-xs"
+                        onBlur={(e) =>
+                          updateClearanceMutation.mutate({
+                            clearance_id: c.id,
+                            settlement_id: c.settlement_id,
+                            status: c.status,
+                            recovery_amount: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               ))
             ) : clearanceLoading ? (
