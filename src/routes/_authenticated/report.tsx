@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { companyWeekOffTest } from "@/lib/week-off";
+import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import {
   Activity,
   CheckSquare,
@@ -336,6 +338,12 @@ function ReportPage() {
 
   const { from, to } = useMemo(() => monthRange(month), [month]);
   const { data: payrollRuns = [] } = useQuery(payrollRunsQuery);
+  const { data: weekOffRules } = useQuery(weekOffRulesQuery);
+  // Header shading uses the company default; per-employee cells are not shaded here.
+  const isCompanyWeekOff = useMemo(
+    () => companyWeekOffTest(weekOffRules ?? []),
+    [weekOffRules],
+  );
 
   const finalizedRunIds = useMemo(() => {
     return payrollRuns
@@ -1063,7 +1071,7 @@ function ReportPage() {
                     role="columnheader"
                     className={cn(
                       "sticky top-0 z-20 w-8 border-r border-b border-border bg-muted px-0 py-2 text-center text-[11px] font-medium text-foreground tabular-nums",
-                      [0, 6].includes(d.getDay()) && "text-muted-foreground",
+                      isCompanyWeekOff(date) && "text-muted-foreground",
                     )}
                   >
                     {bulkMode ? (

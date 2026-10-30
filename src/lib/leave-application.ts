@@ -1,4 +1,5 @@
 import { addDaysIso, getTodayInIst } from "./timezone";
+import { companyWeekOffTest } from "./week-off";
 
 export type LeavePreset = "today" | "tomorrow" | "friday" | "monday";
 
@@ -34,12 +35,14 @@ export function getLeavePresetDates(
 }
 
 /**
- * Counts working days (excluding Saturdays, Sundays, and optional holidays) between two dates inclusive.
+ * Counts working days (excluding week-offs and optional holidays) between two dates inclusive.
+ * `isWeekOffDay` comes from resolveWeekOff (week-off.ts); with no rules it is the five-day week.
  */
 export function calculateLeaveWorkingDays(
   startDate: string,
   endDate: string,
   holidays: string[] = [],
+  isWeekOffDay: (iso: string) => boolean = companyWeekOffTest([]),
 ): number {
   if (!startDate || !endDate || startDate > endDate) return 0;
   const holidaySet = new Set(holidays);
@@ -50,11 +53,7 @@ export function calculateLeaveWorkingDays(
   let iterations = 0;
   while (current <= endDate && iterations < 365) {
     iterations++;
-    const [y, m, d] = current.split("-").map(Number);
-    const dt = new Date(Date.UTC(y!, m! - 1, d!));
-    const day = dt.getUTCDay();
-    const isWeekend = day === 0 || day === 6;
-    if (!isWeekend && !holidaySet.has(current)) {
+    if (!isWeekOffDay(current) && !holidaySet.has(current)) {
       count++;
     }
     current = addDaysIso(current, 1);
@@ -93,6 +92,7 @@ export type LeaveValidationParams = {
   today?: string;
   maxDays?: number;
   holidays?: string[];
+  isWeekOffDay?: (iso: string) => boolean;
 };
 
 export type LeaveValidationResult = {
@@ -119,6 +119,7 @@ export function validateLeaveApplication({
   today = getTodayInIst(),
   maxDays = 30,
   holidays = [],
+  isWeekOffDay = companyWeekOffTest([]),
 }: LeaveValidationParams): LeaveValidationResult {
   const errors: LeaveValidationResult["errors"] = {};
 
@@ -147,7 +148,7 @@ export function validateLeaveApplication({
 
   const workingDays =
     startDate && endDate && startDate <= endDate
-      ? calculateLeaveWorkingDays(startDate, endDate, holidays)
+      ? calculateLeaveWorkingDays(startDate, endDate, holidays, isWeekOffDay)
       : 0;
 
   if (startDate && endDate && startDate <= endDate && workingDays === 0) {

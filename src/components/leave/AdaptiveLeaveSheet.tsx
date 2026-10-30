@@ -28,6 +28,8 @@ import {
   validateLeaveApplication,
   type LeavePreset,
 } from "@/lib/leave-application";
+import { weekOffTest } from "@/lib/week-off";
+import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
 
 export type AdaptiveLeaveSheetProps = {
@@ -55,6 +57,12 @@ export function AdaptiveLeaveSheet({
 
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
+  const { data: weekOffRules } = useQuery(weekOffRulesQuery);
+  const employeeTeamId = me?.employee?.team_id ?? null;
+  const isWeekOffDay = useMemo(
+    () => weekOffTest({ team_id: employeeTeamId }, weekOffRules ?? []),
+    [employeeTeamId, weekOffRules],
+  );
 
   // Leave codes requiring approval (no generic half-day option added; HCL remains available)
   const leaveCodes = useMemo(
@@ -110,8 +118,9 @@ export function AdaptiveLeaveSheet({
         note,
         today,
         maxDays: 30,
+        isWeekOffDay,
       }),
-    [startDate, endDate, selectedCodeId, note, today],
+    [startDate, endDate, selectedCodeId, note, today, isWeekOffDay],
   );
 
   // Balance projection

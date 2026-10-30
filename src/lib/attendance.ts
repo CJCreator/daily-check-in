@@ -1,4 +1,5 @@
 import { daysInMonth, isoDate } from "./month";
+import { companyWeekOffTest } from "./week-off";
 
 /**
  * Single source of truth for attendance categories, day weights and the
@@ -209,12 +210,14 @@ export function contrastText(hex: string): string {
 }
 
 /**
- * F84: Derived count of unmarked past working days (Mon-Fri) in the given month before today.
+ * F84: Derived count of unmarked past working days in the given month before today.
+ * `isWeekOffDay` comes from resolveWeekOff (week-off.ts); with no rules it is the five-day week.
  */
 export function countUnmarkedPastWorkingDays(
   month: string,
   entryDates: Set<string> | string[],
   today: string,
+  isWeekOffDay: (iso: string) => boolean = companyWeekOffTest([]),
 ): number {
   const datesSet = entryDates instanceof Set ? entryDates : new Set(entryDates);
   const days = daysInMonth(month);
@@ -222,8 +225,7 @@ export function countUnmarkedPastWorkingDays(
   for (const d of days) {
     const iso = isoDate(d);
     if (iso >= today) break;
-    const dayOfWeek = d.getDay();
-    if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+    if (!isWeekOffDay(iso)) {
       if (!datesSet.has(iso)) {
         count++;
       }
@@ -234,17 +236,17 @@ export function countUnmarkedPastWorkingDays(
 
 /**
  * F84: Format short display code for rolling timeline item.
- * Renders "WO" for weekends and "·" for unmarked past working days.
+ * Renders "WO" for scheduled week-offs and "·" for unmarked past working days.
  */
 export function formatRollingDayCode(
   date: Date,
   iso: string,
   today: string,
   codeShort?: string | null,
+  isWeekOffDay: (iso: string) => boolean = companyWeekOffTest([]),
 ): string {
   if (codeShort) return codeShort;
-  const dayOfWeek = date.getDay();
-  if (dayOfWeek === 0 || dayOfWeek === 6) return "WO";
+  if (isWeekOffDay(iso)) return "WO";
   if (iso < today) return "·";
   return "—";
 }

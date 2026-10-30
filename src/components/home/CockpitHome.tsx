@@ -85,6 +85,8 @@ import {
   shouldShowAutoCheckoutNotice,
 } from "@/lib/home-bootstrap";
 import { holdsAtLeast } from "@/lib/permissions";
+import { weekOffTest } from "@/lib/week-off";
+import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -101,6 +103,12 @@ export function CockpitHome() {
   const employeeId = employee?.id ?? null;
 
   const { data: codes = [] } = useQuery(codesQuery);
+  const { data: weekOffRules } = useQuery(weekOffRulesQuery);
+  const employeeTeamId = employee?.team_id ?? null;
+  const isWeekOffDay = useMemo(
+    () => weekOffTest({ team_id: employeeTeamId }, weekOffRules ?? []),
+    [employeeTeamId, weekOffRules],
+  );
   // Scoped strictly to the viewer's month entries — never queries all employees for today
   const { data: monthEntries = [] } = useQuery({
     ...monthEntriesQuery(month, employeeId),
@@ -135,8 +143,9 @@ export function CockpitHome() {
         month,
         monthEntries.map((e) => e.date),
         today,
+        isWeekOffDay,
       ),
-    [month, monthEntries, today],
+    [month, monthEntries, today, isWeekOffDay],
   );
 
   // Individual attendance entry for today
@@ -304,7 +313,13 @@ export function CockpitHome() {
       const iso = isoDate(d);
       const entry = monthEntries.find((e) => e.date === iso);
       const code = entry ? codeById.get(entry.code_id) : null;
-      const displayCode = formatRollingDayCode(d, iso, today, code?.short_code);
+      const displayCode = formatRollingDayCode(
+        d,
+        iso,
+        today,
+        code?.short_code,
+        isWeekOffDay,
+      );
       list.push({
         date: iso,
         label: d.toLocaleDateString("en-IN", {
@@ -318,7 +333,7 @@ export function CockpitHome() {
       });
     }
     return list;
-  }, [monthEntries, codeById, today]);
+  }, [monthEntries, codeById, today, isWeekOffDay]);
 
   const targetMins = useMemo(() => {
     const startDt = istInstant(today, shift.start);
