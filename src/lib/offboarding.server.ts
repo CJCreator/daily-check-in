@@ -7,6 +7,8 @@
  * the same rule to people whose date has since come round.
  */
 
+import { isArchivedStatus } from "@/lib/fnf";
+
 type Db = any;
 
 /**
@@ -20,9 +22,8 @@ export function nextOffboardingStatus(
   lastWorkingDay: string,
   today: string,
 ): string {
-  if (current === "settlement_drafted" || current === "settled_and_archived") {
-    return current;
-  }
+  if (current === "settlement_drafted") return current;
+  if (isArchivedStatus(current)) return current as string;
   return lastWorkingDay > today ? "notice_period" : "clearance_pending";
 }
 
@@ -53,6 +54,45 @@ export async function advanceNoticePeriodEmployees(
 
   if (moved.length > 0) await notifyHr(db, moved);
   return { advanced: moved.length };
+}
+
+/**
+ * D6: ends the alumni window. Bans the login first, so a failed ban leaves the
+ * row as `alumni` and the next run retries it. Then archives the row.
+ */
+export async function expireAlumniAccess(
+  db: Db,
+  nowIso: string,
+): Promise<{ expired: number }> {
+  const { data: due, error } = await db
+    .from("employees")
+    .select("id, user_id")
+    .eq("offboarding_status", "alumni")
+    .lt("alumni_access_until", nowIso);
+  if (error) throw new Error(error.message);
+
+  let expired = 0;
+  for (const employee of (due ?? []) as {
+    id: string;
+    user_id: string | null;
+  }[]) {
+    if (employee.user_id) {
+      const { error: banError } = await db.auth.admin.updateUserById(
+        employee.user_id,
+        { ban_duration: "876000h" },
+      );
+      if (banError) throw new Error(banError.message);
+    }
+    const { data: rows, error: updateError } = await db
+      .from("employees")
+      .update({ offboarding_status: "settled_and_archived" })
+      .eq("id", employee.id)
+      .eq("offboarding_status", "alumni")
+      .select("id");
+    if (updateError) throw new Error(updateError.message);
+    if (rows && rows.length > 0) expired += 1;
+  }
+  return { expired };
 }
 
 async function notifyHr(db: Db, moved: { id: string; name: string }[]) {

@@ -7,6 +7,17 @@ import {
 } from "@/lib/fnf.functions";
 import { computeFnfSettlement } from "@/lib/fnf";
 
+/** D11: one HR user prepares, a different user confirms and settles. */
+function settle(client: any, settlementId: string) {
+  return finalizeAndSettleFnfCore(
+    client,
+    settlementId,
+    TEST_IDS.users.hrAdmin,
+  ).then(() =>
+    finalizeAndSettleFnfCore(client, settlementId, "usr-hr-confirmer"),
+  );
+}
+
 describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Preview, and Hard Lock", () => {
   let db: InMemoryTestDatabase;
   let client: any;
@@ -103,7 +114,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
     it("refuses to finalize settlement when clearance checkpoints are pending", async () => {
       // Both checkpoints are pending
       await expect(
-        finalizeAndSettleFnfCore(client, "settlement-1", TEST_IDS.users.admin),
+        finalizeAndSettleFnfCore(client, "settlement-1", "usr-hr-confirmer"),
       ).rejects.toThrow(
         /clearance checkpoints are still pending \(IT Hardware Return, Access Badge Return\)/,
       );
@@ -122,11 +133,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       db.tables.fnf_settlements[0].leave_encashment_amount =
         calc.leave_encashment_amount;
 
-      const res = await finalizeAndSettleFnfCore(
-        client,
-        "settlement-1",
-        TEST_IDS.users.admin,
-      );
+      const res = await settle(client, "settlement-1");
       expect(res.ok).toBe(true);
     });
   });
@@ -157,7 +164,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
   });
 
   describe("Hard irreversible gate and account termination", () => {
-    it("transitions employee to settled_and_archived and deactivates active status", async () => {
+    it("moves the employee to alumni with a 90-day window and deactivates active status", async () => {
       db.tables.fnf_clearances[0].status = "cleared";
       db.tables.fnf_clearances[1].status = "cleared";
 
@@ -166,18 +173,18 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       db.tables.fnf_settlements[0].prorated_salary_amount =
         calc.prorated_salary_amount;
 
-      await finalizeAndSettleFnfCore(
-        client,
-        "settlement-1",
-        TEST_IDS.users.admin,
-      );
+      await settle(client, "settlement-1");
 
       // Employee record verification
       const emp = db.tables.employees.find(
         (e: any) => e.id === "emp-offboard-1",
       );
       expect(emp.active).toBe(false);
-      expect(emp.offboarding_status).toBe("settled_and_archived");
+      expect(emp.offboarding_status).toBe("alumni");
+      // D6: the window is settlement time + 90 days (fnf_settings is empty here).
+      const windowMs = Date.parse(emp.alumni_access_until) - Date.now();
+      expect(windowMs).toBeGreaterThan(89 * 86_400_000);
+      expect(windowMs).toBeLessThanOrEqual(90 * 86_400_000);
 
       // Settlement record verification
       const settlement = db.tables.fnf_settlements.find(
@@ -196,15 +203,11 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       db.tables.fnf_settlements[0].prorated_salary_amount =
         calc.prorated_salary_amount;
 
-      await finalizeAndSettleFnfCore(
-        client,
-        "settlement-1",
-        TEST_IDS.users.admin,
-      );
+      await settle(client, "settlement-1");
 
       // Attempting to finalize again must be rejected
       await expect(
-        finalizeAndSettleFnfCore(client, "settlement-1", TEST_IDS.users.admin),
+        finalizeAndSettleFnfCore(client, "settlement-1", "usr-hr-confirmer"),
       ).rejects.toThrow(/already finalized and locked/);
     });
   });

@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Calendar,
@@ -119,7 +120,7 @@ function MarkPage() {
   const employeeId =
     isManagement && search.employeeId ? search.employeeId : me?.employee?.id;
 
-  const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
+  const isSettled = isArchivedStatus(me?.employee?.offboarding_status);
   const lastWorkingDay =
     me?.employee?.last_working_day || me?.employee?.exit_date;
   const { data: entries = [] } = useQuery({

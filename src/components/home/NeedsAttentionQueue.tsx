@@ -19,6 +19,7 @@ import { StatusChip } from "@/components/StatusChip";
 import { Panel } from "@/components/home/HomeBits";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import {
   hasCoverageConflict,
   requestsAwaiting,
@@ -205,6 +206,7 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
   const [perPersonCode, setPerPersonCode] = useState<Record<string, string>>(
     {},
   );
+  const [markReason, setMarkReason] = useState("");
 
   const toggleSelectUnmarked = (id: string) => {
     setSelectedUnmarked((prev) => {
@@ -231,7 +233,9 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
         date: today,
         codeId: perPersonCode[empId] || presentCode?.id || null,
       }));
-      await batchOverride({ data: { entries: entriesToCreate } });
+      await batchOverride({
+        data: { entries: entriesToCreate, reason: markReason.trim() },
+      });
     },
     onSuccess: (_, employeeIds) => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
@@ -427,6 +431,7 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
                     (selectedUnmarked.size === 0 && unmarked.length > 0
                       ? false
                       : selectedUnmarked.size === 0) ||
+                    !markReason.trim() ||
                     markUnmarkedMutation.isPending
                   }
                   onClick={() => {
@@ -445,6 +450,14 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
                 </Button>
               </div>
             </div>
+
+            <Input
+              aria-label="Reason (required)"
+              value={markReason}
+              onChange={(e) => setMarkReason(e.target.value)}
+              placeholder="Reason (required) for marking attendance"
+              className="h-7 text-xs"
+            />
 
             <div className="grid gap-1.5">
               {unmarked.map((emp) => {
@@ -507,7 +520,9 @@ export function NeedsAttentionQueue({ limit = 4 }: NeedsAttentionQueueProps) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={markUnmarkedMutation.isPending}
+                        disabled={
+                          !markReason.trim() || markUnmarkedMutation.isPending
+                        }
                         onClick={() => markUnmarkedMutation.mutate([emp.id])}
                         className="h-7 text-xs px-2 text-primary hover:text-primary hover:bg-primary/10"
                       >

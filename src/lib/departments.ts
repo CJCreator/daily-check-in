@@ -1,5 +1,6 @@
 import type { Employee, Team } from "@/lib/data";
 import { isWeekOff } from "@/lib/payroll";
+import { isArchivedStatus } from "@/lib/fnf";
 import {
   deriveWorkSession,
   formatMinutes,
@@ -226,7 +227,7 @@ export function buildDailyHoursDashboard({
   // F48: filter to employees active on this specific date
   const activeEmployees = employees
     .filter((e) => {
-      if (!e.active || e.offboarding_status === "settled_and_archived") {
+      if (!e.active || isArchivedStatus(e.offboarding_status)) {
         return false;
       }
       if (e.join_date && e.join_date > date) {

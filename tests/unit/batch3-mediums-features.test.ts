@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
 import { resolveRoleLabel } from "@/lib/roles";
-import { creditCompOffIfEligible } from "@/lib/leave-balance.server";
+import {
+  approveCompOffCredit,
+  creditCompOffIfEligible,
+} from "@/lib/leave-balance.server";
 import { assertHolidayNotInLockedPayroll } from "@/lib/holidays.functions";
 import { finalizeAndSettleFnfCore } from "@/lib/fnf.functions";
 
@@ -71,6 +74,14 @@ describe("Batch 3: Mediums and Features", () => {
     db.tables.fnf_settlements = [];
     db.tables.fnf_clearances = [];
     db.tables.leave_requests = [];
+    // WP 4.7: comp-off needs the minimum worked hours on the day.
+    db.tables.work_sessions = [
+      {
+        employee_id: TEST_IDS.employees.employee,
+        date: "2026-01-26",
+        worked_minutes: 480,
+      },
+    ];
   });
 
   describe("1. Display Alias resolution", () => {
@@ -123,9 +134,17 @@ describe("Batch 3: Mediums and Features", () => {
         codeShortCode: "P",
       });
 
-      expect(res.credited).toBe(true);
+      // WP 4.7: raised as pending, so the balance moves only on approval.
+      expect(res.reason).toBe("pending_approval");
+      expect(db.tables.leave_balances.length).toBe(0);
 
-      // Verify leave balance was incremented
+      db.tables.comp_off_credits[0].expires_on = "2099-01-01"; // fixture checks the real clock
+      await approveCompOffCredit(client, {
+        creditId: res.creditId as string,
+        approverUserId: TEST_IDS.users.hrAdmin,
+      });
+
+      // Verify leave balance was incremented on approval
       const balances = db.tables.leave_balances;
       expect(balances.length).toBeGreaterThan(0);
       expect(balances[0].accrued_days).toBe(1);
@@ -152,7 +171,7 @@ describe("Batch 3: Mediums and Features", () => {
         date: "2026-01-26",
         codeShortCode: "P",
       });
-      expect(first.credited).toBe(true);
+      expect(first.reason).toBe("pending_approval");
 
       const second = await creditCompOffIfEligible(client, {
         employeeId: TEST_IDS.employees.employee,

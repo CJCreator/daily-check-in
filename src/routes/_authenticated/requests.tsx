@@ -86,11 +86,15 @@ function RequestsPage() {
     // 5-second deferred commit
     const timeoutId = setTimeout(async () => {
       try {
-        await withdraw({ data: { requestId } });
+        const res = await withdraw({ data: { requestId } });
         queryClient.invalidateQueries({ queryKey: ["requests"] });
         queryClient.invalidateQueries({ queryKey: ["entries"] });
         queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
-        toast.success("Request withdrawn.");
+        toast.success(
+          res.outcome === "cancellation_requested"
+            ? "Cancellation requested. An approver will decide."
+            : "Request withdrawn.",
+        );
       } catch (err: any) {
         toast.error(err.message || "Failed to withdraw request");
       } finally {

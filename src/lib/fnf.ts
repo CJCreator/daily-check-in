@@ -8,7 +8,27 @@ export type OffboardingStatus =
   | "notice_period"
   | "clearance_pending"
   | "settlement_drafted"
+  | "alumni"
   | "settled_and_archived";
+
+/**
+ * Employees past their final settlement. `alumni` is the 90-day self-service
+ * window (D6); `settled_and_archived` is the state after that window closes.
+ */
+export function isArchivedStatus(status: string | null | undefined): boolean {
+  return status === "alumni" || status === "settled_and_archived";
+}
+
+/** The end of the alumni window: settlement time plus the configured days. */
+export function alumniAccessUntil(
+  settledAtIso: string,
+  allowedDays: number = DEFAULT_FNF_SETTINGS.alumni_portal_days,
+): string {
+  const days = Math.max(1, Math.floor(allowedDays));
+  return new Date(
+    Date.parse(settledAtIso) + days * 24 * 60 * 60 * 1000,
+  ).toISOString();
+}
 
 export type FnfStatus = "draft" | "approved" | "settled";
 
@@ -295,4 +315,31 @@ export function isAlumniAccessActive(
   if (Number.isNaN(lwdDate.getTime())) return false;
   const windowMs = allowedDays * 24 * 60 * 60 * 1000;
   return nowMs <= lwdDate.getTime() + windowMs;
+}
+
+/**
+ * Whether an archived employee can still use the alumni portal. An `alumni`
+ * row runs to alumni_access_until (set at settlement). A legacy
+ * `settled_and_archived` row keeps the last-working-day rule.
+ */
+export function alumniWindowOpen(
+  employee: {
+    offboarding_status?: string | null;
+    alumni_access_until?: string | null;
+    last_working_day?: string | null;
+    exit_date?: string | null;
+  },
+  allowedDays: number = DEFAULT_FNF_SETTINGS.alumni_portal_days,
+  nowMs: number = Date.now(),
+): boolean {
+  if (employee.offboarding_status === "alumni") {
+    if (!employee.alumni_access_until) return false;
+    const until = Date.parse(employee.alumni_access_until);
+    return !Number.isNaN(until) && nowMs <= until;
+  }
+  return isAlumniAccessActive(
+    employee.last_working_day || employee.exit_date,
+    allowedDays,
+    nowMs,
+  );
 }

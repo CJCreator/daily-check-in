@@ -1,4 +1,5 @@
 import logoMark from "@/assets/logo-mark-cropped.png";
+import { isArchivedStatus } from "@/lib/fnf";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -114,8 +115,7 @@ export function AppShell({
   const aliases =
     (profile?.display_aliases as Record<string, string> | undefined) ?? null;
 
-  const isSettledAlumni =
-    me?.employee?.offboarding_status === "settled_and_archived";
+  const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
   const primaryRoleBadge = isSettledAlumni
     ? "Alumni"
     : roles.includes("hr_admin")

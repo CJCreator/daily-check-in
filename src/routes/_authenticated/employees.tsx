@@ -47,14 +47,12 @@ import {
   saveEmployee as saveEmployeeFn,
   addEmployeeRole as addEmployeeRoleFn,
   removeEmployeeRole as removeEmployeeRoleFn,
-  offboardEmployee as offboardEmployeeFn,
   setTeamLead as setTeamLeadFn,
   assignTeam as assignTeamFn,
   createTeam as createTeamFn,
   updateTeamDepartment as updateTeamDepartmentFn,
   listStatutoryDetails,
 } from "@/lib/employee.functions";
-import { getTodayInIst } from "@/lib/timezone";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -202,12 +200,6 @@ function EmployeesPage() {
     name: string;
     amount: string;
   } | null>(null);
-  const [offboardDraft, setOffboardDraft] = useState<{
-    id: string;
-    name: string;
-    exitDate: string;
-  } | null>(null);
-  const [offboardConsent, setOffboardConsent] = useState(false);
   const [teamName, setTeamName] = useState("");
   const [teamDepartment, setTeamDepartment] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -248,7 +240,6 @@ function EmployeesPage() {
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
   const addEmployeeRoleServer = useServerFn(addEmployeeRoleFn);
   const removeEmployeeRoleServer = useServerFn(removeEmployeeRoleFn);
-  const offboardEmployeeServer = useServerFn(offboardEmployeeFn);
   const setTeamLeadServer = useServerFn(setTeamLeadFn);
   const assignTeamServer = useServerFn(assignTeamFn);
   const createTeamServer = useServerFn(createTeamFn);
@@ -419,18 +410,6 @@ function EmployeesPage() {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
       toast.success("Role updated");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const offboard = useMutation({
-    mutationFn: async ({ id, exitDate }: { id: string; exitDate: string }) => {
-      return offboardEmployeeServer({ data: { employeeId: id, exitDate } });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      setOffboardDraft(null);
-      toast.success("Employee offboarded");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -963,25 +942,14 @@ function EmployeesPage() {
                           Edit
                         </Button>
                         {isHr && employee.active && (
+                          // L11: one offboarding path, the settlement flow.
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={isSoleActiveAdmin(employee.id)}
-                            title={
-                              isSoleActiveAdmin(employee.id)
-                                ? "Cannot offboard the only active HR Admin."
-                                : undefined
-                            }
-                            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text disabled:opacity-40"
-                            onClick={() =>
-                              setOffboardDraft({
-                                id: employee.id,
-                                name: employee.name,
-                                exitDate: getTodayInIst(),
-                              })
-                            }
+                            asChild
+                            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                           >
-                            Offboard
+                            <Link to="/employees/offboarding">Offboard</Link>
                           </Button>
                         )}
                       </div>
@@ -1446,123 +1414,6 @@ function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={!!offboardDraft}
-        onOpenChange={(open) => {
-          if (!open) {
-            setOffboardDraft(null);
-            setOffboardConsent(false);
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive-text">
-              Offboard Employee
-            </DialogTitle>
-            <DialogDescription>
-              Deactivate {offboardDraft?.name} and terminate active access.
-            </DialogDescription>
-          </DialogHeader>
-          {offboardDraft && (
-            <div className="space-y-3 py-2 text-xs">
-              <div className="space-y-1.5">
-                <Label htmlFor="exit-date" className="text-xs">
-                  Last Working Day (Exit Date)
-                </Label>
-                <Input
-                  id="exit-date"
-                  type="date"
-                  value={offboardDraft.exitDate}
-                  onChange={(e) =>
-                    setOffboardDraft({
-                      ...offboardDraft,
-                      exitDate: e.target.value,
-                    })
-                  }
-                  className="h-8 text-xs"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Days past this date are excluded from future payroll runs.
-                  Final month payroll will prorate automatically.
-                </p>
-              </div>
-
-              <div className="rounded border bg-muted/40 p-3 space-y-1.5">
-                <div className="font-semibold text-foreground">
-                  Operational Impact Checklist:
-                </div>
-                <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
-                  <li>
-                    Active authentication sessions and passwords will be
-                    immediately terminated.
-                  </li>
-                  <li>
-                    Pending leave requests awaiting decision will be
-                    auto-rejected.
-                  </li>
-                  <li>
-                    Approved future leave entries after the exit date will be
-                    auto-withdrawn.
-                  </li>
-                  <li>
-                    Historical payroll and tax records are permanently
-                    preserved.
-                  </li>
-                </ul>
-              </div>
-
-              {isSoleActiveAdmin(offboardDraft.id) && (
-                <div className="rounded border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive-text font-medium">
-                  Zero-Admin Safeguard: This employee is the sole active HR
-                  Admin. At least one active HR Admin is required to manage the
-                  organization. You must appoint or activate another HR Admin
-                  before offboarding this account.
-                </div>
-              )}
-
-              <label className="flex items-start gap-2 pt-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={isSoleActiveAdmin(offboardDraft.id)}
-                  checked={offboardConsent}
-                  onChange={(e) => setOffboardConsent(e.target.checked)}
-                  className="mt-0.5 size-3.5 rounded border-input cursor-pointer"
-                />
-                <span className="text-[11px] leading-tight">
-                  I confirm that {offboardDraft.name} is separating from the
-                  organization and understand their access will be revoked
-                  immediately.
-                </span>
-              </label>
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setOffboardDraft(null);
-                setOffboardConsent(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={
-                offboard.isPending ||
-                !offboardConsent ||
-                isSoleActiveAdmin(offboardDraft?.id)
-              }
-              onClick={() => offboardDraft && offboard.mutate(offboardDraft)}
-            >
-              Confirm Offboarding
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <NotifyDialog
         open={notifyOpen}
         onOpenChange={setNotifyOpen}

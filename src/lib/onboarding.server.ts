@@ -27,7 +27,8 @@ export type NewAccount = {
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
-  joinDate?: string | null;
+  /** Employment start date (L10). Never derived from salaryEffectiveDate. */
+  joinDate: string;
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
@@ -172,14 +173,49 @@ export function sanitizeCompensationForScope(
   };
 }
 
+/** Accepts only a real YYYY-MM-DD calendar date for join_date. */
+export function normalizeJoinDate(value: unknown): string {
+  const trimmed = String(value ?? "").trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ||
+    Number.isNaN(Date.parse(trimmed))
+  ) {
+    throw new Error("A join date is required (YYYY-MM-DD).");
+  }
+  return trimmed;
+}
+
+/**
+ * Removes the just-created auth user and employee row after a later step
+ * fails. Best effort: the original error is what the caller sees.
+ */
+export async function rollbackPendingAccount(
+  admin: any,
+  employeeId: string,
+  authUserId: string,
+): Promise<void> {
+  const { error: authError } = await admin.auth.admin.deleteUser(authUserId);
+  if (authError)
+    console.error("Rollback: could not delete auth user", authError);
+  const { error: rowError } = await admin
+    .from("employees")
+    .delete()
+    .eq("id", employeeId);
+  if (rowError)
+    console.error("Rollback: could not delete employee row", rowError);
+}
+
 /**
  * Creates the pending employee row, sends the first-login invitation and
- * assigns the role. Rolls the employee row back if the invite fails.
+ * assigns the role. Rolls the employee row back if the invite fails, and
+ * rolls back both the auth user and the employee row if the role grant fails.
  */
 export async function createPendingAccount(
   admin: any,
   input: NewAccount,
 ): Promise<string> {
+  const joinDate = normalizeJoinDate(input.joinDate);
+
   const { data: existing } = await admin
     .from("employees")
     .select("id")
@@ -207,8 +243,7 @@ export async function createPendingAccount(
     skip_level_manager_id: input.skipLevelManagerId ?? null,
     hr_contact_id: input.hrContactId ?? null,
   };
-  const effectiveJoinDate = input.salaryEffectiveDate || input.joinDate;
-  if (effectiveJoinDate) row["join_date"] = effectiveJoinDate;
+  row["join_date"] = joinDate;
   if (input.baseSalary !== null && input.baseSalary !== undefined)
     row["base_salary"] = input.baseSalary;
   if (input.taxRegime) {
@@ -233,7 +268,8 @@ export async function createPendingAccount(
       metadata: {
         baseSalary: input.baseSalary,
         taxRegime: input.taxRegime ?? "new",
-        effectiveDate: effectiveJoinDate ?? null,
+        effectiveDate: input.salaryEffectiveDate ?? null,
+        joinDate,
       },
     });
   }
@@ -251,7 +287,14 @@ export async function createPendingAccount(
   const { error: roleInsertError } = await admin
     .from("user_roles")
     .insert({ user_id: invite.data.user.id, role: input.role });
-  if (roleInsertError) throw new Error(roleInsertError.message);
+  if (roleInsertError) {
+    await rollbackPendingAccount(
+      admin,
+      created.id as string,
+      invite.data.user.id,
+    );
+    throw new Error(roleInsertError.message);
+  }
 
   return created.id as string;
 }

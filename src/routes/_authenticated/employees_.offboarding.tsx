@@ -58,7 +58,11 @@ import {
   saveFnfDraft,
   updateClearanceCheckpoint,
 } from "@/lib/fnf.functions";
-import type { ClearanceStatus, FnfClearance } from "@/lib/fnf";
+import {
+  isArchivedStatus,
+  type ClearanceStatus,
+  type FnfClearance,
+} from "@/lib/fnf";
 
 export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
   head: () => ({
@@ -139,7 +143,7 @@ function OffboardingPage() {
   const candidateEmployees = useMemo(() => {
     const settledEmpIds = new Set(
       employees
-        .filter((e) => e.offboarding_status === "settled_and_archived")
+        .filter((e) => isArchivedStatus(e.offboarding_status))
         .map((e) => e.id),
     );
     return allEmployees.filter((e) => !settledEmpIds.has(e.id));
@@ -256,14 +260,16 @@ function OffboardingPage() {
   const finalizeMutation = useMutation({
     mutationFn: async () => {
       if (!selectedSettlementId) return;
-      await lockSettlement({ data: { settlement_id: selectedSettlementId } });
+      return lockSettlement({ data: { settlement_id: selectedSettlementId } });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       refresh();
       setImpactModalOpen(false);
       setSettlementModalOpen(false);
       toast.success(
-        "Full & Final settlement finalized, locked, and account archived!",
+        result?.stage === "prepared"
+          ? "Settlement prepared. A different HR or Admin user must confirm it."
+          : "Full & Final settlement finalized, locked, and account archived!",
       );
     },
     onError: (e: Error) => toast.error(e.message),
@@ -359,8 +365,8 @@ function OffboardingPage() {
   const draftCount = employees.filter(
     (e) => e.offboarding_status === "settlement_drafted",
   ).length;
-  const settledCount = employees.filter(
-    (e) => e.offboarding_status === "settled_and_archived",
+  const settledCount = employees.filter((e) =>
+    isArchivedStatus(e.offboarding_status),
   ).length;
 
   const filteredEmployees = employees.filter((e) => {
@@ -373,10 +379,7 @@ function OffboardingPage() {
       return false;
     if (activeTab === "draft" && e.offboarding_status !== "settlement_drafted")
       return false;
-    if (
-      activeTab === "settled" &&
-      e.offboarding_status !== "settled_and_archived"
-    )
+    if (activeTab === "settled" && !isArchivedStatus(e.offboarding_status))
       return false;
 
     if (searchQuery) {
@@ -552,8 +555,9 @@ function OffboardingPage() {
                         ) : (
                           filteredEmployees.map((e) => {
                             const s = e.settlement;
-                            const isSettled =
-                              e.offboarding_status === "settled_and_archived";
+                            const isSettled = isArchivedStatus(
+                              e.offboarding_status,
+                            );
                             return (
                               <tr
                                 key={e.id}
@@ -588,8 +592,7 @@ function OffboardingPage() {
                                       Settlement Draft
                                     </span>
                                   )}
-                                  {e.offboarding_status ===
-                                    "settled_and_archived" && (
+                                  {isArchivedStatus(e.offboarding_status) && (
                                     <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
                                       Settled &amp; Archived
                                     </span>

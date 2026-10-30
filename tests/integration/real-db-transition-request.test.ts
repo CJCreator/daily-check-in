@@ -642,13 +642,17 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
     });
   }
 
-  test("withdrawing an approved request restores the balance it consumed", async () => {
+  test("an approved request cannot be withdrawn; its balance is unchanged (cancellation: 0083)", async () => {
+    let refused = "";
     const out = await asRole(
       "authenticated",
       async (tx, f) => {
-        const r = await transition(tx, f.leaveRequestId, "withdraw");
+        await tx.savepoint(async (sp: any) => {
+          await transition(sp, f.leaveRequestId, "withdraw");
+        }).catch((err: Error) => {
+          refused = err.message;
+        });
         return {
-          r,
           state: await stateOf(tx, "authenticated", f.leaveRequestId),
           used: await balanceUsed(
             tx,
@@ -666,9 +670,9 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
         },
       },
     );
-    expect(out.r.status).toBe("withdrawn");
-    expect(out.state.status).toBe("withdrawn");
-    expect(out.used).toBe(0);
+    expect(refused).toMatch(/cancellation request/);
+    expect(out.state.status).toBe("approved");
+    expect(out.used).toBe(1);
   });
 
   test("only the requester can withdraw", async () => {

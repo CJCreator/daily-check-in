@@ -92,6 +92,7 @@ function OnboardPage() {
   const [baseSalary, setBaseSalary] = useState("");
   const [salaryEffectiveDate, setSalaryEffectiveDate] = useState("");
   const [taxRegime, setTaxRegime] = useState<"new" | "old">("new");
+  const [joinDate, setJoinDate] = useState("");
 
   const pending = employees.filter((e) => e.status === "pending");
 
@@ -108,6 +109,7 @@ function OnboardPage() {
           reportingManagerId: reportingManagerId || null,
           skipLevelManagerId: skipLevelManagerId || null,
           hrContactId: hrContactId || null,
+          joinDate,
           ...(isHr
             ? {
                 baseSalary: baseSalary.trim()
@@ -132,6 +134,7 @@ function OnboardPage() {
       setReportingManagerId("");
       setSkipLevelManagerId("");
       setHrContactId("");
+      setJoinDate("");
       setBaseSalary("");
       setSalaryEffectiveDate("");
       setTaxRegime("new");
@@ -195,6 +198,16 @@ function OnboardPage() {
               value={email}
               maxLength={255}
               onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-join">Join date</Label>
+            <Input
+              id="on-join"
+              type="date"
+              value={joinDate}
+              onChange={(e) => setJoinDate(e.target.value)}
               required
             />
           </div>
@@ -315,7 +328,7 @@ function OnboardPage() {
                     onChange={(e) => setSalaryEffectiveDate(e.target.value)}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Defaults to join date if left blank.
+                    When this salary starts. Separate from the join date.
                   </p>
                 </div>
                 <div className="space-y-1.5">

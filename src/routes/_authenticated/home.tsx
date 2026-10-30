@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { isArchivedStatus } from "@/lib/fnf";
 import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
@@ -42,8 +43,7 @@ const TITLE: Record<string, string> = {
 
 function HomePage() {
   const { data: me, isError: meError } = useQuery(meQuery);
-  const isSettledAlumni =
-    me?.employee?.offboarding_status === "settled_and_archived";
+  const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
   const kind = getHomeTitleForRole(me?.roles ?? []);
   const isManagementRole =
     kind === "hr_admin" || kind === "manager" || kind === "team_lead";

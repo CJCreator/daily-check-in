@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { monthRange, monthLabel } from "@/lib/month";
-import { DEFAULT_FNF_SETTINGS, isAlumniAccessActive } from "@/lib/fnf";
+import {
+  alumniWindowOpen,
+  DEFAULT_FNF_SETTINGS,
+  isArchivedStatus,
+} from "@/lib/fnf";
 import {
   buildCodeTreatmentsSnapshot,
   buildCompanyProfileSnapshot,
@@ -19,6 +23,7 @@ import {
 } from "@/lib/payroll";
 import {
   PAYROLL_TREATMENTS,
+  summarize,
   type CodeTreatmentMap,
   type PayrollTreatment,
 } from "@/lib/attendance";
@@ -670,14 +675,20 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       )
       .eq("year", runYear);
 
-    const clCodeIds = ((codes ?? []) as any[])
+    // L1: every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is
+    // checked against its own balance. Before, all of them were charged to the CL balance.
+    const leaveCodeIds = ((codes ?? []) as any[])
       .filter(
-        (c) =>
-          c.short_code === "CL" ||
-          c.short_code === "HCL" ||
-          c.payroll_treatment === "casual_leave",
+        (c) => summarize([c.short_code], codeTreatmentMap).casual_leave > 0,
       )
       .map((c) => c.id as string);
+    const leaveCodeSet = new Set(leaveCodeIds);
+    const shortCodeById = new Map<string, string>(
+      ((codes ?? []) as any[]).map((c) => [
+        c.id as string,
+        c.short_code as string,
+      ]),
+    );
     const codeWeightById = new Map<string, number>(
       ((codes ?? []) as any[]).map((c) => [
         c.id as string,
@@ -688,18 +699,21 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
             : 1.0,
       ]),
     );
+    // employee -> leave code id -> balance going into the period
     const balanceByEmployee = new Map<
       string,
-      { totalEarned: number; used: number }
+      Map<string, { totalEarned: number; used: number }>
     >();
     for (const b of (balanceRows ?? []) as any[]) {
-      if (clCodeIds.length > 0 && b.code_id && !clCodeIds.includes(b.code_id))
-        continue;
-      const existing = balanceByEmployee.get(b.employee_id);
-      if (existing && !b.code_id) continue;
+      if (!b.code_id || !leaveCodeSet.has(b.code_id)) continue;
+      let perCode = balanceByEmployee.get(b.employee_id);
+      if (!perCode) {
+        perCode = new Map();
+        balanceByEmployee.set(b.employee_id, perCode);
+      }
       const totalEarned =
         Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
-      balanceByEmployee.set(b.employee_id, { totalEarned, used: 0 });
+      perCode.set(b.code_id, { totalEarned, used: 0 });
     }
 
     // F50: `leave_balances.used_days` is a whole-year running total that
@@ -709,9 +723,9 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     // later accruals inflate it. Compute consumption "as of the run's
     // period end" directly from approved requests dated on or before
     // `period_end`, instead of the aggregate column.
-    if (clCodeIds.length > 0) {
+    if (leaveCodeIds.length > 0) {
       const yearStart = `${runYear}-01-01`;
-      const approvedClRows = await fetchAll<{
+      const approvedLeaveRows = await fetchAll<{
         employee_id: string;
         date: string;
         code_id: string;
@@ -719,14 +733,14 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         db
           .from("leave_requests")
           .select("employee_id, date, code_id")
-          .in("code_id", clCodeIds)
+          .in("code_id", leaveCodeIds)
           .eq("status", "approved")
           .gte("date", yearStart)
           .lte("date", run.period_end)
           .range(rangeFrom, rangeTo),
       );
-      for (const row of approvedClRows) {
-        const bal = balanceByEmployee.get(row.employee_id);
+      for (const row of approvedLeaveRows) {
+        const bal = balanceByEmployee.get(row.employee_id)?.get(row.code_id);
         if (!bal) continue;
         const weight = codeWeightById.get(row.code_id) ?? 1.0;
         bal.used += weight;
@@ -791,23 +805,25 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
 
       const prevDeductions = manualDeductionsByEmployee.get(employee.id);
 
-      const empBalance = balanceByEmployee.get(employee.id);
-      let availableLeaveBalance: number | undefined = undefined;
-      if (empBalance !== undefined) {
-        const currentRunCL = codes.reduce((sum, c) => {
-          if (c === "CL") return sum + 1;
-          if (c === "HCL") return sum + 0.5;
-          const tr = codeTreatmentMap[c];
-          if (tr?.treatment === "leave_deduction") {
-            return sum + (tr.weight ?? 1.0);
-          }
-          return sum;
-        }, 0);
-        availableLeaveBalance = computeAvailableLeaveBalance({
-          totalEarned: empBalance.totalEarned,
-          usedAsOfPeriodEnd: empBalance.used,
-          currentPeriodUsed: currentRunCL,
-        });
+      // L1: available balance per leave code. A code with no balance row falls back to the
+      // rule's monthly allowance inside computePayslip.
+      const leaveAvailableByCode: Record<string, number> = {};
+      const empPools = balanceByEmployee.get(employee.id);
+      if (empPools) {
+        const currentRunUsed = new Map<string, number>();
+        for (const c of codes) {
+          const w = summarize([c], codeTreatmentMap).casual_leave;
+          if (w > 0) currentRunUsed.set(c, (currentRunUsed.get(c) ?? 0) + w);
+        }
+        for (const [codeId, pool] of empPools) {
+          const shortCode = shortCodeById.get(codeId);
+          if (!shortCode) continue;
+          leaveAvailableByCode[shortCode] = computeAvailableLeaveBalance({
+            totalEarned: pool.totalEarned,
+            usedAsOfPeriodEnd: pool.used,
+            currentPeriodUsed: currentRunUsed.get(shortCode) ?? 0,
+          });
+        }
       }
 
       let workingDaysInPeriod = 0;
@@ -829,9 +845,7 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         scopedDays,
         baseSalary: Number(employee.base_salary ?? 0),
         rule: employeeRule,
-        ...(availableLeaveBalance !== undefined
-          ? { availableLeaveBalance }
-          : {}),
+        leaveAvailableByCode,
         isPfEligible: employee.is_pf_eligible,
         pfCapped: employee.pf_capped,
         isEsiEligible: employee.is_esi_eligible,
@@ -930,6 +944,25 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
       })
       .eq("id", run.id);
     if (markError) throw new Error(markError.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId: context.userId,
+        action: "calculate_payroll_run",
+        entityType: "payroll_runs",
+        entityId: run.id,
+        metadata: {
+          runId: run.id,
+          periodStart: run.period_start,
+          periodEnd: run.period_end,
+          payslipCount: rows.length,
+          itemsRequiringAttention: itemsRequiringAttention.length,
+        },
+      },
+      { critical: true },
+    );
 
     return {
       ok: true as const,
@@ -1222,12 +1255,28 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       }
     }
 
-    const { error } = await db
-      .from("payroll_runs")
-      .update({ status: "finalized", finalized_at: new Date().toISOString() })
-      .eq("id", run.id)
-      .eq("status", "draft");
+    // The RPC runs as the signed-in user so the database records prepared_by_user_id = auth.uid().
+    const { error } = await context.supabase.rpc("finalize_payroll_run", {
+      _run_id: run.id,
+    });
     if (error) throw new Error(error.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId: context.userId,
+        action: "finalize_payroll_run",
+        entityType: "payroll_runs",
+        entityId: run.id,
+        metadata: {
+          runId: run.id,
+          periodStart: run.period_start,
+          periodEnd: run.period_end,
+        },
+      },
+      { critical: true },
+    );
     return { ok: true as const };
   });
 
@@ -1553,12 +1602,19 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
-      "payroll.run",
-      "Only HR / Admin can do this.",
+      "payroll.publish",
+      "Only HR / Admin can publish payroll.",
     );
     const db = await admin();
     const run = await loadRun(db, data.runId);
     assertPayrollRunAction(run, "publish");
+    // D11: the preparer cannot confirm their own run. The database enforces this too
+    // (guard_payroll_run_transition, 0082); this check only stops before PDFs are written.
+    if (run.prepared_by_user_id && run.prepared_by_user_id === context.userId) {
+      throw new Error(
+        "The person who prepared this payroll run cannot publish it. A different HR or Admin user must confirm.",
+      );
+    }
     await assertNoPayPeriodConflicts(db, run.id);
 
     const { data: payslips } = await db
@@ -1633,26 +1689,30 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
       );
     }
 
-    const { error } = await db
-      .from("payroll_runs")
-      .update({ status: "published", published_at: new Date().toISOString() })
-      .eq("id", run.id)
-      .eq("status", "finalized");
+    // Runs as the confirming user: the database checks auth.uid() against prepared_by_user_id.
+    const { error } = await context.supabase.rpc("publish_payroll_run", {
+      _run_id: run.id,
+    });
     if (error) throw new Error(error.message);
 
     const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(db, {
-      actorUserId: context.userId,
-      action: "publish_payroll_run",
-      entityType: "payroll_runs",
-      entityId: run.id,
-      metadata: {
-        runId: run.id,
-        periodStart: run.period_start,
-        periodEnd: run.period_end,
-        payslipCount: payslips.length,
+    await recordAuditLog(
+      db,
+      {
+        actorUserId: context.userId,
+        action: "publish_payroll_run",
+        entityType: "payroll_runs",
+        entityId: run.id,
+        metadata: {
+          runId: run.id,
+          periodStart: run.period_start,
+          periodEnd: run.period_end,
+          payslipCount: payslips.length,
+          preparedByUserId: run.prepared_by_user_id ?? null,
+        },
       },
-    });
+      { critical: true },
+    );
 
     const period = monthLabel(run.period_start.slice(0, 7));
     const { notify } = await import("@/lib/notify.server");
@@ -1688,26 +1748,23 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
 /* ------------------------------------------------------------ download */
 
 /**
- * Mirrors the payslips RLS rule (migration 0042, alumni_access_active): an
- * employee in settled_and_archived may read their own payslip only while
- * COALESCE(last_working_day, exit_date) + alumni_portal_days is in the future.
+ * Mirrors the payslips RLS rule (migration 0042, alumni_access_active). An
+ * alumni or settled_and_archived employee may read their own payslip only
+ * inside the alumni window, the same rule fnf.ts alumniWindowOpen applies.
  * Any other offboarding status is not restricted by the window.
  */
 export function isOwnerPayslipWindowOpen(
   employee: {
     offboarding_status?: string | null;
+    alumni_access_until?: string | null;
     last_working_day?: string | null;
     exit_date?: string | null;
   },
   allowedDays: number,
   nowMs?: number,
 ): boolean {
-  if (employee.offboarding_status !== "settled_and_archived") return true;
-  return isAlumniAccessActive(
-    employee.last_working_day ?? employee.exit_date,
-    allowedDays,
-    nowMs,
-  );
+  if (!isArchivedStatus(employee.offboarding_status)) return true;
+  return alumniWindowOpen(employee, allowedDays, nowMs);
 }
 
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
@@ -1720,7 +1777,9 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: me } = await supabase
       .from("employees")
-      .select("id, offboarding_status, last_working_day, exit_date")
+      .select(
+        "id, offboarding_status, alumni_access_until, last_working_day, exit_date",
+      )
       .eq("user_id", userId)
       .maybeSingle();
     // Reading any employee's payslip is an org-wide salary.view right (HR only).
@@ -1746,7 +1805,7 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     // A failed settings read denies access rather than guessing the window.
     if (!isHr && isOwner && me) {
       let allowedDays = DEFAULT_FNF_SETTINGS.alumni_portal_days;
-      if (me.offboarding_status === "settled_and_archived") {
+      if (isArchivedStatus(me.offboarding_status)) {
         const { data: fnfSettings, error: fnfError } = await db
           .from("fnf_settings")
           .select("alumni_portal_days")

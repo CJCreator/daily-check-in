@@ -439,6 +439,24 @@ export type DeductionsOverride = {
   itemized_deductions?: CustomDeductionItem[];
 };
 
+/** Casual-leave-category weight used per short code in the period (L1). */
+function casualWeightByCode(
+  approvedCodes: string[],
+  treatmentMap?: CodeTreatmentMap,
+): Map<string, number> {
+  const weights = new Map<string, number>();
+  for (const code of approvedCodes) {
+    if (weights.has(code)) continue;
+    weights.set(code, summarize([code], treatmentMap).casual_leave);
+  }
+  const used = new Map<string, number>();
+  for (const code of approvedCodes) {
+    const w = weights.get(code) ?? 0;
+    if (w > 0) used.set(code, (used.get(code) ?? 0) + w);
+  }
+  return used;
+}
+
 export function computePayslip(input: {
   /** Short codes of every *approved* attendance entry in the period. */
   approvedCodes: string[];
@@ -446,7 +464,13 @@ export function computePayslip(input: {
   scopedDays: number;
   baseSalary: number;
   rule: RuleParams;
+  /** Balance going into the period, used for codes without their own entry below (L1). */
   availableLeaveBalance?: number;
+  /**
+   * Balance going into the period per leave code (short code). When given, each leave
+   * code is checked against its own balance (L1), not the Casual Leave pool.
+   */
+  leaveAvailableByCode?: Record<string, number>;
   isPfEligible?: boolean;
   pfCapped?: boolean;
   isEsiEligible?: boolean;
@@ -499,7 +523,21 @@ export function computePayslip(input: {
     input.availableLeaveBalance !== undefined
       ? input.availableLeaveBalance
       : rule.cl_monthly_allowance;
-  const casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
+  let casualExcess: number;
+  if (input.leaveAvailableByCode) {
+    // L1: each leave code is charged only against its own balance.
+    let excess = 0;
+    for (const [code, used] of casualWeightByCode(
+      input.approvedCodes,
+      input.codeTreatmentMap,
+    )) {
+      const allowance = input.leaveAvailableByCode[code] ?? clAllowance;
+      excess += Math.max(0, used - allowance);
+    }
+    casualExcess = round2(excess);
+  } else {
+    casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
+  }
   const lateLop = Math.floor(
     summary.late / Math.max(1, rule.late_arrivals_per_lop),
   );

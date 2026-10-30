@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Activity,
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/_authenticated/my-payslips")({
 function MyPayslipsPage() {
   const { data: me } = useQuery(meQuery);
   const employeeId = me?.employee?.id;
-  const isSettled = me?.employee?.offboarding_status === "settled_and_archived";
+  const isSettled = isArchivedStatus(me?.employee?.offboarding_status);
   const { data: payslips = [], isLoading } = useQuery(
     myPayslipsQuery(employeeId),
   );

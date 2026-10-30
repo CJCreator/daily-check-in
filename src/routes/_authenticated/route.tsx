@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { HealthGate } from "@/components/HealthGate";
+import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { canReachPath, LEGACY_REDIRECTS } from "@/lib/nav";
 
@@ -29,8 +30,7 @@ export const Route = createFileRoute("/_authenticated")({
 
     const roles = me.roles;
     const employee = me.employee;
-    const isSettledAlumni =
-      employee?.offboarding_status === "settled_and_archived";
+    const isSettledAlumni = isArchivedStatus(employee?.offboarding_status);
 
     // Alumni may only access three pages — enforce before role-based guard.
     const ALUMNI_ALLOWED = ["/home", "/my-payslips", "/profile"];

@@ -170,6 +170,7 @@ function SystemHealthPage() {
     carriedForwardDays: number;
     accruedDays: number;
     usedDays: number;
+    reason: string;
   } | null>(null);
 
   const updateBalanceServer = useServerFn(updateLeaveBalance);
@@ -179,6 +180,7 @@ function SystemHealthPage() {
       carriedForwardDays: number;
       accruedDays: number;
       usedDays: number;
+      reason: string;
     }) => updateBalanceServer({ data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
@@ -585,6 +587,7 @@ function SystemHealthPage() {
                                   setEditBalance({
                                     id: b.id,
                                     employeeName: empName,
+                                    reason: "",
                                     year: b.year,
                                     carriedForwardDays: Number(
                                       b.carried_forward_days,
@@ -1383,6 +1386,24 @@ function SystemHealthPage() {
                 />
               </div>
 
+              <div className="space-y-1">
+                <Label htmlFor="balance-reason" className="text-xs">
+                  Reason (required, recorded in the audit log)
+                </Label>
+                <Input
+                  id="balance-reason"
+                  value={editBalance.reason}
+                  maxLength={500}
+                  onChange={(e) =>
+                    setEditBalance({
+                      ...editBalance,
+                      reason: e.target.value,
+                    })
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+
               <div className="rounded border bg-muted/30 p-2.5 text-right font-medium">
                 Closing Balance:{" "}
                 <span className="font-bold text-emerald-800 dark:text-emerald-400">
@@ -1406,7 +1427,7 @@ function SystemHealthPage() {
             </Button>
             <Button
               onClick={() => editBalance && saveBalance.mutate(editBalance)}
-              disabled={saveBalance.isPending}
+              disabled={saveBalance.isPending || !editBalance?.reason.trim()}
             >
               {saveBalance.isPending ? "Saving..." : "Save Adjustments"}
             </Button>

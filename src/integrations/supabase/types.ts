@@ -352,25 +352,40 @@ export type Database = {
       };
       comp_off_credits: {
         Row: {
+          approved_at: string | null;
+          approved_by: string | null;
           code_id: string;
           created_at: string;
           date: string;
           employee_id: string;
+          expires_on: string | null;
           id: string;
+          status: string;
+          worked_minutes: number | null;
         };
         Insert: {
+          approved_at?: string | null;
+          approved_by?: string | null;
           code_id: string;
           created_at?: string;
           date: string;
           employee_id: string;
+          expires_on?: string | null;
           id?: string;
+          status?: string;
+          worked_minutes?: number | null;
         };
         Update: {
+          approved_at?: string | null;
+          approved_by?: string | null;
           code_id?: string;
           created_at?: string;
           date?: string;
           employee_id?: string;
+          expires_on?: string | null;
           id?: string;
+          status?: string;
+          worked_minutes?: number | null;
         };
         Relationships: [
           {
@@ -713,6 +728,7 @@ export type Database = {
           name: string;
           notice_period_days: number | null;
           offboarding_status: string;
+          alumni_access_until: string | null;
           pan: string | null;
           pay_frequency: string;
           permanent_address: string | null;
@@ -762,6 +778,7 @@ export type Database = {
           name: string;
           notice_period_days?: number | null;
           offboarding_status?: string;
+          alumni_access_until?: string | null;
           pan?: string | null;
           pay_frequency?: string;
           permanent_address?: string | null;
@@ -811,6 +828,7 @@ export type Database = {
           name?: string;
           notice_period_days?: number | null;
           offboarding_status?: string;
+          alumni_access_until?: string | null;
           pan?: string | null;
           pay_frequency?: string;
           permanent_address?: string | null;
@@ -953,6 +971,8 @@ export type Database = {
         Row: {
           approved_by: string | null;
           asset_recovery_amount: number;
+          confirmed_by_user_id: string | null;
+          prepared_by_user_id: string | null;
           created_at: string;
           employee_id: string;
           encashed_days: number;
@@ -984,6 +1004,7 @@ export type Database = {
         Insert: {
           approved_by?: string | null;
           asset_recovery_amount?: number;
+          confirmed_by_user_id?: string | null;
           created_at?: string;
           employee_id: string;
           encashed_days?: number;
@@ -991,6 +1012,7 @@ export type Database = {
           gratuity_amount?: number;
           gratuity_waived?: boolean;
           gratuity_years?: number;
+          prepared_by_user_id?: string | null;
           gross_settlement?: number;
           id?: string;
           last_working_day: string;
@@ -1015,6 +1037,7 @@ export type Database = {
         Update: {
           approved_by?: string | null;
           asset_recovery_amount?: number;
+          confirmed_by_user_id?: string | null;
           created_at?: string;
           employee_id?: string;
           encashed_days?: number;
@@ -1022,6 +1045,7 @@ export type Database = {
           gratuity_amount?: number;
           gratuity_waived?: boolean;
           gratuity_years?: number;
+          prepared_by_user_id?: string | null;
           gross_settlement?: number;
           id?: string;
           last_working_day?: string;
@@ -1527,6 +1551,7 @@ export type Database = {
       payroll_runs: {
         Row: {
           calculated_at: string | null;
+          confirmed_by_user_id: string | null;
           created_at: string;
           created_by: string | null;
           finalized_at: string | null;
@@ -1535,6 +1560,7 @@ export type Database = {
           items_requiring_attention: Json;
           period_end: string;
           period_start: string;
+          prepared_by_user_id: string | null;
           published_at: string | null;
           rule_snapshot: Json;
           status: string;
@@ -1542,6 +1568,7 @@ export type Database = {
         };
         Insert: {
           calculated_at?: string | null;
+          confirmed_by_user_id?: string | null;
           created_at?: string;
           created_by?: string | null;
           finalized_at?: string | null;
@@ -1550,6 +1577,7 @@ export type Database = {
           items_requiring_attention?: Json;
           period_end: string;
           period_start: string;
+          prepared_by_user_id?: string | null;
           published_at?: string | null;
           rule_snapshot?: Json;
           status?: string;
@@ -1557,6 +1585,7 @@ export type Database = {
         };
         Update: {
           calculated_at?: string | null;
+          confirmed_by_user_id?: string | null;
           created_at?: string;
           created_by?: string | null;
           finalized_at?: string | null;
@@ -1565,6 +1594,7 @@ export type Database = {
           items_requiring_attention?: Json;
           period_end?: string;
           period_start?: string;
+          prepared_by_user_id?: string | null;
           published_at?: string | null;
           rule_snapshot?: Json;
           status?: string;
@@ -2183,8 +2213,31 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      accrue_leave_slot: {
+        Args: {
+          p_amount: number;
+          p_annual_quota: number | null;
+          p_code_id: string;
+          p_employee_id: string;
+          p_month: number;
+          p_year: number;
+        };
+        Returns: boolean;
+      };
       alumni_access_active: {
         Args: { _employee_id: string };
+        Returns: boolean;
+      };
+      finalize_payroll_run: {
+        Args: { _run_id: string };
+        Returns: undefined;
+      };
+      publish_payroll_run: {
+        Args: { _run_id: string };
+        Returns: undefined;
+      };
+      approve_comp_off_credit: {
+        Args: { p_approver_user_id: string; p_credit_id: string };
         Returns: boolean;
       };
       can_access_payslip_file: {

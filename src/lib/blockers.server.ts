@@ -1,3 +1,5 @@
+import { isArchivedStatus } from "@/lib/fnf";
+
 /**
  * One definition of "this payroll run is blocked": leave requests still showing
  * as applied inside the period for the run's employees, minus explicit overrides.
@@ -67,7 +69,7 @@ export async function scopeEmployees(
   }
 
   const filtered = employees.filter((emp) => {
-    if (emp.offboarding_status === "settled_and_archived") return false;
+    if (isArchivedStatus(emp.offboarding_status)) return false;
     if (settledEmployeeIds.has(emp.id)) return false;
     if (periodStart) {
       if (emp.last_working_day && emp.last_working_day < periodStart)

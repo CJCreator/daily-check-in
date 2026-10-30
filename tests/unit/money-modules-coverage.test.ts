@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
   accrueMonthlyLeaveBalances,
+  approveCompOffCredit,
   creditCompOffIfEligible,
   getOrInitializeLeaveBalance,
   recordLeaveConsumption,
@@ -53,6 +54,11 @@ const failingInsert =
     data: null,
     error: { code, message },
   });
+
+/** A client whose rpc() is replaced; everything else is the in-memory client. */
+function withRpc(client: any, rpc: (name: string, args: any) => Promise<any>) {
+  return { ...client, rpc };
+}
 
 describe("leave balance: concurrent-write safety", () => {
   it("gives up loudly when consumption can never be recorded, rather than dropping the deduction", async () => {
@@ -176,13 +182,16 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = overriding(db.createClient(), "leave_accrual_log", {
-      insert: failingInsert("23505"),
-    });
+    const client = withRpc(db.createClient(), async () => ({
+      data: false,
+      error: null,
+    }));
 
     const res = await accrueMonthlyLeaveBalances(client, 2026, 6);
     expect(res).toEqual({ processed: 0, skipped: 1 });
-    expect(db.tables.leave_balances.length).toBe(0);
+    expect(
+      db.tables.leave_balances.every((b: any) => b.accrued_days === 0),
+    ).toBe(true);
   });
 
   it("stops rather than credit when the accrual log cannot be written", async () => {
@@ -198,14 +207,47 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = overriding(db.createClient(), "leave_accrual_log", {
-      insert: failingInsert("XX000", "log unavailable"),
-    });
+    const client = withRpc(db.createClient(), async () => ({
+      data: null,
+      error: { message: "log unavailable" },
+    }));
 
     await expect(accrueMonthlyLeaveBalances(client, 2026, 6)).rejects.toThrow(
       "log unavailable",
     );
-    expect(db.tables.leave_balances.length).toBe(0);
+    expect(
+      db.tables.leave_balances.every((b: any) => b.accrued_days === 0),
+    ).toBe(true);
+  });
+
+  it("prorates the first month for an employee who joins mid-month", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [
+      { id: "e1", active: true, team_id: null, join_date: "2026-06-16" },
+    ];
+    db.tables.leave_rules = [
+      {
+        id: "r1",
+        code_id: CL,
+        team_id: null,
+        monthly_allowance: 1,
+        annual_quota: null,
+        max_carry_forward: 3,
+      },
+    ];
+    const client = db.createClient();
+    // June 2026 has 30 days; 15 are employed (16-30), so 0.5 day.
+    expect(await accrueMonthlyLeaveBalances(client, 2026, 6)).toEqual({
+      processed: 1,
+      skipped: 0,
+    });
+    const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
+    expect(bal.accrued_days).toBe(0.5);
+    // Before the join month, nothing is credited.
+    expect(await accrueMonthlyLeaveBalances(client, 2026, 5)).toEqual({
+      processed: 0,
+      skipped: 0,
+    });
   });
 
   it("caps accrual at the annual quota", async () => {
@@ -278,6 +320,12 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
     db.tables.employees = [
       { id: "e1", user_id: "u1", active: true, team_id: null },
     ];
+    // Full working day on each test date, so the minimum-hours rule passes.
+    db.tables.work_sessions = [SATURDAY, SUNDAY, "2026-01-23"].map((date) => ({
+      employee_id: "e1",
+      date,
+      worked_minutes: 480,
+    }));
     db.tables.attendance_codes = [
       { id: "p", short_code: "P", payroll_treatment: "paid_working" },
       {
@@ -301,7 +349,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       date: SATURDAY,
       codeShortCode: "P",
     });
-    expect(res.credited).toBe(true);
+    expect(res.reason).toBe("pending_approval");
   });
 
   it("does not credit Saturday work on a six-day week — it is an ordinary workday", async () => {
@@ -321,7 +369,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       date: SUNDAY,
       codeShortCode: "P",
     });
-    expect(res.credited).toBe(true);
+    expect(res.reason).toBe("pending_approval");
   });
 
   it("honours custom week-off days from the rule", async () => {
@@ -335,7 +383,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       date: friday,
       codeShortCode: "P",
     });
-    expect(res.credited).toBe(true);
+    expect(res.reason).toBe("pending_approval");
   });
 
   it("falls back to the default week-off pattern when the rule leaves it unset", async () => {
@@ -345,7 +393,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       date: SUNDAY,
       codeShortCode: "P",
     });
-    expect(res.credited).toBe(true);
+    expect(res.reason).toBe("pending_approval");
   });
 
   it("surfaces an unexpected failure claiming the credit instead of crediting anyway", async () => {
@@ -361,6 +409,102 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       }),
     ).rejects.toThrow("claim failed");
     expect(db.tables.leave_balances.length).toBe(0);
+  });
+});
+
+describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
+  const WORKED_DAY = "2026-01-25"; // a Sunday, a week-off on a six-day week
+  function seed(minutes: number) {
+    const db = new InMemoryTestDatabase();
+    db.tables.employees = [
+      { id: "e1", user_id: "u1", active: true, team_id: null },
+    ];
+    db.tables.attendance_codes = [
+      { id: "p", short_code: "P", payroll_treatment: "paid_working" },
+      {
+        id: "ccl",
+        short_code: "CCL",
+        payroll_treatment: "leave_deduction",
+        is_comp_off_credit_target: true,
+      },
+    ];
+    db.tables.company_holidays = [];
+    db.tables.salary_rules = [
+      { id: "s1", team_id: null, week_off_pattern: "six_day" },
+    ];
+    db.tables.work_sessions = [
+      { employee_id: "e1", date: WORKED_DAY, worked_minutes: minutes },
+    ];
+    return db;
+  }
+
+  it("raises nothing below the minimum worked hours", async () => {
+    const db = seed(180);
+    const res = await creditCompOffIfEligible(db.createClient(), {
+      employeeId: "e1",
+      date: WORKED_DAY,
+      codeShortCode: "P",
+    });
+    expect(res).toEqual({ credited: false, reason: "below_min_hours" });
+    expect(db.tables.comp_off_credits ?? []).toHaveLength(0);
+  });
+
+  it("raises a pending credit with an expiry, and adds nothing until approved", async () => {
+    const db = seed(480);
+    const client = db.createClient();
+    const raised = await creditCompOffIfEligible(client, {
+      employeeId: "e1",
+      date: WORKED_DAY,
+      codeShortCode: "P",
+    });
+    expect(raised.reason).toBe("pending_approval");
+    expect(raised.creditId).toBeTruthy();
+
+    const row = db.tables.comp_off_credits[0];
+    expect(row.status).toBe("pending");
+    expect(row.worked_minutes).toBe(480);
+    expect(row.expires_on).toBe("2026-04-25"); // 90 days after the worked day
+
+    const before = await getOrInitializeLeaveBalance(client, "e1", 2026, "ccl");
+    expect(before.accrued_days).toBe(0);
+
+    // The fixture checks expiry against the real clock, so keep this credit open.
+    db.tables.comp_off_credits[0].expires_on = "2099-01-01";
+    const approved = await approveCompOffCredit(client, {
+      creditId: raised.creditId as string,
+      approverUserId: "hr-user",
+    });
+    expect(approved).toEqual({ approved: true });
+    expect(db.tables.comp_off_credits[0].status).toBe("approved");
+    expect(db.tables.comp_off_credits[0].approved_by).toBe("hr-user");
+    const after = await getOrInitializeLeaveBalance(client, "e1", 2026, "ccl");
+    expect(after.accrued_days).toBe(1);
+    expect(
+      db.tables.audit_logs.some((a: any) => a.action === "comp_off_approved"),
+    ).toBe(true);
+  });
+
+  it("refuses to approve a credit twice", async () => {
+    const db = seed(480);
+    const client = db.createClient();
+    const raised = await creditCompOffIfEligible(client, {
+      employeeId: "e1",
+      date: WORKED_DAY,
+      codeShortCode: "P",
+    });
+    db.tables.comp_off_credits[0].expires_on = "2099-01-01";
+    await approveCompOffCredit(client, {
+      creditId: raised.creditId as string,
+      approverUserId: "hr-user",
+    });
+    await expect(
+      approveCompOffCredit(client, {
+        creditId: raised.creditId as string,
+        approverUserId: "hr-user",
+      }),
+    ).rejects.toThrow(/Only a pending comp-off credit/);
+    const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, "ccl");
+    expect(bal.accrued_days).toBe(1);
   });
 });
 

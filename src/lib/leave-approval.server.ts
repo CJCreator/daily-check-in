@@ -198,27 +198,164 @@ export async function decideBatch(
   return { total: requestIds.length, succeeded, failed };
 }
 
+export type WithdrawOutcome = "withdrawn" | "cancellation_requested";
+
+/** Who may decide a cancellation: anyone who could act on a stage of the request's chain. */
+async function cancellationApproverUserIds(
+  db: Db,
+  stages: ChainStage[],
+  employeeId: string,
+): Promise<string[]> {
+  const { stageApproverUserIds, usersWithRole } =
+    await import("@/lib/notify.server");
+  if (stages.length === 0) return usersWithRole(db, "hr_admin");
+  const ids = new Set<string>();
+  for (const stage of stages) {
+    for (const id of await stageApproverUserIds(db, stage, employeeId)) {
+      ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** Refuse a cancellation when payroll covering the date is finalized (L3). Same rule as the SQL check. */
+async function assertPayrollOpen(
+  db: Db,
+  request: { employee_id: string; date: string },
+): Promise<void> {
+  const { payrollLockState } =
+    await import("@/lib/attendance-correction.server");
+  const lock = await payrollLockState(
+    db,
+    [request.employee_id],
+    [request.date],
+  );
+  if (lock.locked) {
+    throw new Error(
+      `Payroll for ${request.date} is finalized, so this leave can't be cancelled.`,
+    );
+  }
+}
+
+/** The employee asks to cancel an approved leave. The leave stays until an approver decides. */
+async function requestCancellation(
+  db: Db,
+  flowFns: FlowFns,
+  request: { id: string; employee_id: string; date: string; chain_id: string | null },
+  actor: { client?: Db },
+): Promise<void> {
+  const { callTransition, loadStages } = flowFns;
+  await assertPayrollOpen(db, request);
+  await callTransition(actor.client ?? db, request.id, "request_cancellation", null);
+
+  const stages: ChainStage[] = request.chain_id
+    ? await loadStages(db, request.chain_id)
+    : [];
+  const approverIds = await cancellationApproverUserIds(
+    db,
+    stages,
+    request.employee_id,
+  );
+  const { notify } = await import("@/lib/notify.server");
+  await notify(
+    db,
+    approverIds.map((userId) => ({
+      userId,
+      type: "cancellation_requested",
+      entityType: "leave_request",
+      entityId: request.id,
+      message: `A cancellation has been requested for the approved leave on ${request.date}. Review it in Approvals.`,
+    })),
+  );
+}
+
+/**
+ * Withdraw a pending request (the employee, no approver needed). An approved leave is not withdrawn:
+ * the employee files a cancellation request, and an approver decides it (L3).
+ */
 export async function withdraw(
   db: Db,
   flowFns: FlowFns,
   command: { requestId: string },
   actor: { employeeId: string; client?: Db },
-): Promise<{ ok: true }> {
+): Promise<{ ok: true; outcome: WithdrawOutcome }> {
   const { callTransition } = flowFns;
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date")
+    .select("id, employee_id, date, status, chain_id")
     .eq("id", command.requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
 
-  // The function checks ownership, the status and the balance restore.
+  if (request.status === "approved") {
+    await requestCancellation(db, flowFns, request, actor);
+    return { ok: true, outcome: "cancellation_requested" };
+  }
+
+  // The function checks ownership and that the request is still pending.
   await callTransition(actor.client ?? db, request.id, "withdraw", null);
 
   const { notifyRunsReady } = await import("@/lib/notify.server");
   await notifyRunsReady(db, request as { employee_id: string; date: string });
-  return { ok: true };
+  return { ok: true, outcome: "withdrawn" };
+}
+
+/**
+ * An approver decides a cancellation request. Approving cancels the leave: the attendance entry is
+ * removed and the balance restored, in transition_request. Rejecting keeps the leave.
+ */
+export async function decideCancellation(
+  db: Db,
+  flowFns: FlowFns,
+  command: { requestId: string; action: "approve" | "reject"; comment: string | null },
+  actor: { employeeId: string; client?: Db },
+): Promise<{ ok: true; outcome: "cancelled" | "kept" }> {
+  const { requestId, action, comment } = command;
+  if (action === "reject" && (!comment || !comment.trim())) {
+    throw new Error("A reason is required to reject a request.");
+  }
+
+  const { callTransition } = flowFns;
+  const { data: request } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date")
+    .eq("id", requestId)
+    .maybeSingle();
+  if (!request) throw new Error("Request not found.");
+  // Fast fail before the call. transition_request checks this too (L5).
+  if (actor.employeeId === request.employee_id) {
+    throw new Error("You cannot approve or reject your own request.");
+  }
+
+  if (action === "approve") await assertPayrollOpen(db, request);
+
+  const result = await callTransition(
+    actor.client ?? db,
+    requestId,
+    action === "approve" ? "approve_cancellation" : "reject_cancellation",
+    comment,
+  );
+
+  const { notify, employeeUserId, notifyRunsReady } =
+    await import("@/lib/notify.server");
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+  const cancelled = result.status === "cancelled";
+  await notify(db, [
+    {
+      userId: ownerUserId,
+      type: cancelled ? "cancellation_approved" : "cancellation_rejected",
+      entityType: "leave_request",
+      entityId: requestId,
+      message: cancelled
+        ? `Your leave on ${request.date} has been cancelled.`
+        : `Your cancellation request for ${request.date} was rejected: ${comment}. The leave still applies.`,
+    },
+  ]);
+  if (cancelled) {
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
+  }
+  return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
 }
 
 export async function override(

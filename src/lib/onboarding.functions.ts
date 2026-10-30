@@ -12,6 +12,7 @@ type OnboardInput = {
   role: Role;
   teamId: string | null;
   redirectTo: string;
+  joinDate: string;
   phoneNumber?: string | null;
   employeeCode?: string | null;
   reportingManagerId?: string | null;
@@ -35,6 +36,15 @@ function validate(input: OnboardInput): OnboardInput {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
     throw new Error("A valid email is required.");
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
+
+  // L10: the join date is its own required field, never the salary date.
+  const joinDate = String(input?.joinDate ?? "").trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(joinDate) ||
+    Number.isNaN(Date.parse(joinDate))
+  ) {
+    throw new Error("A join date is required (YYYY-MM-DD).");
+  }
 
   let baseSalary: number | null = null;
   if (
@@ -76,6 +86,7 @@ function validate(input: OnboardInput): OnboardInput {
     role,
     teamId,
     redirectTo,
+    joinDate,
     phoneNumber: input?.phoneNumber ? String(input.phoneNumber).trim() : null,
     employeeCode: input?.employeeCode
       ? String(input.employeeCode).trim()

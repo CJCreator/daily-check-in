@@ -247,6 +247,7 @@ interface PendingCellCommit {
   previousCodeId: string | null;
   newCodeId: string | null;
   leaveRequestId: string | null;
+  reason: string;
   timeoutId: ReturnType<typeof setTimeout>;
 }
 
@@ -293,6 +294,8 @@ function ReportPage() {
   const [pendingOverrideCode, setPendingOverrideCode] = useState<
     string | null | "CLEAR"
   >(null);
+  const [cellReason, setCellReason] = useState("");
+  const [bulkReason, setBulkReason] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkProgress, setBulkProgress] = useState<{
@@ -548,6 +551,7 @@ function ReportPage() {
             date: c.date,
             codeId: c.newCodeId,
             leaveRequestId: c.leaveRequestId,
+            reason: c.reason,
           },
         });
       } catch (err: any) {
@@ -575,8 +579,11 @@ function ReportPage() {
     async (newCodeId: string | null) => {
       if (!cell) return;
       const { employeeId, date, name, leaveRequestId } = cell;
+      const reason = cellReason.trim();
+      if (!reason) return;
       setCell(null);
       setPendingOverrideCode(null);
+      setCellReason("");
 
       // Flush any prior commit immediately
       await flushAllPendingCellCommits();
@@ -601,6 +608,7 @@ function ReportPage() {
         previousCodeId,
         newCodeId,
         leaveRequestId,
+        reason,
         timeoutId: setTimeout(async () => {
           pendingCellCommitsRef.current.delete(key);
           try {
@@ -610,6 +618,7 @@ function ReportPage() {
                 date,
                 codeId: newCodeId,
                 leaveRequestId,
+                reason,
               },
             });
             queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -645,6 +654,7 @@ function ReportPage() {
       patchEntriesCache,
       me?.userId,
       overrideFn,
+      cellReason,
     ],
   );
 
@@ -864,7 +874,8 @@ function ReportPage() {
   /** Apply one code (or clear) to every selected cell in a single batch server function call. */
   async function applyBulk(codeId: string | null) {
     const keys = Array.from(selected);
-    if (keys.length === 0) return;
+    const reason = bulkReason.trim();
+    if (keys.length === 0 || !reason) return;
     setBulkProgress({ done: 0, total: keys.length });
 
     const queryKey = ["entries", month, "all"];
@@ -922,7 +933,7 @@ function ReportPage() {
       setBulkProgress({ done: 0, total: entriesToUpdate.length });
       for (let i = 0; i < entriesToUpdate.length; i += CHUNK_SIZE) {
         const chunk = entriesToUpdate.slice(i, i + CHUNK_SIZE);
-        await batchOverrideFn({ data: { entries: chunk } });
+        await batchOverrideFn({ data: { entries: chunk, reason } });
         setBulkProgress({
           done: Math.min(i + chunk.length, entriesToUpdate.length),
           total: entriesToUpdate.length,
@@ -1292,12 +1303,21 @@ function ReportPage() {
               </Button>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="Reason (required)"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+              placeholder="Reason (required)"
+              className="h-8 w-64"
+            />
             {activeCodes.map((c) => (
               <button
                 key={c.id}
                 type="button"
-                disabled={selected.size === 0 || !!bulkProgress}
+                disabled={
+                  selected.size === 0 || !!bulkProgress || !bulkReason.trim()
+                }
                 onClick={() => void applyBulk(c.id)}
                 style={{ borderColor: c.color }}
                 className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
@@ -1311,7 +1331,9 @@ function ReportPage() {
             <Button
               size="sm"
               variant="outline"
-              disabled={selected.size === 0 || !!bulkProgress}
+              disabled={
+                selected.size === 0 || !!bulkProgress || !bulkReason.trim()
+              }
               onClick={() => void applyBulk(null)}
             >
               <Pencil className="mr-1.5 size-4" /> Clear entries
@@ -1327,6 +1349,7 @@ function ReportPage() {
           if (!open) {
             setCell(null);
             setPendingOverrideCode(null);
+            setCellReason("");
           }
         }}
       >
@@ -1352,6 +1375,22 @@ function ReportPage() {
             </div>
           )}
 
+          <div className="space-y-1">
+            <label
+              htmlFor="cell-override-reason"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Reason (required)
+            </label>
+            <Input
+              id="cell-override-reason"
+              value={cellReason}
+              onChange={(e) => setCellReason(e.target.value)}
+              placeholder="Why is this attendance being changed?"
+              className="h-8"
+            />
+          </div>
+
           {cell?.leaveRequestId && pendingOverrideCode !== null ? (
             <div className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2 text-xs">
               <p className="font-medium text-destructive-text">
@@ -1366,6 +1405,7 @@ function ReportPage() {
                 <Button
                   size="sm"
                   variant="destructive"
+                  disabled={!cellReason.trim()}
                   onClick={() => {
                     handleApplyCellEdit(
                       pendingOverrideCode === "CLEAR"
@@ -1392,6 +1432,7 @@ function ReportPage() {
                   <button
                     key={c.id}
                     type="button"
+                    disabled={!cellReason.trim()}
                     onClick={() => {
                       if (!cell) return;
                       if (cell.leaveRequestId) {
@@ -1412,6 +1453,7 @@ function ReportPage() {
               </div>
               <Button
                 variant="outline"
+                disabled={!cellReason.trim()}
                 onClick={() => {
                   if (!cell) return;
                   if (cell.leaveRequestId) {

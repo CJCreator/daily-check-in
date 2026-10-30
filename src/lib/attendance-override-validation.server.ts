@@ -1,3 +1,5 @@
+import { isArchivedStatus } from "@/lib/fnf";
+
 /**
  * Shared validation for approver/HR writes to attendance_entries outside
  * the normal punch/leave-approval paths (the Report screen's single and
@@ -64,7 +66,7 @@ export function assertEmployeeEditableOnDate(
   emp: OverrideTargetEmployee,
   date: string,
 ): void {
-  if (emp.offboarding_status === "settled_and_archived") {
+  if (isArchivedStatus(emp.offboarding_status)) {
     throw new Error(
       "This employee has completed Full & Final settlement; attendance can no longer be edited.",
     );

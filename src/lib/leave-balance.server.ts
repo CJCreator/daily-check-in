@@ -4,6 +4,8 @@
  * with capped rollover (e.g., up to N days max_cl_carry_forward).
  */
 
+import { prorateMonthlyAllowance } from "@/lib/leave-proration";
+
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
@@ -18,6 +20,15 @@ export type LeaveBalanceRecord = {
   used_days: number;
   closing_balance: number;
 };
+
+/**
+ * WP 4.7: comp-off needs at least this many worked minutes on the day
+ * (4 hours, a half day) before a credit is raised.
+ */
+export const COMP_OFF_MIN_MINUTES = 240;
+
+/** WP 4.7: a comp-off credit lapses this many days after the worked day. */
+export const COMP_OFF_EXPIRY_DAYS = 90;
 
 /**
  * F15 (decision D7): resolve the max-carry-forward cap for a specific leave
@@ -368,15 +379,20 @@ export function resolveLeaveRule(
  * configured leave_rules (code+team, org fallback), or the salary_rules CL
  * fallback when no leave_rules exist at all.
  *
- * F16: previously added `monthly_allowance` to `accrued_days` on every
- * call with nothing recording which month was already credited — a retry
- * (or a second manual run in the same month) double-credited every
- * employee. Each (employee, code, year, month) credit is now recorded in
- * `leave_accrual_log` (unique, migration 0039) before the balance is
- * touched; a month already recorded there is skipped rather than credited
- * again. `month` must be supplied by the caller (the cron route derives it
- * from `getCurrentMonthInIst`/`getCurrentYearInIst`, not server UTC —
- * ADR-0009 requires IST for date-boundary decisions).
+ * F16: each (employee, code, year, month) credit is recorded in
+ * `leave_accrual_log` (unique, migration 0039), and a month already
+ * recorded there is skipped rather than credited again. `month` must be
+ * supplied by the caller (the cron route derives it from
+ * `getCurrentMonthInIst`/`getCurrentYearInIst`, not server UTC — ADR-0009
+ * requires IST for date-boundary decisions).
+ *
+ * L9 / WP 4.7: the claim and the balance update run in one SQL function
+ * (`accrue_leave_slot`, migration 0080). A failed balance update rolls the
+ * claim back with it, so the month is retried on the next run instead of
+ * being lost.
+ *
+ * WP 4.7 proration: an employee who joined or left during the month is
+ * credited only for the days they were employed (see leave-proration.ts).
  */
 export async function accrueMonthlyLeaveBalances(
   db: Db,
@@ -389,7 +405,7 @@ export async function accrueMonthlyLeaveBalances(
 
   const { data: activeEmployees, error: empError } = await db
     .from("employees")
-    .select("id, team_id")
+    .select("id, team_id, join_date, last_working_day, exit_date")
     .eq("active", true);
 
   if (empError) throw new Error(empError.message);
@@ -403,36 +419,34 @@ export async function accrueMonthlyLeaveBalances(
   let count = 0;
   let skipped = 0;
 
-  /** F16: claim the (employee, code, year, month) credit slot; returns
-   * false if it was already claimed (another run already credited it). */
-  const claimAccrualSlot = async (
+  /** Last working day, or the exit date when that is not set. */
+  const endDateOf = (emp: {
+    last_working_day?: string | null;
+    exit_date?: string | null;
+  }) => emp.last_working_day ?? emp.exit_date ?? null;
+
+  /**
+   * Make sure the balance row exists first (carry-forward is applied when it
+   * is created), then claim and credit the month in one call. Returns false
+   * when this month was already credited.
+   */
+  const creditSlot = async (
     employeeId: string,
     codeId: string,
     amount: number,
+    annualQuota: number | null,
   ): Promise<boolean> => {
-    const { data: already } = await db
-      .from("leave_accrual_log")
-      .select("id")
-      .eq("employee_id", employeeId)
-      .eq("code_id", codeId)
-      .eq("year", year)
-      .eq("month", month)
-      .maybeSingle();
-    if (already) return false;
-
-    const { error: logError } = await db.from("leave_accrual_log").insert({
-      employee_id: employeeId,
-      code_id: codeId,
-      year,
-      month,
-      amount,
+    await getOrInitializeLeaveBalance(db, employeeId, year, codeId);
+    const { data, error } = await db.rpc("accrue_leave_slot", {
+      p_employee_id: employeeId,
+      p_code_id: codeId,
+      p_year: year,
+      p_month: month,
+      p_amount: amount,
+      p_annual_quota: annualQuota,
     });
-    // A unique-violation means a concurrent run claimed this slot first.
-    if (logError) {
-      if ((logError as any).code === "23505") return false;
-      throw new Error(logError.message);
-    }
-    return true;
+    if (error) throw new Error(error.message);
+    return data === true;
   };
 
   if (leaveRules.length > 0) {
@@ -444,35 +458,24 @@ export async function accrueMonthlyLeaveBalances(
         const resolved = resolveLeaveRule(leaveRules, codeId, emp.team_id);
         if (!resolved || resolved.monthly_allowance <= 0) continue;
 
-        const claimed = await claimAccrualSlot(
+        const amount = prorateMonthlyAllowance(
+          resolved.monthly_allowance,
+          year,
+          month,
+          emp.join_date,
+          endDateOf(emp),
+        );
+        if (amount <= 0) continue;
+
+        const credited = await creditSlot(
           emp.id,
           codeId,
-          resolved.monthly_allowance,
+          amount,
+          resolved.annual_quota,
         );
-        if (!claimed) {
+        if (!credited) {
           skipped += 1;
           continue;
-        }
-
-        const balance = await getOrInitializeLeaveBalance(
-          db,
-          emp.id,
-          year,
-          codeId,
-        );
-        let newAccrued = balance.accrued_days + resolved.monthly_allowance;
-        if (resolved.annual_quota != null) {
-          newAccrued = Math.min(newAccrued, resolved.annual_quota);
-        }
-
-        if (newAccrued !== balance.accrued_days) {
-          await db
-            .from("leave_balances")
-            .update({
-              accrued_days: newAccrued,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", balance.id);
         }
         count += 1;
       }
@@ -499,26 +502,20 @@ export async function accrueMonthlyLeaveBalances(
         : 1;
 
     for (const emp of activeEmployees) {
-      const claimed = await claimAccrualSlot(emp.id, codeId, allowance);
-      if (!claimed) {
+      const amount = prorateMonthlyAllowance(
+        allowance,
+        year,
+        month,
+        emp.join_date,
+        endDateOf(emp),
+      );
+      if (amount <= 0) continue;
+
+      const credited = await creditSlot(emp.id, codeId, amount, null);
+      if (!credited) {
         skipped += 1;
         continue;
       }
-
-      const balance = await getOrInitializeLeaveBalance(
-        db,
-        emp.id,
-        year,
-        codeId,
-      );
-      const newAccrued = balance.accrued_days + allowance;
-      await db
-        .from("leave_balances")
-        .update({
-          accrued_days: newAccrued,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", balance.id);
       count += 1;
     }
   }
@@ -526,23 +523,37 @@ export async function accrueMonthlyLeaveBalances(
   return { processed: count, skipped };
 }
 
+/** Add whole days to an ISO calendar date (YYYY-MM-DD). */
+function addDaysToIsoDate(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /**
- * Credits a comp-off leave day to an employee's leave balance if they
- * worked on a scheduled week-off or a mandatory company holiday.
+ * Raises a comp-off credit for an employee who worked on a scheduled
+ * week-off or a mandatory company holiday. The credit is created as
+ * `pending` and adds nothing to the balance until HR approves it
+ * (`approveCompOffCredit`).
+ *
+ * WP 4.7 rules:
+ * - Needs approval: the balance moves only on approval.
+ * - Minimum hours: the employee needs at least COMP_OFF_MIN_MINUTES worked
+ *   on that date, from `work_sessions`. Below that, nothing is raised.
+ * - Expiry: the credit lapses COMP_OFF_EXPIRY_DAYS after the worked day.
+ *   Approval is refused after that date.
  *
  * F29:
  * - Eligibility is derived from the marked code's configured Payroll
  *   Treatment ("paid_working"), not a hard-coded `["P", "WFH", "OD"]`
  *   list — a custom paid-working code HR adds later is picked up
  *   automatically, exactly like payroll's own treatment-driven logic (F1).
- * - Double-crediting is now prevented by a real UNIQUE(employee_id, date)
- *   constraint (`comp_off_credits`, migration 0040) inserted *before* the
- *   balance is touched, not a check-then-act read of an `audit_logs`
- *   marker: two concurrent calls for the same employee/date race the same
- *   INSERT, and the loser gets a 23505 back instead of also crediting.
+ * - Double-crediting is prevented by UNIQUE(employee_id, date) on
+ *   `comp_off_credits` (migration 0040), inserted before anything else is
+ *   written: two concurrent calls race the same INSERT and the loser gets
+ *   23505 back.
  * - The destination code is the one HR has explicitly flagged
- *   `is_comp_off_credit_target` (migration 0040 backfills CCL), not
- *   "whichever of CCL/CO the query happens to return first".
+ *   `is_comp_off_credit_target` (migration 0040 backfills CCL).
  */
 export async function creditCompOffIfEligible(
   db: Db,
@@ -551,7 +562,11 @@ export async function creditCompOffIfEligible(
     date: string;
     codeShortCode: string;
   },
-): Promise<{ credited: boolean; reason?: string }> {
+): Promise<{
+  credited: boolean;
+  reason?: string;
+  creditId?: string | undefined;
+}> {
   const { data: markedCode } = await db
     .from("attendance_codes")
     .select("id, short_code, payroll_treatment")
@@ -626,12 +641,31 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "no_comp_off_code_configured" };
   }
 
-  // Claim the (employee, date) credit slot atomically. A unique-constraint
-  // violation here means a concurrent call already credited this day.
+  // 3. Minimum worked hours on that date.
+  const { data: sessions } = await db
+    .from("work_sessions")
+    .select("worked_minutes")
+    .eq("employee_id", params.employeeId)
+    .eq("date", params.date);
+  const workedMinutes = ((sessions ?? []) as any[]).reduce(
+    (sum, s) => sum + Number(s.worked_minutes ?? 0),
+    0,
+  );
+  if (workedMinutes < COMP_OFF_MIN_MINUTES) {
+    return { credited: false, reason: "below_min_hours" };
+  }
+
+  // 4. Raise the pending credit. A unique-constraint violation here means a
+  // concurrent call already raised this day.
+  const creditId = crypto.randomUUID();
   const { error: claimError } = await db.from("comp_off_credits").insert({
+    id: creditId,
     employee_id: params.employeeId,
     date: params.date,
     code_id: compOffCodeId,
+    status: "pending",
+    worked_minutes: workedMinutes,
+    expires_on: addDaysToIsoDate(params.date, COMP_OFF_EXPIRY_DAYS),
   });
   if (claimError) {
     if ((claimError as any).code === "23505") {
@@ -640,39 +674,49 @@ export async function creditCompOffIfEligible(
     throw new Error(claimError.message);
   }
 
-  const year = parseInt(params.date.slice(0, 4), 10);
+  return { credited: false, reason: "pending_approval", creditId };
+}
 
-  // Credit comp-off in leave_balances
-  const balance = await getOrInitializeLeaveBalance(
+/**
+ * Approves a pending comp-off credit and adds the day to the balance. The
+ * status change and the balance update run in one SQL function
+ * (`approve_comp_off_credit`, migration 0080). Refuses an expired credit.
+ */
+export async function approveCompOffCredit(
+  db: Db,
+  params: { creditId: string; approverUserId: string },
+): Promise<{ approved: true }> {
+  const { data: credit, error: readError } = await db
+    .from("comp_off_credits")
+    .select("id, employee_id, date, code_id")
+    .eq("id", params.creditId)
+    .maybeSingle();
+  if (readError) throw new Error(readError.message);
+  if (!credit) throw new Error("Comp-off credit not found.");
+
+  // The balance row must exist before the SQL function credits it.
+  const year = parseInt(String(credit.date).slice(0, 4), 10);
+  await getOrInitializeLeaveBalance(
     db,
-    params.employeeId,
+    credit.employee_id,
     year,
-    compOffCodeId,
+    credit.code_id,
   );
-  const newAccrued = balance.accrued_days + 1;
 
-  await db
-    .from("leave_balances")
-    .update({
-      accrued_days: newAccrued,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", balance.id);
+  const { error } = await db.rpc("approve_comp_off_credit", {
+    p_credit_id: params.creditId,
+    p_approver_user_id: params.approverUserId,
+  });
+  if (error) throw new Error(error.message);
 
-  // Record audit log (informational; comp_off_credits is now the source of
-  // truth for dedup, not this).
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(db, {
-    actorUserId: emp?.user_id ?? "00000000-0000-0000-0000-000000000000",
+    actorUserId: params.approverUserId,
     entityType: "comp_off_credit",
-    entityId: `${params.employeeId}:${params.date}`,
-    action: "comp_off_accrued",
-    metadata: {
-      date: params.date,
-      code: params.codeShortCode,
-      holiday: holiday ? holiday.name : null,
-    },
+    entityId: params.creditId,
+    action: "comp_off_approved",
+    metadata: { date: credit.date, employee_id: credit.employee_id },
   });
 
-  return { credited: true };
+  return { approved: true };
 }

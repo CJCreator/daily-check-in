@@ -1,5 +1,6 @@
 import type { Employee } from "@/lib/data";
 import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
+import { isArchivedStatus } from "@/lib/fnf";
 
 export interface AttendanceCodeRef {
   id: string;
@@ -84,7 +85,7 @@ export function filterTodayRoster({
 
   // 1. Filter employees active on `today` (exclude future joiners & past leavers)
   const activeEmployees = employees.filter((e) => {
-    if (!e.active || e.offboarding_status === "settled_and_archived") {
+    if (!e.active || isArchivedStatus(e.offboarding_status)) {
       return false;
     }
     // Future joiner

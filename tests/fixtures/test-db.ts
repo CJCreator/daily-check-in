@@ -189,8 +189,8 @@ export class InMemoryTestDatabase {
     const emp = this.tables.employees.find((e) => e.id === employeeId);
     if (!emp) return false;
 
-    // Disallow edits if employee is settled and archived
-    if (emp.offboarding_status === "settled_and_archived") return false;
+    // Disallow edits once the employee is an alumni or archived
+    if (emp.offboarding_status === "alumni" || emp.offboarding_status === "settled_and_archived") return false;
 
     // Disallow edits after last working day or exit date
     if (emp.last_working_day && entryDate > emp.last_working_day) return false;
@@ -227,6 +227,90 @@ export class InMemoryTestDatabase {
   /**
    * Creates a Supabase-compatible client interface bound to an auth context (or admin service role)
    */
+  /**
+   * Mirrors migration 0080's SQL functions. The real behaviour, including the
+   * rollback when the balance row is missing, is covered by
+   * tests/integration/real-db-balances.test.ts.
+   */
+  public callRpc(name: string, args: Record<string, any>): any {
+    if (name === "accrue_leave_slot") {
+      const log = (this.tables.leave_accrual_log ??= []);
+      const balance = this.tables.leave_balances.find(
+        (b: any) =>
+          b.employee_id === args.p_employee_id &&
+          b.code_id === args.p_code_id &&
+          b.year === args.p_year,
+      );
+      if (!balance) {
+        return {
+          data: null,
+          error: { message: "leave balance row missing for accrual" },
+        };
+      }
+      const claimed = log.some(
+        (l: any) =>
+          l.employee_id === args.p_employee_id &&
+          l.code_id === args.p_code_id &&
+          l.year === args.p_year &&
+          l.month === args.p_month,
+      );
+      if (claimed) return { data: false, error: null };
+      log.push({
+        employee_id: args.p_employee_id,
+        code_id: args.p_code_id,
+        year: args.p_year,
+        month: args.p_month,
+        amount: args.p_amount,
+      });
+      const next = Number(balance.accrued_days ?? 0) + Number(args.p_amount);
+      balance.accrued_days =
+        args.p_annual_quota == null
+          ? next
+          : Math.min(next, Number(args.p_annual_quota));
+      return { data: true, error: null };
+    }
+
+    if (name === "approve_comp_off_credit") {
+      const credit = this.tables.comp_off_credits?.find(
+        (c: any) => c.id === args.p_credit_id,
+      );
+      if (!credit) return { data: null, error: { message: "not found" } };
+      if (credit.status !== "pending") {
+        return {
+          data: null,
+          error: { message: "Only a pending comp-off credit can be approved." },
+        };
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      if (credit.expires_on && credit.expires_on < today) {
+        return {
+          data: null,
+          error: { message: "This comp-off credit has expired." },
+        };
+      }
+      const year = Number(String(credit.date).slice(0, 4));
+      const balance = this.tables.leave_balances.find(
+        (b: any) =>
+          b.employee_id === credit.employee_id &&
+          b.code_id === credit.code_id &&
+          b.year === year,
+      );
+      if (!balance) {
+        return {
+          data: null,
+          error: { message: "leave balance row missing for comp-off credit" },
+        };
+      }
+      credit.status = "approved";
+      credit.approved_by = args.p_approver_user_id;
+      credit.approved_at = new Date().toISOString();
+      balance.accrued_days = Number(balance.accrued_days ?? 0) + 1;
+      return { data: true, error: null };
+    }
+
+    return { data: null, error: { message: `unknown function ${name}` } };
+  }
+
   public createClient(session?: TestUserSession | null) {
     const isServiceRole = !session;
     const userId = session?.userId ?? null;
@@ -286,6 +370,8 @@ export class InMemoryTestDatabase {
           }),
         }),
       },
+      rpc: async (name: string, args: Record<string, any>) =>
+        db.callRpc(name, args),
       from: (tableName: string) => {
         return new MockTableQuery(db, tableName, session, isServiceRole);
       },

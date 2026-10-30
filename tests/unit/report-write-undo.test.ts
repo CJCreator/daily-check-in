@@ -135,7 +135,9 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
     const code = fs.readFileSync(reportPath, "utf-8");
 
     expect(code).toContain("CHUNK_SIZE = 50");
-    expect(code).toContain("batchOverrideFn({ data: { entries: chunk } })");
+    expect(code).toContain(
+      "batchOverrideFn({ data: { entries: chunk, reason } })",
+    );
   });
 
   it("verifies active leave warning and locked payroll dates protection", () => {

@@ -83,7 +83,7 @@ export type ResolvedRow = {
   phoneNumber: string | null;
   employeeCode: string | null;
   baseSalary: number | null;
-  joinDate: string | null;
+  joinDate: string;
   reportingManagerId: string | null;
   skipLevelManagerId: string | null;
   hrContactId: string | null;
@@ -177,9 +177,12 @@ function checkRow(
     hrContactId = existing.hrEmployeeIds[0]!;
   }
 
+  // L10: join date is required and stored as join_date on its own.
   let joinDate: string | null = null;
   const joinRaw = row["join_date"] ?? "";
-  if (joinRaw) {
+  if (!joinRaw) {
+    errors["join_date"] = "Join date is required";
+  } else {
     const parsed = /^\d{4}-\d{2}-\d{2}$/.test(joinRaw)
       ? joinRaw
       : toIsoDate(joinRaw);
@@ -199,7 +202,7 @@ function checkRow(
       phoneNumber: row["phone_number"] || null,
       employeeCode: row["employee_code"] || null,
       baseSalary,
-      joinDate,
+      joinDate: joinDate!,
       reportingManagerId,
       skipLevelManagerId,
       hrContactId,

@@ -9,7 +9,9 @@ import {
   computeNoticeShortfall,
   computeFnfSettlement,
   DEFAULT_FNF_SETTINGS,
-  isAlumniAccessActive,
+  alumniAccessUntil,
+  alumniWindowOpen,
+  isArchivedStatus,
   resolveDivisor,
   round2,
   type ClearanceCheckpointCatalog,
@@ -63,7 +65,9 @@ async function verifyHrOrSelf(
   if (isHr) return;
   const { data: emp } = await db
     .from("employees")
-    .select("id, offboarding_status, last_working_day, exit_date")
+    .select(
+      "id, offboarding_status, last_working_day, exit_date, alumni_access_until",
+    )
     .eq("user_id", userId)
     .maybeSingle();
   if (!emp || emp.id !== employeeId) {
@@ -83,8 +87,7 @@ async function verifyHrOrSelf(
     .maybeSingle();
   const allowedDays =
     fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
-  const lwd = emp.last_working_day || emp.exit_date;
-  if (!isAlumniAccessActive(lwd, allowedDays)) {
+  if (!alumniWindowOpen(emp, allowedDays)) {
     throw new Error("Your access window for separation documents has expired.");
   }
 }
@@ -107,14 +110,14 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
     const { data: employee, error: empErr } = await db
       .from("employees")
       .select(
-        "id, name, employee_code, offboarding_status, last_working_day, exit_date, join_date",
+        "id, name, employee_code, offboarding_status, last_working_day, exit_date, join_date, alumni_access_until",
       )
       .eq("user_id", userId)
       .maybeSingle();
 
     if (empErr || !employee) return null;
 
-    if (employee.offboarding_status === "settled_and_archived") {
+    if (isArchivedStatus(employee.offboarding_status)) {
       const { data: fnfSettings } = await db
         .from("fnf_settings")
         .select("alumni_portal_days")
@@ -123,8 +126,7 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
       const allowedDays =
         fnfSettings?.alumni_portal_days ??
         DEFAULT_FNF_SETTINGS.alumni_portal_days;
-      const lwd = employee.last_working_day || employee.exit_date;
-      const isActive = isAlumniAccessActive(lwd, allowedDays);
+      const isActive = alumniWindowOpen(employee, allowedDays);
       if (!isActive) {
         return {
           employee,
@@ -393,7 +395,7 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       .eq("id", data.employee_id)
       .single();
     if (!existingEmp) throw new Error("Employee not found.");
-    if (existingEmp.offboarding_status === "settled_and_archived") {
+    if (isArchivedStatus(existingEmp.offboarding_status)) {
       throw new Error(
         "Cannot initiate offboarding: employee is already settled and archived.",
       );
@@ -497,7 +499,8 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { error: updErr } = await db
+    // Only update a clearance that belongs to the settlement being acted on.
+    const { data: updated, error: updErr } = await db
       .from("fnf_clearances")
       .update({
         status: data.status,
@@ -505,8 +508,12 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
         notes: data.notes,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", data.clearance_id);
+      .eq("id", data.clearance_id)
+      .eq("settlement_id", data.settlement_id)
+      .select("id");
     if (updErr) throw new Error(updErr.message);
+    if (!updated?.length)
+      throw new Error("That clearance does not belong to this settlement.");
 
     // Recalculate total asset recovery on settlement
     const { data: allClearances } = await db
@@ -523,6 +530,8 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
       .from("fnf_settlements")
       .update({
         asset_recovery_amount: totalAssetRecovery,
+        // The recovery total changed: an earlier preparation no longer covers it.
+        prepared_by_user_id: null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", data.settlement_id);
@@ -857,6 +866,8 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       .from("fnf_settlements")
       .update({
         status: "draft",
+        // Figures changed: an earlier preparation no longer covers them.
+        prepared_by_user_id: null,
         notice_served_days: calculated.served_days,
         notice_shortfall_days: calculated.shortfall_days,
         notice_recovery_amount: calculated.notice_recovery_amount,
@@ -888,7 +899,7 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       .eq("id", calculated.employee_id)
       .single();
 
-    if (emp?.offboarding_status === "settled_and_archived") {
+    if (isArchivedStatus(emp?.offboarding_status)) {
       throw new Error(
         "Cannot modify draft: employee is already settled and archived.",
       );
@@ -902,10 +913,16 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/**
+ * Two steps (D11, 0084). The first call prepares: it records the preparer and locks nothing.
+ * A different HR or Admin user's call confirms and settles. `userDb` is the signed-in client,
+ * so the 0084 trigger checks auth.uid(); the admin client is the default for tests.
+ */
 export async function finalizeAndSettleFnfCore(
   db: AdminClient,
   settlementId: string,
   actorUserId?: string,
+  userDb: Pick<AdminClient, "from"> = db,
 ) {
   const { data: settlement, error: setErr } = await db
     .from("fnf_settlements")
@@ -924,7 +941,7 @@ export async function finalizeAndSettleFnfCore(
     .eq("id", settlement.employee_id)
     .single();
 
-  if (employee?.offboarding_status === "settled_and_archived") {
+  if (isArchivedStatus(employee?.offboarding_status)) {
     throw new Error(
       "Cannot finalize settlement: employee is already settled and archived.",
     );
@@ -1011,37 +1028,61 @@ export async function finalizeAndSettleFnfCore(
     );
   }
 
+  if (!actorUserId) {
+    throw new Error("Sign in to finalize a full and final settlement.");
+  }
+
+  // First step: record the preparer. Nothing else changes until a different user confirms.
+  if (settlement.prepared_by_user_id == null) {
+    const { error: prepErr } = await userDb
+      .from("fnf_settlements")
+      .update({
+        prepared_by_user_id: actorUserId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", settlement.id);
+    if (prepErr) throw new Error(prepErr.message);
+    return { ok: true as const, stage: "prepared" as const };
+  }
+  if (settlement.prepared_by_user_id === actorUserId) {
+    throw new Error(
+      "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.",
+    );
+  }
+
   const settledAt = new Date().toISOString();
 
-  // 1. Lock settlement
-  const { error: lockErr } = await db
+  // 1. Lock settlement (second person: the 0084 trigger checks auth.uid() on this path)
+  const { error: lockErr } = await userDb
     .from("fnf_settlements")
     .update({
       status: "settled",
       settled_at: settledAt,
       updated_at: settledAt,
+      confirmed_by_user_id: actorUserId,
     })
     .eq("id", settlement.id);
   if (lockErr) throw new Error(lockErr.message);
 
-  // 2. Deactivate employee and transition to settled_and_archived
-  await db
+  // 2. Deactivate the employee and open the alumni window (D6). The login is
+  // not banned here: the daily alumni-expiry job bans it once the window ends.
+  const { data: fnfSettings } = await db
+    .from("fnf_settings")
+    .select("alumni_portal_days")
+    .eq("id", 1)
+    .maybeSingle();
+  const allowedDays =
+    fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
+  const { error: alumniErr } = await db
     .from("employees")
     .update({
-      offboarding_status: "settled_and_archived",
+      offboarding_status: "alumni",
+      alumni_access_until: alumniAccessUntil(settledAt, allowedDays),
       active: false,
       exit_date: settlement.last_working_day,
     })
     .eq("id", settlement.employee_id);
-
-  // F57/F94: `has_role()` (migration 0042) now denies this person's roles
-  // the instant the row above lands, but Supabase Auth still issues fresh
-  // sign-ins unless the auth user is explicitly banned.
-  if (employee?.user_id) {
-    await db.auth.admin.updateUserById(employee.user_id, {
-      ban_duration: "876000h",
-    });
-  }
+  if (alumniErr) throw new Error(alumniErr.message);
 
   // 3. Auto-cancel pending leave requests after LWD
   const { data: pendingRequests } = await db
@@ -1082,7 +1123,7 @@ export async function finalizeAndSettleFnfCore(
     });
   }
 
-  return { ok: true as const, settledAt };
+  return { ok: true as const, stage: "settled" as const, settledAt };
 }
 
 export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
@@ -1098,7 +1139,12 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
-    return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
+    return finalizeAndSettleFnfCore(
+      db,
+      data.settlement_id,
+      context.userId,
+      context.supabase,
+    );
   });
 
 // ---------------------- PDF RENDERERS ----------------------

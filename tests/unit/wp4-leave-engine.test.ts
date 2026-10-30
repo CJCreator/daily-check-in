@@ -142,6 +142,14 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
         year: 2026,
       },
     ];
+    // WP 4.7: a credit needs the minimum worked hours on that date.
+    db.tables.work_sessions = [
+      {
+        employee_id: TEST_IDS.employees.employee,
+        date: "2026-01-26",
+        worked_minutes: 480,
+      },
+    ];
     return db;
   }
 
@@ -163,15 +171,18 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
     ]);
 
     const outcomes = [a, b];
-    const creditedCount = outcomes.filter((o) => o.credited).length;
-    expect(creditedCount).toBe(1);
+    const raisedCount = outcomes.filter(
+      (o) => o.reason === "pending_approval",
+    ).length;
+    expect(raisedCount).toBe(1);
     expect(outcomes.some((o) => o.reason === "already_credited")).toBe(true);
 
-    const balances = db.tables.leave_balances.filter(
-      (b: any) => b.code_id === "code-ccl",
+    // One pending credit row, and nothing on the balance until approval.
+    const credits = db.tables.comp_off_credits.filter(
+      (c: any) => c.date === "2026-01-26",
     );
-    expect(balances.length).toBe(1);
-    expect(balances[0].accrued_days).toBe(1);
+    expect(credits.length).toBe(1);
+    expect(credits[0].status).toBe("pending");
   });
 
   it("derives eligibility from Payroll Treatment, not a hard-coded short-code list — a custom paid-working code credits too", async () => {
@@ -183,7 +194,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
       date: "2026-01-26",
       codeShortCode: "XWFH",
     });
-    expect(res.credited).toBe(true);
+    expect(res.reason).toBe("pending_approval");
   });
 
   it("a code marked unpaid_loss_of_pay (even if not in the old hard-coded list) never credits", async () => {

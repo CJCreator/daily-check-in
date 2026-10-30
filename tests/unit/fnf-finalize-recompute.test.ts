@@ -103,15 +103,32 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
       gross_settlement: calculated.gross_settlement,
     });
 
+    // D11: the preparer's call only records the preparer.
     await expect(
       finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
-    ).resolves.toEqual(expect.objectContaining({ ok: true }));
+    ).resolves.toEqual(expect.objectContaining({ stage: "prepared" }));
+    expect(
+      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
+    ).toBe("clearance_pending");
+
+    // A different HR or Admin user confirms and settles.
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", "usr-hr-confirmer"),
+    ).resolves.toEqual(
+      expect.objectContaining({ ok: true, stage: "settled" }),
+    );
 
     expect(
       db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
     ).toBe("settled");
-    // F57/F94: the auth user is banned once settled.
-    expect(db.bannedUserIds?.has(TEST_IDS.users.employee)).toBe(true);
+    // D6: settling opens the alumni window; the login is banned later by the
+    // alumni-expiry job, not here.
+    expect(db.bannedUserIds?.has(TEST_IDS.users.employee)).toBeFalsy();
+    const emp = db.tables.employees.find(
+      (e: any) => e.id === TEST_IDS.employees.employee,
+    );
+    expect(emp.offboarding_status).toBe("alumni");
+    expect(Date.parse(emp.alumni_access_until)).toBeGreaterThan(Date.now());
   });
 
   it("refuses to finalize once a clearance changes after the draft was saved", async () => {
@@ -134,5 +151,35 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     expect(
       db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
     ).toBe("clearance_pending");
+  });
+
+  it("refuses to confirm by the same user who prepared it", async () => {
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    Object.assign(db.tables.fnf_settlements[0], {
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement,
+    });
+
+    await finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin);
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
+    ).rejects.toThrow(/cannot confirm it. A different HR or Admin user/);
+    expect(
+      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
+    ).toBe("clearance_pending");
+  });
+
+  it("refuses to prepare without a signed-in user", async () => {
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    Object.assign(db.tables.fnf_settlements[0], {
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement,
+    });
+
+    await expect(finalizeAndSettleFnfCore(client, "set-1")).rejects.toThrow(
+      /Sign in to finalize/,
+    );
   });
 });

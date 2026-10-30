@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { StatusChip } from "@/components/StatusChip";
 import { Empty, Panel } from "@/components/home/HomeBits";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -55,6 +56,7 @@ export function TodayStatus({
     name: string;
   } | null>(null);
   const [selectedCodeId, setSelectedCodeId] = useState("");
+  const [reason, setReason] = useState("");
 
   const roles = me?.roles ?? [];
   const canEditOthers = holdsAtLeast(roles, "attendance.correct", "team");
@@ -82,12 +84,13 @@ export function TodayStatus({
 
   const recordAttendance = useMutation({
     mutationFn: async () => {
-      if (!targetEmployee || !selectedCodeId) return;
+      if (!targetEmployee || !selectedCodeId || !reason.trim()) return;
       await overrideAttendance({
         data: {
           employeeId: targetEmployee.id,
           date: today,
           codeId: selectedCodeId,
+          reason: reason.trim(),
         },
       });
     },
@@ -95,6 +98,7 @@ export function TodayStatus({
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       setTargetEmployee(null);
       setSelectedCodeId("");
+      setReason("");
       toast.success(`Attendance updated for ${targetEmployee?.name}`);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -223,7 +227,12 @@ export function TodayStatus({
       {/* Quick Team Attendance Update Modal */}
       <Dialog
         open={!!targetEmployee}
-        onOpenChange={(open) => !open && setTargetEmployee(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTargetEmployee(null);
+            setReason("");
+          }
+        }}
       >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -260,6 +269,19 @@ export function TodayStatus({
                 </button>
               ))}
             </div>
+            <label
+              htmlFor="today-override-reason"
+              className="block text-xs font-medium text-muted-foreground"
+            >
+              Reason (required)
+            </label>
+            <Input
+              id="today-override-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why is this attendance being changed?"
+              className="h-8"
+            />
           </div>
 
           <DialogFooter>
@@ -272,7 +294,9 @@ export function TodayStatus({
             </Button>
             <Button
               size="sm"
-              disabled={!selectedCodeId || recordAttendance.isPending}
+              disabled={
+                !selectedCodeId || !reason.trim() || recordAttendance.isPending
+              }
               onClick={() => recordAttendance.mutate()}
             >
               Save Attendance

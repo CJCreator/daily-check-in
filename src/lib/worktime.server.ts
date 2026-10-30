@@ -8,6 +8,7 @@
 
 import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
+import { isArchivedStatus } from "@/lib/fnf";
 import {
   DEFAULT_SHIFT,
   deriveWorkSession,
@@ -17,6 +18,42 @@ import {
 } from "@/lib/worktime";
 
 type Db = any;
+
+/**
+ * Raises the comp-off credit for a day once its worked minutes are known.
+ * Uses the day's attendance code; a day with no code or a non-working code
+ * raises nothing. Errors propagate to the caller.
+ */
+export async function creditCompOffForSession(
+  db: Db,
+  employeeId: string,
+  date: string,
+): Promise<void> {
+  const { data: entry, error: entryErr } = await db
+    .from("attendance_entries")
+    .select("code_id")
+    .eq("employee_id", employeeId)
+    .eq("date", date)
+    .maybeSingle();
+  if (entryErr) throw entryErr;
+  if (!entry?.code_id) return;
+
+  const { data: code, error: codeErr } = await db
+    .from("attendance_codes")
+    .select("short_code")
+    .eq("id", entry.code_id)
+    .maybeSingle();
+  if (codeErr) throw codeErr;
+  if (!code?.short_code) return;
+
+  const { creditCompOffIfEligible } =
+    await import("@/lib/leave-balance.server");
+  await creditCompOffIfEligible(db, {
+    employeeId,
+    date,
+    codeShortCode: code.short_code,
+  });
+}
 
 /** Statuses that mean the person is expected at work today. */
 const PRESENT_CODES = new Set(["P", "WFH", "OD"]);
@@ -118,6 +155,9 @@ async function autoCheckOutSession(
       worked_minutes: workedMinutes,
     })
     .eq("id", session.id);
+
+  // No per-employee catch in closeStaleWorkSessions, so a failure here propagates.
+  await creditCompOffForSession(db, session.employee_id, session.date);
 
   return { checkOutAt, breakTotal, workedMinutes };
 }
@@ -259,7 +299,7 @@ export async function sweepWorkSessions(
     (e) =>
       e.user_id &&
       e.status === "active" &&
-      e.offboarding_status !== "settled_and_archived",
+      !isArchivedStatus(e.offboarding_status),
   );
   if (people.length === 0) return result;
 

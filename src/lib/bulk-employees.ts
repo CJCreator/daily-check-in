@@ -44,6 +44,7 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
     {
       key: "join_date",
       label: "Join Date",
+      required: true,
       example: "2026-09-01",
       hint: "YYYY-MM-DD",
     },

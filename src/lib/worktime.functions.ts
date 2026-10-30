@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isArchivedStatus } from "@/lib/fnf";
 import { checkPunchBounds } from "@/lib/punch-bounds";
 import type { Role } from "@/lib/roles";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
@@ -97,7 +98,7 @@ export async function checkInWorkSessionCore(
   checkInAt = new Date().toISOString(),
 ) {
   if (
-    employee.offboarding_status === "settled_and_archived" ||
+    isArchivedStatus(employee.offboarding_status) ||
     employee.active === false
   ) {
     throw new Error(
@@ -189,7 +190,7 @@ export async function startWorkBreakCore(
     throw new Error("Invalid break kind.");
   }
   if (
-    employee.offboarding_status === "settled_and_archived" ||
+    isArchivedStatus(employee.offboarding_status) ||
     employee.active === false
   ) {
     throw new Error(
@@ -340,6 +341,10 @@ export async function checkOutWorkSessionCore(
     .eq("id", session.id);
 
   if (sessionErr) throw sessionErr;
+
+  // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
+  const { creditCompOffForSession } = await import("@/lib/worktime.server");
+  await creditCompOffForSession(db, employee.id, session.date);
 
   return { ok: true as const, workedMinutes: Math.max(0, worked), breakTotal };
 }

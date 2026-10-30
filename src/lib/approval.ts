@@ -11,8 +11,18 @@ import {
   stageRoleMatchesActor,
 } from "@/lib/approval-authority";
 
-export type RequestStatus = "pending" | "approved" | "rejected" | "withdrawn";
-export type VisibleStatus = "applied" | "approved" | "rejected" | "withdrawn";
+export type RequestStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "withdrawn"
+  | "cancelled";
+export type VisibleStatus =
+  | "applied"
+  | "approved"
+  | "rejected"
+  | "withdrawn"
+  | "cancelled";
 
 export type ChainStage = {
   id?: string;
@@ -123,6 +133,7 @@ export function resolveVisibleStatus(
 ): VisibleStatus {
   if (status === "rejected") return "rejected";
   if (status === "withdrawn") return "withdrawn";
+  if (status === "cancelled") return "cancelled";
   if (status === "approved") return "approved";
   const overridden = events.some((e) => e.action === SKIP_OVERRIDE_APPROVE);
   return overridden ? "approved" : "applied";
@@ -133,6 +144,7 @@ export const VISIBLE_STATUS_LABEL: Record<VisibleStatus, string> = {
   approved: "Approved",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
+  cancelled: "Cancelled",
 };
 
 export const EVENT_ACTION_LABEL: Record<string, string> = {
@@ -142,6 +154,9 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   skipped: "Skipped (no active approver)",
   rejected: "Rejected",
   withdrawn: "Withdrawn",
+  cancellation_requested: "Cancellation requested",
+  cancellation_rejected: "Cancellation rejected",
+  cancellation_approved: "Cancellation approved",
   [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
   escalated_to_admin:
