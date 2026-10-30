@@ -5,8 +5,9 @@ import { AlertTriangle, ArrowRight, UserCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { QueryState, type QueryLike } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
-import { Empty, Panel } from "@/components/home/HomeBits";
+import { Panel } from "@/components/home/HomeBits";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,6 +42,18 @@ import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
 
+/** Several queries as one: pending while any is, errored when any is, retried together. */
+function combineQueries(...queries: QueryLike<unknown>[]): QueryLike<true> {
+  const failed = queries.find((q) => q.isError);
+  return {
+    data: true,
+    isPending: queries.some((q) => q.isPending),
+    isError: !!failed,
+    error: failed?.error,
+    refetch: () => queries.forEach((q) => void q.refetch()),
+  };
+}
+
 /**
  * Home "Team" block for approvers: one roster (unmarked first), bulk mark with a confirmation that
  * names who and which code, and pending approvals that deep-link to the specific request.
@@ -51,15 +64,20 @@ export function TeamBlock() {
   const today = getTodayInIst();
 
   const { data: me } = useQuery(meQuery);
-  const { data: employees = [] } = useQuery(employeesQuery);
-  const { data: entries = [] } = useQuery(dayEntriesQuery(today));
-  const { data: codes = [] } = useQuery(codesQuery);
+  const employeesResult = useQuery(employeesQuery);
+  const { data: employees = [] } = employeesResult;
+  const entriesResult = useQuery(dayEntriesQuery(today));
+  const { data: entries = [] } = entriesResult;
+  const codesResult = useQuery(codesQuery);
+  const { data: codes = [] } = codesResult;
   const { data: teams = [] } = useQuery(teamsQuery);
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
   const { data: managerLinks = [] } = useQuery(managerLinksQuery);
-  const { data: requests = [] } = useQuery(scopedRequestsQuery);
-  const { data: chains = [] } = useQuery(chainsQuery);
+  const requestsResult = useQuery(scopedRequestsQuery);
+  const { data: requests = [] } = requestsResult;
+  const chainsResult = useQuery(chainsQuery);
+  const { data: chains = [] } = chainsResult;
   const batchOverride = useServerFn(batchOverrideAttendanceEntries);
 
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
@@ -237,6 +255,16 @@ export function TeamBlock() {
   }
 
   const visibleWaiting = waiting.slice(0, 5);
+  const waitingQuery = combineQueries(
+    requestsResult,
+    chainsResult,
+    employeesResult,
+  );
+  const rosterQuery = combineQueries(
+    employeesResult,
+    entriesResult,
+    codesResult,
+  );
 
   return (
     <div className="space-y-4" data-testid="home-team-block">
@@ -251,45 +279,50 @@ export function TeamBlock() {
           </Link>
         }
       >
-        {waiting.length === 0 ? (
-          <Empty>Nothing waiting for you.</Empty>
-        ) : (
-          <ul className="grid gap-2">
-            {visibleWaiting.map(({ request }) => {
-              const emp = employeeById.get(request.employee_id);
-              const code = codeById.get(request.code_id);
-              return (
-                <li
-                  key={request.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card/60 p-2.5 text-xs"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">
-                      {emp?.name ?? "Employee"}
-                    </span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {request.date}
-                    </span>
-                    {code && (
-                      <StatusChip
-                        code={code.short_code}
-                        status={code.short_code}
-                      />
-                    )}
-                  </div>
-                  <Link
-                    to="/approvals"
-                    search={approvalRequestSearch(request.id)}
-                    data-testid="btn-review-request"
-                    className="rounded border border-border px-2 py-1 font-medium hover:bg-accent"
+        <QueryState
+          query={waitingQuery}
+          isEmpty={() => waiting.length === 0}
+          empty={{ heading: "Nothing waiting for you." }}
+          className="py-6"
+        >
+          {() => (
+            <ul className="grid gap-2">
+              {visibleWaiting.map(({ request }) => {
+                const emp = employeeById.get(request.employee_id);
+                const code = codeById.get(request.code_id);
+                return (
+                  <li
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card/60 p-2.5 text-xs"
                   >
-                    Review
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">
+                        {emp?.name ?? "Employee"}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {request.date}
+                      </span>
+                      {code && (
+                        <StatusChip
+                          code={code.short_code}
+                          status={code.short_code}
+                        />
+                      )}
+                    </div>
+                    <Link
+                      to="/approvals"
+                      search={approvalRequestSearch(request.id)}
+                      data-testid="btn-review-request"
+                      className="rounded border border-border px-2 py-1 font-medium hover:bg-accent"
+                    >
+                      Review
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </QueryState>
       </Panel>
 
       <Panel
@@ -349,60 +382,65 @@ export function TeamBlock() {
           )}
         </div>
 
-        {ordered.length === 0 ? (
-          <Empty>No people in this scope.</Empty>
-        ) : (
-          <div className="overflow-auto">
-            <table className="w-full border-collapse text-xs">
-              <tbody>
-                {ordered.map(({ employee: person, kind, entry, code }) => (
-                  <tr key={person.id} className="border-t first:border-t-0">
-                    <td className="w-8 py-2 pr-2">
-                      {canMarkForOthers && kind === "unmarked" && (
-                        <input
-                          type="checkbox"
-                          checked={!deselected.has(person.id)}
-                          onChange={() => toggle(person.id)}
-                          aria-label={`Select ${person.name}`}
-                          className="size-4 cursor-pointer accent-primary"
-                        />
-                      )}
-                    </td>
-                    <td className="py-2 pr-3 font-medium">{person.name}</td>
-                    <td className="py-2 pr-3 text-muted-foreground">
-                      {person.team_id
-                        ? (teamById.get(person.team_id) ?? "—")
-                        : "No team"}
-                    </td>
-                    <td className="py-2 text-right">
-                      {kind === "marked" && code ? (
-                        <StatusChip
-                          code={code.short_code}
-                          status={
-                            entry?.approval_state === "approved"
-                              ? code.short_code
-                              : "applied"
-                          }
-                          label={
-                            entry?.approval_state === "approved"
-                              ? code.short_code
-                              : `${code.short_code} (Applied)`
-                          }
-                        />
-                      ) : kind === "week_off" ? (
-                        <StatusChip variant="neutral" label="Week-off" />
-                      ) : kind === "holiday" ? (
-                        <StatusChip variant="neutral" label="Holiday" />
-                      ) : (
-                        <StatusChip variant="neutral" label="Not marked" />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <QueryState
+          query={rosterQuery}
+          isEmpty={() => ordered.length === 0}
+          empty={{ heading: "No people in this scope." }}
+          className="py-6"
+        >
+          {() => (
+            <div className="overflow-auto">
+              <table className="w-full border-collapse text-xs">
+                <tbody>
+                  {ordered.map(({ employee: person, kind, entry, code }) => (
+                    <tr key={person.id} className="border-t first:border-t-0">
+                      <td className="w-8 py-2 pr-2">
+                        {canMarkForOthers && kind === "unmarked" && (
+                          <input
+                            type="checkbox"
+                            checked={!deselected.has(person.id)}
+                            onChange={() => toggle(person.id)}
+                            aria-label={`Select ${person.name}`}
+                            className="size-4 cursor-pointer accent-primary"
+                          />
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 font-medium">{person.name}</td>
+                      <td className="py-2 pr-3 text-muted-foreground">
+                        {person.team_id
+                          ? (teamById.get(person.team_id) ?? "—")
+                          : "No team"}
+                      </td>
+                      <td className="py-2 text-right">
+                        {kind === "marked" && code ? (
+                          <StatusChip
+                            code={code.short_code}
+                            status={
+                              entry?.approval_state === "approved"
+                                ? code.short_code
+                                : "applied"
+                            }
+                            label={
+                              entry?.approval_state === "approved"
+                                ? code.short_code
+                                : `${code.short_code} (Applied)`
+                            }
+                          />
+                        ) : kind === "week_off" ? (
+                          <StatusChip variant="neutral" label="Week-off" />
+                        ) : kind === "holiday" ? (
+                          <StatusChip variant="neutral" label="Holiday" />
+                        ) : (
+                          <StatusChip variant="neutral" label="Not marked" />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </QueryState>
       </Panel>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

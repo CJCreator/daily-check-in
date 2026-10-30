@@ -1,17 +1,14 @@
 import { describe, it, expect } from "bun:test";
 import fs from "fs";
 import path from "path";
+import { readReportSources } from "./report-sources";
 import { QueryClient } from "@tanstack/react-query";
 
 import type { AttendanceEntry } from "@/lib/attendance";
 
 describe("Report Write Path & Undo (Ticket 20)", () => {
   it("enforces static architecture guard: single-cell edit directly patches cache without refetching month entries", () => {
-    const reportPath = path.resolve(
-      process.cwd(),
-      "src/routes/_authenticated/report.tsx",
-    );
-    const code = fs.readFileSync(reportPath, "utf-8");
+    const code = readReportSources();
 
     // Single-cell cache patch function must exist
     expect(code).toContain("patchEntriesCache");
@@ -128,11 +125,7 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
   });
 
   it("verifies bulk edit chunking uses set-based batch server function", () => {
-    const reportPath = path.resolve(
-      process.cwd(),
-      "src/routes/_authenticated/report.tsx",
-    );
-    const code = fs.readFileSync(reportPath, "utf-8");
+    const code = readReportSources();
 
     expect(code).toContain("CHUNK_SIZE = 50");
     expect(code).toContain(
@@ -141,11 +134,7 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
   });
 
   it("verifies active leave warning and locked payroll dates protection", () => {
-    const reportPath = path.resolve(
-      process.cwd(),
-      "src/routes/_authenticated/report.tsx",
-    );
-    const code = fs.readFileSync(reportPath, "utf-8");
+    const code = readReportSources();
 
     expect(code).toContain("Active Leave Request Attached");
     expect(code).toContain("payroll for this period is closed");

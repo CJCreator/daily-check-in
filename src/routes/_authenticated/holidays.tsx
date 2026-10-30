@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, Download, Plus, Trash2, Upload } from "lucide-react";
+import { Download, Plus, Trash2, Upload } from "lucide-react";
 import { useState, useRef } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -17,17 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { HolidayDialogs } from "@/features/holidays/HolidayDialogs";
+import type { Draft } from "@/features/holidays/types";
 import { meQuery } from "@/lib/data";
 import {
   parseHolidayImportRow,
@@ -59,13 +51,6 @@ export const Route = createFileRoute("/_authenticated/holidays")({
   component: HolidaysPage,
 });
 
-type Draft = {
-  id?: string;
-  holiday_date: string;
-  name: string;
-  is_optional: boolean;
-};
-
 function HolidaysPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
@@ -91,7 +76,7 @@ function HolidaysPage() {
   const claimHolidayFn = useServerFn(claimOptionalHoliday);
   const getClaimsFn = useServerFn(getMyOptionalHolidayClaims);
 
-  const { data: holidays = [], isLoading } = useQuery({
+  const holidaysQuery = useQuery({
     queryKey: ["company-holidays", selectedYear],
     queryFn: () => loadHolidaysFn({ data: { year: selectedYear } }),
   });
@@ -322,296 +307,148 @@ function HolidaysPage() {
         </div>
       </div>
 
-      <DataTableFrame className="rounded-md border bg-card text-card-foreground">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/60 text-xs">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Date
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Day
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Holiday name
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Designation
-              </th>
-              <th className="px-3 py-2 text-right font-medium text-foreground">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-3 py-8 text-center text-xs text-muted-foreground"
-                >
-                  Loading holidays…
-                </td>
-              </tr>
-            ) : holidays.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-3 py-8 text-center text-xs text-muted-foreground"
-                >
-                  No company holidays configured for {selectedYear}. Use "Add
-                  holiday" to register official dates.
-                </td>
-              </tr>
-            ) : (
-              holidays.map((holiday) => {
-                const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
-                const dayName = dateObj.toLocaleDateString("en-US", {
-                  weekday: "short",
-                });
-                const isClaimed = claimsData?.claimedDates.includes(
-                  holiday.holiday_date,
-                );
-                return (
-                  <tr
-                    key={holiday.id}
-                    className="border-t hover:bg-muted/30 transition-colors"
-                  >
-                    <td className="px-3 py-2 text-xs tabular-nums text-foreground">
-                      {holiday.holiday_date}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground text-xs">
-                      {dayName}
-                    </td>
-                    <td className="px-3 py-2 font-medium text-foreground">
-                      {holiday.name}
-                    </td>
-                    <td className="px-3 py-2">
-                      <StatusChip
-                        status={holiday.is_optional ? "optional" : "mandatory"}
-                        label={
-                          holiday.is_optional
-                            ? "Optional holiday"
-                            : "Company holiday"
-                        }
-                      />
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {holiday.is_optional &&
-                          (isClaimed ? (
-                            <span className="text-xs text-emerald-800 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
-                              Claimed
-                            </span>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={
-                                claimMutation.isPending ||
-                                (claimsData?.remainingQuota ?? 0) <= 0
-                              }
-                              onClick={() => claimMutation.mutate(holiday.id)}
-                              title={
-                                (claimsData?.remainingQuota ?? 0) <= 0
-                                  ? "Annual quota of optional holidays reached"
-                                  : "Claim this optional holiday (subject to approval)"
-                              }
-                            >
-                              Claim
-                            </Button>
-                          ))}
-                        {isHr && (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              aria-label={`Edit holiday: ${holiday.name}`}
-                              onClick={() =>
-                                setDraft({
-                                  id: holiday.id,
-                                  holiday_date: holiday.holiday_date,
-                                  name: holiday.name,
-                                  is_optional: holiday.is_optional,
-                                })
-                              }
-                            >
-                              Edit
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Delete holiday: ${holiday.name}`}
-                              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text cursor-pointer"
-                              onClick={() => setHolidayToDelete(holiday)}
-                              disabled={deleteMutation.isPending}
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </DataTableFrame>
-
-      {/* Edit / Add Dialog */}
-      <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {draft?.id ? "Edit Holiday" : "New Holiday"}
-            </DialogTitle>
-            <DialogDescription>
-              Configure an official company holiday for {selectedYear}.
-            </DialogDescription>
-          </DialogHeader>
-          {draft && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="hdate">Holiday Date</Label>
-                <Input
-                  id="hdate"
-                  type="date"
-                  value={draft.holiday_date}
-                  onChange={(e) =>
-                    setDraft({ ...draft, holiday_date: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="hname">Holiday Name</Label>
-                <Input
-                  id="hname"
-                  value={draft.name}
-                  placeholder="e.g. Diwali, Independence Day"
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
-              </div>
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="hopt" className="text-sm font-medium">
-                    Optional / Restricted Holiday
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Optional holidays are not auto-credited unless individually
-                    opted.
-                  </p>
-                </div>
-                <Switch
-                  id="hopt"
-                  checked={draft.is_optional}
-                  onCheckedChange={(checked) =>
-                    setDraft({ ...draft, is_optional: checked })
-                  }
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDraft(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => draft && saveMutation.mutate(draft)}
-              disabled={saveMutation.isPending}
-            >
-              Save Holiday
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Bulk Import Preview Dialog */}
-      <Dialog
-        open={!!importPreview}
-        onOpenChange={(open) => !open && setImportPreview(null)}
+      <QueryState
+        query={holidaysQuery}
+        isEmpty={(rows) => rows.length === 0}
+        empty={{
+          heading: `No company holidays configured for ${selectedYear}`,
+          subtext: 'Use "Add holiday" to register official dates.',
+        }}
       >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Import Holidays Preview</DialogTitle>
-            <DialogDescription>
-              Found {importPreview?.length ?? 0} holidays in spreadsheet. Review
-              and confirm import.
-            </DialogDescription>
-          </DialogHeader>
-          {importPreview && (
-            <div className="max-h-60 overflow-y-auto rounded border">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/60 sticky top-0">
-                  <tr>
-                    <th className="p-2 text-left">Date</th>
-                    <th className="p-2 text-left">Name</th>
-                    <th className="p-2 text-left">Type</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {importPreview.map((h, i) => (
-                    <tr key={i} className="border-t">
-                      <td className="p-2 tabular-nums">{h.holiday_date}</td>
-                      <td className="p-2 font-medium">{h.name}</td>
-                      <td className="p-2">
-                        {h.is_optional ? "Optional" : "Mandatory"}
+        {(holidays) => (
+          <DataTableFrame className="rounded-md border bg-card text-card-foreground">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/60 text-xs">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Date
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Day
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Holiday name
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Designation
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium text-foreground">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {holidays.map((holiday) => {
+                  const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
+                  const dayName = dateObj.toLocaleDateString("en-US", {
+                    weekday: "short",
+                  });
+                  const isClaimed = claimsData?.claimedDates.includes(
+                    holiday.holiday_date,
+                  );
+                  return (
+                    <tr
+                      key={holiday.id}
+                      className="border-t hover:bg-muted/30 transition-colors"
+                    >
+                      <td className="px-3 py-2 text-xs tabular-nums text-foreground">
+                        {holiday.holiday_date}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground text-xs">
+                        {dayName}
+                      </td>
+                      <td className="px-3 py-2 font-medium text-foreground">
+                        {holiday.name}
+                      </td>
+                      <td className="px-3 py-2">
+                        <StatusChip
+                          status={
+                            holiday.is_optional ? "optional" : "mandatory"
+                          }
+                          label={
+                            holiday.is_optional
+                              ? "Optional holiday"
+                              : "Company holiday"
+                          }
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {holiday.is_optional &&
+                            (isClaimed ? (
+                              <span className="text-xs text-emerald-800 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
+                                Claimed
+                              </span>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={
+                                  claimMutation.isPending ||
+                                  (claimsData?.remainingQuota ?? 0) <= 0
+                                }
+                                onClick={() => claimMutation.mutate(holiday.id)}
+                                title={
+                                  (claimsData?.remainingQuota ?? 0) <= 0
+                                    ? "Annual quota of optional holidays reached"
+                                    : "Claim this optional holiday (subject to approval)"
+                                }
+                              >
+                                Claim
+                              </Button>
+                            ))}
+                          {isHr && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Edit holiday: ${holiday.name}`}
+                                onClick={() =>
+                                  setDraft({
+                                    id: holiday.id,
+                                    holiday_date: holiday.holiday_date,
+                                    name: holiday.name,
+                                    is_optional: holiday.is_optional,
+                                  })
+                                }
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Delete holiday: ${holiday.name}`}
+                                className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text cursor-pointer"
+                                onClick={() => setHolidayToDelete(holiday)}
+                                disabled={deleteMutation.isPending}
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setImportPreview(null)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={bulkMutation.isPending}
-              onClick={() =>
-                importPreview && bulkMutation.mutate(importPreview)
-              }
-            >
-              Confirm Import ({importPreview?.length})
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DataTableFrame>
+        )}
+      </QueryState>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog
-        open={!!holidayToDelete}
-        onOpenChange={(open) => !open && setHolidayToDelete(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete Company Holiday</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete {holidayToDelete?.name} on{" "}
-              {holidayToDelete?.holiday_date}? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setHolidayToDelete(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (holidayToDelete) {
-                  deleteMutation.mutate(holidayToDelete.id);
-                  setHolidayToDelete(null);
-                }
-              }}
-              disabled={deleteMutation.isPending}
-            >
-              Delete Holiday
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <HolidayDialogs
+        selectedYear={selectedYear}
+        draft={draft}
+        setDraft={setDraft}
+        saveMutation={saveMutation}
+        importPreview={importPreview}
+        setImportPreview={setImportPreview}
+        bulkMutation={bulkMutation}
+        holidayToDelete={holidayToDelete}
+        setHolidayToDelete={setHolidayToDelete}
+        deleteMutation={deleteMutation}
+      />
     </AppShell>
   );
 }

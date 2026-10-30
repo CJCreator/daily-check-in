@@ -1,0 +1,350 @@
+import { Link } from "@tanstack/react-router";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  ListPlus,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { StatusChip } from "@/components/StatusChip";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { formatDays } from "@/lib/attendance";
+import { monthLabel } from "@/lib/month";
+import {
+  formatMoney,
+  PAYSLIP_DAY_COLUMNS,
+  type CustomDeductionItem,
+  type PayrollRun,
+  type Payslip,
+} from "@/lib/payroll";
+import type { PayslipTotals, TeamNameFn } from "../helpers";
+
+interface Props {
+  selected: PayrollRun;
+  payslips: Payslip[];
+  pagedPayslips: Payslip[];
+  totals: PayslipTotals;
+  viewMode: "summary" | "detailed";
+  setViewMode: (mode: "summary" | "detailed") => void;
+  currentPage: number;
+  totalPages: number;
+  setPage: (updater: (p: number) => number) => void;
+  pageSize: number;
+  openItemizedModal: (payslip: Payslip) => void;
+  saveDeduction: {
+    mutate: (vars: { payslipId: string; value?: number }) => void;
+  };
+}
+
+export function PayslipTable({
+  selected,
+  payslips,
+  pagedPayslips,
+  totals,
+  viewMode,
+  setViewMode,
+  currentPage,
+  totalPages,
+  setPage,
+  pageSize,
+  openItemizedModal,
+  saveDeduction,
+}: Props) {
+  const PAGE_SIZE = pageSize;
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          Showing {payslips.length} employee payslip
+          {payslips.length === 1 ? "" : "s"}
+        </span>
+        <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode("summary")}
+            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              viewMode === "summary"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Summary View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("detailed")}
+            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              viewMode === "detailed"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Detailed Breakdown
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
+        <table className="w-full border-collapse text-sm">
+          <thead className="bg-muted text-xs">
+            <tr>
+              <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left font-medium">
+                Employee
+              </th>
+              {PAYSLIP_DAY_COLUMNS.map((column) => (
+                <th
+                  key={column.key}
+                  className="whitespace-nowrap px-2 py-2 text-right font-medium"
+                >
+                  {column.label}
+                </th>
+              ))}
+              <th className="px-2 py-2 text-right font-medium">Base</th>
+              <th className="px-2 py-2 text-right font-medium">Gross</th>
+              {viewMode === "detailed" ? (
+                <>
+                  <th className="px-2 py-2 text-right font-medium">Basic</th>
+                  <th className="px-2 py-2 text-right font-medium">HRA</th>
+                  <th className="px-2 py-2 text-right font-medium">Special</th>
+                  <th className="px-2 py-2 text-right font-medium">PF</th>
+                  <th className="px-2 py-2 text-right font-medium">ESI</th>
+                  <th className="px-2 py-2 text-right font-medium">PT</th>
+                  <th className="px-2 py-2 text-right font-medium">TDS</th>
+                  <th className="px-2 py-2 text-right font-medium">Other</th>
+                  <th className="px-2 py-2 text-right font-medium">
+                    Total Ded.
+                  </th>
+                </>
+              ) : (
+                <th className="px-2 py-2 text-right font-medium">Deductions</th>
+              )}
+              <th className="px-2 py-2 text-right font-medium">Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pagedPayslips.map((payslip) => (
+              <tr key={payslip.id} className="border-t">
+                <td className="sticky left-0 z-10 bg-card px-3 py-1.5 font-medium">
+                  {payslip.employee_name}
+                </td>
+                {PAYSLIP_DAY_COLUMNS.map((column) => (
+                  <td
+                    key={column.key}
+                    className="px-2 py-1.5 text-right tabular-nums"
+                  >
+                    {formatDays(Number(payslip[column.key]))}
+                  </td>
+                ))}
+                <td className="px-2 py-1.5 text-right tabular-nums">
+                  {formatMoney(payslip.base_salary)}
+                </td>
+                <td className="px-2 py-1.5 text-right tabular-nums">
+                  {formatMoney(payslip.gross_pay)}
+                </td>
+                {viewMode === "detailed" && (
+                  <>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.basic_wage ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.hra ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.special_allowance ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.deduction_pf ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.deduction_esi ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.deduction_pt ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.deduction_tds ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney(payslip.deduction_other ?? 0)}
+                    </td>
+                  </>
+                )}
+                <td className="px-2 py-1.5 text-right">
+                  {selected.status === "draft" ? (
+                    <div className="flex items-center justify-end gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        defaultValue={payslip.deductions}
+                        onBlur={(e) => {
+                          const value = Number(e.target.value);
+                          if (value !== payslip.deductions) {
+                            saveDeduction.mutate({
+                              payslipId: payslip.id,
+                              value,
+                            });
+                          }
+                        }}
+                        className="h-7 w-20 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                        title="Itemize deductions"
+                        onClick={() => openItemizedModal(payslip)}
+                      >
+                        <ListPlus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="tabular-nums">
+                        {formatMoney(payslip.deductions)}
+                      </span>
+                      {(((payslip.manual_deductions as any)?.itemized_deductions
+                        ?.length ?? 0) > 0 ||
+                        Number(payslip.deduction_other ?? 0) > 0) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                          title="View itemized deductions"
+                          onClick={() => openItemizedModal(payslip)}
+                        >
+                          <ListPlus className="h-3 w-3" />
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </td>
+                <td className="px-2 py-1.5 text-right font-medium tabular-nums">
+                  {formatMoney(payslip.net_pay)}
+                </td>
+              </tr>
+            ))}
+            {payslips.length === 0 && (
+              <tr className="border-t">
+                <td
+                  colSpan={
+                    PAYSLIP_DAY_COLUMNS.length +
+                    (viewMode === "detailed" ? 13 : 5)
+                  }
+                  className="px-3 py-6 text-center text-muted-foreground"
+                >
+                  No payslips calculated yet — select "Recalculate wages" to
+                  compute payable days and deductions.
+                </td>
+              </tr>
+            )}
+          </tbody>
+          {payslips.length > 0 && (
+            <tfoot className="border-t bg-muted/40 text-xs">
+              <tr>
+                <td className="sticky left-0 z-10 bg-muted/40 px-3 py-2 font-medium">
+                  {payslips.length} employee(s)
+                </td>
+                <td colSpan={PAYSLIP_DAY_COLUMNS.length + 1} />
+                <td className="px-2 py-2 text-right font-medium tabular-nums">
+                  {formatMoney(totals.gross)}
+                </td>
+                {viewMode === "detailed" && (
+                  <>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.basic)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.hra)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.special)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.pf)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.esi)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.pt)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.tds)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.other)}
+                    </td>
+                  </>
+                )}
+                <td className="px-2 py-2 text-right font-medium tabular-nums">
+                  {formatMoney(totals.gross - totals.net)}
+                </td>
+                <td className="px-2 py-2 text-right font-medium tabular-nums">
+                  {formatMoney(totals.net)}
+                </td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+      {totalPages > 1 && (
+        <div className="mt-2 flex items-center justify-between px-2 text-xs text-muted-foreground">
+          <div>
+            Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+            {Math.min(currentPage * PAGE_SIZE, payslips.length)} of{" "}
+            {payslips.length} payslips
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="px-2 font-medium text-foreground">
+              Page {currentPage} of {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              aria-label="Next page"
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

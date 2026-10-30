@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -45,9 +46,11 @@ export const Route = createFileRoute("/_authenticated/onboard")({
 
 function OnboardPage() {
   const queryClient = useQueryClient();
-  const { data: me } = useQuery(meQuery);
+  const meQ = useQuery(meQuery);
+  const { data: me } = meQ;
   const { data: teams = [] } = useQuery(teamsQuery);
-  const { data: employees = [] } = useQuery(employeesQuery);
+  const employeesQ = useQuery(employeesQuery);
+  const { data: employees = [] } = employeesQ;
   const onboard = useServerFn(onboardUser);
 
   const myRoles = me?.roles ?? [];
@@ -155,6 +158,14 @@ function OnboardPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  if (!me) {
+    return (
+      <AppShell title="Onboard users">
+        <QueryState query={meQ}>{() => null}</QueryState>
+      </AppShell>
+    );
+  }
 
   if (!isHr && !isManager) {
     return (
@@ -364,68 +375,74 @@ function OnboardPage() {
       <h2 className="mt-8 text-base font-semibold tracking-tight text-foreground">
         Pending first login
       </h2>
-      <DataTableFrame className="mt-3 rounded-md border bg-card text-card-foreground">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/60 text-xs">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Name
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Email
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-foreground">
-                Status
-              </th>
-              <th className="px-3 py-2 text-right font-medium text-foreground">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pending.length === 0 && (
-              <tr>
-                <td
-                  colSpan={4}
-                  className="px-3 py-6 text-center text-xs text-muted-foreground"
-                >
-                  All invited employees have completed their first login.
-                </td>
-              </tr>
-            )}
-            {pending.map((e) => (
-              <tr
-                key={e.id}
-                className="border-t hover:bg-muted/30 transition-colors"
-              >
-                <td className="px-3 py-2 font-medium">{e.name}</td>
-                <td className="px-3 py-2 text-muted-foreground">{e.email}</td>
-                <td className="px-3 py-2">
-                  <StatusChip
-                    status={
-                      !e.active
-                        ? "offboarded"
-                        : e.status === "pending"
-                          ? "pending_first_login"
-                          : "active"
-                    }
-                  />
-                </td>
-                <td className="px-3 py-2 text-right">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={resendMutation.isPending}
-                    onClick={() => resendMutation.mutate(e.id)}
+      <QueryState query={employeesQ}>
+        {() => (
+          <DataTableFrame className="mt-3 rounded-md border bg-card text-card-foreground">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/60 text-xs">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Name
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Email
+                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-foreground">
+                    Status
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium text-foreground">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pending.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-3 py-6 text-center text-xs text-muted-foreground"
+                    >
+                      All invited employees have completed their first login.
+                    </td>
+                  </tr>
+                )}
+                {pending.map((e) => (
+                  <tr
+                    key={e.id}
+                    className="border-t hover:bg-muted/30 transition-colors"
                   >
-                    Resend Invite
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DataTableFrame>
+                    <td className="px-3 py-2 font-medium">{e.name}</td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {e.email}
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusChip
+                        status={
+                          !e.active
+                            ? "offboarded"
+                            : e.status === "pending"
+                              ? "pending_first_login"
+                              : "active"
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={resendMutation.isPending}
+                        onClick={() => resendMutation.mutate(e.id)}
+                      >
+                        Resend Invite
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </DataTableFrame>
+        )}
+      </QueryState>
     </AppShell>
   );
 }

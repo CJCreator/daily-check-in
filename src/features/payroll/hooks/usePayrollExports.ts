@@ -1,0 +1,103 @@
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import type { PayrollRun, Payslip } from "@/lib/payroll";
+import { listStatutoryDetails } from "@/lib/employee.functions";
+import {
+  exportEpfEcrFn,
+  exportEsicReturnFn,
+  exportPtReturnFn,
+  exportForm24QFn,
+  exportPayrollRunSummaryFn,
+} from "@/lib/payroll-reports.functions";
+import {
+  downloadTextFile,
+  exportBankPayoutBatch,
+  exportPayrollRegister,
+} from "../helpers";
+
+export function usePayrollExports(
+  selected: PayrollRun | null,
+  payslips: Payslip[],
+) {
+  const listStatutory = useServerFn(listStatutoryDetails);
+  const exportEpf = useServerFn(exportEpfEcrFn);
+  const exportEsic = useServerFn(exportEsicReturnFn);
+  const exportPt = useServerFn(exportPtReturnFn);
+  const exportForm24Q = useServerFn(exportForm24QFn);
+  const exportSummary = useServerFn(exportPayrollRunSummaryFn);
+  const [isExportingReport, setIsExportingReport] = useState(false);
+  const [isExportingBank, setIsExportingBank] = useState(false);
+
+  async function handleExportReport(
+    type: "ecr" | "esic" | "pt" | "form24q" | "summary",
+  ) {
+    if (!selected) return;
+    try {
+      setIsExportingReport(true);
+      if (type === "ecr") {
+        const res = await exportEpf({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/plain;charset=utf-8");
+        toast.success(`Exported EPFO ECR (${res.recordCount} records)`);
+      } else if (type === "esic") {
+        const res = await exportEsic({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(`Exported ESIC Return (${res.recordCount} records)`);
+      } else if (type === "pt") {
+        const res = await exportPt({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(
+          `Exported Karnataka PT Form 5 (${res.recordCount} records)`,
+        );
+      } else if (type === "form24q") {
+        const res = await exportForm24Q({ data: { runId: selected.id } });
+        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
+        toast.success(
+          `Exported Form 24Q Annexure-II (${res.recordCount} records)`,
+        );
+      } else if (type === "summary") {
+        const res = await exportSummary({ data: { runId: selected.id } });
+        downloadTextFile(
+          JSON.stringify(res, null, 2),
+          `run_summary_${selected.period_start.slice(0, 7)}.json`,
+          "application/json",
+        );
+        toast.success("Exported Run Financial Summary");
+      }
+    } catch (err: any) {
+      toast.error(`Export failed: ${err.message}`);
+    } finally {
+      setIsExportingReport(false);
+    }
+  }
+
+  async function handleExportRegister() {
+    if (!selected) return;
+    await exportPayrollRegister(payslips, selected.period_start.slice(0, 7));
+  }
+
+  async function handleExportBank() {
+    if (!selected) return;
+    try {
+      setIsExportingBank(true);
+      const statutoryDetails = await listStatutory();
+      const statById = new Map(statutoryDetails.map((s) => [s.id, s]));
+      const period = selected.period_start.slice(0, 7);
+      await exportBankPayoutBatch(payslips, statById, period);
+      toast.success("Bank payout batch file generated");
+    } catch (err: any) {
+      toast.error(`Could not export bank payout: ${err.message}`);
+    } finally {
+      setIsExportingBank(false);
+    }
+  }
+
+  return {
+    isExportingReport,
+    isExportingBank,
+    handleExportReport,
+    handleExportRegister,
+    handleExportBank,
+  };
+}

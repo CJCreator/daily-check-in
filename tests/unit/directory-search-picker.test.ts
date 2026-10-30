@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { filterAndSortEmployees } from "@/routes/_authenticated/employees";
+import { filterAndSortEmployees } from "@/features/employees/employee-filter";
 import { canManageTeam } from "@/lib/nav";
 import { assertRoleRemovable } from "@/lib/employee.functions";
 import type { Employee } from "@/lib/data";

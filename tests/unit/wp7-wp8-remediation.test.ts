@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import fs from "fs";
 import path from "path";
+import { readReportSources } from "./report-sources";
 import {
   countUnmarkedPastWorkingDays,
   formatRollingDayCode,
@@ -88,11 +89,7 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
   });
 
   describe("F74 & F82: Report Screen Responsive Touch Drawer & Grid Semantics", () => {
-    const reportPath = path.resolve(
-      process.cwd(),
-      "src/routes/_authenticated/report.tsx",
-    );
-    const content = fs.readFileSync(reportPath, "utf8");
+    const content = readReportSources();
 
     it("F74: narrows frozen column to <= 120px on mobile and retains desktop width", () => {
       expect(content).toContain("max-w-[120px]");
@@ -120,11 +117,16 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
   });
 
   describe("F81 & F100: Mark Attendance Screen Grid Semantics & Locked Day Controls", () => {
-    const markPath = path.resolve(
-      process.cwd(),
+    // The attendance screen is split across the route and src/features/attendance (WP 5.6).
+    const content = [
       "src/routes/_authenticated/mark.tsx",
-    );
-    const content = fs.readFileSync(markPath, "utf8");
+      "src/features/attendance/AttendanceCalendar.tsx",
+      "src/features/attendance/DayDialog.tsx",
+      "src/features/attendance/SessionTimelinePanel.tsx",
+      "src/features/attendance/CorrectionDialog.tsx",
+    ]
+      .map((f) => fs.readFileSync(path.resolve(process.cwd(), f), "utf8"))
+      .join("\n");
 
     it("F81: implements role=grid with roving tabindex and arrow-key navigation", () => {
       expect(content).toContain('role="grid"');
@@ -187,7 +189,7 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
     it("F83: offboarding tabs render mounted content for all tabs to satisfy aria-controls", () => {
       const offboardingPath = path.resolve(
         process.cwd(),
-        "src/routes/_authenticated/employees_.offboarding.tsx",
+        "src/features/offboarding/OffboardingPipeline.tsx",
       );
       const content = fs.readFileSync(offboardingPath, "utf8");
       expect(content).toContain("<TabsContent");
@@ -198,7 +200,7 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
     it("F83: system-health scrollable regions are focusable and labelled", () => {
       const healthPath = path.resolve(
         process.cwd(),
-        "src/routes/_authenticated/system-health.tsx",
+        "src/features/system-health/SweepsTab.tsx",
       );
       const content = fs.readFileSync(healthPath, "utf8");
       expect(content).toContain("tabIndex={0}");

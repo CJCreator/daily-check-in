@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -68,9 +69,12 @@ type Draft = {
 function ChainsPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const { data: codes = [] } = useQuery(codesQuery);
-  const { data: teams = [] } = useQuery(teamsQuery);
-  const { data: chains = [] } = useQuery(chainsQuery);
+  const codesQ = useQuery(codesQuery);
+  const teamsQ = useQuery(teamsQuery);
+  const chainsQ = useQuery(chainsQuery);
+  const codes = codesQ.data ?? [];
+  const teams = teamsQ.data ?? [];
+  const chains = chainsQ.data ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [chainToRemove, setChainToRemove] = useState<{
     id: string;
@@ -182,130 +186,165 @@ function ChainsPage() {
       </p>
 
       <div className="space-y-4">
-        {approvalCodes.map((code) => {
-          const forCode = chains.filter((c) => c.code_id === code.id);
-          const fallback = forCode.find((c) => c.team_id === null) ?? null;
-          const overrides = forCode.filter((c) => c.team_id !== null);
-          const unusedTeams = teams.filter(
-            (t) => !overrides.some((o) => o.team_id === t.id),
-          );
+        <QueryState
+          query={codesQ}
+          isEmpty={() => approvalCodes.length === 0}
+          empty={{
+            heading: "No status codes are marked as requiring approval yet.",
+          }}
+        >
+          {() => (
+            <QueryState query={teamsQ}>
+              {() => (
+                <QueryState query={chainsQ}>
+                  {() => (
+                    <>
+                      {approvalCodes.map((code) => {
+                        const forCode = chains.filter(
+                          (c) => c.code_id === code.id,
+                        );
+                        const fallback =
+                          forCode.find((c) => c.team_id === null) ?? null;
+                        const overrides = forCode.filter(
+                          (c) => c.team_id !== null,
+                        );
+                        const unusedTeams = teams.filter(
+                          (t) => !overrides.some((o) => o.team_id === t.id),
+                        );
 
-          return (
-            <div
-              key={code.id}
-              className="overflow-hidden rounded-md border bg-card text-card-foreground"
-            >
-              <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
-                <StatusChip code={code.short_code} status={code.short_code} />
-                <span className="text-sm font-semibold text-foreground">
-                  {code.label}
-                </span>
-                {unusedTeams.length > 0 && (
-                  <select
-                    className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
-                    value=""
-                    aria-label={`Add a team-specific approval route for ${code.label}`}
-                    onChange={(e) =>
-                      e.target.value && openFor(code.id, e.target.value, null)
-                    }
-                  >
-                    <option value="">Add a team route…</option>
-                    {unusedTeams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <DataTableFrame className="rounded-none border-0">
-                <table className="w-full text-sm">
-                  <tbody>
-                    {[
-                      { chain: fallback, teamId: null as string | null },
-                      ...overrides.map((c) => ({
-                        chain: c,
-                        teamId: c.team_id,
-                      })),
-                    ].map(({ chain, teamId }) => {
-                      const stages = chain?.stages ?? [];
-                      const valid = validateChain(stages);
-                      return (
-                        <tr
-                          key={teamId ?? "default"}
-                          className="border-t hover:bg-muted/30 transition-colors"
-                        >
-                          <td className="w-48 px-3 py-2 align-top font-medium text-foreground">
-                            {teamName(teamId)}
-                          </td>
-                          <td className="px-3 py-2">
-                            {stages.length === 0 ? (
-                              <span className="text-xs text-muted-foreground">
-                                Default org route active
+                        return (
+                          <div
+                            key={code.id}
+                            className="overflow-hidden rounded-md border bg-card text-card-foreground"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
+                              <StatusChip
+                                code={code.short_code}
+                                status={code.short_code}
+                              />
+                              <span className="text-sm font-semibold text-foreground">
+                                {code.label}
                               </span>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                {stages.map((s, i) => (
-                                  <span
-                                    key={s.id ?? i}
-                                    className="rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
-                                  >
-                                    {i + 1}. {ROLE_LABEL[s.approver_role]}
-                                    {s.timeout_days
-                                      ? ` (${s.timeout_days}d timeout)`
-                                      : ""}
-                                    {i === stages.length - 1
-                                      ? " (Final sign-off)"
-                                      : ""}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            {!valid.ok && stages.length > 0 && (
-                              <div className="mt-1 text-[11px] text-destructive-text">
-                                {valid.message}
-                              </div>
-                            )}
-                          </td>
-                          <td className="w-40 px-3 py-2 text-right align-top">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                openFor(code.id, teamId, chain?.id ?? null)
-                              }
-                            >
-                              {chain ? "Edit" : "Set up"}
-                            </Button>
-                            {chain && teamId && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="ml-1 size-11 min-h-[44px] min-w-[44px]"
-                                aria-label="Remove team route"
-                                onClick={() =>
-                                  setChainToRemove({ id: chain.id, teamId })
-                                }
-                              >
-                                <Trash2 className="size-4" />
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </DataTableFrame>
-            </div>
-          );
-        })}
-        {approvalCodes.length === 0 && (
-          <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No status codes are marked as requiring approval yet.
-          </p>
-        )}
+                              {unusedTeams.length > 0 && (
+                                <select
+                                  className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
+                                  value=""
+                                  aria-label={`Add a team-specific approval route for ${code.label}`}
+                                  onChange={(e) =>
+                                    e.target.value &&
+                                    openFor(code.id, e.target.value, null)
+                                  }
+                                >
+                                  <option value="">Add a team route…</option>
+                                  {unusedTeams.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                      {t.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+
+                            <DataTableFrame className="rounded-none border-0">
+                              <table className="w-full text-sm">
+                                <tbody>
+                                  {[
+                                    {
+                                      chain: fallback,
+                                      teamId: null as string | null,
+                                    },
+                                    ...overrides.map((c) => ({
+                                      chain: c,
+                                      teamId: c.team_id,
+                                    })),
+                                  ].map(({ chain, teamId }) => {
+                                    const stages = chain?.stages ?? [];
+                                    const valid = validateChain(stages);
+                                    return (
+                                      <tr
+                                        key={teamId ?? "default"}
+                                        className="border-t hover:bg-muted/30 transition-colors"
+                                      >
+                                        <td className="w-48 px-3 py-2 align-top font-medium text-foreground">
+                                          {teamName(teamId)}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                          {stages.length === 0 ? (
+                                            <span className="text-xs text-muted-foreground">
+                                              Default org route active
+                                            </span>
+                                          ) : (
+                                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                              {stages.map((s, i) => (
+                                                <span
+                                                  key={s.id ?? i}
+                                                  className="rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                                                >
+                                                  {i + 1}.{" "}
+                                                  {ROLE_LABEL[s.approver_role]}
+                                                  {s.timeout_days
+                                                    ? ` (${s.timeout_days}d timeout)`
+                                                    : ""}
+                                                  {i === stages.length - 1
+                                                    ? " (Final sign-off)"
+                                                    : ""}
+                                                </span>
+                                              ))}
+                                            </div>
+                                          )}
+                                          {!valid.ok && stages.length > 0 && (
+                                            <div className="mt-1 text-[11px] text-destructive-text">
+                                              {valid.message}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="w-40 px-3 py-2 text-right align-top">
+                                          <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() =>
+                                              openFor(
+                                                code.id,
+                                                teamId,
+                                                chain?.id ?? null,
+                                              )
+                                            }
+                                          >
+                                            {chain ? "Edit" : "Set up"}
+                                          </Button>
+                                          {chain && teamId && (
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="ml-1 size-11 min-h-[44px] min-w-[44px]"
+                                              aria-label="Remove team route"
+                                              onClick={() =>
+                                                setChainToRemove({
+                                                  id: chain.id,
+                                                  teamId,
+                                                })
+                                              }
+                                            >
+                                              <Trash2 className="size-4" />
+                                            </Button>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </DataTableFrame>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+                </QueryState>
+              )}
+            </QueryState>
+          )}
+        </QueryState>
       </div>
 
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>

@@ -10,6 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import fs from "fs";
 import path from "path";
+import { readReportSources } from "./report-sources";
 
 import { AppShell } from "@/components/AppShell";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -143,11 +144,7 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
   describe("3. Report & Chains Screens 44px Touch Targets", () => {
     it("has size-11 (min-h-[44px] min-w-[44px]) on month shift buttons in Report screen source", () => {
-      const reportPath = path.resolve(
-        process.cwd(),
-        "src/routes/_authenticated/report.tsx",
-      );
-      const content = fs.readFileSync(reportPath, "utf8");
+      const content = readReportSources();
 
       // Verify previous month and next month buttons have at least 44px
       expect(content).toContain('aria-label="Previous month"');
@@ -309,11 +306,7 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
     });
 
     it("ensures ReportCell has visible focus outline styles for grid navigation", () => {
-      const reportPath = path.resolve(
-        process.cwd(),
-        "src/routes/_authenticated/report.tsx",
-      );
-      const content = fs.readFileSync(reportPath, "utf8");
+      const content = readReportSources();
 
       expect(content).toContain("focus-visible:outline");
       expect(content).toContain("focus-visible:outline-primary");

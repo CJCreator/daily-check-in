@@ -1,0 +1,219 @@
+import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
+
+export const PAGE_SIZE = 50;
+
+export interface PayslipTotals {
+  gross: number;
+  net: number;
+  basic: number;
+  hra: number;
+  special: number;
+  pf: number;
+  esi: number;
+  pt: number;
+  tds: number;
+  other: number;
+}
+
+export type TeamNameFn = (id: string | null) => string;
+
+export function downloadTextFile(
+  content: string,
+  filename: string,
+  mimeType = "text/plain;charset=utf-8",
+) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** Seed the itemized-deductions editor from a payslip. */
+export function initialCustomItems(payslip: Payslip): CustomDeductionItem[] {
+  const existing = (payslip.manual_deductions as any)?.itemized_deductions;
+  if (Array.isArray(existing) && existing.length > 0) {
+    return existing.map((item: any) => ({ ...item }));
+  } else if (Number(payslip.deduction_other ?? 0) > 0) {
+    return [
+      {
+        id: Math.random().toString(36).slice(2),
+        name: "Other Deductions",
+        amount: Number(payslip.deduction_other),
+      },
+    ];
+  } else {
+    return [];
+  }
+}
+
+export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
+  let gross = 0;
+  let net = 0;
+  let basic = 0;
+  let hra = 0;
+  let special = 0;
+  let pf = 0;
+  let esi = 0;
+  let pt = 0;
+  let tds = 0;
+  let other = 0;
+  for (let i = 0; i < payslips.length; i++) {
+    const p = payslips[i]!;
+    gross += Number(p.gross_pay || 0);
+    net += Number(p.net_pay || 0);
+    basic += Number((p as any).basic_wage || 0);
+    hra += Number((p as any).hra || 0);
+    special += Number((p as any).special_allowance || 0);
+    pf += Number(p.deduction_pf || 0);
+    esi += Number(p.deduction_esi || 0);
+    pt += Number(p.deduction_pt || 0);
+    tds += Number(p.deduction_tds || 0);
+    other += Number(p.deduction_other || 0);
+  }
+  return { gross, net, basic, hra, special, pf, esi, pt, tds, other };
+}
+
+/** Download the payroll register for a run as an .xlsx workbook. */
+export async function exportPayrollRegister(
+  payslips: Payslip[],
+  period: string,
+) {
+  const XLSX = await import("xlsx");
+  const header = [
+    "Employee",
+    "PAN",
+    "UAN",
+    "ESI Number",
+    "Present Days",
+    "Paid Holidays",
+    "Week Offs",
+    "OD / WFH",
+    "Comp Off",
+    "Casual Leave",
+    "Late Arrivals",
+    "Loss of Pay",
+    "Payable Days",
+    "Base Salary",
+    "Gross Pay",
+    "Basic Wage",
+    "HRA",
+    "Special Allowance",
+    "PF",
+    "ESI",
+    "PT",
+    "TDS",
+    "Other Deductions",
+    "Total Deductions",
+    "Net Pay",
+  ];
+  const dataRows = payslips.map((p) => [
+    p.employee_name,
+    p.pan ?? "",
+    p.uan ?? "",
+    p.esi_number ?? "",
+    p.present_days,
+    p.paid_holidays,
+    p.week_offs,
+    p.on_duty_wfh_days,
+    p.comp_off_days,
+    p.casual_leave_days,
+    p.late_arrivals,
+    p.loss_of_pay_days,
+    p.payable_days,
+    p.base_salary,
+    p.gross_pay,
+    (p as any).basic_wage ?? 0,
+    (p as any).hra ?? 0,
+    (p as any).special_allowance ?? 0,
+    p.deduction_pf ?? 0,
+    p.deduction_esi ?? 0,
+    p.deduction_pt ?? 0,
+    p.deduction_tds ?? 0,
+    p.deduction_other ?? 0,
+    p.total_deductions ?? p.deductions,
+    p.net_pay,
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Payroll Register");
+  XLSX.writeFile(wb, `payroll_register_${period}.xlsx`);
+}
+
+/** Download the bank payout batch for a run as an .xlsx workbook. */
+export async function exportBankPayoutBatch(
+  payslips: Payslip[],
+  statById: Map<string, any>,
+  period: string,
+) {
+  const XLSX = await import("xlsx");
+  const header = [
+    "Employee Name",
+    "Beneficiary Account Holder",
+    "Bank Name",
+    "Account Number",
+    "IFSC Code",
+    "Disbursable Net Amount (INR)",
+    "Payment Narration",
+  ];
+  const dataRows = payslips.map((p) => {
+    const stat = statById.get(p.employee_id);
+    return [
+      p.employee_name,
+      stat?.bank_account_holder_name || p.employee_name,
+      stat?.bank_name || "N/A",
+      stat?.bank_account_number || "N/A",
+      stat?.bank_ifsc || "N/A",
+      p.net_pay,
+      `Salary for ${period}`,
+    ];
+  });
+  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Bank Payout Batch");
+  XLSX.writeFile(wb, `bank_payout_${period}.xlsx`);
+}
+
+/** Optimistic update of a payslip's deductions in the cached run payslips. */
+export function applyDeductionToPayslips(
+  previous: any[],
+  payslipId: string,
+  value: number | undefined,
+  itemizedDeductions: CustomDeductionItem[] | undefined,
+) {
+  return previous.map((p) => {
+    if (p.id !== payslipId) return p;
+    let deductionValue = p.deductions;
+    if (itemizedDeductions !== undefined) {
+      const itemSum = itemizedDeductions.reduce(
+        (sum, it) => sum + (Number(it.amount) || 0),
+        0,
+      );
+      deductionValue =
+        Number(p.deduction_pf || 0) +
+        Number(p.deduction_esi || 0) +
+        Number(p.deduction_pt || 0) +
+        Number(p.deduction_tds || 0) +
+        itemSum;
+    } else if (value !== undefined) {
+      deductionValue = Math.max(0, Number(value) || 0);
+    }
+    const net = Math.max(0, Math.round(p.gross_pay - deductionValue));
+    return {
+      ...p,
+      deductions: deductionValue,
+      net_pay: net,
+      manual_deductions: itemizedDeductions
+        ? {
+            ...(p.manual_deductions || {}),
+            itemized_deductions: itemizedDeductions,
+            other: true,
+          }
+        : p.manual_deductions,
+    };
+  });
+}

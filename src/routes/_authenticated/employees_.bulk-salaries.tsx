@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
 import { Button } from "@/components/ui/button";
 import { SALARY_BULK_SPEC, SALARY_TEMPLATE_NOTES } from "@/lib/bulk-salaries";
@@ -39,13 +40,22 @@ export const Route = createFileRoute(
 function BulkSalariesPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: me } = useQuery(meQuery);
+  const meQ = useQuery(meQuery);
+  const { data: me } = meQ;
 
   const validate = useServerFn(validateSalaryBatch);
   const commit = useServerFn(commitSalaryBatch);
 
   const roles = me?.roles ?? [];
   const isHr = isHrAdmin(roles);
+
+  if (!me) {
+    return (
+      <AppShell title="Bulk salary update">
+        <QueryState query={meQ}>{() => null}</QueryState>
+      </AppShell>
+    );
+  }
 
   if (!isHr) {
     return (

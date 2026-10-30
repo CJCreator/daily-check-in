@@ -1,0 +1,258 @@
+import { useState } from "react";
+import { Eye } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { StatusChip } from "@/components/StatusChip";
+import type {
+  EmployeeDayRecord,
+  LiveAttendanceStatus,
+} from "@/lib/departments";
+import { formatMinutes, istClock, shortTime } from "@/lib/worktime";
+
+// -----------------------------------------------------------------------------
+// Helper Table Component for Employees
+// -----------------------------------------------------------------------------
+
+export function EmployeeTable({
+  employees,
+  isHr,
+  showTeamCol = false,
+  onViewTimeline,
+  onSaveShift,
+}: {
+  employees: EmployeeDayRecord[];
+  isHr: boolean;
+  showTeamCol?: boolean;
+  onViewTimeline: (emp: EmployeeDayRecord) => void;
+  onSaveShift: (empId: string, start: string, end: string) => void;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-xs">
+        <thead className="bg-muted/40 text-muted-foreground">
+          <tr className="text-left border-b">
+            <th className="px-3 py-2 font-medium">Employee</th>
+            {showTeamCol && (
+              <th className="px-3 py-2 font-medium">Team &amp; Dept</th>
+            )}
+            <th className="px-3 py-2 font-medium">Live Status</th>
+            <th className="px-3 py-2 font-medium">Shift</th>
+            <th className="px-3 py-2 font-medium">Check In</th>
+            <th className="px-3 py-2 font-medium">Check Out</th>
+            <th className="px-3 py-2 text-right font-medium">Daily Hours</th>
+            <th className="px-3 py-2 text-right font-medium">Breaks</th>
+            <th className="px-3 py-2 text-right font-medium">Lunch</th>
+            <th className="px-3 py-2 text-center font-medium">Log</th>
+            {isHr && <th className="px-3 py-2 font-medium">Custom Shift</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/60">
+          {employees.map((rec) => {
+            const s = rec.session;
+            return (
+              <tr
+                key={rec.employee.id}
+                className="hover:bg-muted/20 transition-colors"
+              >
+                <td className="px-3 py-2 font-medium text-foreground">
+                  <div className="flex items-center gap-1.5">
+                    <span>{rec.employee.name}</span>
+                    {rec.employee.employee_code && (
+                      <span className="text-[11px] text-muted-foreground font-mono">
+                        [{rec.employee.employee_code}]
+                      </span>
+                    )}
+                  </div>
+                </td>
+
+                {showTeamCol && (
+                  <td className="px-3 py-2 text-muted-foreground">
+                    <div>{rec.team?.name ?? "Direct / Unassigned"}</div>
+                    <div className="text-[11px]">{rec.department}</div>
+                  </td>
+                )}
+
+                <td className="px-3 py-2">
+                  <StatusPill status={rec.liveStatus} />
+                </td>
+
+                <td className="px-3 py-2 tabular-nums text-muted-foreground whitespace-nowrap">
+                  {shortTime(rec.shiftStart)}–{shortTime(rec.shiftEnd)}
+                </td>
+
+                <td className="px-3 py-2 tabular-nums">
+                  {s ? (
+                    <span className="font-medium text-foreground">
+                      {istClock(s.check_in_at)}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+
+                <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                  {s?.check_out_at ? (
+                    <div className="flex items-center gap-1">
+                      <span>{istClock(s.check_out_at)}</span>
+                      {s.auto_checked_out && (
+                        <span className="rounded border px-1 text-[11px] text-muted-foreground">
+                          auto
+                        </span>
+                      )}
+                    </div>
+                  ) : s ? (
+                    <span className="text-emerald-800 dark:text-emerald-400 font-medium">
+                      active
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+
+                {/* Daily Worked Hours with Visual Bar */}
+                <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                  <div className="font-semibold text-foreground">
+                    {formatMinutes(rec.workedMinutes)}
+                  </div>
+                  {rec.grossMinutes > 0 &&
+                    rec.grossMinutes !== rec.workedMinutes && (
+                      <div className="text-[11px] text-muted-foreground">
+                        {formatMinutes(rec.grossMinutes)} gross
+                      </div>
+                    )}
+                </td>
+
+                {/* Breaks */}
+                <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                  {rec.breakMinutes > 0 ? (
+                    <div>
+                      <span className="font-medium text-amber-800 dark:text-amber-400">
+                        {formatMinutes(rec.breakMinutes)}
+                      </span>
+                      <span className="ml-1 text-[11px] text-muted-foreground">
+                        ({rec.regularBreaks.length})
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+
+                {/* Lunch */}
+                <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                  {rec.lunchMinutes > 0 ? (
+                    <span className="font-medium text-purple-700 dark:text-purple-400">
+                      {formatMinutes(rec.lunchMinutes)}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+
+                {/* Log button */}
+                <td className="px-3 py-2 text-center">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => onViewTimeline(rec)}
+                    title="View detailed daily timeline"
+                  >
+                    <Eye className="size-3.5" />
+                  </Button>
+                </td>
+
+                {/* Custom Shift Editor for HR */}
+                {isHr && (
+                  <td className="px-3 py-2">
+                    <EmployeeShiftEditor
+                      employeeName={rec.employee.name}
+                      start={rec.employee.shift_start_time ?? ""}
+                      end={rec.employee.shift_end_time ?? ""}
+                      onSave={(start, end) =>
+                        onSaveShift(rec.employee.id, start, end)
+                      }
+                    />
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const LIVE_STATUS_CHIP_MAP: Record<
+  LiveAttendanceStatus,
+  {
+    intent: "success" | "warning" | "info" | "neutral" | "danger";
+    label: string;
+  }
+> = {
+  working: { intent: "success", label: "Working" },
+  on_break: { intent: "warning", label: "On Break" },
+  on_lunch: { intent: "info", label: "On Lunch" },
+  checked_out: { intent: "neutral", label: "Checked Out" },
+  not_checked_in: { intent: "danger", label: "Not In" },
+  week_off: { intent: "neutral", label: "Week Off" },
+  holiday: { intent: "info", label: "Holiday" },
+  on_leave: { intent: "warning", label: "On Leave" },
+};
+
+function StatusPill({ status }: { status: LiveAttendanceStatus }) {
+  const { intent, label } = LIVE_STATUS_CHIP_MAP[status] ?? {
+    intent: "neutral" as const,
+    label: status,
+  };
+  return <StatusChip variant={intent} label={label} />;
+}
+
+function EmployeeShiftEditor({
+  employeeName,
+  start,
+  end,
+  onSave,
+}: {
+  employeeName: string;
+  start: string;
+  end: string;
+  onSave: (start: string, end: string) => void;
+}) {
+  const [s, setS] = useState(shortTime(start) === "—" ? "" : shortTime(start));
+  const [e, setE] = useState(shortTime(end) === "—" ? "" : shortTime(end));
+  const dirty =
+    s !== (shortTime(start) === "—" ? "" : shortTime(start)) ||
+    e !== (shortTime(end) === "—" ? "" : shortTime(end));
+
+  return (
+    <div className="flex items-center gap-1">
+      <Input
+        type="time"
+        className="h-6 w-24 text-[11px] p-1"
+        aria-label={`Custom shift start time for ${employeeName}`}
+        value={s}
+        onChange={(ev) => setS(ev.target.value)}
+      />
+      <Input
+        type="time"
+        className="h-6 w-24 text-[11px] p-1"
+        aria-label={`Custom shift end time for ${employeeName}`}
+        value={e}
+        onChange={(ev) => setE(ev.target.value)}
+      />
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={!dirty}
+        className="h-6 px-1.5 text-[11px]"
+        aria-label={`Save custom shift times for ${employeeName}`}
+        onClick={() => onSave(s, e)}
+      >
+        Save
+      </Button>
+    </div>
+  );
+}

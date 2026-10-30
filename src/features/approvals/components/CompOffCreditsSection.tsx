@@ -1,0 +1,86 @@
+import { Inbox } from "lucide-react";
+
+import { QueryState } from "@/components/QueryState";
+import { Button } from "@/components/ui/button";
+
+import type { ApprovalsActions } from "../hooks/useApprovalsActions";
+import type { ApprovalsData } from "../hooks/useApprovalsData";
+
+interface CompOffCreditsSectionProps {
+  creditsQuery: ApprovalsData["creditsQuery"];
+  nameById: Map<string, string>;
+  approveCreditAct: ApprovalsActions["approveCreditAct"];
+}
+
+/** HR-only list of comp-off credits waiting for approval. */
+export function CompOffCreditsSection({
+  creditsQuery,
+  nameById,
+  approveCreditAct,
+}: CompOffCreditsSectionProps) {
+  // Local calendar date, for the comp-off expiry check.
+  const todayIso = new Date().toLocaleDateString("en-CA");
+
+  return (
+    <>
+      <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
+        Comp-off credits
+      </h2>
+      <p className="mb-2 text-xs text-muted-foreground">
+        Days worked on a week-off or holiday. The leave balance changes only
+        after you approve the credit.
+      </p>
+      <QueryState
+        query={creditsQuery}
+        empty={{
+          icon: Inbox,
+          heading: "No comp-off credits to approve",
+          subtext:
+            "Credits raised for work on a week-off or holiday will appear here.",
+        }}
+        className="rounded-md border border-dashed py-8"
+      >
+        {(pendingCredits) => (
+          <div className="space-y-2.5">
+            {pendingCredits.map((credit) => {
+              const expired = Boolean(
+                credit.expires_on && credit.expires_on < todayIso,
+              );
+              return (
+                <div
+                  key={credit.id}
+                  className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-foreground">
+                      {nameById.get(credit.employee_id) ?? "Employee"}
+                    </span>
+                    <span className="tabular-nums text-xs text-muted-foreground">
+                      {credit.date}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {credit.worked_minutes ?? 0} min worked
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Expires {credit.expires_on ?? "not set"}
+                      {expired ? " (expired)" : ""}
+                    </span>
+                    <div className="ml-auto flex gap-1.5">
+                      <Button
+                        size="sm"
+                        disabled={expired || approveCreditAct.isPending}
+                        onClick={() => approveCreditAct.mutate(credit.id)}
+                      >
+                        Approve
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </QueryState>
+    </>
+  );
+}

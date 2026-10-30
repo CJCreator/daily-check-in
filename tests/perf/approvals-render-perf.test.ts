@@ -6,11 +6,26 @@ import { hasCoverageConflict, countMonthlyCodeRequests } from "@/lib/approval";
 
 describe("Approvals Render & Query Performance (Ticket 17)", () => {
   it("enforces static guard: approvals.tsx must not perform un-memoized full-list scans in render path", () => {
-    const approvalsPath = path.resolve(
-      process.cwd(),
+    // The page was split into src/features/approvals/*; scan the route and every feature file.
+    const approvalFiles = [
       "src/routes/_authenticated/approvals.tsx",
-    );
-    const code = fs.readFileSync(approvalsPath, "utf-8");
+      ...["hooks", "components", "."].flatMap((dir) =>
+        fs
+          .readdirSync(
+            path.resolve(process.cwd(), "src/features/approvals", dir),
+            {
+              withFileTypes: true,
+            },
+          )
+          .filter((entry) => entry.isFile())
+          .map((entry) => `src/features/approvals/${dir}/${entry.name}`),
+      ),
+    ];
+    const code = approvalFiles
+      .map((file) =>
+        fs.readFileSync(path.resolve(process.cwd(), file), "utf-8"),
+      )
+      .join("\n");
 
     // Must not call countMonthlyCodeRequests directly in the row render loop
     expect(code).not.toContain("countMonthlyCodeRequests(");

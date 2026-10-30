@@ -1,15 +1,10 @@
-import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Activity,
   AlertTriangle,
-  ArrowUpRight,
   Briefcase,
   Building2,
-  Calendar,
-  CheckCircle2,
-  ChevronRight,
   Clock,
   Coffee,
   Gauge,
@@ -26,19 +21,9 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
-import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   countUnmarkedPastWorkingDays,
   formatDays,
@@ -90,7 +75,8 @@ import {
 import { holdsAtLeast } from "@/lib/permissions";
 import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
-import { cn } from "@/lib/utils";
+import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
+import { ScheduleRail } from "@/features/home/ScheduleRail";
 
 /**
  * CockpitHome: Canonical 1-action Start Day flow with split-shift support,
@@ -98,11 +84,14 @@ import { cn } from "@/lib/utils";
  */
 export function CockpitHome() {
   const queryClient = useQueryClient();
-  const { openLeaveSheet } = useLeaveSheet();
   const today = getTodayInIst();
   const month = currentMonthKey();
 
-  const { data: me, isError: meError } = useQuery(meQuery);
+  const {
+    data: me,
+    isError: meError,
+    isPending: meIsPending,
+  } = useQuery(meQuery);
   const employee = me?.employee ?? null;
   const employeeId = employee?.id ?? null;
 
@@ -114,10 +103,22 @@ export function CockpitHome() {
     [employeeTeamId, weekOffRules],
   );
   // Scoped strictly to the viewer's month entries — never queries all employees for today
-  const { data: monthEntries = [] } = useQuery({
+  const monthEntriesResult = useQuery({
     ...monthEntriesQuery(month, employeeId),
     enabled: !!employeeId,
   });
+  const monthEntries = useMemo(
+    () => monthEntriesResult.data ?? [],
+    [monthEntriesResult.data],
+  );
+  // Disabled until the employee is known: idle is not "loading", but the employee lookup still is.
+  const entriesQuery = {
+    ...monthEntriesResult,
+    isPending:
+      meIsPending ||
+      (monthEntriesResult.isPending &&
+        monthEntriesResult.fetchStatus !== "idle"),
+  };
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   // Split shifts: query all sessions for today
@@ -569,164 +570,24 @@ export function CockpitHome() {
         </div>
 
         {/* RIGHT COLUMN: Interactive Schedule Rail & Inline Hub (7 cols) */}
-        <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-7 space-y-4">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Last 10 days
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Tap a day to open it in your calendar
-              </span>
-            </div>
-
-            {/* Interactive Timeline Rail */}
-            <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-5 md:grid-cols-10">
-              {rollingDays.map((item) => (
-                <Link
-                  key={item.date}
-                  to="/mark"
-                  search={{
-                    month: item.date.slice(0, 7),
-                    employeeId: undefined,
-                  }}
-                  aria-label={`${item.label}: ${item.code || "not marked"}`}
-                  className={cn(
-                    "flex flex-col items-center justify-center rounded-md border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
-                    item.isToday
-                      ? "border-primary bg-primary/10 ring-2 ring-primary/40 font-bold"
-                      : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
-                  )}
-                >
-                  <span className="text-[11px] text-muted-foreground">
-                    {item.label.split(" ")[0]}
-                  </span>
-                  <span className="text-xs font-bold tabular-nums">
-                    {item.label.split(" ")[1]}
-                  </span>
-                  <span className="mt-1 text-[11px] font-semibold">
-                    {item.code || "—"}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Balances and apply leave */}
-          <div className="space-y-2 border-t border-border/50 pt-2">
-            <LeaveBalanceSummary
-              balances={balances}
-              codes={codes}
-              year={Number(today.slice(0, 4))}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="btn-apply-leave"
-              onClick={() =>
-                openLeaveSheet({
-                  onSuccess: () =>
-                    void queryClient.invalidateQueries({
-                      queryKey: ["requests"],
-                    }),
-                })
-              }
-            >
-              <Calendar className="mr-1.5 size-3.5" /> Apply leave
-            </Button>
-          </div>
-
-          {/* Pending Requests & Month Summary */}
-          <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
-            <div className="rounded-md border bg-background p-3">
-              <div className="text-[11px] font-semibold text-muted-foreground">
-                My Open Requests
-              </div>
-              <div className="mt-1 text-lg font-bold text-foreground">
-                {requests.filter((r) => r.status === "pending").length} active
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-                <Link
-                  to="/requests"
-                  className="text-primary hover:underline flex items-center gap-1"
-                >
-                  View workflow history <ArrowUpRight className="size-3" />
-                </Link>
-                {waitingCount > 0 && (
-                  <Link
-                    to="/approvals"
-                    className="font-medium text-amber-800 dark:text-amber-400 hover:underline"
-                  >
-                    {waitingCount} waiting for you
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-md border bg-background p-3">
-              <div className="text-[11px] font-semibold text-muted-foreground">
-                Compliance Guardrail
-              </div>
-              {unmarkedPastWorkingDays === 0 ? (
-                <>
-                  <div className="mt-1 text-lg font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
-                    <CheckCircle2 className="size-4" /> 100% Up to Date
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    Zero un-marked Loss of Pay days
-                  </p>
-                </>
-              ) : (
-                <>
-                  <div className="mt-1 text-lg font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
-                    <AlertTriangle className="size-4" />{" "}
-                    {unmarkedPastWorkingDays} Unmarked Day
-                    {unmarkedPastWorkingDays === 1 ? "" : "s"}
-                  </div>
-                  <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300/90">
-                    {unmarkedPastWorkingDays} past working day
-                    {unmarkedPastWorkingDays === 1 ? "" : "s"} missing
-                    attendance. Contact lead.
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <ScheduleRail
+          rollingDays={rollingDays}
+          balances={balances}
+          codes={codes}
+          today={today}
+          requests={requests}
+          waitingCount={waitingCount}
+          unmarkedPastWorkingDays={unmarkedPastWorkingDays}
+          entriesQuery={entriesQuery}
+        />
       </div>
 
       {/* Leave Collision Confirmation Dialog */}
-      <Dialog open={leaveCollisionOpen} onOpenChange={setLeaveCollisionOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangle className="size-4" /> Cancel Approved Leave for
-              Today?
-            </DialogTitle>
-            <DialogDescription>
-              You currently have an approved leave request scheduled for today.
-              Starting your workday will cancel this approved leave and mark you
-              as present. Are you sure you want to proceed?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setLeaveCollisionOpen(false)}
-            >
-              Keep Leave (Cancel)
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={handleConfirmLeaveCancelAndStart}
-            >
-              Cancel Leave &amp; Start Day
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LeaveCollisionDialog
+        open={leaveCollisionOpen}
+        onOpenChange={setLeaveCollisionOpen}
+        onConfirm={handleConfirmLeaveCancelAndStart}
+      />
     </div>
   );
 }

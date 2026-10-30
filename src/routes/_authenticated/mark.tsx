@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -11,33 +11,12 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  contrastText,
   formatDays,
   summarize,
   SUMMARY_COLUMNS,
   type AttendanceEntry,
 } from "@/lib/attendance";
-import {
-  cellStyle,
-  neutralCellClass,
-  type VisibleStatus,
-} from "@/lib/approval";
+import { type VisibleStatus } from "@/lib/approval";
 import {
   clearAttendanceEntry,
   punchAttendance,
@@ -54,16 +33,13 @@ import {
 } from "@/lib/month";
 import { type Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
-import { addDaysIso, getTodayInIst } from "@/lib/timezone";
-import {
-  deriveWorkSession,
-  formatMinutes,
-  istClock,
-  myWorkSessionsQuery,
-  workBreaksQuery,
-} from "@/lib/worktime";
-import { cn } from "@/lib/utils";
+import { getTodayInIst } from "@/lib/timezone";
+import { myWorkSessionsQuery, workBreaksQuery } from "@/lib/worktime";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
+import { AttendanceCalendar } from "@/features/attendance/AttendanceCalendar";
+import { CorrectionDialog } from "@/features/attendance/CorrectionDialog";
+import { DayDialog } from "@/features/attendance/DayDialog";
+import { SessionTimelinePanel } from "@/features/attendance/SessionTimelinePanel";
 
 export const Route = createFileRoute("/_authenticated/mark")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -98,8 +74,6 @@ export const Route = createFileRoute("/_authenticated/mark")({
   component: MarkPage,
 });
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 function MarkPage() {
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
@@ -113,7 +87,8 @@ function MarkPage() {
 
   const queryClient = useQueryClient();
   const { openLeaveSheet } = useLeaveSheet();
-  const { data: me } = useQuery(meQuery);
+  const meResult = useQuery(meQuery);
+  const me = meResult.data;
   const roles: Role[] = me?.roles ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
 
@@ -381,12 +356,21 @@ function MarkPage() {
 
   const myTodayEntry = entryByDate.get(today);
   const timelineDate = selectedDay || today;
-  const { data: timelineSessions = [] } = useQuery(
+  const timelineSessionsResult = useQuery(
     myWorkSessionsQuery(timelineDate, employeeId),
   );
+  // The sessions query is disabled until the employee is known: idle is not "loading",
+  // but the employee lookup itself still is.
+  const timelineQuery = {
+    ...timelineSessionsResult,
+    isPending:
+      meResult.isPending ||
+      (timelineSessionsResult.isPending &&
+        timelineSessionsResult.fetchStatus !== "idle"),
+  };
   const timelineSessionIds = useMemo(
-    () => timelineSessions.map((s) => s.id),
-    [timelineSessions],
+    () => (timelineSessionsResult.data ?? []).map((s) => s.id),
+    [timelineSessionsResult.data],
   );
   const { data: timelineBreaks = [] } = useQuery(
     workBreaksQuery(timelineDate, timelineSessionIds),
@@ -463,79 +447,12 @@ function MarkPage() {
         </div>
       }
     >
-      {/* Session Timeline Panel */}
-      <div className="mb-4 rounded-md border bg-card p-3.5 shadow-xs space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Clock className="size-3.5 text-primary" />
-            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Work Session Timeline ({timelineDate})
-            </span>
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            {timelineDate === today
-              ? "Today's shift sessions"
-              : "Selected day log"}
-          </span>
-        </div>
-
-        {timelineSessions.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-1">
-            No work clock sessions recorded for {timelineDate}.
-          </p>
-        ) : (
-          <div className="divide-y divide-border/60">
-            {timelineSessions.map((s, idx) => {
-              const sessionBreaks = timelineBreaks.filter(
-                (b) => b.session_id === s.id,
-              );
-              const derived = deriveWorkSession(s, sessionBreaks);
-              return (
-                <div
-                  key={s.id}
-                  className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-semibold text-foreground flex items-center gap-2">
-                      <span>Session{idx > 0 ? ` ${idx + 1}` : ""}</span>
-                      {s.check_out_at ? (
-                        <span className="text-[11px] font-normal text-emerald-800 dark:text-emerald-400">
-                          (Concluded)
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-primary">
-                          (Active)
-                        </span>
-                      )}
-                      {s.auto_checked_out && (
-                        <span className="text-[11px] text-amber-800 dark:text-amber-400">
-                          • Auto checked out
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      In:{" "}
-                      <span className="font-mono text-foreground">
-                        {istClock(s.check_in_at)}
-                      </span>
-                      {" • "}
-                      Out:{" "}
-                      <span className="font-mono text-foreground">
-                        {s.check_out_at ? istClock(s.check_out_at) : "Running"}
-                      </span>
-                      {sessionBreaks.length > 0 &&
-                        ` • Breaks: ${derived.breakMinutes}m`}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono font-semibold text-foreground">
-                    {formatMinutes(derived.netMinutes)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <SessionTimelinePanel
+        timelineDate={timelineDate}
+        today={today}
+        sessionsQuery={timelineQuery}
+        timelineBreaks={timelineBreaks}
+      />
 
       {me && !employeeId && (
         <p className="mb-4 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
@@ -544,104 +461,18 @@ function MarkPage() {
         </p>
       )}
 
-      <div
-        role="grid"
-        aria-label={`Attendance calendar for ${monthLabel(month)}`}
+      <AttendanceCalendar
+        month={month}
+        days={days}
+        firstWeekday={firstWeekday}
+        today={today}
+        focusedDayIndex={focusedDayIndex}
+        setFocusedDayIndex={setFocusedDayIndex}
+        entryByDate={entryByDate}
+        codeById={codeById}
         onKeyDown={handleCalendarKeyDown}
-        className="rounded-md border bg-card p-3"
-      >
-        <div
-          role="row"
-          className="grid grid-cols-7 gap-1 pb-1.5 text-center text-[11px] font-medium text-muted-foreground"
-        >
-          {WEEKDAYS.map((d) => (
-            <div key={d} role="columnheader">
-              {d}
-            </div>
-          ))}
-        </div>
-        <div role="row" className="grid grid-cols-7 gap-1">
-          {Array.from({ length: firstWeekday }).map((_, i) => (
-            <div key={`pad-${i}`} role="gridcell" aria-hidden="true" />
-          ))}
-          {days.map((day, idx) => {
-            const date = isoDate(day);
-            const entry = entryByDate.get(date);
-            const code = entry ? codeById.get(entry.code_id) : undefined;
-            const state = (entry?.approval_state ??
-              null) as VisibleStatus | null;
-            const future = date > today;
-            const isToday = date === today;
-            const weekdayName = day.toLocaleDateString("en-US", {
-              weekday: "long",
-            });
-            const monthName = day.toLocaleDateString("en-US", {
-              month: "long",
-            });
-            const yearStr = day.getFullYear();
-
-            const statusDescription = code
-              ? `${code.label}, ${state === "approved" ? "approved" : "waiting for approval"}`
-              : isToday
-                ? "Today, not marked"
-                : future
-                  ? "Future date"
-                  : "Not marked";
-
-            const accessibleLabel = `${weekdayName} ${day.getDate()} ${monthName} ${yearStr}, ${statusDescription}`;
-
-            return (
-              <div key={date} role="gridcell" className="p-0">
-                <button
-                  id={`mark-day-${idx}`}
-                  type="button"
-                  tabIndex={focusedDayIndex === idx ? 0 : -1}
-                  onFocus={() => setFocusedDayIndex(idx)}
-                  aria-label={accessibleLabel}
-                  aria-current={isToday ? "date" : undefined}
-                  data-attendance-cell={
-                    code && (!state || state === "approved")
-                      ? "true"
-                      : undefined
-                  }
-                  onClick={() => handleCellClick(date)}
-                  style={
-                    code
-                      ? cellStyle(state, code.color, contrastText)
-                      : undefined
-                  }
-                  className={cn(
-                    "flex aspect-square w-full min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded border border-border text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary",
-                    !code && "bg-background hover:bg-muted/50",
-                    code && neutralCellClass(state),
-                    // Future days stay clickable (they open the planning dialog), so they are dimmed with
-                    // the muted text colour, which meets 4.5:1, not with element opacity, which does not.
-                    future &&
-                      !code &&
-                      "text-muted-foreground border-dashed bg-muted/20",
-                    isToday &&
-                      !code &&
-                      "border-primary font-semibold ring-1 ring-primary/40",
-                  )}
-                >
-                  <span className="text-[11px] font-medium tabular-nums">
-                    {day.getDate()}
-                  </span>
-                  {code ? (
-                    <span className="mt-0.5 text-[11px] font-semibold">
-                      {code.short_code}
-                    </span>
-                  ) : !future ? (
-                    <span className="mt-0.5 text-xs font-bold text-muted-foreground/40 leading-none select-none">
-                      ·
-                    </span>
-                  ) : null}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+        onCellClick={handleCellClick}
+      />
 
       <StatRow className="mt-4">
         {SUMMARY_COLUMNS.map((col) => (
@@ -674,220 +505,35 @@ function MarkPage() {
         .
       </p>
 
-      <Dialog
-        open={!!selectedDay}
-        onOpenChange={(open) => !open && setSelectedDay(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {selectedDay}
-              {selectedState && <StatusChip status={selectedState} />}
-            </DialogTitle>
-            <DialogDescription>
-              {selectedDay && selectedDay < today
-                ? "Past days are locked."
-                : "Mark your attendance for today."}
-            </DialogDescription>
-          </DialogHeader>
-          {selectedDay && selectedDay < today ? (
-            <div className="space-y-3">
-              <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
-                <strong>Locked:</strong> Past attendance cannot be marked or
-                modified directly. Unmarked days count as Loss of Pay until a
-                correction is approved.
-              </div>
-              {!selectedEntry &&
-                isOwnCalendar &&
-                (selectedDay >= addDaysIso(today, -30) ? (
-                  <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-                    <span>Missed marking this day?</span>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          const day = selectedDay;
-                          setSelectedDay(null);
-                          openLeaveSheet({ startDate: day });
-                        }}
-                      >
-                        Apply for leave
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setCorrectionDay(selectedDay);
-                          setCorrectionCode("");
-                          setCorrectionReason("");
-                          setSelectedDay(null);
-                        }}
-                      >
-                        Request correction
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Corrections can be requested for the last 30 days only.
-                  </p>
-                ))}
-              {selectedEntry && (
-                <div className="text-xs text-muted-foreground pt-1">
-                  Recorded status:{" "}
-                  <strong className="text-foreground">
-                    {activeCodes.find((c) => c.id === selectedEntry.code_id)
-                      ?.label ?? "Marked"}
-                  </strong>
-                </div>
-              )}
-            </div>
-          ) : !isOwnCalendar ? (
-            <p className="text-xs text-muted-foreground">
-              {selectedEntry
-                ? `Recorded status: ${
-                    activeCodes.find((c) => c.id === selectedEntry.code_id)
-                      ?.label ?? "Marked"
-                  }`
-                : "Not marked."}{" "}
-              Use the Report screen to correct another person's attendance.
-            </p>
-          ) : (
-            <>
-              <div className="grid grid-cols-3 gap-2">
-                {activeCodes
-                  .filter((c) => c.self_punchable && !c.requires_approval)
-                  .map((c) => {
-                    const active = selectedEntry?.code_id === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        disabled={save.isPending}
-                        onClick={() =>
-                          selectedDay &&
-                          save.mutate({ date: selectedDay, codeId: c.id })
-                        }
-                        style={{
-                          borderColor: c.color,
-                          backgroundColor:
-                            active && selectedState === "approved"
-                              ? c.color
-                              : undefined,
-                          color:
-                            active && selectedState === "approved"
-                              ? contrastText(c.color)
-                              : undefined,
-                        }}
-                        className="rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent"
-                      >
-                        <div className="font-semibold">{c.short_code}</div>
-                        <div className="text-[11px] opacity-80">{c.label}</div>
-                      </button>
-                    );
-                  })}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const day = selectedDay ?? today;
-                    setSelectedDay(null);
-                    openLeaveSheet({ startDate: day });
-                  }}
-                >
-                  Apply for leave
-                </Button>
-                {selectedEntry?.leave_request_id ? (
-                  <Link to="/requests" className="text-xs underline">
-                    Manage this request in My Requests
-                  </Link>
-                ) : (
-                  selectedEntry && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => selectedDay && clear.mutate(selectedDay)}
-                      disabled={clear.isPending}
-                    >
-                      Clear entry
-                    </Button>
-                  )
-                )}
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DayDialog
+        selectedDay={selectedDay}
+        setSelectedDay={setSelectedDay}
+        selectedEntry={selectedEntry}
+        selectedState={selectedState}
+        today={today}
+        isOwnCalendar={isOwnCalendar}
+        activeCodes={activeCodes}
+        save={save}
+        clear={clear}
+        openLeaveSheet={openLeaveSheet}
+        onRequestCorrection={(day) => {
+          setCorrectionDay(day);
+          setCorrectionCode("");
+          setCorrectionReason("");
+          setSelectedDay(null);
+        }}
+      />
 
-      <Dialog
-        open={!!correctionDay}
-        onOpenChange={(open) => !open && setCorrectionDay(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Request correction for {correctionDay}</DialogTitle>
-            <DialogDescription>
-              Your approver decides this request. Until it is approved, the day
-              stays unmarked.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="correction-code">Status for this day</Label>
-              <Select value={correctionCode} onValueChange={setCorrectionCode}>
-                <SelectTrigger id="correction-code" className="w-full">
-                  <SelectValue placeholder="Pick a status" />
-                </SelectTrigger>
-                <SelectContent>
-                  {activeCodes
-                    .filter((c) => c.payroll_treatment !== "leave_deduction")
-                    .map((c) => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.short_code} — {c.label}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="correction-reason">Reason</Label>
-              <Textarea
-                id="correction-reason"
-                value={correctionReason}
-                maxLength={500}
-                rows={3}
-                onChange={(e) => setCorrectionReason(e.target.value)}
-                placeholder="Why this day was not marked"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setCorrectionDay(null)}>
-                Cancel
-              </Button>
-              <Button
-                disabled={
-                  correction.isPending ||
-                  !correctionCode ||
-                  !correctionReason.trim()
-                }
-                onClick={() =>
-                  correctionDay &&
-                  correction.mutate({
-                    date: correctionDay,
-                    codeId: correctionCode,
-                    reason: correctionReason.trim(),
-                  })
-                }
-              >
-                Submit request
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CorrectionDialog
+        correctionDay={correctionDay}
+        setCorrectionDay={setCorrectionDay}
+        correctionCode={correctionCode}
+        setCorrectionCode={setCorrectionCode}
+        correctionReason={correctionReason}
+        setCorrectionReason={setCorrectionReason}
+        activeCodes={activeCodes}
+        correction={correction}
+      />
     </AppShell>
   );
 }

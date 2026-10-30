@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryState } from "@/components/QueryState";
 import { useServerFn } from "@tanstack/react-start";
 import { Edit2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -27,8 +28,8 @@ export function LeaveBalancesPanel() {
   );
 
   const { data: employees = [] } = useQuery(employeesQuery);
-  const { data: balances = [], isLoading: balancesLoading } =
-    useQuery(leaveBalancesQuery);
+  const balancesResult = useQuery(leaveBalancesQuery);
+  const { data: balances = [] } = balancesResult;
 
   const empMap = useMemo(
     () => new Map(employees.map((e) => [e.id, e.name])),
@@ -105,109 +106,108 @@ export function LeaveBalancesPanel() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-md border bg-card">
-          <div
-            tabIndex={0}
-            role="region"
-            aria-label={`Leave balances for ${filteredBalances.length} employee(s) in ${selectedYear}`}
-            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <table className="w-full text-xs">
-              <thead className="border-b bg-muted/30 text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 text-left font-medium">Employee</th>
-                  <th className="px-3 py-2 text-right font-medium">
-                    Carried Forward
-                  </th>
-                  <th className="px-3 py-2 text-right font-medium">Accrued</th>
-                  <th className="px-3 py-2 text-right font-medium">Used</th>
-                  <th className="px-3 py-2 text-right font-medium">
-                    Closing Balance
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium">
-                    Last Updated
-                  </th>
-                  <th className="px-3 py-2 text-right font-medium">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {balancesLoading ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="py-8 text-center text-muted-foreground"
-                    >
-                      Loading leave balances...
-                    </td>
-                  </tr>
-                ) : filteredBalances.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="py-8 text-center text-muted-foreground"
-                    >
-                      No leave balance records found for year {selectedYear}.
-                      Records are created on leave application or rollover.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredBalances.map((b) => {
-                    const closing =
-                      Number(b.carried_forward_days) +
-                      Number(b.accrued_days) -
-                      Number(b.used_days);
-                    const empName = empMap.get(b.employee_id) ?? b.employee_id;
-                    return (
-                      <tr key={b.id} className="hover:bg-muted/10">
-                        <td className="px-3 py-2 font-medium">{empName}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {b.carried_forward_days}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {b.accrued_days}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                          {b.used_days}
-                        </td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
-                          {closing.toFixed(1)}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {b.updated_at
-                            ? new Date(b.updated_at).toLocaleDateString()
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              setEditBalance({
-                                id: b.id,
-                                employeeName: empName,
-                                reason: "",
-                                year: b.year,
-                                carriedForwardDays: Number(
-                                  b.carried_forward_days,
-                                ),
-                                accruedDays: Number(b.accrued_days),
-                                usedDays: Number(b.used_days),
-                              })
-                            }
-                            className="h-7 gap-1 px-2 text-xs"
-                          >
-                            <Edit2 className="size-3" />
-                            Edit
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <QueryState
+          query={balancesResult}
+          isEmpty={() => filteredBalances.length === 0}
+          empty={{
+            heading: `No leave balance records found for year ${selectedYear}.`,
+            subtext: "Records are created on leave application or rollover.",
+          }}
+          loadingMessage="Loading leave balances..."
+          className="py-8"
+        >
+          {() => (
+            <div className="overflow-hidden rounded-md border bg-card">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={`Leave balances for ${filteredBalances.length} employee(s) in ${selectedYear}`}
+                className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <table className="w-full text-xs">
+                  <thead className="border-b bg-muted/30 text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Employee
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Carried Forward
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Accrued
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">Used</th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Closing Balance
+                      </th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Last Updated
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {filteredBalances.map((b) => {
+                      const closing =
+                        Number(b.carried_forward_days) +
+                        Number(b.accrued_days) -
+                        Number(b.used_days);
+                      const empName =
+                        empMap.get(b.employee_id) ?? b.employee_id;
+                      return (
+                        <tr key={b.id} className="hover:bg-muted/10">
+                          <td className="px-3 py-2 font-medium">{empName}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {b.carried_forward_days}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {b.accrued_days}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                            {b.used_days}
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
+                            {closing.toFixed(1)}
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground">
+                            {b.updated_at
+                              ? new Date(b.updated_at).toLocaleDateString()
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setEditBalance({
+                                  id: b.id,
+                                  employeeName: empName,
+                                  reason: "",
+                                  year: b.year,
+                                  carriedForwardDays: Number(
+                                    b.carried_forward_days,
+                                  ),
+                                  accruedDays: Number(b.accrued_days),
+                                  usedDays: Number(b.used_days),
+                                })
+                              }
+                              className="h-7 gap-1 px-2 text-xs"
+                            >
+                              <Edit2 className="size-3" />
+                              Edit
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </QueryState>
       </div>
 
       {/* Edit Balance Dialog */}

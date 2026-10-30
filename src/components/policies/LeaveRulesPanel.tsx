@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryState } from "@/components/QueryState";
 import { useServerFn } from "@tanstack/react-start";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -38,10 +39,11 @@ export function LeaveRulesPanel() {
   const mutateLeaveRule = useServerFn(saveLeaveRule);
   const removeLeaveRule = useServerFn(deleteLeaveRule);
 
-  const { data: leaveRules = [] } = useQuery({
+  const leaveRulesResult = useQuery({
     queryKey: ["leave-rules"],
     queryFn: () => fetchLeaveRules(),
   });
+  const { data: leaveRules = [] } = leaveRulesResult;
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
 
@@ -121,86 +123,91 @@ export function LeaveRulesPanel() {
           </Button>
         </div>
 
-        <DataTableFrame className="rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Leave Code</th>
-                <th className="px-3 py-2 text-left font-medium">Team Scope</th>
-                <th className="px-3 py-2 text-right font-medium">
-                  Monthly Accrual
-                </th>
-                <th className="px-3 py-2 text-right font-medium">
-                  Annual Quota
-                </th>
-                <th className="px-3 py-2 text-right font-medium">
-                  Max Carry Forward
-                </th>
-                <th className="px-3 py-2 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaveRules.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="p-4 text-center text-xs text-muted-foreground"
-                  >
-                    No customized leave rules configured yet. Default casual
-                    leave settings apply.
-                  </td>
-                </tr>
-              ) : (
-                leaveRules.map((rule) => (
-                  <tr
-                    key={rule.id}
-                    className="border-t hover:bg-muted/30 transition-colors"
-                  >
-                    <td className="px-3 py-2 font-medium">
-                      {codeLabel(rule.code_id)}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {teamName(rule.team_id)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-xs">
-                      {rule.monthly_allowance} days
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-xs">
-                      {rule.annual_quota !== null
-                        ? `${rule.annual_quota} days`
-                        : "Unlimited"}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-xs">
-                      {rule.max_carry_forward !== null
-                        ? `${rule.max_carry_forward} days`
-                        : "0 days"}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setLeaveRuleDraft({ ...rule })}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            deleteLeaveRuleMutation.mutate(rule.id)
-                          }
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
+        <QueryState
+          query={leaveRulesResult}
+          empty={{
+            heading: "No customized leave rules configured yet.",
+            subtext: "Default casual leave settings apply.",
+          }}
+          className="py-8"
+        >
+          {(rules) => (
+            <DataTableFrame className="rounded-md border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/60 text-xs">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">
+                      Leave Code
+                    </th>
+                    <th className="px-3 py-2 text-left font-medium">
+                      Team Scope
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Monthly Accrual
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Annual Quota
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Max Carry Forward
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Actions
+                    </th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </DataTableFrame>
+                </thead>
+                <tbody>
+                  {rules.map((rule) => (
+                    <tr
+                      key={rule.id}
+                      className="border-t hover:bg-muted/30 transition-colors"
+                    >
+                      <td className="px-3 py-2 font-medium">
+                        {codeLabel(rule.code_id)}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        {teamName(rule.team_id)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-xs">
+                        {rule.monthly_allowance} days
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-xs">
+                        {rule.annual_quota !== null
+                          ? `${rule.annual_quota} days`
+                          : "Unlimited"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-xs">
+                        {rule.max_carry_forward !== null
+                          ? `${rule.max_carry_forward} days`
+                          : "0 days"}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setLeaveRuleDraft({ ...rule })}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              deleteLeaveRuleMutation.mutate(rule.id)
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataTableFrame>
+          )}
+        </QueryState>
       </div>
       <Dialog
         open={!!leaveRuleDraft}

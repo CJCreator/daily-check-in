@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import fs from "fs";
 import path from "path";
+import { readReportSources } from "./report-sources";
 
 import { Route } from "@/routes/_authenticated/report";
 
@@ -112,11 +113,7 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   });
 
   it("applies windowing and row virtualization for large employee scales", () => {
-    const reportPath = path.resolve(
-      process.cwd(),
-      "src/routes/_authenticated/report.tsx",
-    );
-    const code = fs.readFileSync(reportPath, "utf-8");
+    const code = readReportSources();
 
     // Must define row height, overscan, and visible row calculations
     expect(code).toContain("ROW_HEIGHT");

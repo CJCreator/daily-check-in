@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { readReportSources } from "./report-sources";
 
 describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
   describe("F12: Design system token conformance", () => {
@@ -125,11 +126,13 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
     });
 
     it("payroll-runs.tsx renders items_requiring_attention alert banner for unclassified attendance codes", () => {
-      const payrollRunsPath = path.resolve(
+      const attentionPanelPath = path.resolve(
         process.cwd(),
-        "src/routes/_authenticated/payroll-runs.tsx",
+        "src/features/payroll/components/AttentionPanel.tsx",
       );
-      const content = fs.readFileSync(payrollRunsPath, "utf8");
+      const content = fs
+        .readFileSync(attentionPanelPath, "utf8")
+        .replace(/\s+/g, " ");
       expect(content).toContain("items_requiring_attention");
       expect(content).toContain("code(s) defaulted to Loss of Pay");
     });
@@ -191,11 +194,7 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
 
   describe("F60: Report CSV export escaping & bulk progress", () => {
     it("escapes spreadsheet formula characters in CSV export", () => {
-      const reportPath = path.resolve(
-        process.cwd(),
-        "src/routes/_authenticated/report.tsx",
-      );
-      const content = fs.readFileSync(reportPath, "utf8");
+      const content = readReportSources();
       expect(content).toContain("/^[=+\\-@\\t\\r]/");
       expect(content).toContain("str = `'${str}`;");
     });
@@ -203,11 +202,14 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
 
   describe("F63: System Health sweep schedule display", () => {
     it("displays schedule in IST and contains zero references to pg_cron", () => {
-      const healthPath = path.resolve(
-        process.cwd(),
+      const content = [
         "src/routes/_authenticated/system-health.tsx",
-      );
-      const content = fs.readFileSync(healthPath, "utf8");
+        "src/features/system-health/SweepsTab.tsx",
+        "src/features/system-health/DbHealthTab.tsx",
+        "src/features/system-health/PerformanceTab.tsx",
+      ]
+        .map((p) => fs.readFileSync(path.resolve(process.cwd(), p), "utf8"))
+        .join("\n");
       expect(content).toContain("06:50 AM IST Daily");
       expect(content).not.toContain("pg_cron");
     });

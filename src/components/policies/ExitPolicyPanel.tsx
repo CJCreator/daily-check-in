@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryState } from "@/components/QueryState";
 import { useServerFn } from "@tanstack/react-start";
 import { Plus, Save } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -45,7 +46,7 @@ export function ExitPolicyPanel() {
     queryKey: ["fnf-settings"],
     queryFn: () => fetchFnf(),
   });
-  const { data: clearanceCatalog = [] } = useQuery({
+  const clearanceCatalogResult = useQuery({
     queryKey: ["clearance-checkpoints-catalog"],
     queryFn: () => fetchClearanceCatalog(),
   });
@@ -327,77 +328,84 @@ export function ExitPolicyPanel() {
           </Button>
         </div>
 
-        <DataTableFrame className="rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-xs">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Checkpoint</th>
-                <th className="px-3 py-2 text-left font-medium">Department</th>
-                <th className="px-3 py-2 text-left font-medium">Description</th>
-                <th className="px-3 py-2 text-right font-medium">Order</th>
-                <th className="px-3 py-2 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clearanceCatalog.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="p-4 text-center text-xs text-muted-foreground"
-                  >
-                    No clearance checkpoints in catalog.
-                  </td>
-                </tr>
-              ) : (
-                clearanceCatalog.map((c) => (
-                  <tr
-                    key={c.id}
-                    className="border-t hover:bg-muted/30 transition-colors"
-                  >
-                    <td className="px-3 py-2 font-medium">{c.title}</td>
-                    <td className="px-3 py-2 text-xs">
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
-                        {c.department}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {c.description || "—"}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums text-xs">
-                      {c.sort_order}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            setCheckpointDraft({
-                              id: c.id,
-                              title: c.title,
-                              department: c.department,
-                              description: c.description || "",
-                              sort_order: c.sort_order,
-                            })
-                          }
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => deleteCheckpointMutation.mutate(c.id)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
+        <QueryState
+          query={clearanceCatalogResult}
+          empty={{ heading: "No clearance checkpoints in catalog." }}
+          className="py-8"
+        >
+          {(clearanceCatalog) => (
+            <DataTableFrame className="rounded-md border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/60 text-xs">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">
+                      Checkpoint
+                    </th>
+                    <th className="px-3 py-2 text-left font-medium">
+                      Department
+                    </th>
+                    <th className="px-3 py-2 text-left font-medium">
+                      Description
+                    </th>
+                    <th className="px-3 py-2 text-right font-medium">Order</th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Actions
+                    </th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </DataTableFrame>
+                </thead>
+                <tbody>
+                  {clearanceCatalog.map((c) => (
+                    <tr
+                      key={c.id}
+                      className="border-t hover:bg-muted/30 transition-colors"
+                    >
+                      <td className="px-3 py-2 font-medium">{c.title}</td>
+                      <td className="px-3 py-2 text-xs">
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
+                          {c.department}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        {c.description || "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-xs">
+                        {c.sort_order}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setCheckpointDraft({
+                                id: c.id,
+                                title: c.title,
+                                department: c.department,
+                                description: c.description || "",
+                                sort_order: c.sort_order,
+                              })
+                            }
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              deleteCheckpointMutation.mutate(c.id)
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DataTableFrame>
+          )}
+        </QueryState>
       </div>
       <Dialog
         open={!!checkpointDraft}

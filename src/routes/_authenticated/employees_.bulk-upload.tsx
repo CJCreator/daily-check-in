@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
 import { NotifyDialog } from "@/components/NotifyDialog";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,8 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
 function BulkUploadPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: me } = useQuery(meQuery);
+  const meQ = useQuery(meQuery);
+  const { data: me } = meQ;
   const { data: teams = [] } = useQuery(teamsQuery);
   const [justAdded, setJustAdded] = useState<
     { employeeId: string; name: string }[]
@@ -79,6 +81,14 @@ function BulkUploadPage() {
     } catch (err: any) {
       toast.error(err.message || "Failed to create team.");
     }
+  }
+
+  if (!me) {
+    return (
+      <AppShell title="Bulk onboarding">
+        <QueryState query={meQ}>{() => null}</QueryState>
+      </AppShell>
+    );
   }
 
   if (!canOnboard) {
