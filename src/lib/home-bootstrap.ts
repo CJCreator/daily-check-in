@@ -140,17 +140,6 @@ export function resolveStartDayMode(
 }
 
 /**
- * Calculates next punch sequence for split shifts.
- */
-export function calculateNextPunchSequence(
-  existingSessions: { punch_sequence?: number | null }[] = [],
-): number {
-  if (!existingSessions || existingSessions.length === 0) return 1;
-  const max = Math.max(...existingSessions.map((s) => s.punch_sequence ?? 1));
-  return max + 1;
-}
-
-/**
  * Determines whether auto-checkout notification banner should be shown.
  */
 export function shouldShowAutoCheckoutNotice(

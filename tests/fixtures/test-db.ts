@@ -75,6 +75,8 @@ export class InMemoryTestDatabase {
     comp_off_credits: [["employee_id", "date"]],
     leave_accrual_log: [["employee_id", "code_id", "year", "month"]],
     leave_balances: [["employee_id", "code_id", "year"]],
+    // Migration 0079: one work session per employee per day.
+    work_sessions: [["employee_id", "date"]],
   };
 
   public storageBuckets: Record<string, Map<string, any>> = {

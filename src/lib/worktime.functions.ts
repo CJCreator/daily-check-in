@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { checkPunchBounds } from "@/lib/punch-bounds";
 import type { Role } from "@/lib/roles";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   DEFAULT_SHIFT,
   deriveWorkSession,
@@ -33,7 +34,7 @@ async function myContext(supabase: any, userId: string) {
     supabase
       .from("employees")
       .select(
-        "id, name, team_id, offboarding_status, last_working_day, exit_date, active",
+        "id, name, team_id, join_date, offboarding_status, last_working_day, exit_date, active",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -45,12 +46,40 @@ async function myContext(supabase: any, userId: string) {
       id: string;
       name: string | null;
       team_id: string | null;
+      join_date: string | null;
       offboarding_status: string | null;
       last_working_day: string | null;
       exit_date: string | null;
       active: boolean;
     } | null,
   };
+}
+
+/** The employee's one session for a day (unique per employee and date, migration 0079). */
+async function findSessionOnDay(db: any, employeeId: string, date: string) {
+  const { data } = await db
+    .from("work_sessions")
+    .select("*")
+    .eq("employee_id", employeeId)
+    .eq("date", date)
+    .maybeSingle();
+  return (data ?? null) as any;
+}
+
+/**
+ * The session that is still open: today's, or yesterday's for an overnight shift
+ * that started yesterday. Null when nothing is open.
+ */
+async function findOpenSession(db: any, employeeId: string, today: string) {
+  const { data } = await db
+    .from("work_sessions")
+    .select("*")
+    .eq("employee_id", employeeId)
+    .in("date", [addDaysIso(today, -1), today])
+    .is("check_out_at", null)
+    .order("date", { ascending: false })
+    .limit(1);
+  return (data?.[0] ?? null) as any;
 }
 
 export async function checkInWorkSessionCore(
@@ -61,6 +90,7 @@ export async function checkInWorkSessionCore(
     active?: boolean;
     last_working_day?: string | null;
     exit_date?: string | null;
+    join_date?: string | null;
   },
   mode: "office" | "wfh" = "office",
   today = getTodayInIst(),
@@ -82,22 +112,22 @@ export async function checkInWorkSessionCore(
     throw new Error("Cannot check in after your last working day.");
   }
 
-  const { data: existingSessions } = await db
-    .from("work_sessions")
-    .select("id, check_in_at, check_out_at, punch_sequence")
-    .eq("employee_id", employee.id)
-    .eq("date", today)
-    .order("punch_sequence", { ascending: false });
+  const bounds = checkPunchBounds(today, {
+    joinDate: employee.join_date ?? null,
+    lastWorkingDay: employee.last_working_day ?? employee.exit_date ?? null,
+  });
+  if (!bounds.allowed) throw new Error(bounds.message);
 
-  const openSession = existingSessions?.find((s: any) => !s.check_out_at);
-  if (openSession) {
-    return { ok: true as const, session: openSession };
+  // One check-in per day: today's row is the only session this can use.
+  const todaySession = await findSessionOnDay(db, employee.id, today);
+  if (todaySession) {
+    if (!todaySession.check_out_at) {
+      return { ok: true as const, session: todaySession };
+    }
+    throw new Error(
+      "You have already checked out today. Only one check-in per day is allowed.",
+    );
   }
-
-  const nextSequence =
-    existingSessions && existingSessions.length > 0
-      ? Math.max(...existingSessions.map((s: any) => s.punch_sequence ?? 1)) + 1
-      : 1;
 
   const { data: existingEntry } = await db
     .from("attendance_entries")
@@ -129,12 +159,17 @@ export async function checkInWorkSessionCore(
       employee_id: employee.id,
       date: today,
       check_in_at: nowIso,
-      punch_sequence: nextSequence,
     })
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    // Unique violation: a concurrent check-in for the same day won the race.
+    if (error.code === "23505") {
+      throw new Error("You have already checked in today.");
+    }
+    throw error;
+  }
   return { ok: true as const, session };
 }
 
@@ -162,18 +197,12 @@ export async function startWorkBreakCore(
     );
   }
 
-  const { data: session } = await db
-    .from("work_sessions")
-    .select("id, check_in_at, check_out_at")
-    .eq("employee_id", employee.id)
-    .eq("date", today)
-    .maybeSingle();
-
+  const session = await findOpenSession(db, employee.id, today);
   if (!session) {
+    if (await findSessionOnDay(db, employee.id, today)) {
+      throw new Error("Your day is already closed.");
+    }
     throw new Error("Log in before starting a break.");
-  }
-  if (session.check_out_at) {
-    throw new Error("Your day is already closed.");
   }
 
   const { data: openBreak } = await db
@@ -210,18 +239,12 @@ export async function endWorkBreakCore(
   today = getTodayInIst(),
   nowIso = new Date().toISOString(),
 ) {
-  const { data: session } = await db
-    .from("work_sessions")
-    .select("id, check_in_at, check_out_at")
-    .eq("employee_id", employee.id)
-    .eq("date", today)
-    .maybeSingle();
-
+  const session = await findOpenSession(db, employee.id, today);
   if (!session) {
+    if (await findSessionOnDay(db, employee.id, today)) {
+      throw new Error("Your day is already closed.");
+    }
     throw new Error("No session found for today.");
-  }
-  if (session.check_out_at) {
-    throw new Error("Your day is already closed.");
   }
 
   const { data: openBreak } = await db
@@ -263,18 +286,13 @@ export async function checkOutWorkSessionCore(
   today = getTodayInIst(),
   nowIso = new Date().toISOString(),
 ) {
-  const { data: session } = await db
-    .from("work_sessions")
-    .select("*")
-    .eq("employee_id", employee.id)
-    .eq("date", today)
-    .maybeSingle();
-
+  // Finds yesterday's open session too, so an overnight shift closes on its start date.
+  const session = await findOpenSession(db, employee.id, today);
   if (!session) {
+    if (await findSessionOnDay(db, employee.id, today)) {
+      throw new Error("Your day is already closed.");
+    }
     throw new Error("You have not logged in today.");
-  }
-  if (session.check_out_at) {
-    throw new Error("Your day is already closed.");
   }
 
   const { data: openBreak } = await db

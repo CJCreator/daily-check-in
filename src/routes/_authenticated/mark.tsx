@@ -512,7 +512,7 @@ function MarkPage() {
                 >
                   <div className="space-y-0.5">
                     <div className="font-semibold text-foreground flex items-center gap-2">
-                      <span>Session #{s.punch_sequence ?? idx + 1}</span>
+                      <span>Session{idx > 0 ? ` ${idx + 1}` : ""}</span>
                       {s.check_out_at ? (
                         <span className="text-[11px] font-normal text-emerald-800 dark:text-emerald-400">
                           (Concluded)

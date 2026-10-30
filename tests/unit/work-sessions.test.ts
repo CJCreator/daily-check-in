@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
-import { sweepWorkSessions } from "@/lib/worktime.server";
+import {
+  isWorkSessionStale,
+  shiftEndFor,
+  sweepWorkSessions,
+} from "@/lib/worktime.server";
 import {
   istInstant,
   cappedWorkedMinutes,
@@ -265,5 +269,244 @@ describe("WP6 / F47 & F61: Work Sessions, Breaks, and Sweep Hardening", () => {
     await expect(
       checkOutWorkSessionCore(client, emp, date, checkOutTime),
     ).rejects.toThrow("Your day is already closed.");
+  });
+});
+
+describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", () => {
+  const shiftSettings = {
+    id: 1,
+    start_time: "09:30:00",
+    end_time: "18:30:00",
+    checkin_grace_minutes: 30,
+    checkout_grace_minutes: 60,
+    max_daily_hours: 10,
+  };
+
+  it("shiftEndFor puts an overnight shift's end on the next calendar day", () => {
+    expect(shiftEndFor("2026-09-23", "22:00:00", "06:00:00").toISOString()).toBe(
+      new Date("2026-09-24T06:00:00+05:30").toISOString(),
+    );
+    expect(shiftEndFor("2026-09-23", "09:30", "18:30").toISOString()).toBe(
+      new Date("2026-09-23T18:30:00+05:30").toISOString(),
+    );
+  });
+
+  it("isWorkSessionStale flags an open session only after shift end plus grace", () => {
+    const shift = { start_time: "09:30:00", end_time: "18:30:00" };
+    const open = { date: "2026-09-23", check_out_at: null };
+    expect(
+      isWorkSessionStale(open, shift, 60, new Date("2026-09-23T19:29:00+05:30")),
+    ).toBe(false);
+    expect(
+      isWorkSessionStale(open, shift, 60, new Date("2026-09-23T19:30:00+05:30")),
+    ).toBe(true);
+    // A closed session is never stale, however late it is.
+    expect(
+      isWorkSessionStale(
+        { date: "2026-09-23", check_out_at: "2026-09-23T18:00:00+05:30" },
+        shift,
+        60,
+        new Date("2026-10-01T00:00:00+05:30"),
+      ),
+    ).toBe(false);
+  });
+
+  it("isWorkSessionStale measures an overnight session against the next morning's end", () => {
+    const shift = { start_time: "22:00:00", end_time: "06:00:00" };
+    const open = { date: "2026-09-23", check_out_at: null };
+    expect(
+      isWorkSessionStale(open, shift, 60, new Date("2026-09-24T06:59:00+05:30")),
+    ).toBe(false);
+    expect(
+      isWorkSessionStale(open, shift, 60, new Date("2026-09-24T07:00:00+05:30")),
+    ).toBe(true);
+  });
+
+  it("the unique key refuses a second session for the same employee and day", async () => {
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient();
+    const row = {
+      employee_id: "00000000-0000-0000-0000-0000000000a1",
+      date: "2026-09-23",
+      check_in_at: "2026-09-23T03:30:00.000Z",
+    };
+    expect((await client.from("work_sessions").insert(row)).error).toBeNull();
+    const second = await client
+      .from("work_sessions")
+      .insert({ ...row, check_in_at: "2026-09-23T10:00:00.000Z" });
+    expect(second.error?.code).toBe("23505");
+  });
+
+  it("check-in is idempotent while open, and refused once the day is closed", async () => {
+    const { checkInWorkSessionCore, checkOutWorkSessionCore } = await import(
+      "@/lib/worktime.functions"
+    );
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient();
+    await client.from("work_shift_settings").insert(shiftSettings);
+    const emp = {
+      id: "00000000-0000-0000-0000-0000000000a2",
+      active: true,
+      offboarding_status: "active",
+      last_working_day: null,
+      exit_date: null,
+    };
+    const date = "2026-09-23";
+
+    const first: any = await checkInWorkSessionCore(
+      client,
+      emp,
+      "office",
+      date,
+      "2026-09-23T03:30:00.000Z",
+    );
+    const retry: any = await checkInWorkSessionCore(
+      client,
+      emp,
+      "office",
+      date,
+      "2026-09-23T03:31:00.000Z",
+    );
+    expect(retry.session.id).toBe(first.session.id);
+
+    await checkOutWorkSessionCore(client, emp, date, "2026-09-23T12:30:00.000Z");
+    await expect(
+      checkInWorkSessionCore(client, emp, "office", date, "2026-09-23T13:00:00.000Z"),
+    ).rejects.toThrow("already checked out today");
+
+    const { data: rows } = await client
+      .from("work_sessions")
+      .select("*")
+      .eq("employee_id", emp.id);
+    expect(rows.length).toBe(1);
+  });
+
+  it("overnight shift: a break and a checkout after midnight close the previous day's session", async () => {
+    const {
+      checkInWorkSessionCore,
+      startWorkBreakCore,
+      checkOutWorkSessionCore,
+    } = await import("@/lib/worktime.functions");
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient();
+    await client.from("work_shift_settings").insert({
+      ...shiftSettings,
+      start_time: "22:00:00",
+      end_time: "06:00:00",
+    });
+    const emp = {
+      id: "00000000-0000-0000-0000-0000000000a3",
+      active: true,
+      offboarding_status: "active",
+      last_working_day: null,
+      exit_date: null,
+    };
+
+    // Checked in at 22:05 IST on the 23rd: the session belongs to the 23rd.
+    await checkInWorkSessionCore(
+      client,
+      emp,
+      "office",
+      "2026-09-23",
+      "2026-09-23T16:35:00.000Z",
+    );
+
+    // 00:10 IST on the 24th: the break attaches to the still-open session.
+    await startWorkBreakCore(
+      client,
+      emp,
+      "break",
+      null,
+      "2026-09-24",
+      "2026-09-23T18:40:00.000Z",
+    );
+
+    // 00:30 IST on the 24th: checkout closes the 23rd's session, not a new one.
+    const out: any = await checkOutWorkSessionCore(
+      client,
+      emp,
+      "2026-09-24",
+      "2026-09-23T19:00:00.000Z",
+    );
+    expect(out.breakTotal).toBe(20);
+    expect(out.workedMinutes).toBe(125);
+
+    const { data: rows } = await client
+      .from("work_sessions")
+      .select("*")
+      .eq("employee_id", emp.id);
+    expect(rows.length).toBe(1);
+    expect(rows[0].date).toBe("2026-09-23");
+    expect(rows[0].check_out_at).toBe("2026-09-23T19:00:00.000Z");
+  });
+
+  it("a break cannot start once the day's session is closed", async () => {
+    const {
+      checkInWorkSessionCore,
+      checkOutWorkSessionCore,
+      startWorkBreakCore,
+    } = await import("@/lib/worktime.functions");
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient();
+    await client.from("work_shift_settings").insert(shiftSettings);
+    const emp = {
+      id: "00000000-0000-0000-0000-0000000000a4",
+      active: true,
+      offboarding_status: "active",
+      last_working_day: null,
+      exit_date: null,
+    };
+    const date = "2026-09-23";
+    await checkInWorkSessionCore(
+      client,
+      emp,
+      "office",
+      date,
+      "2026-09-23T03:30:00.000Z",
+    );
+    await checkOutWorkSessionCore(client, emp, date, "2026-09-23T12:30:00.000Z");
+    await expect(
+      startWorkBreakCore(client, emp, "break", null, date, "2026-09-23T13:00:00.000Z"),
+    ).rejects.toThrow("Your day is already closed.");
+  });
+
+  it("the sweep closes a day-shift session left open from yesterday", async () => {
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient();
+    await client.from("work_shift_settings").insert(shiftSettings);
+    const empId = "00000000-0000-0000-0000-0000000000a5";
+    await client.from("employees").insert({
+      id: empId,
+      user_id: "00000000-0000-0000-0000-0000000000a6",
+      name: "Forgot Checkout",
+      active: true,
+      status: "active",
+      offboarding_status: "active",
+    });
+    await client.from("work_sessions").insert({
+      id: "ws-yesterday",
+      employee_id: empId,
+      date: "2026-09-22",
+      check_in_at: "2026-09-22T03:30:00.000Z",
+      check_out_at: null,
+      auto_checked_out: false,
+    });
+
+    // 20:00 IST on the 23rd: yesterday's shift ended 18:30, so it is past grace.
+    const res = await sweepWorkSessions(
+      client,
+      new Date("2026-09-23T20:00:00+05:30"),
+    );
+    expect(res.autoCheckouts).toBe(1);
+
+    const { data: closed } = await client
+      .from("work_sessions")
+      .select("*")
+      .eq("id", "ws-yesterday")
+      .single();
+    expect(closed.check_out_at).toBe(
+      new Date("2026-09-22T18:30:00+05:30").toISOString(),
+    );
+    expect(closed.auto_checked_out).toBe(true);
   });
 });

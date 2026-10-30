@@ -255,14 +255,14 @@ export function myWorkSessionQuery(date: string, employeeId?: string | null) {
         .select("*")
         .eq("employee_id", employeeId)
         .eq("date", date)
-        .order("punch_sequence", { ascending: false });
+        .order("check_in_at", { ascending: false });
       if (error) throw error;
       return (data?.[0] ?? null) as unknown as WorkSession | null;
     },
   });
 }
 
-/** All sessions on one day for the current employee (split shift support). */
+/** The current employee's session for one day (at most one, see migration 0079). */
 export function myWorkSessionsQuery(date: string, employeeId?: string | null) {
   return queryOptions({
     queryKey: ["work-sessions-all", "employee", employeeId ?? "none", date],
@@ -274,7 +274,7 @@ export function myWorkSessionsQuery(date: string, employeeId?: string | null) {
         .select("*")
         .eq("employee_id", employeeId)
         .eq("date", date)
-        .order("punch_sequence", { ascending: true });
+        .order("check_in_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as unknown as WorkSession[];
     },

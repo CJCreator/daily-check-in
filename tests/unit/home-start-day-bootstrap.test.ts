@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   checkLeaveCollision,
   resolveStartDayMode,
-  calculateNextPunchSequence,
   shouldShowAutoCheckoutNotice,
   deriveDailyWorkSessions,
 } from "../../src/lib/home-bootstrap";
@@ -108,7 +107,7 @@ test("Home Start Day: WFH mode reflects requires_approval attendance code", () =
   assert.equal(officePunch.approvalState, "approved");
 });
 
-test("Home Split Shifts: punch sequence incrementation and multi-session derivation", () => {
+test("Home daily derivation over the sessions of one day", () => {
   // Session 1: completed shift from 04:00 to 08:00 UTC (240 gross mins, 30 min break -> 210 net)
   const session1 = makeSession({
     id: "ws-1",
@@ -119,11 +118,7 @@ test("Home Split Shifts: punch sequence incrementation and multi-session derivat
     break_minutes: 30,
   });
 
-  // Calculate next sequence for split shift
-  const nextSeq = calculateNextPunchSequence([session1]);
-  assert.equal(nextSeq, 2);
-
-  // Session 2: split shift started at 10:00 UTC and currently open at 12:00 UTC (120 mins)
+  // Session 2: started at 10:00 UTC and currently open at 12:00 UTC (120 mins)
   const session2 = makeSession({
     id: "ws-2",
     punch_sequence: 2,

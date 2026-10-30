@@ -1,8 +1,9 @@
 /**
- * Scheduled sweep for work sessions:
+ * Scheduled sweep for work sessions (hourly):
+ *  - closes any open session whose shift ended more than the checkout grace period ago,
+ *    on any day (yesterday's and older forgotten sessions included),
  *  - reminds people who have not logged in after the grace period,
- *  - reminds people who are still logged in after their shift end,
- *  - auto logs out anyone still open an hour after shift end, recording the standard end time.
+ *  - reminds people who are still logged in after their shift end.
  */
 
 import { notify } from "@/lib/notify.server";
@@ -19,6 +20,39 @@ type Db = any;
 
 /** Statuses that mean the person is expected at work today. */
 const PRESENT_CODES = new Set(["P", "WFH", "OD"]);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * End of a shift that starts on `date`. An end at or before the start means the shift
+ * runs past midnight, so it ends on the next calendar day.
+ */
+export function shiftEndFor(
+  date: string,
+  startTime: string,
+  endTime: string,
+): Date {
+  const start = istInstant(date, startTime);
+  const end = istInstant(date, endTime);
+  return end.getTime() <= start.getTime()
+    ? new Date(end.getTime() + DAY_MS)
+    : end;
+}
+
+/**
+ * True when a session is still open and its shift ended more than the checkout grace
+ * period before `now`. The sweep closes these, whatever day the session belongs to.
+ */
+export function isWorkSessionStale(
+  session: { date: string; check_out_at: string | null },
+  shift: { start_time: string; end_time: string },
+  checkoutGraceMinutes: number,
+  now: Date,
+): boolean {
+  if (session.check_out_at) return false;
+  const end = shiftEndFor(session.date, shift.start_time, shift.end_time);
+  return now.getTime() >= end.getTime() + checkoutGraceMinutes * 60_000;
+}
 
 export type WorkSweepResult = {
   date: string;
@@ -88,6 +122,88 @@ async function autoCheckOutSession(
   return { checkOutAt, breakTotal, workedMinutes };
 }
 
+/**
+ * Closes every open session, on any day, whose shift ended more than the checkout grace
+ * period ago. Returns how many were closed.
+ */
+async function closeStaleWorkSessions(
+  db: Db,
+  settings: {
+    start_time: string;
+    end_time: string;
+    checkout_grace_minutes: number;
+    max_daily_hours: number;
+  },
+  date: string,
+  now: Date,
+): Promise<number> {
+  const { data: openSessions } = await db
+    .from("work_sessions")
+    .select("*")
+    .is("check_out_at", null)
+    .lte("date", date);
+  const open = (openSessions ?? []) as any[];
+  if (open.length === 0) return 0;
+
+  const { data: owners } = await db
+    .from("employees")
+    .select("id, user_id, shift_start_time, shift_end_time")
+    .in(
+      "id",
+      [...new Set(open.map((s) => s.employee_id as string))],
+    );
+  const ownerById = new Map(
+    ((owners ?? []) as any[]).map((e) => [e.id as string, e]),
+  );
+
+  const notices: any[] = [];
+  let closed = 0;
+  for (const session of open) {
+    const person = ownerById.get(session.employee_id);
+    if (!person) continue;
+
+    const shift = {
+      start_time: person.shift_start_time || settings.start_time,
+      end_time: person.shift_end_time || settings.end_time,
+    };
+    if (
+      !isWorkSessionStale(
+        session,
+        shift,
+        settings.checkout_grace_minutes,
+        now,
+      )
+    ) {
+      continue;
+    }
+
+    const shiftEnd = shiftEndFor(session.date, shift.start_time, shift.end_time);
+    await autoCheckOutSession(
+      db,
+      session,
+      person,
+      shiftEnd,
+      settings.max_daily_hours,
+      now,
+    );
+    closed += 1;
+    if (person.user_id) {
+      notices.push({
+        userId: person.user_id,
+        type: "work_checkout_reminder",
+        entityType: "work_session",
+        entityId: `${person.id}:${session.date}`,
+        message: `You were logged out automatically at ${shortTime(
+          shift.end_time,
+        )} (standard shift end) because no log out was recorded.`,
+      });
+    }
+  }
+
+  if (notices.length > 0) await notify(db, notices);
+  return closed;
+}
+
 export async function sweepWorkSessions(
   db: Db,
   now = new Date(),
@@ -119,6 +235,9 @@ export async function sweepWorkSessions(
       settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours,
     ),
   };
+
+  // Runs before the holiday check so stale sessions are closed on company holidays too.
+  result.autoCheckouts = await closeStaleWorkSessions(db, settings, date, now);
 
   // Non-working day for the whole company → nothing to chase.
   const { data: holiday } = await db
@@ -219,50 +338,27 @@ export async function sweepWorkSessions(
     const key = `${person.id}:${date}`;
     const startShift = person.shift_start_time || settings.start_time;
     const endShift = person.shift_end_time || settings.end_time;
-    const isOvernight = endShift <= startShift;
 
-    // Check if an overnight shift started yesterday is still open and due for auto checkout
-    if (isOvernight) {
-      const yKey = `${person.id}:${yesterday}`;
-      const ySession = sessionMap.get(yKey);
-      if (ySession && !ySession.check_out_at) {
-        const shiftEnd = istInstant(date, endShift);
-        const autoAt =
-          shiftEnd.getTime() + settings.checkout_grace_minutes * 60_000;
-        if (now.getTime() >= autoAt) {
-          await autoCheckOutSession(
-            db,
-            ySession,
-            person,
-            shiftEnd,
-            settings.max_daily_hours,
-            now,
-          );
-          result.autoCheckouts += 1;
-          checkoutRows.push({
-            userId: person.user_id,
-            type: "work_checkout_reminder",
-            entityType: "work_session",
-            entityId: yKey,
-            message: `You were logged out automatically at ${shortTime(
-              endShift,
-            )} (standard shift end) because no log out was recorded.`,
-          });
-        } else if (
-          now.getTime() >= shiftEnd.getTime() &&
-          !alreadySent.has(`work_checkout_reminder|${yKey}`)
-        ) {
-          checkoutRows.push({
-            userId: person.user_id,
-            type: "work_checkout_reminder",
-            entityType: "work_session",
-            entityId: yKey,
-            message: `Your shift ended at ${shortTime(
-              endShift,
-            )} — remember to log out.`,
-          });
-          result.checkoutReminders += 1;
-        }
+    // Yesterday's session still open (inside its grace period, since stale ones are
+    // closed above): remind to log out once the shift has ended.
+    const yKey = `${person.id}:${yesterday}`;
+    const ySession = sessionMap.get(yKey);
+    if (ySession && !ySession.check_out_at) {
+      const yEnd = shiftEndFor(yesterday, startShift, endShift);
+      if (
+        now.getTime() >= yEnd.getTime() &&
+        !alreadySent.has(`work_checkout_reminder|${yKey}`)
+      ) {
+        checkoutRows.push({
+          userId: person.user_id,
+          type: "work_checkout_reminder",
+          entityType: "work_session",
+          entityId: yKey,
+          message: `Your shift ended at ${shortTime(
+            endShift,
+          )} — remember to log out.`,
+        });
+        result.checkoutReminders += 1;
       }
     }
 
@@ -278,11 +374,7 @@ export async function sweepWorkSessions(
     }
 
     const start = istInstant(date, startShift);
-    let end = istInstant(date, endShift);
-    if (end.getTime() <= start.getTime()) {
-      // Overnight shift: ends on the next calendar day in IST
-      end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
-    }
+    const end = shiftEndFor(date, startShift, endShift);
 
     // On approved leave (anything that is not a present-at-work code) → skip entirely.
     const entry = entryByEmployee.get(person.id);
@@ -311,29 +403,6 @@ export async function sweepWorkSessions(
     }
 
     if (session.check_out_at) continue;
-
-    const autoAt = end.getTime() + settings.checkout_grace_minutes * 60_000;
-    if (now.getTime() >= autoAt) {
-      await autoCheckOutSession(
-        db,
-        session,
-        person,
-        end,
-        settings.max_daily_hours,
-        now,
-      );
-      result.autoCheckouts += 1;
-      checkoutRows.push({
-        userId: person.user_id,
-        type: "work_checkout_reminder",
-        entityType: "work_session",
-        entityId: key,
-        message: `You were logged out automatically at ${shortTime(
-          endShift,
-        )} (standard shift end) because no log out was recorded.`,
-      });
-      continue;
-    }
 
     if (
       now.getTime() >= end.getTime() &&

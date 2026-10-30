@@ -301,7 +301,8 @@ export function HrWorkHoursDashboard() {
         </div>
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
-            Standard Shift: 8h 30m
+            Standard Shift: {shortTime(settings.start_time)} –{" "}
+            {shortTime(settings.end_time)}
           </span>
         </div>
       </div>
