@@ -1,8 +1,7 @@
 /**
  * Audit N10: the backup and restore tools keep their own hand-written table lists, which stopped at
- * migration 0046. Tax declarations, year-to-date tax, salary history, payouts and the general
- * ledger were absent from every backup, and a restore would have brought the company back without
- * them. Every table in `public` must be backed up and restorable, so a migration that adds a table
+ * migration 0046. Tax declarations, year-to-date tax and salary history were absent from every
+ * backup, and a restore would have brought the company back without them. Every table in `public` must be backed up and restorable, so a migration that adds a table
  * cannot ship without updating the lists.
  *
  * Runs against a real Postgres (TEST_DATABASE_URL); read-only.

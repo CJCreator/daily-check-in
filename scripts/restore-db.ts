@@ -59,10 +59,6 @@ export const RESTORE_TABLE_ORDER = [
   "cron_job_runs",
   "employee_salary_history",
   "employee_tax_declarations",
-  "gl_journal_entries",
-  "gl_journal_lines",
-  "payout_batches",
-  "payout_transactions",
   "payroll_ytd_accumulators",
   "work_patterns",
   "work_session_corrections",
@@ -100,29 +96,11 @@ export const DEFERRED_RESTORE_COLUMNS: Record<string, string[]> = {
 
 type Row = Record<string, unknown>;
 
-/**
- * The row as it is first inserted. Two tables have database rules (migration 0058) that refuse to
- * create a row already in its final state, so it is written as a draft and completed in the second
- * pass: a journal entry is posted only after its lines exist and balance, and a payout batch is
- * approved or disbursed only after its transfers are in.
- */
+/** The row as it is first inserted: deferred foreign-key columns are written as NULL. */
 export function firstPassRow(table: string, row: Row): Row {
   const out: Row = { ...row };
   for (const column of DEFERRED_RESTORE_COLUMNS[table] ?? []) {
     if (column in out) out[column] = null;
-  }
-  if (table === "gl_journal_entries" && row["is_posted"]) {
-    out["is_posted"] = false;
-    out["posted_at"] = null;
-    out["posted_by"] = null;
-  }
-  if (
-    table === "payout_batches" &&
-    (row["status"] === "approved" || row["status"] === "disbursed")
-  ) {
-    out["status"] = "draft";
-    out["approved_by"] = null;
-    out["disbursed_at"] = null;
   }
   return out;
 }
@@ -304,9 +282,8 @@ export async function executeRestore(
     totalRowsRestored += rows.length;
   }
 
-  // Phase 3: complete the rows that could not be written in their final form the first time.
-  // An UPDATE of just the deferred columns, not an upsert: an upsert's insert half would present the
-  // finished row (a posted journal entry) to the database's create-time rules again.
+  // Phase 3: complete the deferred foreign-key columns. An UPDATE of just those columns, not an
+  // upsert, so the insert half does not run again for rows that already exist.
   for (const table of orderedTables) {
     for (const row of readRows(table)) {
       if (!needsSecondPass(table, row)) continue;

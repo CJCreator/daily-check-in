@@ -71,7 +71,7 @@ All checks from A01 through D05 must return `PASS` or `INFO`:
   - `B03`: Public policies granting access to anon or public. Verdict: `PASS` (`none`).
   - `B04`: Public functions executable by anon. Verdict: `PASS` (`signup_open`).
   - `B05`: Truncate privileges for anon or authenticated. Verdict: `PASS` (`none`).
-- **D01 – D03**: Data consistency checks (no illegal attendance codes, zero approved payout batches without approver).
+- **D01 – D02**: Data consistency checks (no illegal attendance codes, payslips with zero net pay).
 
 ### Automated Role Matrix Testing
 Run the real-database integration suites against staging:

@@ -4,7 +4,7 @@
  * Runs the test suite with coverage and validates that the modules that move money, decide
  * approvals or handle dates meet 90% line coverage. The technical audit (Batch 5.3) names
  * payroll.ts, leave-balance.server.ts and chain-flow.server.ts; the earlier audit (D18) adds
- * approval.ts, attendance.ts, month.ts and timezone.ts; the tax, payout, ledger and offboarding
+ * approval.ts, attendance.ts, month.ts and timezone.ts; the tax and offboarding
  * modules were added with the features from migrations 0047 to 0058.
  */
 
@@ -17,10 +17,8 @@ const MONEY_LOGIC_MODULES: { file: string; threshold: number }[] = [
   { file: "chain-flow.server.ts", threshold: 90 },
   { file: "approval.ts", threshold: 90 },
   { file: "fnf.ts", threshold: 90 },
-  // Tax, payouts, ledger and the offboarding transitions (migrations 0047 to 0058).
+  // Tax and the offboarding transitions (migrations 0047 to 0058).
   { file: "tax.ts", threshold: 90 },
-  { file: "payout.ts", threshold: 90 },
-  { file: "gl.ts", threshold: 90 },
   { file: "offboarding.server.ts", threshold: 90 },
   // The date, calendar and notification helpers everything above depends on.
   { file: "attendance.ts", threshold: 90 },

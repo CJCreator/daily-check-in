@@ -39,53 +39,10 @@ describe("restore: two-pass rows", () => {
     });
   });
 
-  it("writes a posted journal entry and an approved or disbursed payout batch as drafts", () => {
-    const entry = {
-      id: "j1",
-      is_posted: true,
-      posted_at: "2026-08-31",
-      posted_by: "e1",
-      total_debit: 5,
-      total_credit: 5,
-    };
-    expect(firstPassRow("gl_journal_entries", entry)).toMatchObject({
-      is_posted: false,
-      posted_at: null,
-      posted_by: null,
-      total_debit: 5,
-    });
-    for (const status of ["approved", "disbursed"]) {
-      const batch = {
-        id: "b1",
-        status,
-        approved_by: "e2",
-        disbursed_at: "2026-09-01",
-        total_amount: 9,
-      };
-      expect(firstPassRow("payout_batches", batch)).toMatchObject({
-        status: "draft",
-        approved_by: null,
-        disbursed_at: null,
-        total_amount: 9,
-      });
-    }
-  });
-
-  it("leaves other rows, and batches already in a draft or terminal state, alone", () => {
-    for (const status of [
-      "draft",
-      "pending_approval",
-      "rejected",
-      "cancelled",
-    ]) {
-      const batch = { id: "b1", status, approved_by: null, disbursed_at: null };
-      expect(firstPassRow("payout_batches", batch)).toEqual(batch);
-      expect(needsSecondPass("payout_batches", batch)).toBe(false);
-    }
-    expect(needsSecondPass("payslips", { id: "p", net_pay: 1 })).toBe(false);
-    expect(
-      needsSecondPass("gl_journal_entries", { id: "j", is_posted: false }),
-    ).toBe(false);
+  it("leaves rows without deferred columns alone", () => {
+    const payslip = { id: "p", net_pay: 1, status: "published" };
+    expect(firstPassRow("payslips", payslip)).toEqual(payslip);
+    expect(needsSecondPass("payslips", payslip)).toBe(false);
   });
 
   it("marks exactly the rows that need completing", () => {
@@ -105,9 +62,6 @@ describe("restore: two-pass rows", () => {
         skip_level_manager_id: null,
       }),
     ).toBe(false);
-    expect(
-      needsSecondPass("gl_journal_entries", { id: "j", is_posted: true }),
-    ).toBe(true);
   });
 
   it("declares its deferred columns and seeded tables", () => {
@@ -249,16 +203,6 @@ describe("executeRestore against a recording client", () => {
         { id: "e1", team_id: "t1", reporting_manager_id: "e2", name: "X" },
         { id: "e2", team_id: "t1", reporting_manager_id: null, name: "Y" },
       ],
-      gl_journal_entries: [
-        {
-          id: "j1",
-          is_posted: true,
-          posted_at: "2026-08-31",
-          posted_by: null,
-          total_debit: 1,
-          total_credit: 1,
-        },
-      ],
     });
     const { client, calls } = recorder({ teams: [] });
     await executeRestore({ client, backupDir: dir });
@@ -284,12 +228,6 @@ describe("executeRestore against a recording client", () => {
       op: "update",
       arg: { reporting_manager_id: "e2" },
       filter: { id: "e1" },
-    });
-    expect(updates).toContainEqual({
-      table: "gl_journal_entries",
-      op: "update",
-      arg: { is_posted: true, posted_at: "2026-08-31" },
-      filter: { id: "j1" },
     });
     // The employee with no manager needs no completion.
     expect(updates.some((u) => (u.filter as any).id === "e2")).toBe(false);

@@ -132,7 +132,7 @@ Immediately following execution, run `scripts/verify-production.sql` in the Supa
 | **A10** | Migration State | Work patterns & corrections exist (0049) | `PASS` (`actual: true`) |
 | **A11** | Migration State | Attendance codes `SL, AL, UL, ABS` exist (0049) | `PASS` (`actual: true`) |
 | **A12** | Migration State | Tax tables exist (`employee_tax_declarations`, `payroll_ytd_accumulators`) | `PASS` (`actual: true`) |
-| **A13** | Migration State | Payout and GL tables exist (`payout_batches`, `gl_journal_lines`) | `PASS` (`actual: true`) |
+| **A13** | Migration State | Payout and GL tables are dropped (migration 0078) | `PASS` (`actual: true`) |
 | **A14** | Migration State | Overlap guard trigger `trg_payroll_runs_scope_overlap` exists | `PASS` (`actual: true`) |
 | **A15** | Least Privilege | `audit_logs` read-only for authenticated role (no INSERT/DELETE) | `PASS` (`actual: false`) |
 | **A16** | Security | `is_admin()` restricted to HR Admin only (no manager escalation) | `PASS` (`actual: false`) |
@@ -140,7 +140,6 @@ Immediately following execution, run `scripts/verify-production.sql` in the Supa
 | **A18** | Least Privilege | Direct UPDATE on `join_date` revoked for authenticated | `PASS` (`actual: false`) |
 | **A19** | Function Security| Anon execution on `trigger_scheduled_route` revoked | `PASS` (`actual: false`) |
 | **A20** | Scheduled Jobs | Cron jobs scheduled in `cron.job` | `PASS` (`actual: 2` or higher) |
-| **A21** | Integrity | Payout dual-control constraint `chk_payout_approval_required` exists | `PASS` (`actual: true`) |
 | **A22** | Reliability | `record_scheduled_route_failure` function exists | `PASS` (`actual: true`) |
 | **B01** | Column Privacy | PII columns readable by authenticated role | `PASS` (`actual: none`) |
 | **B02** | RLS Coverage | Public tables without RLS enabled | `PASS` (`actual: none`) |
@@ -148,6 +147,5 @@ Immediately following execution, run `scripts/verify-production.sql` in the Supa
 | **B04** | Function Exposure| Public functions executable by anonymous | `PASS` (`actual: signup_open`) |
 | **B05** | Table Safety | Tables where non-admin can execute TRUNCATE | `PASS` (`actual: none`) |
 | **D01** | Data Soundness | Attendance codes with unrecognized payroll treatment | `PASS` (`actual: none`) |
-| **D03** | Payout Safety | Approved/disbursed payout batches without approver | `PASS` (`actual: 0`) |
 
 Any row returning `FAIL` or `ERROR` indicates an incomplete migration step and must be resolved before releasing the environment to users.
