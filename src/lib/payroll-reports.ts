@@ -19,6 +19,8 @@ export type PayrollRunSummaryReport = {
   totalHra: number;
   totalSpecialAllowance: number;
   totalNetPay: number;
+  /** Non-taxable reimbursements paid in the run; included in totalNetPay, not in totalGrossPay. */
+  totalReimbursements: number;
   totalDeductionPf: number;
   totalDeductionEsi: number;
   totalDeductionPt: number;
@@ -99,6 +101,7 @@ export function generatePayrollRunSummary(params: {
     hra: number;
     special_allowance?: number;
     net_pay: number;
+    reimbursements?: number;
     deduction_pf: number;
     deduction_esi: number;
     deduction_pt: number;
@@ -124,6 +127,7 @@ export function generatePayrollRunSummary(params: {
   let totalHra = 0;
   let totalSpecial = 0;
   let totalNet = 0;
+  let totalReimbursements = 0;
   let totalPf = 0;
   let totalEsi = 0;
   let totalPt = 0;
@@ -149,6 +153,7 @@ export function generatePayrollRunSummary(params: {
     totalHra += hra;
     totalSpecial += special;
     totalNet += net;
+    totalReimbursements += Number(p.reimbursements || 0);
     totalPf += pf;
     totalEsi += esi;
     totalPt += pt;
@@ -188,6 +193,7 @@ export function generatePayrollRunSummary(params: {
     totalHra: round(totalHra),
     totalSpecialAllowance: round(totalSpecial),
     totalNetPay: round(totalNet),
+    totalReimbursements: round(totalReimbursements),
     totalDeductionPf: round(totalPf),
     totalDeductionEsi: round(totalEsi),
     totalDeductionPt: round(totalPt),

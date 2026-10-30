@@ -13,6 +13,7 @@ export type NavPath =
   | "/my-payslips"
   | "/tax-declaration"
   | "/my-documents"
+  | "/reimbursements"
   | "/documents"
   | "/letters"
   | "/profile"
@@ -68,6 +69,7 @@ const BASE: NavItem[] = [
   { to: "/my-payslips", label: "Payslips" },
   { to: "/tax-declaration", label: "Tax Declaration" },
   { to: "/my-documents", label: "Documents" },
+  { to: "/reimbursements", label: "Reimbursements" },
   { to: "/profile", label: "My Profile" },
   { to: "/holidays", label: "Holidays" },
 ];

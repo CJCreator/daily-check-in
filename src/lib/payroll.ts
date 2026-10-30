@@ -733,6 +733,15 @@ export type Payslip = PayslipBreakdown & {
   pdf_url: string | null;
   created_at: string;
   manual_deductions?: Record<string, any> | null;
+  /** WP 6.7: approved claims paid on top of gross; already included in net_pay. */
+  reimbursements?: number;
+  reimbursement_items?: Array<{
+    claim_id: string;
+    amount: number;
+    expense_date: string;
+    category: string;
+    description: string;
+  }>;
 };
 
 export type PayrollRun = {
@@ -754,6 +763,8 @@ export type PayrollRun = {
     employeeId?: string;
     employeeName?: string;
     message?: string;
+    /** Set for `reimbursement_receipt_archived`. */
+    claimId?: string;
   }> | null;
 };
 

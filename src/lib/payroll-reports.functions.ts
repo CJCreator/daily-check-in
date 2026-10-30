@@ -50,7 +50,7 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
     const { data: payslips, error: pErr } = await db
       .from("payslips")
       .select(
-        "gross_pay, basic_wage, hra, special_allowance, net_pay, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other",
+        "gross_pay, basic_wage, hra, special_allowance, net_pay, reimbursements, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other",
       )
       .eq("payroll_run_id", data.runId);
     if (pErr || !payslips) throw new Error("Failed to load payslips for run.");
@@ -67,6 +67,7 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
         hra: Number(p.hra || 0),
         special_allowance: Number(p.special_allowance || 0),
         net_pay: Number(p.net_pay || 0),
+        reimbursements: Number((p as any).reimbursements || 0),
         deduction_pf: Number(p.deduction_pf || 0),
         deduction_esi: Number(p.deduction_esi || 0),
         deduction_pt: Number(p.deduction_pt || 0),

@@ -2317,6 +2317,8 @@ export type Database = {
           period_end: string;
           period_start: string;
           present_days: number;
+          reimbursement_items: Json;
+          reimbursements: number;
           special_allowance: number | null;
           total_deductions: number;
           uan: string | null;
@@ -2353,6 +2355,8 @@ export type Database = {
           period_end: string;
           period_start: string;
           present_days?: number;
+          reimbursement_items?: Json;
+          reimbursements?: number;
           special_allowance?: number | null;
           total_deductions?: number;
           uan?: string | null;
@@ -2389,6 +2393,8 @@ export type Database = {
           period_end?: string;
           period_start?: string;
           present_days?: number;
+          reimbursement_items?: Json;
+          reimbursements?: number;
           special_allowance?: number | null;
           total_deductions?: number;
           uan?: string | null;
@@ -2407,6 +2413,138 @@ export type Database = {
             columns: ["payroll_run_id"];
             isOneToOne: false;
             referencedRelation: "payroll_runs";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      reimbursement_categories: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          id: string;
+          key: string;
+          label: string;
+          sort_order: number;
+        };
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          id?: string;
+          key: string;
+          label: string;
+          sort_order?: number;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          id?: string;
+          key?: string;
+          label?: string;
+          sort_order?: number;
+        };
+        Relationships: [];
+      };
+      reimbursement_claims: {
+        Row: {
+          amount: number;
+          category_id: string;
+          created_at: string;
+          decided_at: string | null;
+          decided_by: string | null;
+          decision_comment: string | null;
+          description: string;
+          employee_id: string;
+          expense_date: string;
+          forced: boolean;
+          id: string;
+          paid_on: string | null;
+          payroll_run_id: string | null;
+          payslip_id: string | null;
+          receipt_document_id: string;
+          status: string;
+          updated_at: string;
+        };
+        Insert: {
+          amount: number;
+          category_id: string;
+          created_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_comment?: string | null;
+          description: string;
+          employee_id: string;
+          expense_date: string;
+          forced?: boolean;
+          id?: string;
+          paid_on?: string | null;
+          payroll_run_id?: string | null;
+          payslip_id?: string | null;
+          receipt_document_id: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_comment?: string | null;
+          forced?: boolean;
+          paid_on?: string | null;
+          payroll_run_id?: string | null;
+          payslip_id?: string | null;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "reimbursement_claims_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "reimbursement_categories";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reimbursement_claims_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reimbursement_claims_receipt_document_id_fkey";
+            columns: ["receipt_document_id"];
+            isOneToOne: false;
+            referencedRelation: "employee_documents";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      reimbursement_events: {
+        Row: {
+          action: string;
+          actor_employee_id: string | null;
+          actor_role: Database["public"]["Enums"]["app_role"] | null;
+          claim_id: string;
+          comment: string | null;
+          created_at: string;
+          id: string;
+        };
+        Insert: {
+          action: string;
+          actor_employee_id?: string | null;
+          actor_role?: Database["public"]["Enums"]["app_role"] | null;
+          claim_id: string;
+          comment?: string | null;
+          created_at?: string;
+          id?: string;
+        };
+        Update: {
+          comment?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "reimbursement_events_claim_id_fkey";
+            columns: ["claim_id"];
+            isOneToOne: false;
+            referencedRelation: "reimbursement_claims";
             referencedColumns: ["id"];
           },
         ];
@@ -2838,6 +2976,10 @@ export type Database = {
       finalize_payroll_run: {
         Args: { _run_id: string };
         Returns: undefined;
+      };
+      transition_reimbursement: {
+        Args: { _claim_id: string; _action: string; _comment: string | null };
+        Returns: Json;
       };
       publish_payroll_run: {
         Args: { _run_id: string };

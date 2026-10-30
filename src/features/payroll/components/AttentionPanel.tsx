@@ -50,8 +50,28 @@ export function AttentionPanel({ selected }: Props) {
   const all = selected.items_requiring_attention ?? [];
   const items = all.filter((i) => i.kind === "unclassified_code");
   const taxItems = all.filter((i) => i.kind === "missing_tax_declaration");
+  const receiptItems = all.filter(
+    (i) => i.kind === "reimbursement_receipt_archived",
+  );
   return (
     <>
+      {receiptItems.length > 0 && (
+        <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <div>
+              <h4 className="font-semibold text-amber-950 dark:text-amber-200">
+                {receiptItems.length} approved claim(s) have an archived receipt
+              </h4>
+              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                {receiptItems.map((item) => (
+                  <li key={item.claimId ?? item.message}>{item.message}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
       {taxItems.length > 0 && (
         <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
           <div className="flex items-start gap-2.5">

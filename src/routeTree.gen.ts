@@ -34,6 +34,7 @@ import { Route as AuthenticatedOnboardingChecklistRouteImport } from './routes/_
 import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenticated/payroll-runs'
 import { Route as AuthenticatedPoliciesRouteImport } from './routes/_authenticated/policies'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
+import { Route as AuthenticatedReimbursementsRouteImport } from './routes/_authenticated/reimbursements'
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
@@ -183,6 +184,12 @@ const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedReimbursementsRoute =
+  AuthenticatedReimbursementsRouteImport.update({
+    id: '/reimbursements',
+    path: '/reimbursements',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedReportRoute = AuthenticatedReportRouteImport.update({
   id: '/report',
   path: '/report',
@@ -324,6 +331,7 @@ export interface FileRoutesByFullPath {
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
+  '/reimbursements': typeof AuthenticatedReimbursementsRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
@@ -370,6 +378,7 @@ export interface FileRoutesByTo {
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/policies': typeof AuthenticatedPoliciesRoute
   '/profile': typeof AuthenticatedProfileRoute
+  '/reimbursements': typeof AuthenticatedReimbursementsRoute
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
@@ -418,6 +427,7 @@ export interface FileRoutesById {
   '/_authenticated/payroll-runs': typeof AuthenticatedPayrollRunsRoute
   '/_authenticated/policies': typeof AuthenticatedPoliciesRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
+  '/_authenticated/reimbursements': typeof AuthenticatedReimbursementsRoute
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
@@ -466,6 +476,7 @@ export interface FileRouteTypes {
     | '/payroll-runs'
     | '/policies'
     | '/profile'
+    | '/reimbursements'
     | '/report'
     | '/requests'
     | '/salary-rules'
@@ -512,6 +523,7 @@ export interface FileRouteTypes {
     | '/payroll-runs'
     | '/policies'
     | '/profile'
+    | '/reimbursements'
     | '/report'
     | '/requests'
     | '/salary-rules'
@@ -559,6 +571,7 @@ export interface FileRouteTypes {
     | '/_authenticated/payroll-runs'
     | '/_authenticated/policies'
     | '/_authenticated/profile'
+    | '/_authenticated/reimbursements'
     | '/_authenticated/report'
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
@@ -776,6 +789,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProfileRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/reimbursements': {
+      id: '/_authenticated/reimbursements'
+      path: '/reimbursements'
+      fullPath: '/reimbursements'
+      preLoaderRoute: typeof AuthenticatedReimbursementsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/report': {
       id: '/_authenticated/report'
       path: '/report'
@@ -940,6 +960,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPayrollRunsRoute: typeof AuthenticatedPayrollRunsRoute
   AuthenticatedPoliciesRoute: typeof AuthenticatedPoliciesRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
+  AuthenticatedReimbursementsRoute: typeof AuthenticatedReimbursementsRoute
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
   AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
@@ -973,6 +994,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPayrollRunsRoute: AuthenticatedPayrollRunsRoute,
   AuthenticatedPoliciesRoute: AuthenticatedPoliciesRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
+  AuthenticatedReimbursementsRoute: AuthenticatedReimbursementsRoute,
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
   AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,

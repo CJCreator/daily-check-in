@@ -541,6 +541,10 @@ function mapPayslips(rows: any[]): Payslip[] {
     total_deductions: Number(row.total_deductions ?? row.deductions ?? 0),
     deductions: Number(row.deductions),
     net_pay: Number(row.net_pay),
+    reimbursements: Number(row.reimbursements ?? 0),
+    reimbursement_items: Array.isArray(row.reimbursement_items)
+      ? row.reimbursement_items
+      : [],
     manual_deductions: row.manual_deductions ?? null,
   }));
 }

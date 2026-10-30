@@ -109,6 +109,8 @@ export async function exportPayrollRegister(
     "TDS",
     "Other Deductions",
     "Total Deductions",
+    "Reimbursements (non-taxable)",
+    "Reimbursement Details",
     "Net Pay",
   ];
   const dataRows = payslips.map((p) => [
@@ -136,6 +138,10 @@ export async function exportPayrollRegister(
     p.deduction_tds ?? 0,
     p.deduction_other ?? 0,
     p.total_deductions ?? p.deductions,
+    p.reimbursements ?? 0,
+    (p.reimbursement_items ?? [])
+      .map((i) => `${i.category} ${i.expense_date}: ${i.amount}`)
+      .join("; "),
     p.net_pay,
   ]);
   const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
@@ -202,7 +208,10 @@ export function applyDeductionToPayslips(
     } else if (value !== undefined) {
       deductionValue = Math.max(0, Number(value) || 0);
     }
-    const net = Math.max(0, Math.round(p.gross_pay - deductionValue));
+    const net = Math.max(
+      0,
+      Math.round(p.gross_pay - deductionValue + Number(p.reimbursements ?? 0)),
+    );
     return {
       ...p,
       deductions: deductionValue,

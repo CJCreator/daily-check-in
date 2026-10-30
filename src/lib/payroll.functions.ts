@@ -33,6 +33,7 @@ import {
   computeInputFingerprint,
 } from "@/lib/payroll-run";
 import { hasPermission, requirePermission } from "@/lib/authz.server";
+import { netPayWithReimbursements } from "@/lib/reimbursements";
 import {
   holidayDatesForEmployee,
   holidayFingerprintEntries,
@@ -559,6 +560,12 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
           employeeName: string;
           message: string;
         }
+      | {
+          kind: "reimbursement_receipt_archived";
+          claimId: string;
+          employeeId: string;
+          message: string;
+        }
     )[] = [];
     for (const c of (codes ?? []) as any[]) {
       const shortCode = c.short_code as string;
@@ -693,6 +700,21 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         employeeName: missing.employeeName,
         message: `${missing.employeeName} has no tax declaration for ${taxInputs.financialYear}. TDS was worked out under the new regime with no investments.`,
       });
+    }
+
+    // WP 6.7: approved, unpaid claims dated on or before the period end are paid as a non-taxable
+    // earning. They are read fresh on every calculation and nothing is reserved here, so a recalculation
+    // never double counts or loses a claim, and a deleted draft releases them by itself. The claim is
+    // marked paid only when the run is finalized (finalize_payroll_run).
+    const { loadRunReimbursements } =
+      await import("@/lib/reimbursements.server");
+    const reimbursementInputs = await loadRunReimbursements(
+      db,
+      run.period_end,
+      employees.map((e) => ({ id: e.id, name: e.name })),
+    );
+    for (const item of reimbursementInputs.attention) {
+      itemsRequiringAttention.push(item);
     }
 
     const runYear = parseInt(run.period_start.slice(0, 4), 10);
@@ -906,7 +928,15 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
         deduction_other: breakdown.deduction_other,
         total_deductions: breakdown.total_deductions,
         deductions: breakdown.total_deductions,
-        net_pay: breakdown.net_pay,
+        reimbursements:
+          reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
+        reimbursement_items:
+          reimbursementInputs.byEmployee.get(employee.id)?.items ?? [],
+        net_pay: netPayWithReimbursements(
+          breakdown.gross_pay,
+          breakdown.total_deductions,
+          reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
+        ),
         pdf_url: null,
         // F34: carry the override marker forward so the *next*
         // recalculation still knows which fields are HR-owned vs. derived.
@@ -1118,7 +1148,12 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
         `Total deductions (${total}) cannot exceed gross pay (${gross}).`,
       );
     }
-    const net = round2(gross - total);
+    // WP 6.7: reimbursements are paid on top and never reduce or change gross or the deductions.
+    const net = netPayWithReimbursements(
+      gross,
+      total,
+      Number((payslip as any).reimbursements ?? 0),
+    );
 
     // F34: remember which fields HR explicitly set so the next
     // recalculation keeps only those, not every deduction verbatim.
@@ -1286,6 +1321,15 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
       _run_id: run.id,
     });
     if (error) throw new Error(error.message);
+
+    // WP 6.7: the finalize above marked the run's claims paid in the same transaction (and wrote
+    // their audit rows); only the notifications are sent here.
+    try {
+      const { notifyClaimsPaid } = await import("@/lib/reimbursements.server");
+      await notifyClaimsPaid(db, run.id);
+    } catch (e) {
+      console.error("Could not notify paid reimbursements:", e);
+    }
 
     // WP 6.2: store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
     // double count. Calculation reads the payslips directly, so a failure here leaves tax correct
@@ -1535,6 +1579,39 @@ async function renderPayslipPdf(
         indent: 8,
       });
     }
+  }
+
+  // WP 6.7: approved reimbursement claims are paid on top of gross, outside the taxable gross.
+  const reimbursementItems = Array.isArray(payslip.reimbursement_items)
+    ? (payslip.reimbursement_items as any[])
+    : [];
+  if (Number(payslip.reimbursements ?? 0) > 0) {
+    lines.push({ kind: "gap", height: 4 });
+    lines.push({
+      kind: "text",
+      text: "Reimbursements (non-taxable)",
+      size: 10,
+      bold: true,
+      indent: 8,
+    });
+    for (const item of reimbursementItems) {
+      const label = `${item.category ?? "Claim"} ${item.expense_date ?? ""}`
+        .trim()
+        .padEnd(24, " ");
+      lines.push({
+        kind: "text",
+        text: `${label} ₹ ${formatMoney(Number(item.amount))}`,
+        size: 10,
+        indent: 16,
+      });
+    }
+    lines.push({
+      kind: "text",
+      text: `Total reimbursements${" ".repeat(4)} ₹ ${formatMoney(Number(payslip.reimbursements))}`,
+      size: 10,
+      indent: 8,
+      bold: true,
+    });
   }
 
   lines.push({ kind: "rule" });

@@ -249,6 +249,12 @@ export function PayslipTable({
                 </td>
                 <td className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {formatMoney(payslip.net_pay)}
+                  {Number(payslip.reimbursements ?? 0) > 0 && (
+                    <div className="text-[11px] font-normal text-muted-foreground">
+                      incl. {formatMoney(Number(payslip.reimbursements))}{" "}
+                      reimbursements
+                    </div>
+                  )}
                 </td>
                 {selected.status === "published" && (
                   <td className="px-2 py-1.5 text-right">

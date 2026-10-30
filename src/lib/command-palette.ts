@@ -91,6 +91,11 @@ export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
       category: "Primary",
     },
     { path: "/my-documents", label: "My Documents", category: "Primary" },
+    {
+      path: "/reimbursements",
+      label: "Reimbursement Claims",
+      category: "Primary",
+    },
   ];
 
   if (isApprover) {

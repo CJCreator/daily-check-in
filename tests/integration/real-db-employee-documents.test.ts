@@ -52,7 +52,7 @@ const seedWithRole =
   };
 
 describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
-  test("the seed has the nine document types and contract requires an expiry", async () => {
+  test("the seed has the ten document types (nine plus receipt from 0096) and contract requires an expiry", async () => {
     const rows = await asRole(
       "owner",
       (tx) =>
@@ -68,6 +68,7 @@ describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
       "relieving_letter",
       "contract",
       "other",
+      "receipt",
     ]);
     expect(
       rows.filter((r: any) => r.requires_expiry).map((r: any) => r.key),
@@ -158,7 +159,7 @@ describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
         "authenticated",
         (tx) => tx`SELECT key FROM public.document_types`,
       );
-      expect(rows.length).toBe(9);
+      expect(rows.length).toBe(10);
     });
 
     test("expiry reminder records are invisible to employees and HR (service role only)", async () => {

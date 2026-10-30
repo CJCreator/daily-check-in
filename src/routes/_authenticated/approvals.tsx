@@ -8,6 +8,7 @@ import { BatchApproveDialog } from "@/features/approvals/components/BatchApprove
 import { CancellationSection } from "@/features/approvals/components/CancellationSection";
 import { CompOffCreditsSection } from "@/features/approvals/components/CompOffCreditsSection";
 import { OtherRequestsSection } from "@/features/approvals/components/OtherRequestsSection";
+import { ReimbursementSection } from "@/features/approvals/components/ReimbursementSection";
 import { RejectDialog } from "@/features/approvals/components/RejectDialog";
 import { SkipLevelSection } from "@/features/approvals/components/SkipLevelSection";
 import { WaitingSection } from "@/features/approvals/components/WaitingSection";
@@ -251,6 +252,8 @@ function ApprovalsPage() {
         setSelectedPresetReason={setSelectedPresetReason}
         setSingleRejectReason={setSingleRejectReason}
       />
+
+      <ReimbursementSection />
 
       {canApproveCompOff && (
         <CompOffCreditsSection
