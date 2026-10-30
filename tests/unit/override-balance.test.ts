@@ -6,14 +6,26 @@ import {
   type OverrideCodeRef,
 } from "../../src/lib/override-balance";
 
-const P: OverrideCodeRef = { id: "c-p", shortCode: "P", requiresApproval: false };
+const P: OverrideCodeRef = {
+  id: "c-p",
+  shortCode: "P",
+  requiresApproval: false,
+};
 const HCL: OverrideCodeRef = {
   id: "c-hcl",
   shortCode: "HCL",
   requiresApproval: true,
 };
-const CL: OverrideCodeRef = { id: "c-cl", shortCode: "CL", requiresApproval: true };
-const SL: OverrideCodeRef = { id: "c-sl", shortCode: "SL", requiresApproval: true };
+const CL: OverrideCodeRef = {
+  id: "c-cl",
+  shortCode: "CL",
+  requiresApproval: true,
+};
+const SL: OverrideCodeRef = {
+  id: "c-sl",
+  shortCode: "SL",
+  requiresApproval: true,
+};
 
 test("same code (no change) moves no balance, including leave re-save", () => {
   assert.deepEqual(balanceDeltaForOverride(HCL, HCL), {

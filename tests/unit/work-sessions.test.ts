@@ -283,9 +283,9 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
   };
 
   it("shiftEndFor puts an overnight shift's end on the next calendar day", () => {
-    expect(shiftEndFor("2026-09-23", "22:00:00", "06:00:00").toISOString()).toBe(
-      new Date("2026-09-24T06:00:00+05:30").toISOString(),
-    );
+    expect(
+      shiftEndFor("2026-09-23", "22:00:00", "06:00:00").toISOString(),
+    ).toBe(new Date("2026-09-24T06:00:00+05:30").toISOString());
     expect(shiftEndFor("2026-09-23", "09:30", "18:30").toISOString()).toBe(
       new Date("2026-09-23T18:30:00+05:30").toISOString(),
     );
@@ -295,10 +295,20 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     const shift = { start_time: "09:30:00", end_time: "18:30:00" };
     const open = { date: "2026-09-23", check_out_at: null };
     expect(
-      isWorkSessionStale(open, shift, 60, new Date("2026-09-23T19:29:00+05:30")),
+      isWorkSessionStale(
+        open,
+        shift,
+        60,
+        new Date("2026-09-23T19:29:00+05:30"),
+      ),
     ).toBe(false);
     expect(
-      isWorkSessionStale(open, shift, 60, new Date("2026-09-23T19:30:00+05:30")),
+      isWorkSessionStale(
+        open,
+        shift,
+        60,
+        new Date("2026-09-23T19:30:00+05:30"),
+      ),
     ).toBe(true);
     // A closed session is never stale, however late it is.
     expect(
@@ -315,10 +325,20 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     const shift = { start_time: "22:00:00", end_time: "06:00:00" };
     const open = { date: "2026-09-23", check_out_at: null };
     expect(
-      isWorkSessionStale(open, shift, 60, new Date("2026-09-24T06:59:00+05:30")),
+      isWorkSessionStale(
+        open,
+        shift,
+        60,
+        new Date("2026-09-24T06:59:00+05:30"),
+      ),
     ).toBe(false);
     expect(
-      isWorkSessionStale(open, shift, 60, new Date("2026-09-24T07:00:00+05:30")),
+      isWorkSessionStale(
+        open,
+        shift,
+        60,
+        new Date("2026-09-24T07:00:00+05:30"),
+      ),
     ).toBe(true);
   });
 
@@ -338,9 +358,8 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
   });
 
   it("check-in is idempotent while open, and refused once the day is closed", async () => {
-    const { checkInWorkSessionCore, checkOutWorkSessionCore } = await import(
-      "@/lib/worktime.functions"
-    );
+    const { checkInWorkSessionCore, checkOutWorkSessionCore } =
+      await import("@/lib/worktime.functions");
     const db = new InMemoryTestDatabase();
     const client = db.createClient();
     await client.from("work_shift_settings").insert(shiftSettings);
@@ -369,9 +388,20 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     );
     expect(retry.session.id).toBe(first.session.id);
 
-    await checkOutWorkSessionCore(client, emp, date, "2026-09-23T12:30:00.000Z");
+    await checkOutWorkSessionCore(
+      client,
+      emp,
+      date,
+      "2026-09-23T12:30:00.000Z",
+    );
     await expect(
-      checkInWorkSessionCore(client, emp, "office", date, "2026-09-23T13:00:00.000Z"),
+      checkInWorkSessionCore(
+        client,
+        emp,
+        "office",
+        date,
+        "2026-09-23T13:00:00.000Z",
+      ),
     ).rejects.toThrow("already checked out today");
 
     const { data: rows } = await client
@@ -464,9 +494,21 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
       date,
       "2026-09-23T03:30:00.000Z",
     );
-    await checkOutWorkSessionCore(client, emp, date, "2026-09-23T12:30:00.000Z");
+    await checkOutWorkSessionCore(
+      client,
+      emp,
+      date,
+      "2026-09-23T12:30:00.000Z",
+    );
     await expect(
-      startWorkBreakCore(client, emp, "break", null, date, "2026-09-23T13:00:00.000Z"),
+      startWorkBreakCore(
+        client,
+        emp,
+        "break",
+        null,
+        date,
+        "2026-09-23T13:00:00.000Z",
+      ),
     ).rejects.toThrow("Your day is already closed.");
   });
 
@@ -523,8 +565,16 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
       max_daily_hours: 10,
     });
     const people = [
-      { id: "00000000-0000-0000-0000-0000000000c1", user: "00000000-0000-0000-0000-0000000000d1", session: "ws-c1" },
-      { id: "00000000-0000-0000-0000-0000000000c2", user: "00000000-0000-0000-0000-0000000000d2", session: "ws-c2" },
+      {
+        id: "00000000-0000-0000-0000-0000000000c1",
+        user: "00000000-0000-0000-0000-0000000000d1",
+        session: "ws-c1",
+      },
+      {
+        id: "00000000-0000-0000-0000-0000000000c2",
+        user: "00000000-0000-0000-0000-0000000000d2",
+        session: "ws-c2",
+      },
     ];
     for (const p of people) {
       await real.from("employees").insert({
@@ -548,7 +598,10 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     // The comp-off lookup on attendance_entries fails. Other reads pass through.
     const failingLookup: any = {
       eq: () => failingLookup,
-      maybeSingle: async () => ({ data: null, error: { message: "comp-off lookup unavailable" } }),
+      maybeSingle: async () => ({
+        data: null,
+        error: { message: "comp-off lookup unavailable" },
+      }),
     };
     const client = new Proxy(real, {
       get(target, prop, receiver) {
@@ -557,7 +610,8 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
           const query: any = target.from(table);
           if (table === "attendance_entries") {
             const select = query.select.bind(query);
-            query.select = (cols: string) => (cols === "code_id" ? failingLookup : select(cols));
+            query.select = (cols: string) =>
+              cols === "code_id" ? failingLookup : select(cols);
           }
           return query;
         };
@@ -568,8 +622,13 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     let res: Awaited<ReturnType<typeof sweepWorkSessions>>;
     let logged: string;
     try {
-      res = await sweepWorkSessions(client, new Date("2026-09-23T20:00:00+05:30"));
-      logged = spy.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+      res = await sweepWorkSessions(
+        client,
+        new Date("2026-09-23T20:00:00+05:30"),
+      );
+      logged = spy.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
     } finally {
       spy.mockRestore();
     }
@@ -581,7 +640,9 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
         .select("*")
         .eq("id", p.session)
         .single();
-      expect(closed.check_out_at).toBe(new Date("2026-09-22T18:30:00+05:30").toISOString());
+      expect(closed.check_out_at).toBe(
+        new Date("2026-09-22T18:30:00+05:30").toISOString(),
+      );
       expect(closed.auto_checked_out).toBe(true);
       expect(logged).toContain(p.id);
     }

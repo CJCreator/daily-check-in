@@ -376,13 +376,16 @@ function ApprovalsPage() {
     return requests.filter((r) => {
       if (r.status !== "approved" || !r.cancellation_requested_at) return false;
       if (myEmployeeId && r.employee_id === myEmployeeId) return false;
-      const stages = (r.chain_id ? chainById.get(r.chain_id)?.stages : null) ?? [];
+      const stages =
+        (r.chain_id ? chainById.get(r.chain_id)?.stages : null) ?? [];
       if (stages.length === 0) return isHr;
       const targetTeamId = employeeById.get(r.employee_id)?.team_id ?? null;
       const topology = {
         targetTeamId,
         isTeamLeadOfTeam: targetTeamId ? leadTeamIds.has(targetTeamId) : false,
-        isManagerOfTeam: targetTeamId ? managedTeamIds.has(targetTeamId) : false,
+        isManagerOfTeam: targetTeamId
+          ? managedTeamIds.has(targetTeamId)
+          : false,
       };
       return stages.some((stage) => canActorActOnStage(stage, actor, topology));
     });
@@ -752,7 +755,8 @@ function ApprovalsPage() {
   });
 
   const approveCreditAct = useMutation({
-    mutationFn: async (creditId: string) => approveCredit({ data: { creditId } }),
+    mutationFn: async (creditId: string) =>
+      approveCredit({ data: { creditId } }),
     onError: (e: Error) => {
       toast.error(e.message);
     },

@@ -12,17 +12,9 @@ import {
 } from "@/lib/approval-authority";
 
 export type RequestStatus =
-  | "pending"
-  | "approved"
-  | "rejected"
-  | "withdrawn"
-  | "cancelled";
+  "pending" | "approved" | "rejected" | "withdrawn" | "cancelled";
 export type VisibleStatus =
-  | "applied"
-  | "approved"
-  | "rejected"
-  | "withdrawn"
-  | "cancelled";
+  "applied" | "approved" | "rejected" | "withdrawn" | "cancelled";
 
 export type ChainStage = {
   id?: string;

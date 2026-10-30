@@ -28,7 +28,9 @@ const FUTURE = istDate(2);
 const OLD = istDate(-45);
 
 /** A fresh non-leave code (paid_working by default) with an approval route: one manager stage. */
-async function paidCodeWithChain(tx: any): Promise<{ codeId: string; chainId: string }> {
+async function paidCodeWithChain(
+  tx: any,
+): Promise<{ codeId: string; chainId: string }> {
   const [{ code_id }] = await tx`
     INSERT INTO public.attendance_codes (short_code, label)
     VALUES (${`G${suffix()}`}, 'Regularization test') RETURNING id AS code_id`;
@@ -40,7 +42,11 @@ async function paidCodeWithChain(tx: any): Promise<{ codeId: string; chainId: st
 }
 
 /** A finalized payroll run covering the month of `date`, with a payslip for the employee. */
-async function finalizedPayrollCovering(tx: any, employeeId: string, date: string) {
+async function finalizedPayrollCovering(
+  tx: any,
+  employeeId: string,
+  date: string,
+) {
   const [y, m] = date.split("-").map(Number) as [number, number];
   const start = `${date.slice(0, 7)}-01`;
   const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -62,7 +68,10 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
 }
 
 /** A manager of the team, with a signed-in account, created inside the transaction. */
-async function addManager(tx: any, teamId: string): Promise<{ userId: string; employeeId: string }> {
+async function addManager(
+  tx: any,
+  teamId: string,
+): Promise<{ userId: string; employeeId: string }> {
   return asOwner(tx, async () => {
     await tx`SET LOCAL session_replication_role = replica`;
     const [{ user_id }] = await tx`
@@ -100,7 +109,10 @@ async function fileRegularization(
 
 /** Call a function in a savepoint. Returns the error message, or null when it succeeded. */
 let savepointCounter = 0;
-async function refused(tx: any, run: () => Promise<unknown>): Promise<string | null> {
+async function refused(
+  tx: any,
+  run: () => Promise<unknown>,
+): Promise<string | null> {
   const name = `sp_regularization_${++savepointCounter}`;
   await tx.unsafe(`SAVEPOINT ${name}`);
   try {
@@ -114,7 +126,12 @@ async function refused(tx: any, run: () => Promise<unknown>): Promise<string | n
 }
 
 /** Call transition_request as the current user. */
-async function transition(tx: any, requestId: string, action: string, comment: string | null = null) {
+async function transition(
+  tx: any,
+  requestId: string,
+  action: string,
+  comment: string | null = null,
+) {
   const [row] = await tx`
     SELECT public.transition_request(${requestId}::uuid, ${action}, ${comment}) AS r`;
   return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
@@ -168,227 +185,301 @@ async function regularizationCount(tx: any, employeeId: string) {
   });
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: attendance regularization (WP 4.3)", () => {
-  test("an employee files for a past day inside the window; the day stays unmarked until approved", async () => {
-    let codeId = "";
-    let chainId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const id = await fileRegularization(tx, f.employeeId, PAST, codeId, "Forgot to mark");
-        return {
-          id,
-          row: await requestRow(tx, id),
-          attendance: await attendanceRows(tx, f.employeeId),
-        };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          const seeded = await paidCodeWithChain(tx);
-          codeId = seeded.codeId;
-          chainId = seeded.chainId;
+describe.skipIf(!testDbUrl)(
+  "real Postgres: attendance regularization (WP 4.3)",
+  () => {
+    test("an employee files for a past day inside the window; the day stays unmarked until approved", async () => {
+      let codeId = "";
+      let chainId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const id = await fileRegularization(
+            tx,
+            f.employeeId,
+            PAST,
+            codeId,
+            "Forgot to mark",
+          );
+          return {
+            id,
+            row: await requestRow(tx, id),
+            attendance: await attendanceRows(tx, f.employeeId),
+          };
         },
-      },
-    );
-    expect(out.row.request_kind).toBe("regularization");
-    expect(out.row.status).toBe("pending");
-    expect(out.row.date).toBe(PAST);
-    expect(out.row.code_id).toBe(codeId);
-    expect(out.row.chain_id).toBe(chainId);
-    expect(out.row.note).toBe("Forgot to mark");
-    // Filing writes no attendance entry: the day is unmarked until the approver decides.
-    expect(out.attendance.filter((a) => a.date === PAST)).toHaveLength(0);
-  });
-
-  test("a future date, today and a date older than 30 days are refused, and nothing is filed", async () => {
-    let codeId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const future = await refused(tx, () => fileRegularization(tx, f.employeeId, FUTURE, codeId, "Reason"));
-        const today = await refused(tx, () => fileRegularization(tx, f.employeeId, TODAY, codeId, "Reason"));
-        const old = await refused(tx, () => fileRegularization(tx, f.employeeId, OLD, codeId, "Reason"));
-        return { future, today, old, count: await regularizationCount(tx, f.employeeId) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            const seeded = await paidCodeWithChain(tx);
+            codeId = seeded.codeId;
+            chainId = seeded.chainId;
+          },
         },
-      },
-    );
-    expect(out.future).toMatch(/last 30 days/);
-    expect(out.today).toMatch(/last 30 days/);
-    expect(out.old).toMatch(/last 30 days/);
-    expect(out.count).toBe(0);
-  });
+      );
+      expect(out.row.request_kind).toBe("regularization");
+      expect(out.row.status).toBe("pending");
+      expect(out.row.date).toBe(PAST);
+      expect(out.row.code_id).toBe(codeId);
+      expect(out.row.chain_id).toBe(chainId);
+      expect(out.row.note).toBe("Forgot to mark");
+      // Filing writes no attendance entry: the day is unmarked until the approver decides.
+      expect(out.attendance.filter((a) => a.date === PAST)).toHaveLength(0);
+    });
 
-  test("a leave code is refused: leave goes through the leave flow", async () => {
-    const error = await asRole(
-      "authenticated",
-      (tx, f) => refused(tx, () => fileRegularization(tx, f.employeeId, PAST, f.attendanceCodeId, "Reason")),
-      { persona: "employee" },
-    );
-    expect(error).toMatch(/leave flow/);
-  });
-
-  test("a payroll-locked date is refused", async () => {
-    let codeId = "";
-    const error = await asRole(
-      "authenticated",
-      (tx, f) => refused(tx, () => fileRegularization(tx, f.employeeId, PAST, codeId, "Reason")),
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
-          await finalizedPayrollCovering(tx, f.employeeId, PAST);
+    test("a future date, today and a date older than 30 days are refused, and nothing is filed", async () => {
+      let codeId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const future = await refused(tx, () =>
+            fileRegularization(tx, f.employeeId, FUTURE, codeId, "Reason"),
+          );
+          const today = await refused(tx, () =>
+            fileRegularization(tx, f.employeeId, TODAY, codeId, "Reason"),
+          );
+          const old = await refused(tx, () =>
+            fileRegularization(tx, f.employeeId, OLD, codeId, "Reason"),
+          );
+          return {
+            future,
+            today,
+            old,
+            count: await regularizationCount(tx, f.employeeId),
+          };
         },
-      },
-    );
-    expect(error).toMatch(/finalized/);
-  });
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+          },
+        },
+      );
+      expect(out.future).toMatch(/last 30 days/);
+      expect(out.today).toMatch(/last 30 days/);
+      expect(out.old).toMatch(/last 30 days/);
+      expect(out.count).toBe(0);
+    });
 
-  test("a day that is already marked is refused", async () => {
-    let codeId = "";
-    const error = await asRole(
-      "authenticated",
-      (tx, f) => refused(tx, () => fileRegularization(tx, f.employeeId, PAST, codeId, "Reason")),
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
-          await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id, approval_state)
+    test("a leave code is refused: leave goes through the leave flow", async () => {
+      const error = await asRole(
+        "authenticated",
+        (tx, f) =>
+          refused(tx, () =>
+            fileRegularization(
+              tx,
+              f.employeeId,
+              PAST,
+              f.attendanceCodeId,
+              "Reason",
+            ),
+          ),
+        { persona: "employee" },
+      );
+      expect(error).toMatch(/leave flow/);
+    });
+
+    test("a payroll-locked date is refused", async () => {
+      let codeId = "";
+      const error = await asRole(
+        "authenticated",
+        (tx, f) =>
+          refused(tx, () =>
+            fileRegularization(tx, f.employeeId, PAST, codeId, "Reason"),
+          ),
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+            await finalizedPayrollCovering(tx, f.employeeId, PAST);
+          },
+        },
+      );
+      expect(error).toMatch(/finalized/);
+    });
+
+    test("a day that is already marked is refused", async () => {
+      let codeId = "";
+      const error = await asRole(
+        "authenticated",
+        (tx, f) =>
+          refused(tx, () =>
+            fileRegularization(tx, f.employeeId, PAST, codeId, "Reason"),
+          ),
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+            await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id, approval_state)
             VALUES (${f.employeeId}, ${PAST}, ${f.attendanceCodeId}, 'approved')`;
+          },
         },
-      },
-    );
-    expect(error).toMatch(/already marked/);
-  });
+      );
+      expect(error).toMatch(/already marked/);
+    });
 
-  test("an employee cannot file a correction for a colleague", async () => {
-    let codeId = "";
-    const error = await asRole(
-      "authenticated",
-      (tx, f) => refused(tx, () => fileRegularization(tx, f.colleagueEmployeeId, PAST, codeId, "Reason")),
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
+    test("an employee cannot file a correction for a colleague", async () => {
+      let codeId = "";
+      const error = await asRole(
+        "authenticated",
+        (tx, f) =>
+          refused(tx, () =>
+            fileRegularization(
+              tx,
+              f.colleagueEmployeeId,
+              PAST,
+              codeId,
+              "Reason",
+            ),
+          ),
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+          },
         },
-      },
-    );
-    expect(error).toMatch(/only request a correction for yourself/);
-  });
+      );
+      expect(error).toMatch(/only request a correction for yourself/);
+    });
 
-  test("the approver's approval writes the attendance entry with the code and moves no leave balance", async () => {
-    let codeId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const before = await balanceTotals(tx, f.employeeId);
-        const id = await fileRegularization(tx, f.employeeId, PAST, codeId, "Forgot to mark");
-        const manager = await addManager(tx, f.teamId);
-        await becomeUser(tx, manager.userId);
-        const r = await transition(tx, id, "approve", "Confirmed");
-        return {
-          r,
-          row: await requestRow(tx, id),
-          attendance: await attendanceRows(tx, f.employeeId),
-          before,
-          after: await balanceTotals(tx, f.employeeId),
-        };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
+    test("the approver's approval writes the attendance entry with the code and moves no leave balance", async () => {
+      let codeId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const before = await balanceTotals(tx, f.employeeId);
+          const id = await fileRegularization(
+            tx,
+            f.employeeId,
+            PAST,
+            codeId,
+            "Forgot to mark",
+          );
+          const manager = await addManager(tx, f.teamId);
+          await becomeUser(tx, manager.userId);
+          const r = await transition(tx, id, "approve", "Confirmed");
+          return {
+            r,
+            row: await requestRow(tx, id),
+            attendance: await attendanceRows(tx, f.employeeId),
+            before,
+            after: await balanceTotals(tx, f.employeeId),
+          };
         },
-      },
-    );
-    expect(out.r.status).toBe("approved");
-    expect(out.row.status).toBe("approved");
-    const entry = out.attendance.find((a) => a.date === PAST);
-    expect(entry?.code_id).toBe(codeId);
-    expect(entry?.approval_state).toBe("approved");
-    expect(entry?.leave_request_id).not.toBeNull();
-    expect(out.after).toEqual(out.before);
-  });
-
-  test("the requester cannot approve their own correction", async () => {
-    let codeId = "";
-    const error = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const id = await fileRegularization(tx, f.employeeId, PAST, codeId, "Forgot to mark");
-        return refused(tx, () => transition(tx, id, "approve"));
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+          },
         },
-      },
-    );
-    expect(error).toMatch(/cannot approve or reject your own request/);
-  });
+      );
+      expect(out.r.status).toBe("approved");
+      expect(out.row.status).toBe("approved");
+      const entry = out.attendance.find((a) => a.date === PAST);
+      expect(entry?.code_id).toBe(codeId);
+      expect(entry?.approval_state).toBe("approved");
+      expect(entry?.leave_request_id).not.toBeNull();
+      expect(out.after).toEqual(out.before);
+    });
 
-  test("a rejection removes nothing that was not already there", async () => {
-    let codeId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const before = await attendanceRows(tx, f.employeeId);
-        const id = await fileRegularization(tx, f.employeeId, PAST, codeId, "Forgot to mark");
-        const afterFiling = await attendanceRows(tx, f.employeeId);
-        const manager = await addManager(tx, f.teamId);
-        await becomeUser(tx, manager.userId);
-        const r = await transition(tx, id, "reject", "No record");
-        return {
-          r,
-          before,
-          afterFiling,
-          afterReject: await attendanceRows(tx, f.employeeId),
-          row: await requestRow(tx, id),
-        };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
-          await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id, approval_state)
+    test("the requester cannot approve their own correction", async () => {
+      let codeId = "";
+      const error = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const id = await fileRegularization(
+            tx,
+            f.employeeId,
+            PAST,
+            codeId,
+            "Forgot to mark",
+          );
+          return refused(tx, () => transition(tx, id, "approve"));
+        },
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+          },
+        },
+      );
+      expect(error).toMatch(/cannot approve or reject your own request/);
+    });
+
+    test("a rejection removes nothing that was not already there", async () => {
+      let codeId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const before = await attendanceRows(tx, f.employeeId);
+          const id = await fileRegularization(
+            tx,
+            f.employeeId,
+            PAST,
+            codeId,
+            "Forgot to mark",
+          );
+          const afterFiling = await attendanceRows(tx, f.employeeId);
+          const manager = await addManager(tx, f.teamId);
+          await becomeUser(tx, manager.userId);
+          const r = await transition(tx, id, "reject", "No record");
+          return {
+            r,
+            before,
+            afterFiling,
+            afterReject: await attendanceRows(tx, f.employeeId),
+            row: await requestRow(tx, id),
+          };
+        },
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+            await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id, approval_state)
             VALUES (${f.employeeId}, ${OTHER}, ${f.attendanceCodeId}, 'approved')`;
+          },
         },
-      },
-    );
-    expect(out.r.status).toBe("rejected");
-    expect(out.row.status).toBe("rejected");
-    expect(out.afterFiling).toEqual(out.before);
-    expect(out.afterReject).toEqual(out.before);
-    expect(out.afterReject.some((a) => a.date === OTHER && a.approval_state === "approved")).toBe(true);
-  });
+      );
+      expect(out.r.status).toBe("rejected");
+      expect(out.row.status).toBe("rejected");
+      expect(out.afterFiling).toEqual(out.before);
+      expect(out.afterReject).toEqual(out.before);
+      expect(
+        out.afterReject.some(
+          (a) => a.date === OTHER && a.approval_state === "approved",
+        ),
+      ).toBe(true);
+    });
 
-  test("an approved correction cannot be cancelled", async () => {
-    let codeId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const id = await fileRegularization(tx, f.employeeId, PAST, codeId, "Forgot to mark");
-        const manager = await addManager(tx, f.teamId);
-        await becomeUser(tx, manager.userId);
-        await transition(tx, id, "approve");
-        await becomeUser(tx, f.userId);
-        const error = await refused(tx, () => transition(tx, id, "request_cancellation", "Changed"));
-        return { error, row: await requestRow(tx, id) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx) => {
-          codeId = (await paidCodeWithChain(tx)).codeId;
+    test("an approved correction cannot be cancelled", async () => {
+      let codeId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const id = await fileRegularization(
+            tx,
+            f.employeeId,
+            PAST,
+            codeId,
+            "Forgot to mark",
+          );
+          const manager = await addManager(tx, f.teamId);
+          await becomeUser(tx, manager.userId);
+          await transition(tx, id, "approve");
+          await becomeUser(tx, f.userId);
+          const error = await refused(tx, () =>
+            transition(tx, id, "request_cancellation", "Changed"),
+          );
+          return { error, row: await requestRow(tx, id) };
         },
-      },
-    );
-    expect(out.error).toMatch(/can't be cancelled/);
-    expect(out.row.status).toBe("approved");
-  });
-});
+        {
+          persona: "employee",
+          extraSeed: async (tx) => {
+            codeId = (await paidCodeWithChain(tx)).codeId;
+          },
+        },
+      );
+      expect(out.error).toMatch(/can't be cancelled/);
+      expect(out.row.status).toBe("approved");
+    });
+  },
+);

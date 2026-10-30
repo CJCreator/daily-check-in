@@ -745,7 +745,11 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
 export const decideLeaveCancellation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { requestId: string; action: "approve" | "reject"; comment?: string | null }) => {
+    (input: {
+      requestId: string;
+      action: "approve" | "reject";
+      comment?: string | null;
+    }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject") {
         throw new Error("Unknown decision.");

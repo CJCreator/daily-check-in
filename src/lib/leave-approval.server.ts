@@ -241,12 +241,22 @@ async function assertPayrollOpen(
 async function requestCancellation(
   db: Db,
   flowFns: FlowFns,
-  request: { id: string; employee_id: string; date: string; chain_id: string | null },
+  request: {
+    id: string;
+    employee_id: string;
+    date: string;
+    chain_id: string | null;
+  },
   actor: { client?: Db },
 ): Promise<void> {
   const { callTransition, loadStages } = flowFns;
   await assertPayrollOpen(db, request);
-  await callTransition(actor.client ?? db, request.id, "request_cancellation", null);
+  await callTransition(
+    actor.client ?? db,
+    request.id,
+    "request_cancellation",
+    null,
+  );
 
   const stages: ChainStage[] = request.chain_id
     ? await loadStages(db, request.chain_id)
@@ -308,7 +318,11 @@ export async function withdraw(
 export async function decideCancellation(
   db: Db,
   flowFns: FlowFns,
-  command: { requestId: string; action: "approve" | "reject"; comment: string | null },
+  command: {
+    requestId: string;
+    action: "approve" | "reject";
+    comment: string | null;
+  },
   actor: { employeeId: string; client?: Db },
 ): Promise<{ ok: true; outcome: "cancelled" | "kept" }> {
   const { requestId, action, comment } = command;

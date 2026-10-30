@@ -42,7 +42,10 @@ async function requestCancellation(tx: any, requestId: string): Promise<any> {
  * Run a call that is expected to fail. An explicit SAVEPOINT keeps the outer transaction usable.
  * Returns the error message, or null when the call succeeded.
  */
-async function refusalOf(tx: any, run: () => Promise<unknown>): Promise<string | null> {
+async function refusalOf(
+  tx: any,
+  run: () => Promise<unknown>,
+): Promise<string | null> {
   await tx.unsafe("SAVEPOINT lock_scope_check");
   try {
     await run();
@@ -72,64 +75,67 @@ async function cancelOpen(tx: any, id: string): Promise<boolean> {
   });
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: payroll lock scope (migration 0087)", () => {
-  test("a cancellation is refused when a finalized run covers the date and pays another employee", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const error = await refusalOf(tx, () => requestCancellation(tx, id));
-        return { error, open: await cancelOpen(tx, id) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          await payrollRun(tx, "finalized", f.teammateEmployeeId);
-          id = f.leaveRequestId;
+describe.skipIf(!testDbUrl)(
+  "real Postgres: payroll lock scope (migration 0087)",
+  () => {
+    test("a cancellation is refused when a finalized run covers the date and pays another employee", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const error = await refusalOf(tx, () => requestCancellation(tx, id));
+          return { error, open: await cancelOpen(tx, id) };
         },
-      },
-    );
-    expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
-    expect(out.open).toBe(false);
-  });
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            await payrollRun(tx, "finalized", f.teammateEmployeeId);
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
+      expect(out.open).toBe(false);
+    });
 
-  test("a cancellation is refused when a finalized run covers the date even with no payslips", async () => {
-    let id = "";
-    const error = await asRole(
-      "authenticated",
-      (tx) => refusalOf(tx, () => requestCancellation(tx, id)),
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          await payrollRun(tx, "finalized", null);
-          id = f.leaveRequestId;
+    test("a cancellation is refused when a finalized run covers the date even with no payslips", async () => {
+      let id = "";
+      const error = await asRole(
+        "authenticated",
+        (tx) => refusalOf(tx, () => requestCancellation(tx, id)),
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            await payrollRun(tx, "finalized", null);
+            id = f.leaveRequestId;
+          },
         },
-      },
-    );
-    expect(error).toMatch(/Payroll for 2026-09-01 is finalized/);
-  });
+      );
+      expect(error).toMatch(/Payroll for 2026-09-01 is finalized/);
+    });
 
-  test("a cancellation is allowed when no finalized run covers the date", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const r = await requestCancellation(tx, id);
-        return { r, open: await cancelOpen(tx, id) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          // A draft run covering the date does not lock it.
-          await payrollRun(tx, "draft", f.teammateEmployeeId);
-          id = f.leaveRequestId;
+    test("a cancellation is allowed when no finalized run covers the date", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const r = await requestCancellation(tx, id);
+          return { r, open: await cancelOpen(tx, id) };
         },
-      },
-    );
-    expect(out.r.cancellation).toBe("requested");
-    expect(out.open).toBe(true);
-  });
-});
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            // A draft run covering the date does not lock it.
+            await payrollRun(tx, "draft", f.teammateEmployeeId);
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.r.cancellation).toBe("requested");
+      expect(out.open).toBe(true);
+    });
+  },
+);

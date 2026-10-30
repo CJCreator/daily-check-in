@@ -190,7 +190,11 @@ export class InMemoryTestDatabase {
     if (!emp) return false;
 
     // Disallow edits once the employee is an alumni or archived
-    if (emp.offboarding_status === "alumni" || emp.offboarding_status === "settled_and_archived") return false;
+    if (
+      emp.offboarding_status === "alumni" ||
+      emp.offboarding_status === "settled_and_archived"
+    )
+      return false;
 
     // Disallow edits after last working day or exit date
     if (emp.last_working_day && entryDate > emp.last_working_day) return false;

@@ -117,7 +117,9 @@ describe.skipIf(!testDbUrl)(
           },
           { persona: "hr_admin", extraSeed: draftSettlementAndSecondHr },
         ),
-      ).rejects.toThrow(/cannot confirm it. A different HR or Admin user must confirm/);
+      ).rejects.toThrow(
+        /cannot confirm it. A different HR or Admin user must confirm/,
+      );
     });
 
     test("a different HR user confirms and the settlement is locked with their id", async () => {

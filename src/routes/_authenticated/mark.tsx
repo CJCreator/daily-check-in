@@ -303,8 +303,11 @@ function MarkPage() {
   });
 
   const correction = useMutation({
-    mutationFn: async (input: { date: string; codeId: string; reason: string }) =>
-      requestCorrectionFn({ data: input }),
+    mutationFn: async (input: {
+      date: string;
+      codeId: string;
+      reason: string;
+    }) => requestCorrectionFn({ data: input }),
     onSuccess: () => {
       toast.success(
         "Correction requested. The day stays unmarked until your approver decides.",

@@ -195,10 +195,7 @@ async function closeStaleWorkSessions(
   const { data: owners } = await db
     .from("employees")
     .select("id, user_id, shift_start_time, shift_end_time")
-    .in(
-      "id",
-      [...new Set(open.map((s) => s.employee_id as string))],
-    );
+    .in("id", [...new Set(open.map((s) => s.employee_id as string))]);
   const ownerById = new Map(
     ((owners ?? []) as any[]).map((e) => [e.id as string, e]),
   );
@@ -214,17 +211,16 @@ async function closeStaleWorkSessions(
       end_time: person.shift_end_time || settings.end_time,
     };
     if (
-      !isWorkSessionStale(
-        session,
-        shift,
-        settings.checkout_grace_minutes,
-        now,
-      )
+      !isWorkSessionStale(session, shift, settings.checkout_grace_minutes, now)
     ) {
       continue;
     }
 
-    const shiftEnd = shiftEndFor(session.date, shift.start_time, shift.end_time);
+    const shiftEnd = shiftEndFor(
+      session.date,
+      shift.start_time,
+      shift.end_time,
+    );
     await autoCheckOutSession(
       db,
       session,

@@ -69,9 +69,8 @@ async function notifyApprovers(args: {
 }): Promise<void> {
   const mod = await import("@/integrations/supabase/client.server");
   const db: any = mod.supabaseAdmin;
-  const { loadStages, activeApproverUserIds } = await import(
-    "@/lib/chain-flow.server"
-  );
+  const { loadStages, activeApproverUserIds } =
+    await import("@/lib/chain-flow.server");
   const { notify, usersWithRole } = await import("@/lib/notify.server");
 
   const { data: row } = await db

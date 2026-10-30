@@ -104,7 +104,11 @@ async function requestState(tx: any, id: string) {
     const [row] = await tx`
       SELECT status, visible_status, cancellation_requested_at IS NOT NULL AS cancel_open
       FROM public.leave_requests WHERE id = ${id}`;
-    return row as { status: string; visible_status: string; cancel_open: boolean };
+    return row as {
+      status: string;
+      visible_status: string;
+      cancel_open: boolean;
+    };
   });
 }
 
@@ -133,217 +137,286 @@ async function eventActions(tx: any, id: string) {
   });
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: leave cancellation (WP 4.2)", () => {
-  test("the employee cannot withdraw an approved leave directly, and nothing changes", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const error = await refusedBy(tx, (sp) => transition(sp, id, "withdraw"));
-        return {
-          error,
-          state: await requestState(tx, id),
-          attendance: await attendanceCount(tx, id),
-        };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          id = f.leaveRequestId;
+describe.skipIf(!testDbUrl)(
+  "real Postgres: leave cancellation (WP 4.2)",
+  () => {
+    test("the employee cannot withdraw an approved leave directly, and nothing changes", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const error = await refusedBy(tx, (sp) =>
+            transition(sp, id, "withdraw"),
+          );
+          return {
+            error,
+            state: await requestState(tx, id),
+            attendance: await attendanceCount(tx, id),
+          };
         },
-      },
-    );
-    expect(out.error).toMatch(/needs a cancellation request|Only a pending request/);
-    expect(out.state.status).toBe("approved");
-    expect(out.attendance).toBe(1);
-  });
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.error).toMatch(
+        /needs a cancellation request|Only a pending request/,
+      );
+      expect(out.state.status).toBe("approved");
+      expect(out.attendance).toBe(1);
+    });
 
-  test("the employee files a cancellation request, and the leave stays until an approver decides", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const r = await transition(tx, id, "request_cancellation", "Plans changed");
-        return {
-          r,
-          state: await requestState(tx, id),
-          attendance: await attendanceCount(tx, id),
-          events: await eventActions(tx, id),
-        };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          id = f.leaveRequestId;
+    test("the employee files a cancellation request, and the leave stays until an approver decides", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const r = await transition(
+            tx,
+            id,
+            "request_cancellation",
+            "Plans changed",
+          );
+          return {
+            r,
+            state: await requestState(tx, id),
+            attendance: await attendanceCount(tx, id),
+            events: await eventActions(tx, id),
+          };
         },
-      },
-    );
-    expect(out.r.status).toBe("approved");
-    expect(out.r.cancellation).toBe("requested");
-    expect(out.state.status).toBe("approved");
-    expect(out.state.cancel_open).toBe(true);
-    expect(out.attendance).toBe(1);
-    expect(out.events).toContain("cancellation_requested");
-  });
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, [["manager", null]]),
+            );
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.r.status).toBe("approved");
+      expect(out.r.cancellation).toBe("requested");
+      expect(out.state.status).toBe("approved");
+      expect(out.state.cancel_open).toBe(true);
+      expect(out.attendance).toBe(1);
+      expect(out.events).toContain("cancellation_requested");
+    });
 
-  test("a cancellation request needs an approver: the requester cannot decide it", async () => {
-    let id = "";
-    await expect(
-      asRole("authenticated", (tx) => transition(tx, id, "approve_cancellation"), {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          await filedCancellation(tx, f, f.employeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          id = f.leaveRequestId;
-        },
-      }),
-    ).rejects.toThrow(/cannot approve or reject your own request/);
-  });
+    test("a cancellation request needs an approver: the requester cannot decide it", async () => {
+      let id = "";
+      await expect(
+        asRole(
+          "authenticated",
+          (tx) => transition(tx, id, "approve_cancellation"),
+          {
+            persona: "employee",
+            extraSeed: async (tx, f) => {
+              await approvedLeave(tx, f, f.employeeId);
+              await filedCancellation(tx, f, f.employeeId);
+              await attach(
+                tx,
+                f.leaveRequestId,
+                await chainWith(tx, [["manager", null]]),
+              );
+              id = f.leaveRequestId;
+            },
+          },
+        ),
+      ).rejects.toThrow(/cannot approve or reject your own request/);
+    });
 
-  test("a colleague who is not an approver cannot cancel a teammate's leave", async () => {
-    let id = "";
-    await expect(
-      asRole("authenticated", (tx) => transition(tx, id, "approve_cancellation"), {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.teammateEmployeeId);
-          await filedCancellation(tx, f, f.teammateEmployeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          id = f.leaveRequestId;
-        },
-      }),
-    ).rejects.toThrow(/can't act on this step/);
-  });
+    test("a colleague who is not an approver cannot cancel a teammate's leave", async () => {
+      let id = "";
+      await expect(
+        asRole(
+          "authenticated",
+          (tx) => transition(tx, id, "approve_cancellation"),
+          {
+            persona: "employee",
+            extraSeed: async (tx, f) => {
+              await approvedLeave(tx, f, f.teammateEmployeeId);
+              await filedCancellation(tx, f, f.teammateEmployeeId);
+              await attach(
+                tx,
+                f.leaveRequestId,
+                await chainWith(tx, [["manager", null]]),
+              );
+              id = f.leaveRequestId;
+            },
+          },
+        ),
+      ).rejects.toThrow(/can't act on this step/);
+    });
 
-  test("an approved cancellation cancels the leave, removes the attendance entry and restores the balance", async () => {
-    let id = "";
-    let teammateId = "";
-    let codeId = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const r = await transition(tx, id, "approve_cancellation", "Approved");
-        return {
-          r,
-          state: await requestState(tx, id),
-          attendance: await attendanceCount(tx, id),
-          used: await balanceUsed(tx, teammateId, codeId),
-          events: await eventActions(tx, id),
-        };
-      },
-      {
-        persona: "manager",
-        extraSeed: async (tx, f) => {
-          teammateId = f.teammateEmployeeId;
-          codeId = f.attendanceCodeId;
-          await approvedLeave(tx, f, f.teammateEmployeeId);
-          await filedCancellation(tx, f, f.teammateEmployeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          id = f.leaveRequestId;
+    test("an approved cancellation cancels the leave, removes the attendance entry and restores the balance", async () => {
+      let id = "";
+      let teammateId = "";
+      let codeId = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const r = await transition(
+            tx,
+            id,
+            "approve_cancellation",
+            "Approved",
+          );
+          return {
+            r,
+            state: await requestState(tx, id),
+            attendance: await attendanceCount(tx, id),
+            used: await balanceUsed(tx, teammateId, codeId),
+            events: await eventActions(tx, id),
+          };
         },
-      },
-    );
-    expect(out.r.status).toBe("cancelled");
-    expect(out.state.status).toBe("cancelled");
-    expect(out.state.visible_status).toBe("cancelled");
-    expect(out.attendance).toBe(0);
-    expect(out.used).toBe(0);
-    expect(out.events).toContain("cancellation_approved");
-  });
+        {
+          persona: "manager",
+          extraSeed: async (tx, f) => {
+            teammateId = f.teammateEmployeeId;
+            codeId = f.attendanceCodeId;
+            await approvedLeave(tx, f, f.teammateEmployeeId);
+            await filedCancellation(tx, f, f.teammateEmployeeId);
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, [["manager", null]]),
+            );
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.r.status).toBe("cancelled");
+      expect(out.state.status).toBe("cancelled");
+      expect(out.state.visible_status).toBe("cancelled");
+      expect(out.attendance).toBe(0);
+      expect(out.used).toBe(0);
+      expect(out.events).toContain("cancellation_approved");
+    });
 
-  test("a rejected cancellation keeps the leave, and a reason is required", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const missing = await refusedBy(tx, (sp) => transition(sp, id, "reject_cancellation", " "));
-        const r = await transition(tx, id, "reject_cancellation", "Team needs cover");
-        return { missing, r, state: await requestState(tx, id), attendance: await attendanceCount(tx, id) };
-      },
-      {
-        persona: "manager",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.teammateEmployeeId);
-          await filedCancellation(tx, f, f.teammateEmployeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          id = f.leaveRequestId;
+    test("a rejected cancellation keeps the leave, and a reason is required", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const missing = await refusedBy(tx, (sp) =>
+            transition(sp, id, "reject_cancellation", " "),
+          );
+          const r = await transition(
+            tx,
+            id,
+            "reject_cancellation",
+            "Team needs cover",
+          );
+          return {
+            missing,
+            r,
+            state: await requestState(tx, id),
+            attendance: await attendanceCount(tx, id),
+          };
         },
-      },
-    );
-    expect(out.missing).toMatch(/A reason is required/);
-    expect(out.r.status).toBe("approved");
-    expect(out.r.cancellation).toBe("rejected");
-    expect(out.state.status).toBe("approved");
-    expect(out.state.cancel_open).toBe(false);
-    expect(out.attendance).toBe(1);
-  });
+        {
+          persona: "manager",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.teammateEmployeeId);
+            await filedCancellation(tx, f, f.teammateEmployeeId);
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, [["manager", null]]),
+            );
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.missing).toMatch(/A reason is required/);
+      expect(out.r.status).toBe("approved");
+      expect(out.r.cancellation).toBe("rejected");
+      expect(out.state.status).toBe("approved");
+      expect(out.state.cancel_open).toBe(false);
+      expect(out.attendance).toBe(1);
+    });
 
-  test("a cancellation is refused when the date is in a finalized payroll run", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const error = await refusedBy(tx, (sp) => transition(sp, id, "request_cancellation"));
-        return { error, state: await requestState(tx, id) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.employeeId);
-          await finalizedPayrollFor(tx, f.employeeId);
-          id = f.leaveRequestId;
+    test("a cancellation is refused when the date is in a finalized payroll run", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const error = await refusedBy(tx, (sp) =>
+            transition(sp, id, "request_cancellation"),
+          );
+          return { error, state: await requestState(tx, id) };
         },
-      },
-    );
-    expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
-    expect(out.state.cancel_open).toBe(false);
-    expect(out.state.status).toBe("approved");
-  });
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.employeeId);
+            await finalizedPayrollFor(tx, f.employeeId);
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
+      expect(out.state.cancel_open).toBe(false);
+      expect(out.state.status).toBe("approved");
+    });
 
-  test("an approval is refused once payroll for the date is finalized after the request was filed", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const error = await refusedBy(tx, (sp) => transition(sp, id, "approve_cancellation"));
-        return { error, state: await requestState(tx, id), attendance: await attendanceCount(tx, id) };
-      },
-      {
-        persona: "manager",
-        extraSeed: async (tx, f) => {
-          await approvedLeave(tx, f, f.teammateEmployeeId);
-          await filedCancellation(tx, f, f.teammateEmployeeId);
-          await attach(tx, f.leaveRequestId, await chainWith(tx, [["manager", null]]));
-          await finalizedPayrollFor(tx, f.teammateEmployeeId);
-          id = f.leaveRequestId;
+    test("an approval is refused once payroll for the date is finalized after the request was filed", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const error = await refusedBy(tx, (sp) =>
+            transition(sp, id, "approve_cancellation"),
+          );
+          return {
+            error,
+            state: await requestState(tx, id),
+            attendance: await attendanceCount(tx, id),
+          };
         },
-      },
-    );
-    expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
-    expect(out.state.status).toBe("approved");
-    expect(out.attendance).toBe(1);
-  });
+        {
+          persona: "manager",
+          extraSeed: async (tx, f) => {
+            await approvedLeave(tx, f, f.teammateEmployeeId);
+            await filedCancellation(tx, f, f.teammateEmployeeId);
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, [["manager", null]]),
+            );
+            await finalizedPayrollFor(tx, f.teammateEmployeeId);
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.error).toMatch(/Payroll for 2026-09-01 is finalized/);
+      expect(out.state.status).toBe("approved");
+      expect(out.attendance).toBe(1);
+    });
 
-  test("the employee can still withdraw a pending request without an approver", async () => {
-    let id = "";
-    const out = await asRole(
-      "authenticated",
-      async (tx) => {
-        const r = await transition(tx, id, "withdraw");
-        return { r, state: await requestState(tx, id) };
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          id = f.leaveRequestId;
+    test("the employee can still withdraw a pending request without an approver", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const r = await transition(tx, id, "withdraw");
+          return { r, state: await requestState(tx, id) };
         },
-      },
-    );
-    expect(out.r.status).toBe("withdrawn");
-    expect(out.state.status).toBe("withdrawn");
-  });
-});
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.r.status).toBe("withdrawn");
+      expect(out.state.status).toBe("withdrawn");
+    });
+  },
+);

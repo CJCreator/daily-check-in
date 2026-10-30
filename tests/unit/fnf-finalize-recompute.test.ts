@@ -114,9 +114,7 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     // A different HR or Admin user confirms and settles.
     await expect(
       finalizeAndSettleFnfCore(client, "set-1", "usr-hr-confirmer"),
-    ).resolves.toEqual(
-      expect.objectContaining({ ok: true, stage: "settled" }),
-    );
+    ).resolves.toEqual(expect.objectContaining({ ok: true, stage: "settled" }));
 
     expect(
       db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,

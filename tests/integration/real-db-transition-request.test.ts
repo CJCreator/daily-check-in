@@ -252,7 +252,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
     const mismatches: string[] = [];
 
     for (const persona of personas) {
-      let cases: Record<string, string> = {};
+      const cases: Record<string, string> = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -647,11 +647,13 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
     const out = await asRole(
       "authenticated",
       async (tx, f) => {
-        await tx.savepoint(async (sp: any) => {
-          await transition(sp, f.leaveRequestId, "withdraw");
-        }).catch((err: Error) => {
-          refused = err.message;
-        });
+        await tx
+          .savepoint(async (sp: any) => {
+            await transition(sp, f.leaveRequestId, "withdraw");
+          })
+          .catch((err: Error) => {
+            refused = err.message;
+          });
         return {
           state: await stateOf(tx, "authenticated", f.leaveRequestId),
           used: await balanceUsed(
