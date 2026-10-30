@@ -184,11 +184,7 @@ export function WaitingSection({
         </div>
       )}
 
-      <div
-        className="space-y-2.5"
-        role="feed"
-        aria-label="Leave approvals queue"
-      >
+      <div className="space-y-2.5">
         <QueryState
           query={{ ...queueState, data: visibleWaiting }}
           isEmpty={(items) => items.length === 0}
@@ -200,181 +196,191 @@ export function WaitingSection({
           }}
           className="rounded-md border border-dashed py-12"
         >
-          {(items) =>
-            items.map(({ request, stage, isStepIn }, index) => {
-              const visible = resolveVisibleStatus(
-                request.status,
-                request.events,
-              );
-              const expanded = open === request.id;
-              const views = viewsFor(request);
-              const isChecked = selectedIds.has(request.id);
-              const hasConflict = checkCoverageConflict(request);
-              const advisory = policyAdvisoryFor(request);
-              const isItemFocused = focusedIndex === index;
+          {(items) => (
+            <div
+              className="space-y-2.5"
+              role="feed"
+              aria-label="Leave approvals queue"
+            >
+              {items.map(({ request, stage, isStepIn }, index) => {
+                const visible = resolveVisibleStatus(
+                  request.status,
+                  request.events,
+                );
+                const expanded = open === request.id;
+                const views = viewsFor(request);
+                const isChecked = selectedIds.has(request.id);
+                const hasConflict = checkCoverageConflict(request);
+                const advisory = policyAdvisoryFor(request);
+                const isItemFocused = focusedIndex === index;
 
-              return (
-                <div
-                  key={request.id}
-                  id={`approval-${request.id}`}
-                  data-deep-linked={
-                    deepLinkRequestId === request.id ? "true" : undefined
-                  }
-                  tabIndex={isItemFocused ? 0 : -1}
-                  aria-current={isItemFocused ? "true" : undefined}
-                  className={cn(
-                    "rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:outline-none",
-                    isItemFocused || deepLinkRequestId === request.id
-                      ? "ring-2 ring-primary ring-offset-2 border-primary/50 bg-card"
-                      : bulkMode && isChecked
-                        ? "border-primary/40 bg-primary/5"
-                        : "border-border bg-card",
-                  )}
-                  onClick={(e) => {
-                    setFocusedIndex(index);
-                    if (
-                      bulkMode &&
-                      (e.target as HTMLElement).tagName !== "BUTTON"
-                    ) {
-                      toggleSelect(request.id);
+                return (
+                  <div
+                    key={request.id}
+                    role="article"
+                    id={`approval-${request.id}`}
+                    data-deep-linked={
+                      deepLinkRequestId === request.id ? "true" : undefined
                     }
-                  }}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    {bulkMode && (
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelect(request.id)}
-                        aria-label={`Select request for ${nameById.get(request.employee_id)}`}
-                        className="size-4 rounded border-input cursor-pointer accent-primary"
-                      />
+                    tabIndex={isItemFocused ? 0 : -1}
+                    aria-current={isItemFocused ? "true" : undefined}
+                    className={cn(
+                      "rounded-md border p-3.5 text-card-foreground shadow-none transition-all duration-150 focus-visible:outline-none",
+                      isItemFocused || deepLinkRequestId === request.id
+                        ? "ring-2 ring-primary ring-offset-2 border-primary/50 bg-card"
+                        : bulkMode && isChecked
+                          ? "border-primary/40 bg-primary/5"
+                          : "border-border bg-card",
                     )}
-                    <span className="font-medium text-foreground">
-                      {nameById.get(request.employee_id) ?? "Employee"}
-                    </span>
-                    <span className="tabular-nums text-xs text-muted-foreground">
-                      {request.date}
-                    </span>
-                    {codeChip(request.code_id)}
-                    <StatusChip status={visible} />
-                    {request.request_kind === "regularization" && (
-                      <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                        Attendance correction
-                      </span>
-                    )}
-                    {isStepIn && (
-                      <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
-                        Step-in
-                      </span>
-                    )}
-                    {hasConflict && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
-                        title="Another team member has pending or approved leave on this date"
-                      >
-                        <AlertTriangle className="size-3" />
-                        Coverage Conflict
-                      </span>
-                    )}
-                    {advisory && (
-                      <span
-                        className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400"
-                        title="Advisory only — this does not block your decision"
-                      >
-                        {advisory}
-                      </span>
-                    )}
-                    <span className="text-xs text-muted-foreground">
-                      Step {stage.stage_order}:{" "}
-                      {ROLE_LABEL[stage.approver_role]} review
-                    </span>
-                    {!bulkMode && (
-                      <div className="ml-auto flex gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setOpen(expanded ? null : request.id)}
-                        >
-                          {expanded ? "Hide steps" : "View steps"}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={act.isPending}
-                          onClick={() => {
-                            setRejectDialogTarget({
-                              requestId: request.id,
-                              employeeName:
-                                nameById.get(request.employee_id) ?? "Employee",
-                              date: request.date,
-                            });
-                            setSelectedPresetReason(
-                              REJECTION_PRESET_REASONS[0],
-                            );
-                            setSingleRejectReason("");
-                          }}
-                        >
-                          Reject request
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={act.isPending}
-                          onClick={() =>
-                            handleApproveWithDeferredUndo(
-                              request.id,
-                              request,
-                              false,
-                            )
-                          }
-                          className="bg-primary hover:bg-primary/90 text-primary-foreground"
-                        >
-                          Approve request
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  {request.note && (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {request.note}
-                    </p>
-                  )}
-                  <div className="mt-2">
-                    <StagePanel
-                      views={views}
-                      nameOf={(id) =>
-                        id ? (nameById.get(id) ?? "Someone") : "System"
+                    onClick={(e) => {
+                      setFocusedIndex(index);
+                      if (
+                        bulkMode &&
+                        (e.target as HTMLElement).tagName !== "BUTTON"
+                      ) {
+                        toggleSelect(request.id);
                       }
-                      compact
-                    />
-                  </div>
-                  {expanded && (
-                    <div className="mt-3 space-y-2 border-t pt-3">
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      {bulkMode && (
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelect(request.id)}
+                          aria-label={`Select request for ${nameById.get(request.employee_id)}`}
+                          className="size-4 rounded border-input cursor-pointer accent-primary"
+                        />
+                      )}
+                      <span className="font-medium text-foreground">
+                        {nameById.get(request.employee_id) ?? "Employee"}
+                      </span>
+                      <span className="tabular-nums text-xs text-muted-foreground">
+                        {request.date}
+                      </span>
+                      {codeChip(request.code_id)}
+                      <StatusChip status={visible} />
+                      {request.request_kind === "regularization" && (
+                        <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          Attendance correction
+                        </span>
+                      )}
+                      {isStepIn && (
+                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                          Step-in
+                        </span>
+                      )}
+                      {hasConflict && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
+                          title="Another team member has pending or approved leave on this date"
+                        >
+                          <AlertTriangle className="size-3" />
+                          Coverage Conflict
+                        </span>
+                      )}
+                      {advisory && (
+                        <span
+                          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400"
+                          title="Advisory only — this does not block your decision"
+                        >
+                          {advisory}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        Step {stage.stage_order}:{" "}
+                        {ROLE_LABEL[stage.approver_role]} review
+                      </span>
+                      {!bulkMode && (
+                        <div className="ml-auto flex gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setOpen(expanded ? null : request.id)
+                            }
+                          >
+                            {expanded ? "Hide steps" : "View steps"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={act.isPending}
+                            onClick={() => {
+                              setRejectDialogTarget({
+                                requestId: request.id,
+                                employeeName:
+                                  nameById.get(request.employee_id) ??
+                                  "Employee",
+                                date: request.date,
+                              });
+                              setSelectedPresetReason(
+                                REJECTION_PRESET_REASONS[0],
+                              );
+                              setSingleRejectReason("");
+                            }}
+                          >
+                            Reject request
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={act.isPending}
+                            onClick={() =>
+                              handleApproveWithDeferredUndo(
+                                request.id,
+                                request,
+                                false,
+                              )
+                            }
+                            className="bg-primary hover:bg-primary/90 text-primary-foreground"
+                          >
+                            Approve request
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {request.note && (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {request.note}
+                      </p>
+                    )}
+                    <div className="mt-2">
                       <StagePanel
                         views={views}
                         nameOf={(id) =>
                           id ? (nameById.get(id) ?? "Someone") : "System"
                         }
-                      />
-                      <RequestHistory
-                        events={request.events}
-                        nameOf={(id) =>
-                          id ? (nameById.get(id) ?? "Someone") : "System"
-                        }
-                      />
-                      <Input
-                        value={comment}
-                        maxLength={300}
-                        placeholder="Comment (optional)"
-                        className="h-8 text-xs"
-                        onChange={(e) => setComment(e.target.value)}
+                        compact
                       />
                     </div>
-                  )}
-                </div>
-              );
-            })
-          }
+                    {expanded && (
+                      <div className="mt-3 space-y-2 border-t pt-3">
+                        <StagePanel
+                          views={views}
+                          nameOf={(id) =>
+                            id ? (nameById.get(id) ?? "Someone") : "System"
+                          }
+                        />
+                        <RequestHistory
+                          events={request.events}
+                          nameOf={(id) =>
+                            id ? (nameById.get(id) ?? "Someone") : "System"
+                          }
+                        />
+                        <Input
+                          value={comment}
+                          maxLength={300}
+                          placeholder="Comment (optional)"
+                          className="h-8 text-xs"
+                          onChange={(e) => setComment(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </QueryState>
       </div>
     </>

@@ -12,23 +12,16 @@ import {
 } from "../fixtures/playwright-fixtures";
 
 test.describe("Leave requests: employee and approver screens", () => {
-  test("the employee can start a request, custom or from a one-tap preset", async ({
+  test("the employee can open the one leave form from My Requests", async ({
     page,
   }) => {
     await authenticateAs(page, "employee");
     const screen = await openScreen(page, "/requests", "My Requests");
 
+    // One leave flow (WP 5.2): a single "Apply for Leave" button opens the sheet.
+    await page.getByRole("button", { name: "Apply for Leave" }).click();
     await expect(
-      page.getByRole("button", { name: "Apply Custom Range" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Tomorrow Off/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /This Friday Off/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Next Monday Off/ }),
+      page.getByRole("button", { name: "Submit Leave Request" }),
     ).toBeVisible();
 
     screen.assertNoPageErrors();

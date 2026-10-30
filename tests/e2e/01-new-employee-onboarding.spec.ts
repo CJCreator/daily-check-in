@@ -15,21 +15,19 @@ import {
 } from "../fixtures/playwright-fixtures";
 
 test.describe("Employee: home and requests", () => {
-  test("home shows the punch controls and the recent-days matrix", async ({
+  test("home shows the punch controls and the last 10 days", async ({
     page,
   }) => {
     await authenticateAs(page, "employee");
-    const screen = await openScreen(page, "/home", "My Day");
+    const screen = await openScreen(page, "/home", "Home");
 
     await expect(
-      page.getByRole("button", { name: /Check In: Office/ }),
+      page.getByRole("button", { name: /Start Day \(Office\)/ }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Remote \(WFH\)/ }),
+      page.getByRole("button", { name: /Start Day \(WFH\)/ }),
     ).toBeVisible();
-    await expect(
-      page.getByText("Rolling 10-Day Attendance Matrix"),
-    ).toBeVisible();
+    await expect(page.getByText("Last 10 days")).toBeVisible();
 
     screen.assertNoPageErrors();
   });
@@ -38,7 +36,7 @@ test.describe("Employee: home and requests", () => {
     page,
   }) => {
     await authenticateAs(page, "employee");
-    await openScreen(page, "/home", "My Day");
+    await openScreen(page, "/home", "Home");
 
     await page.getByRole("link", { name: "View workflow history" }).click();
     await expect(page).toHaveURL(/\/requests/);
@@ -51,7 +49,7 @@ test.describe("Employee: home and requests", () => {
     page,
   }) => {
     await authenticateAs(page, "employee");
-    await openScreen(page, "/home", "My Day");
+    await openScreen(page, "/home", "Home");
 
     const nav = page.getByRole("banner");
     await expect(nav.getByRole("link", { name: "Check In" })).toBeVisible();
