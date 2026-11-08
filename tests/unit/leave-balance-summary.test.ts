@@ -4,7 +4,10 @@
  * they had left. This is the arithmetic behind that message.
  */
 import { describe, expect, it } from "bun:test";
-import { summarizeLeaveBalances } from "@/lib/leave-balance-summary";
+import {
+  ownLeaveBalanceDays,
+  summarizeLeaveBalances,
+} from "@/lib/leave-balance-summary";
 
 const codes = [
   { id: "cl", short_code: "CL", label: "Casual Leave" },
@@ -97,5 +100,60 @@ describe("summarizeLeaveBalances", () => {
 
   it("returns nothing when there are no balances", () => {
     expect(summarizeLeaveBalances([], codes, 2026)).toEqual([]);
+  });
+});
+
+describe("ownLeaveBalanceDays", () => {
+  // Two employees' rows for the same leave type. HR can read both under RLS, so the
+  // viewer's row has to be picked by employee, not by the first code match.
+  const ownerRow = (
+    employee_id: string,
+    code_id: string,
+    carried: number,
+    accrued: number,
+    used: number,
+    year = 2026,
+  ) => ({
+    id: `${employee_id}-${code_id}-${year}`,
+    employee_id,
+    code_id,
+    year,
+    carried_forward_days: carried,
+    accrued_days: accrued,
+    used_days: used,
+  });
+
+  const rows = [
+    // Another employee's row comes first, so a first-match lookup would pick it.
+    ownerRow("hr-other", "cl", 10, 6, 0),
+    ownerRow("me", "cl", 2, 6, 3),
+    ownerRow("me", "sl", 0, 4, 1),
+    ownerRow("hr-other", "sl", 0, 1, 1),
+    ownerRow("me", "cl", 9, 9, 0, 2025),
+  ];
+
+  it("returns the viewer's own net days for the leave type and year", () => {
+    expect(ownLeaveBalanceDays(rows, "me", "cl", 2026)).toBe(5);
+  });
+
+  it("does not return another employee's balance for the same leave type", () => {
+    expect(ownLeaveBalanceDays(rows, "hr-other", "cl", 2026)).toBe(16);
+  });
+
+  it("returns zero when the viewer has no row for that leave type", () => {
+    expect(ownLeaveBalanceDays(rows, "me", "gone", 2026)).toBe(0);
+  });
+
+  it("returns zero for an employee with no rows at all", () => {
+    expect(ownLeaveBalanceDays(rows, "nobody", "cl", 2026)).toBe(0);
+  });
+
+  it("ignores the viewer's rows from other years", () => {
+    expect(ownLeaveBalanceDays(rows, "me", "cl", 2027)).toBe(0);
+  });
+
+  it("keeps a negative net balance so a projected request shows how far it goes over", () => {
+    const over = [ownerRow("me", "cl", 0, 3, 5.5)];
+    expect(ownLeaveBalanceDays(over, "me", "cl", 2026)).toBe(-2.5);
   });
 });

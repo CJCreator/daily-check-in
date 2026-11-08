@@ -6,6 +6,7 @@
  */
 
 type BalanceRow = {
+  employee_id?: string | null;
   code_id?: string | null;
   year: number;
   carried_forward_days: number | string | null;
@@ -52,4 +53,27 @@ export function summarizeLeaveBalances(
     });
   }
   return lines.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * The viewer's own net days (carried forward plus accrued minus used) for one leave type in one year.
+ * Rows belonging to other employees are ignored, since HR can read everyone's balances under RLS.
+ * Returns 0 when the viewer has no row for that type. Negative means over-drawn.
+ */
+export function ownLeaveBalanceDays(
+  balances: BalanceRow[],
+  employeeId: string,
+  codeId: string,
+  year: number,
+): number {
+  const row = balances.find(
+    (b) =>
+      b.employee_id === employeeId && b.code_id === codeId && b.year === year,
+  );
+  if (!row) return 0;
+  return (
+    Number(row.carried_forward_days ?? 0) +
+    Number(row.accrued_days ?? 0) -
+    Number(row.used_days ?? 0)
+  );
 }
