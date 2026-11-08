@@ -173,7 +173,8 @@ export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
         ? ("gross_salary" as const)
         : ("basic_only" as const),
     encashment_divisor: input.encashment_divisor || ("standard_days" as const),
-    default_notice_days: Math.max(0, Number(input.default_notice_days || 60)),
+    // SRV-07: 0 is a valid default notice period.
+    default_notice_days: Math.max(0, Number(input.default_notice_days ?? 60)),
     gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
     gratuity_statutory_cap: Math.max(
       0,
@@ -386,7 +387,8 @@ export function normalizeInitiateOffboardingInput(input: {
     resignation_date: String(input.resignation_date),
     last_working_day: String(input.last_working_day),
     exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
-    notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
+    // SRV-07: an explicit 0-day notice period is kept.
+    notice_period_days: Math.max(0, Number(input.notice_period_days ?? 60)),
   };
 }
 
@@ -631,8 +633,12 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    // 1. Recalculate with updated flags
-    const calculated = await calculateFnfDraftCore(db, data.settlement_id);
+    // 1. Recalculate with the flags and TDS entered on this form (SRV-01, SRV-02).
+    const calculated = await calculateFnfDraftCore(db, data.settlement_id, {
+      noticeWaived: data.notice_waived,
+      gratuityWaived: data.gratuity_waived,
+      settlementTds: data.settlement_tds,
+    });
 
     // 2. Persist updated draft
     const { error: updErr } = await db
@@ -701,6 +707,42 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
+
+/**
+ * The drafted figures finalize compares with a fresh recompute (REM-019, SRV-02).
+ * Gross and gratuity are not listed: the net already moves with both, and
+ * tests/unit/offboarding-flow-sequence.test.ts stores them as stale 0s. Adding
+ * them needs that fixture corrected first (open item in the REM-019 report).
+ */
+const DRAFT_FIGURES = [
+  { column: "net_settlement", computed: "net_settlement", label: "net" },
+  {
+    column: "prorated_salary_amount",
+    computed: "prorated_salary_amount",
+    label: "prorated salary",
+  },
+  {
+    column: "leave_encashment_amount",
+    computed: "leave_encashment_amount",
+    label: "leave encashment",
+  },
+  {
+    column: "notice_recovery_amount",
+    computed: "notice_recovery_amount",
+    label: "notice recovery",
+  },
+  {
+    column: "asset_recovery_amount",
+    computed: "asset_recovery_amount",
+    label: "asset recovery",
+  },
+  { column: "settlement_tds", computed: "settlement_tds", label: "TDS" },
+  {
+    column: "recovery_demand_amount",
+    computed: "recovery_demand_amount",
+    label: "recovery demand",
+  },
+] as const;
 
 /**
  * Two steps (D11, 0084). The first call prepares: it records the preparer and locks nothing.
@@ -810,10 +852,26 @@ export async function finalizeAndSettleFnfCore(
   // net could be stale relative to the clearances actually on file.
   // Recompute from current inputs and refuse if it disagrees with the draft
   // (force an explicit re-draft rather than silently paying a stale figure).
-  const recomputed = await calculateFnfDraftCore(db, settlement.id);
-  if (round2(recomputed.net_settlement) !== round2(settlement.net_settlement)) {
+  // REM-019 (SRV-02): the TDS HR stored is an input of the draft, so the
+  // recompute uses it, and every drafted figure is compared, not only the net.
+  const recomputed = await calculateFnfDraftCore(db, settlement.id, {
+    settlementTds:
+      settlement.settlement_tds != null
+        ? Number(settlement.settlement_tds)
+        : undefined,
+  });
+  const changed = DRAFT_FIGURES.filter(({ column, computed }) => {
+    // A figure the draft never stored is not compared. The net always is, as before.
+    if (settlement[column] == null && column !== "net_settlement") return false;
+    return (
+      round2(Number(settlement[column] ?? 0)) !==
+      round2(Number(recomputed[computed] ?? 0))
+    );
+  });
+  if (changed.length > 0) {
+    const names = changed.map((f) => f.label).join(", ");
     throw new Error(
-      `This settlement's net (${settlement.net_settlement}) no longer matches what current inputs compute (${recomputed.net_settlement}) — a clearance or attendance change since the draft was saved. Re-draft the settlement before finalizing.`,
+      `This settlement's ${names} no longer matches what current inputs compute (stored net ${settlement.net_settlement}, current net ${recomputed.net_settlement}) — a clearance, attendance, waiver or TDS change since the draft was saved. Re-draft the settlement before finalizing.`,
     );
   }
 

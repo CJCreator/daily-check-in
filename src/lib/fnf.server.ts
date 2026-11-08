@@ -15,10 +15,15 @@ import {
   buildCodeTreatmentsSnapshot,
   buildSnapshot,
   computePayslip,
+  isWeekOff,
   ruleFor,
 } from "@/lib/payroll";
 import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
 import { monthStart, monthEnd, isoDate } from "@/lib/month";
+import {
+  holidayDatesForEmployee,
+  payrollCalendarForEmployee,
+} from "@/lib/holidays";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -50,6 +55,8 @@ export async function upsertOffboardingSettlementCore(
       {
         employee_id: input.employee_id,
         status: "draft",
+        // SRV-28: a re-run changes the offboarding, so an earlier preparation no longer covers it.
+        prepared_by_user_id: null,
         resignation_date: input.resignation_date,
         last_working_day: input.last_working_day,
         exit_reason: input.exit_reason,
@@ -76,9 +83,9 @@ export async function upsertOffboardingSettlementCore(
  * computation, not only in the saved row (REM-019, SRV-01/SRV-02).
  */
 export type FnfDraftOverrides = {
-  noticeWaived?: boolean;
-  gratuityWaived?: boolean;
-  settlementTds?: number;
+  noticeWaived?: boolean | undefined;
+  gratuityWaived?: boolean | undefined;
+  settlementTds?: number | undefined;
 };
 
 export async function calculateFnfDraftCore(
@@ -152,8 +159,9 @@ export async function calculateFnfDraftCore(
       (lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24),
     ) + 1,
   );
+  // SRV-07: an explicit 0 contractual notice is a real value, not "unset".
   const requiredDays =
-    settlement.notice_required_days || settings.default_notice_days;
+    settlement.notice_required_days ?? settings.default_notice_days;
   const shortfallDays = computeNoticeShortfall(requiredDays, servedDays);
 
   const divisor = resolveDivisor({
@@ -162,11 +170,15 @@ export async function calculateFnfDraftCore(
     calendarDaysInMonth: standardDays,
   });
 
+  // SRV-01: a waiver entered on the form applies to this save, not the previous one.
+  const noticeWaived = overrides.noticeWaived ?? settlement.notice_waived;
+  const gratuityWaived = overrides.gratuityWaived ?? settlement.gratuity_waived;
+
   const noticeRecovery = computeNoticeRecovery({
     grossSalary: baseSalary,
     shortfallDays,
     divisor,
-    waived: settlement.notice_waived,
+    waived: noticeWaived,
   });
 
   // 2. Gratuity calculation
@@ -182,7 +194,7 @@ export async function calculateFnfDraftCore(
     statutoryCap: Number(settings.gratuity_statutory_cap),
     daysMultiplier: settings.gratuity_days_multiplier,
     monthDivisor: settings.gratuity_month_divisor,
-    forceWaiveTenure: settlement.gratuity_waived,
+    forceWaiveTenure: gratuityWaived,
   });
 
   // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
@@ -257,17 +269,54 @@ export async function calculateFnfDraftCore(
 
     const { data: exitMonthEntries } = await db
       .from("attendance_entries")
-      .select("code_id, approval_state")
+      .select("date, code_id, approval_state")
       .eq("employee_id", employee.id)
       .gte("date", scopeStart)
       .lte("date", settlement.last_working_day);
-    const approvedCodes = (exitMonthEntries ?? [])
-      .filter((e: any) => e.approval_state === "approved")
+    const approvedEntries = (exitMonthEntries ?? []).filter(
+      (e: any) => e.approval_state === "approved",
+    );
+    const approvedCodes = approvedEntries
       .map((e: any) => shortById.get(e.code_id))
       .filter((c): c is string => Boolean(c));
 
+    // SRV-03: payroll adds the implicit PH (holiday) and WO (week-off) codes for
+    // unmarked days (calculatePayrollRun, payroll.functions.ts). Without them
+    // every unmarked weekend in the exit month was priced as Loss of Pay.
+    const { data: exitMonthHolidays } = await db
+      .from("company_holidays")
+      .select("date, location_id")
+      .eq("is_optional", false)
+      .gte("date", exitMonthStart)
+      .lte("date", exitMonthEndFull);
+    const holidayRows = ((exitMonthHolidays ?? []) as any[]).map((h) => ({
+      date: h.date as string,
+      location_id: (h.location_id ?? null) as string | null,
+    }));
+    const periodDates: string[] = [];
+    for (
+      let ms = Date.parse(`${exitMonthStart}T00:00:00Z`);
+      ms <= Date.parse(`${exitMonthEndFull}T00:00:00Z`);
+      ms += 86_400_000
+    ) {
+      periodDates.push(new Date(ms).toISOString().slice(0, 10));
+    }
+    const calendar = payrollCalendarForEmployee({
+      periodDates,
+      start: scopeStart,
+      countUntil: settlement.last_working_day,
+      markedDates: new Set(approvedEntries.map((e: any) => e.date as string)),
+      holidayDates: holidayDatesForEmployee(holidayRows, employee.location_id),
+      isWeekOff: (d) =>
+        isWeekOff(
+          d,
+          employeeRule.week_off_pattern,
+          employeeRule.custom_week_off_days,
+        ),
+    });
+
     const exitMonthSlip = computePayslip({
-      approvedCodes,
+      approvedCodes: [...approvedCodes, ...calendar.implicitCodes],
       scopedDays,
       baseSalary,
       rule: employeeRule,
@@ -276,6 +325,8 @@ export async function calculateFnfDraftCore(
       isEsiEligible: employee.is_esi_eligible,
       codeTreatmentMap,
       fullPeriod,
+      calendarDaysInPeriod: periodDates.length,
+      workingDaysInPeriod: calendar.workingDaysInPeriod,
     });
     proratedPayableDays = exitMonthSlip.payable_days;
     proratedSalary = exitMonthSlip.gross_pay;
@@ -297,7 +348,9 @@ export async function calculateFnfDraftCore(
   );
 
   // 6. TDS: current monthly TDS or 0
-  const settlementTds = Number(employee.monthly_tds || 0);
+  // SRV-02: an HR override entered on the form replaces the monthly TDS for this draft.
+  const settlementTds =
+    overrides.settlementTds ?? Number(employee.monthly_tds || 0);
 
   // 7. Overall settlement numbers
   const totals = computeFnfSettlement({
@@ -319,10 +372,10 @@ export async function calculateFnfDraftCore(
     required_notice_days: requiredDays,
     shortfall_days: shortfallDays,
     notice_recovery_amount: noticeRecovery,
-    notice_waived: settlement.notice_waived,
+    notice_waived: noticeWaived,
     completed_years: roundedYears,
     gratuity_amount: gratuity,
-    gratuity_waived: settlement.gratuity_waived,
+    gratuity_waived: gratuityWaived,
     prorated_payable_days: proratedPayableDays,
     prorated_salary_amount: proratedSalary,
     exit_month_already_paid: exitMonthAlreadyPaid,
