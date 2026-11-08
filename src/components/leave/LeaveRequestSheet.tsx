@@ -22,11 +22,12 @@ import { Label } from "@/components/ui/label";
 import {
   codesQuery,
   holidaysQuery,
-  leaveBalancesQuery,
   meQuery,
+  ownLeaveBalancesQuery,
 } from "@/lib/data";
 import { holidayDatesForEmployee } from "@/lib/holidays";
-import { getTodayInIst, addDaysIso } from "@/lib/timezone";
+import { ownLeaveBalanceDays } from "@/lib/leave-balance-summary";
+import { getTodayInIst, addDaysIso, getCurrentYearInIst } from "@/lib/timezone";
 import {
   getLeavePresetDates,
   calculateLeaveWorkingDays,
@@ -62,7 +63,11 @@ export function LeaveRequestSheet({
   const employeeId = me?.employee?.id;
 
   const { data: codes = [] } = useQuery(codesQuery);
-  const { data: balances = [] } = useQuery(leaveBalancesQuery);
+  // Only the viewer's own balances: the projected balance below must come from their row.
+  const { data: balances = [] } = useQuery({
+    ...ownLeaveBalancesQuery(employeeId),
+    enabled: !!employeeId,
+  });
   const { data: weekOffRules } = useQuery(weekOffRulesQuery);
   const { data: companyHolidays } = useQuery(holidaysQuery);
   // WP 6.8: the employee's own mandatory holidays (all locations plus their office).
@@ -121,14 +126,14 @@ export function LeaveRequestSheet({
 
   // Balance calculation
   const codeBalance = useMemo(() => {
-    if (!selectedCode) return 0;
-    const b = balances.find((bal) => bal.code_id === selectedCode.id);
-    return b
-      ? Number(b.carried_forward_days) +
-          Number(b.accrued_days) -
-          Number(b.used_days)
-      : 0;
-  }, [balances, selectedCode]);
+    if (!selectedCode || !employeeId) return 0;
+    return ownLeaveBalanceDays(
+      balances,
+      employeeId,
+      selectedCode.id,
+      getCurrentYearInIst(),
+    );
+  }, [balances, selectedCode, employeeId]);
 
   // Validation
   const validation = useMemo(

@@ -689,6 +689,27 @@ export const leaveBalancesQuery = queryOptions({
   },
 });
 
+/**
+ * Balances for one employee only. Use this for the viewer's own screens: `leaveBalancesQuery` returns
+ * every row the viewer can read, which for HR is the whole organisation.
+ * Key starts with ["leave-balances"], so existing invalidations also refresh it.
+ */
+export function ownLeaveBalancesQuery(employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["leave-balances", "employee", employeeId ?? "none"],
+    queryFn: async (): Promise<LeaveBalance[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("leave_balances")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .order("year", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as LeaveBalance[];
+    },
+  });
+}
+
 export type CompOffCreditRow = {
   id: string;
   employee_id: string;
