@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +13,7 @@ import {
 
 import { Route } from "@/routes/_authenticated/approvals";
 import * as approvalsKeyboard from "@/features/approvals/hooks/useApprovalsKeyboard";
+import * as approvalsActions from "@/features/approvals/hooks/useApprovalsActions";
 
 describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   let queryClient: QueryClient;
@@ -306,5 +309,150 @@ describe("Approvals keyboard shortcuts (FE-25 / REM-021)", () => {
     expect(
       resolve({ ...ev("a"), targetIsTextEntry: true }, armedCtx),
     ).toBeNull();
+  });
+});
+
+describe("Deferred approval and withdrawal commits survive a page close (FE-11 / REM-022)", () => {
+  // Namespace import so a missing export fails only these tests, not the file.
+  const actionsModule = approvalsActions as unknown as Record<string, unknown>;
+  const createPendingStore = actionsModule.createPendingStore as <
+    T extends { id: string },
+  >(
+    key: string,
+    storage?: MemoryStorage | null,
+  ) => {
+    list(): T[];
+    put(item: T): void;
+    remove(id: string): void;
+  };
+
+  class MemoryStorage {
+    private data = new Map<string, string>();
+    getItem(key: string) {
+      return this.data.has(key) ? this.data.get(key)! : null;
+    }
+    setItem(key: string, value: string) {
+      this.data.set(key, String(value));
+    }
+    removeItem(key: string) {
+      this.data.delete(key);
+    }
+    raw(key: string) {
+      return this.data.get(key) ?? null;
+    }
+  }
+
+  const KEY = "checkindaily.test.pending";
+  const readSource = (rel: string) =>
+    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+
+  it("keeps a deferred approval in storage so a reloaded page can find it", () => {
+    const storage = new MemoryStorage();
+    const before = createPendingStore<{
+      id: string;
+      isOverride: boolean;
+      comment: string | null;
+      empName: string;
+      date: string;
+    }>(KEY, storage);
+    before.put({
+      id: "req-1",
+      isOverride: false,
+      comment: "ok",
+      empName: "Dev One",
+      date: "2026-10-21",
+    });
+
+    // A new store instance over the same storage stands in for the reloaded page.
+    const after = createPendingStore<{ id: string; comment: string | null }>(
+      KEY,
+      storage,
+    );
+    expect(after.list()).toEqual([
+      expect.objectContaining({
+        id: "req-1",
+        isOverride: false,
+        comment: "ok",
+        empName: "Dev One",
+        date: "2026-10-21",
+      }),
+    ]);
+  });
+
+  it("replaces a record with the same id instead of duplicating it", () => {
+    const storage = new MemoryStorage();
+    const store = createPendingStore<{ id: string; v: number }>(KEY, storage);
+    store.put({ id: "a", v: 1 });
+    store.put({ id: "a", v: 2 });
+    expect(store.list()).toEqual([{ id: "a", v: 2 }]);
+  });
+
+  it("removes only the committed or undone record and clears the key when empty", () => {
+    const storage = new MemoryStorage();
+    const store = createPendingStore<{ id: string }>(KEY, storage);
+    store.put({ id: "a" });
+    store.put({ id: "b" });
+    store.remove("a");
+    expect(store.list()).toEqual([{ id: "b" }]);
+    store.remove("b");
+    expect(store.list()).toEqual([]);
+    expect(storage.raw(KEY)).toBeNull();
+  });
+
+  it("treats corrupt stored data as empty instead of throwing", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(KEY, "{not json");
+    const store = createPendingStore<{ id: string }>(KEY, storage);
+    expect(store.list()).toEqual([]);
+    expect(() => store.put({ id: "x" })).not.toThrow();
+    expect(store.list()).toEqual([{ id: "x" }]);
+  });
+
+  it("never throws when storage is unavailable (private mode, blocked site data)", () => {
+    const broken = {
+      getItem() {
+        throw new Error("denied");
+      },
+      setItem() {
+        throw new Error("quota");
+      },
+      removeItem() {
+        throw new Error("denied");
+      },
+    } as unknown as MemoryStorage;
+    const store = createPendingStore<{ id: string }>(KEY, broken);
+    expect(() => store.put({ id: "a" })).not.toThrow();
+    expect(() => store.remove("a")).not.toThrow();
+    expect(store.list()).toEqual([]);
+  });
+
+  it("the approval hook persists a commit when it is deferred and clears it once committed or undone", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).toContain("pendingApprovals.put(");
+    expect(source).toContain("pendingApprovals.remove(");
+  });
+
+  it("the approval hook replays stored commits on load", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).toContain("pendingApprovals.list()");
+  });
+
+  it("the withdrawal flow persists its pending commit, replays it on load and flushes on unload", () => {
+    const source = readSource("src/routes/_authenticated/requests.tsx");
+    expect(source).toContain("pendingWithdrawalStore.put(");
+    expect(source).toContain("pendingWithdrawalStore.remove(");
+    expect(source).toContain("pendingWithdrawalStore.list()");
+    expect(source).toContain('"beforeunload"');
+  });
+
+  it("the approval hook has no eslint-disable workaround for exhaustive-deps", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).not.toContain("eslint-disable");
   });
 });
