@@ -369,6 +369,62 @@ export async function decideCancellation(
   return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
 }
 
+/**
+ * Refuse an approval dated inside a finalized or published payroll month (D2, ADR-0013). The leave
+ * is recorded as an adjustment in the next payroll period instead.
+ */
+async function assertPayrollOpenForApproval(
+  db: Db,
+  request: { employee_id: string; date: string },
+): Promise<void> {
+  const { payrollLockState } =
+    await import("@/lib/attendance-correction.server");
+  const lock = await payrollLockState(
+    db,
+    [request.employee_id],
+    [request.date],
+  );
+  if (lock.locked) {
+    throw new Error(
+      `Payroll for ${request.date} is finalized, so this leave can't be approved here. Record it as a payroll adjustment in the next payroll period (ADR-0013).`,
+    );
+  }
+}
+
+/**
+ * Refuse an approval that would take the leave balance below zero. Only a code whose leave rule
+ * requires a balance check is held to this (D8: LOP-style codes are not). Other pending requests
+ * are not deducted: approving this one consumes only its own weight.
+ */
+async function assertBalanceCovers(
+  db: Db,
+  request: { employee_id: string; date: string; code_id: string },
+  teamId: string | null,
+): Promise<void> {
+  const { data: leaveRules } = await db
+    .from("leave_rules")
+    .select("*")
+    .eq("code_id", request.code_id);
+  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
+    await import("@/lib/leave-balance.server");
+  const rule = resolveLeaveRule(leaveRules ?? [], request.code_id, teamId);
+  if (!rule?.requires_balance_check) return;
+
+  const year = parseInt(request.date.slice(0, 4), 10);
+  const weight = await resolveCodeWeight(db, request.code_id);
+  const balance = await getOrInitializeLeaveBalance(
+    db,
+    request.employee_id,
+    year,
+    request.code_id,
+  );
+  if (balance.closing_balance - weight < 0) {
+    throw new Error(
+      `Insufficient leave balance. This leave needs ${weight} day(s), but only ${Math.max(0, balance.closing_balance)} day(s) are available.`,
+    );
+  }
+}
+
 export async function override(
   db: Db,
   flowFns: FlowFns,
@@ -422,6 +478,14 @@ export async function override(
   const approving = action === "approve";
   const recordedRole = resolveActorRole(actor.roles, "team_lead");
   const targetStatus = approving ? "approved" : "rejected";
+
+  // The override writes status, attendance and balance itself, so it applies the rules that
+  // transition_request and cancellation apply: no approval inside a locked payroll month (SRV-12, D2)
+  // and no approval that takes the balance below zero (D8).
+  if (approving) {
+    await assertPayrollOpenForApproval(db, request);
+    await assertBalanceCovers(db, request, target.team_id ?? null);
+  }
 
   const { data: casUpdate, error: casErr } = await db
     .from("leave_requests")
