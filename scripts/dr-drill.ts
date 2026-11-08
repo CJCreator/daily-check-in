@@ -1,29 +1,312 @@
 /**
- * Disaster-recovery drill.
+ * Disaster-recovery drill (REM-010).
  *
- * Backs up a SOURCE database, restores it into an empty, fully migrated TARGET database, and
- * compares the row count of every table. It uses the same backup and restore code as production, so
- * a green drill is evidence that a real restore works, and a red one is the thing to find out now
- * rather than during an incident.
+ * Takes one consistent snapshot of a SOURCE database, restores it into an empty, migrated TARGET
+ * database with the replica-mode restore (scripts/restore-db.ts), and compares every table by
+ * content digest: the row count plus a hash of every row, with numeric scale and timestamps
+ * canonicalised. It also checks the restore's post-conditions: no source cron token reached the
+ * target, and app_base_url is blank there.
  *
- *   DRILL_SOURCE_URL   DRILL_SOURCE_KEY   Supabase URL and service-role key of the source
- *   DRILL_TARGET_URL   DRILL_TARGET_KEY   the same for the target (must be empty and migrated)
- *   DRILL_BARE_POSTGREST=1                the URLs are plain PostgREST servers (a local rehearsal);
- *                                         a small proxy adds the /rest/v1 prefix supabase-js expects
+ *   DRILL_SOURCE_DB_URL   direct Postgres connection to the source   (loopback only)
+ *   DRILL_TARGET_DB_URL   direct Postgres connection to the target   (loopback only, empty, migrated)
+ *   DRILL_SEED_FIXTURE=1  also seed the source with the 0098 drill fixture, if it is not seeded yet
  *
  *   bun scripts/dr-drill.ts
  *
- * The target must be disposable and already hold the auth users the source refers to: a restore
- * assumes Supabase Auth survived. The restore refuses to run over a target that already has data.
+ * The drill refuses any host other than localhost, 127.0.0.1 or ::1. It never runs against a hosted
+ * or production database. The working directory is backups/dr-drill-*, created owner-only and
+ * removed in a finally block. Output holds counts, digests and pass/fail lines, never row data.
  * See docs/runbooks/backup-restore.md for a local rehearsal recipe.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import postgres from "postgres";
 
-import { ALL_DATABASE_TABLES, executeBackup } from "./backup-db";
-import { executeRestore } from "./restore-db";
+import {
+  ALL_DATABASE_TABLES,
+  primaryKeyColumns,
+  quoteIdent,
+  writeSnapshot,
+  type Db,
+} from "./backup-db";
+import { executeReplicaRestore, type RestoreResult } from "./restore-db";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** Throws unless the URL names a loopback host. The drill is for throwaway local databases only. */
+export function assertLoopbackUrl(url: string): void {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    throw new Error("The drill database URL is not a valid URL.");
+  }
+  if (!LOOPBACK_HOSTS.has(host)) {
+    throw new Error(
+      "The drill runs only against a loopback database (localhost, 127.0.0.1 or ::1). " +
+        "It never runs against a hosted or production database.",
+    );
+  }
+}
+
+/**
+ * The 0098-schema drill fixture. Each state is reached through the same triggers the app relies on,
+ * as an HR user with a real auth.uid() where a guard checks one:
+ *   finalized run     draft run and payslips, finalized by HR user one (preparer recorded)
+ *   assigned asset    an open assignment (the laptop becomes 'assigned')
+ *   returned asset    an assignment closed by return (the phone is 'available' again)
+ *   settled F&F       draft, prepared by HR user one, confirmed by HR user two
+ * Fixed ids: the fixture is applied once per source. Local rehearsal only.
+ */
+export const DRILL_FIXTURE_SQL = `
+SET LOCAL session_replication_role = replica;
+INSERT INTO auth.users (id, email) VALUES
+  ('d0000000-0000-4000-8000-000000000001', 'drill-hr-1@example.test'),
+  ('d0000000-0000-4000-8000-000000000002', 'drill-hr-2@example.test'),
+  ('d0000000-0000-4000-8000-000000000003', 'drill-staff@example.test'),
+  ('d0000000-0000-4000-8000-000000000004', 'drill-leaver@example.test');
+SET LOCAL session_replication_role = origin;
+INSERT INTO public.teams (id, name) VALUES ('d0000000-0000-4000-8000-0000000000a0', 'Drill Team');
+INSERT INTO public.employees (id, user_id, name, email, team_id, join_date, active, status, employee_code,
+  base_salary, classification, pay_frequency, tax_regime, location_id)
+SELECT v.id, v.uid, v.name, v.email, 'd0000000-0000-4000-8000-0000000000a0', '2029-04-01', true, 'active', v.code,
+  v.salary, 'full_time', 'monthly', 'new', (SELECT id FROM public.locations ORDER BY created_at LIMIT 1)
+FROM (VALUES
+  ('d0000000-0000-4000-8000-000000000011'::uuid, 'd0000000-0000-4000-8000-000000000001'::uuid, 'Drill HR One',   'drill-hr-1@example.test', 'D001', 90000),
+  ('d0000000-0000-4000-8000-000000000012'::uuid, 'd0000000-0000-4000-8000-000000000002'::uuid, 'Drill HR Two',   'drill-hr-2@example.test', 'D002', 90000),
+  ('d0000000-0000-4000-8000-000000000013'::uuid, 'd0000000-0000-4000-8000-000000000003'::uuid, 'Drill Staff',    'drill-staff@example.test', 'D003', 70000),
+  ('d0000000-0000-4000-8000-000000000014'::uuid, 'd0000000-0000-4000-8000-000000000004'::uuid, 'Drill Leaver',   'drill-leaver@example.test', 'D004', 60000)
+) AS v(id, uid, name, email, code, salary);
+INSERT INTO public.user_roles (user_id, role) VALUES
+  ('d0000000-0000-4000-8000-000000000001', 'hr_admin'),
+  ('d0000000-0000-4000-8000-000000000002', 'hr_admin');
+INSERT INTO public.payroll_runs (id, period_start, period_end, status, rule_snapshot, items_requiring_attention)
+VALUES ('d0000000-0000-4000-8000-0000000000b0', '2039-07-01', '2039-07-31', 'draft', '{}'::jsonb, '[]'::jsonb);
+INSERT INTO public.payslips (id, payroll_run_id, employee_id, employee_name, period_start, period_end,
+  present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days, casual_leave_days, late_arrivals,
+  loss_of_pay_days, payable_days, base_salary, gross_pay, deductions, net_pay,
+  deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, total_deductions, basic_wage, reimbursements, reimbursement_items)
+VALUES
+  ('d0000000-0000-4000-8000-0000000000c1', 'd0000000-0000-4000-8000-0000000000b0', 'd0000000-0000-4000-8000-000000000013', 'Drill Staff',
+   '2039-07-01', '2039-07-31', 20, 0, 4, 0, 0, 0, 0, 0, 24, 70000, 70000, 0, 70000, 0, 0, 0, 0, 0, 0, 70000, 0, '[]'::jsonb),
+  ('d0000000-0000-4000-8000-0000000000c2', 'd0000000-0000-4000-8000-0000000000b0', 'd0000000-0000-4000-8000-000000000014', 'Drill Leaver',
+   '2039-07-01', '2039-07-31', 20, 0, 4, 0, 0, 0, 0, 0, 24, 60000, 60000, 0, 60000, 0, 0, 0, 0, 0, 0, 60000, 0, '[]'::jsonb);
+INSERT INTO public.assets (id, tag, name) VALUES
+  ('d0000000-0000-4000-8000-0000000000e1', 'DRILL-LAPTOP-1', 'Drill Laptop'),
+  ('d0000000-0000-4000-8000-0000000000e2', 'DRILL-PHONE-1', 'Drill Phone');
+INSERT INTO public.asset_assignments (id, asset_id, employee_id, assigned_on) VALUES
+  ('d0000000-0000-4000-8000-0000000000f1', 'd0000000-0000-4000-8000-0000000000e1', 'd0000000-0000-4000-8000-000000000013', '2031-01-02'),
+  ('d0000000-0000-4000-8000-0000000000f2', 'd0000000-0000-4000-8000-0000000000e2', 'd0000000-0000-4000-8000-000000000014', '2031-01-02');
+INSERT INTO public.fnf_settlements (id, employee_id, status, resignation_date, last_working_day)
+VALUES ('d0000000-0000-4000-8000-0000000000d1', 'd0000000-0000-4000-8000-000000000014', 'draft', '2031-01-05', '2031-01-10');
+INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://drill.example.test')
+  ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+UPDATE public.asset_assignments SET returned_on = '2031-01-09', returned_condition = 'good'
+ WHERE id = 'd0000000-0000-4000-8000-0000000000f2';
+SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SELECT set_config('request.jwt.claim.sub', 'd0000000-0000-4000-8000-000000000001', true);
+UPDATE public.payroll_runs SET status = 'finalized', finalized_at = now()
+ WHERE id = 'd0000000-0000-4000-8000-0000000000b0';
+UPDATE public.fnf_settlements SET prepared_by_user_id = 'd0000000-0000-4000-8000-000000000001', notes = 'drill'
+ WHERE id = 'd0000000-0000-4000-8000-0000000000d1';
+SELECT set_config('request.jwt.claims', '{"sub":"d0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+SELECT set_config('request.jwt.claim.sub', 'd0000000-0000-4000-8000-000000000002', true);
+UPDATE public.fnf_settlements SET status = 'settled', settled_at = now()
+ WHERE id = 'd0000000-0000-4000-8000-0000000000d1';
+`;
+
+/**
+ * Applies the fixture to a source database, in one transaction. Returns false, and changes nothing,
+ * if the fixture is already present. Call only on a loopback database (see assertLoopbackUrl).
+ */
+export async function seedDrillFixture(
+  sql: postgres.Sql<any>,
+): Promise<boolean> {
+  const [{ n }] = await sql.unsafe(
+    "SELECT count(*)::int AS n FROM public.employees WHERE id = 'd0000000-0000-4000-8000-000000000011'",
+  );
+  if (n > 0) return false;
+  await sql.begin(async (tx) => {
+    await tx.unsafe(DRILL_FIXTURE_SQL);
+  });
+  return true;
+}
+
+interface ColumnInfo {
+  name: string;
+  dataType: string;
+}
+
+/**
+ * Per-table digest options. cron_secrets compares by name only, because its tokens are rotated by
+ * design. app_config is compared without app_base_url, which is blanked on restore.
+ */
+const DIGEST_OPTIONS: Record<string, { columns?: string[]; where?: string }> = {
+  cron_secrets: { columns: ["name"] },
+  app_config: { where: `t."key" <> 'app_base_url'` },
+};
+
+/**
+ * The SQL that digests one table: the row count and an md5 over every row, ordered by primary key.
+ * Each column is canonicalised first, so that equal data compares equal across a JSON round trip:
+ * numeric scale is trimmed (2.00 and 2 are equal), timestamps are compared in UTC at microsecond
+ * precision, and NULL is a sentinel, not a dropped value.
+ */
+export function buildDigestSql(
+  table: string,
+  columns: ColumnInfo[],
+  pk: string[],
+  options: { columns?: string[]; where?: string } = {},
+): { sql: string } {
+  const selected = options.columns
+    ? columns.filter((c) => options.columns!.includes(c.name))
+    : columns;
+  const canon = (c: ColumnInfo): string => {
+    const ref = `t.${quoteIdent(c.name)}`;
+    switch (c.dataType) {
+      case "numeric":
+        return `coalesce(trim_scale(${ref})::text, '\\N')`;
+      case "timestamp with time zone":
+        return `coalesce(to_char(${ref} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'), '\\N')`;
+      case "timestamp without time zone":
+        return `coalesce(to_char(${ref}, 'YYYY-MM-DD"T"HH24:MI:SS.US'), '\\N')`;
+      case "json":
+        return `coalesce(${ref}::jsonb::text, '\\N')`;
+      default:
+        return `coalesce(${ref}::text, '\\N')`;
+    }
+  };
+  const pkSelect = pk.map((c, i) => `t.${quoteIdent(c)} AS pk_${i}`);
+  const rowExprs = selected.map(canon);
+  const orderBy = pk.length
+    ? pk.map((_, i) => `x.pk_${i}`).join(", ")
+    : "x.row_txt";
+  const where = options.where ? ` WHERE ${options.where}` : "";
+  const select = [
+    ...pkSelect,
+    `concat_ws(chr(31), ${rowExprs.join(", ")}) AS row_txt`,
+  ].join(", ");
+  const sql =
+    `SELECT count(*)::int AS n, ` +
+    `md5(coalesce(string_agg(x.row_txt, chr(30) ORDER BY ${orderBy}), '')) AS digest ` +
+    `FROM (SELECT ${select} FROM public.${quoteIdent(table)} AS t${where}) x`;
+  return { sql };
+}
+
+export interface TableDigest {
+  count: number;
+  digest: string;
+}
+
+/** Content digests of the named tables, read through `db` (a connection or a snapshot transaction). */
+export async function tableDigests(
+  db: Db,
+  tables: readonly string[],
+): Promise<Record<string, TableDigest>> {
+  const out: Record<string, TableDigest> = {};
+  for (const table of tables) {
+    const columns: ColumnInfo[] = (
+      await db.unsafe(
+        `SELECT column_name AS name, data_type AS "dataType" FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position`,
+        [table],
+      )
+    ).map((r: any) => ({ name: String(r.name), dataType: String(r.dataType) }));
+    const pk = await primaryKeyColumns(db, table);
+    const { sql } = buildDigestSql(table, columns, pk, DIGEST_OPTIONS[table]);
+    const [{ n, digest }] = await db.unsafe(sql);
+    out[table] = { count: Number(n), digest: String(digest) };
+  }
+  return out;
+}
+
+export interface DrillReport {
+  passed: boolean;
+  tablesCompared: number;
+  mismatches: string[];
+  failedChecks: string[];
+  restore: RestoreResult;
+}
+
+/**
+ * Runs the drill: snapshot the source (with its digests, in the same transaction), restore into
+ * the target, digest the target, and compare. The working directory is removed in all cases.
+ */
+export async function runDrill(options: {
+  source: postgres.Sql<any>;
+  target: postgres.Sql<any>;
+  workRoot: string;
+}): Promise<DrillReport> {
+  const { source, target, workRoot } = options;
+
+  const [srcId] = await source.unsafe(
+    "SELECT current_database() AS db, inet_server_port() AS port",
+  );
+  const [tgtId] = await target.unsafe(
+    "SELECT current_database() AS db, inet_server_port() AS port",
+  );
+  if (srcId.db === tgtId.db && srcId.port === tgtId.port) {
+    throw new Error(
+      "Source and target are the same database. A drill restores into a separate, empty target.",
+    );
+  }
+
+  fs.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
+  const workDir = fs.mkdtempSync(path.join(workRoot, "dr-drill-"));
+  try {
+    const snapshot = await source.begin(
+      "isolation level repeatable read read only",
+      async (tx) => {
+        await tx.unsafe("SET LOCAL TIME ZONE 'UTC'");
+        const manifest = await writeSnapshot(tx, workDir, ALL_DATABASE_TABLES);
+        const digests = await tableDigests(tx, ALL_DATABASE_TABLES);
+        const sourceTokens: string[] = (
+          await tx`SELECT token FROM public.cron_secrets`
+        ).map((r: any) => String(r.token));
+        return { manifest, digests, sourceTokens };
+      },
+    );
+
+    const restore = await executeReplicaRestore({
+      sql: target,
+      backupDir: workDir,
+    });
+
+    const restored = await tableDigests(target, ALL_DATABASE_TABLES);
+    const mismatches: string[] = [];
+    for (const table of ALL_DATABASE_TABLES) {
+      const a = snapshot.digests[table]!;
+      const b = restored[table]!;
+      if (a.count !== b.count || a.digest !== b.digest) {
+        mismatches.push(
+          `${table}: source ${a.count} rows (digest ${a.digest.slice(0, 12)}), restored ${b.count} rows (digest ${b.digest.slice(0, 12)})`,
+        );
+      }
+    }
+
+    const failedChecks: string[] = [];
+    const targetTokens: string[] = (
+      await target`SELECT token FROM public.cron_secrets`
+    ).map((r: any) => String(r.token));
+    if (targetTokens.some((t) => snapshot.sourceTokens.includes(t))) {
+      failedChecks.push("a source cron token reached the target");
+    }
+    const [{ n: blankedLeft }] = await target`
+      SELECT count(*)::int AS n FROM public.app_config WHERE key = 'app_base_url'`;
+    if (blankedLeft !== 0)
+      failedChecks.push("app_base_url is not blank in the target");
+
+    return {
+      passed: mismatches.length === 0 && failedChecks.length === 0,
+      tablesCompared: ALL_DATABASE_TABLES.length,
+      mismatches,
+      failedChecks,
+      restore,
+    };
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -36,51 +319,16 @@ function requireEnv(name: string): string {
   return value;
 }
 
-/** supabase-js talks to <url>/rest/v1/...; a bare PostgREST serves from its root. Strip the prefix. */
-function restPrefixProxy(target: string): { url: string; stop: () => void } {
-  const server = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const url = new URL(req.url);
-      const forwardPath = url.pathname.replace(/^\/rest\/v1/, "") + url.search;
-      const res = await fetch(new URL(forwardPath, target), {
-        method: req.method,
-        headers: req.headers,
-        body:
-          req.method === "GET" || req.method === "HEAD"
-            ? undefined
-            : await req.arrayBuffer(),
-      });
-      return new Response(res.body, {
-        status: res.status,
-        headers: res.headers,
-      });
-    },
-  });
-  return {
-    url: `http://localhost:${server.port}`,
-    stop: () => server.stop(true),
-  };
-}
-
-async function countRows(
-  client: SupabaseClient<any, any, any>,
-  table: string,
-): Promise<number> {
-  const res = await client
-    .from(table)
-    .select("*", { count: "exact", head: true });
-  if (res.error)
-    throw new Error(`Could not count ${table}: ${res.error.message}`);
-  return res.count ?? 0;
-}
-
 async function main() {
-  const sourceUrl = requireEnv("DRILL_SOURCE_URL");
-  const targetUrl = requireEnv("DRILL_TARGET_URL");
-  const sourceKey = requireEnv("DRILL_SOURCE_KEY");
-  const targetKey = requireEnv("DRILL_TARGET_KEY");
-
+  const sourceUrl = requireEnv("DRILL_SOURCE_DB_URL");
+  const targetUrl = requireEnv("DRILL_TARGET_DB_URL");
+  try {
+    assertLoopbackUrl(sourceUrl);
+    assertLoopbackUrl(targetUrl);
+  } catch (err: any) {
+    console.error(`[drill] ${err.message}`);
+    process.exit(2);
+  }
   if (sourceUrl === targetUrl) {
     console.error(
       "Source and target are the same database. A drill restores into a separate, empty target.",
@@ -88,59 +336,50 @@ async function main() {
     process.exit(2);
   }
 
-  const proxies: { stop: () => void }[] = [];
-  const connect = (url: string, key: string) => {
-    let effective = url;
-    if (process.env["DRILL_BARE_POSTGREST"] === "1") {
-      const proxy = restPrefixProxy(url);
-      proxies.push(proxy);
-      effective = proxy.url;
-    }
-    return createClient(effective, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-  };
-  const source = connect(sourceUrl, sourceKey);
-  const target = connect(targetUrl, targetKey);
-
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dr-drill-"));
+  const source = postgres(sourceUrl, { max: 2, onnotice: () => {} });
+  const target = postgres(targetUrl, { max: 2, onnotice: () => {} });
   let failed = false;
   try {
-    console.log(`[drill] backing up source to ${dir}`);
-    const manifest = await executeBackup({ client: source, outputDir: dir });
-    console.log(`[drill] backup: ${manifest.totalTables} tables`);
-
-    console.log("[drill] restoring into target");
-    const restored = await executeRestore({ client: target, backupDir: dir });
-    console.log(
-      `[drill] restore: ${restored.tablesRestored} tables, ${restored.totalRowsRestored} rows`,
-    );
-
-    const mismatches: string[] = [];
-    for (const table of ALL_DATABASE_TABLES) {
-      const [a, b] = await Promise.all([
-        countRows(source, table),
-        countRows(target, table),
-      ]);
-      if (a !== b) mismatches.push(`${table}: source ${a}, restored ${b}`);
-    }
-    if (mismatches.length > 0) {
-      failed = true;
-      console.error("[drill] FAILED: row counts differ after restore:");
-      for (const m of mismatches) console.error(`  ${m}`);
-    } else {
+    if (process.env["DRILL_SEED_FIXTURE"] === "1") {
+      const seeded = await seedDrillFixture(source);
       console.log(
-        `[drill] PASSED: all ${ALL_DATABASE_TABLES.length} tables match row for row.`,
+        seeded
+          ? "[drill] source seeded with the 0098 drill fixture"
+          : "[drill] source already holds the drill fixture",
+      );
+    }
+    const report = await runDrill({
+      source,
+      target,
+      workRoot: path.resolve(process.cwd(), "backups"),
+    });
+    console.log(
+      `[drill] restore: ${report.restore.tablesRestored} tables, ${report.restore.totalRowsRestored} rows`,
+    );
+    if (report.mismatches.length > 0) {
+      failed = true;
+      console.error("[drill] FAILED: content digests differ after restore:");
+      for (const m of report.mismatches) console.error(`  ${m}`);
+    }
+    for (const check of report.failedChecks) {
+      failed = true;
+      console.error(`[drill] FAILED: ${check}`);
+    }
+    if (!failed) {
+      console.log(
+        `[drill] PASSED: all ${report.tablesCompared} tables match by content digest; post-restore checks passed.`,
       );
     }
   } catch (err: any) {
     failed = true;
     console.error(`[drill] FAILED: ${err?.message ?? err}`);
   } finally {
-    for (const proxy of proxies) proxy.stop();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await source.end();
+    await target.end();
   }
   process.exit(failed ? 1 : 0);
 }
 
-main();
+if (import.meta.main) {
+  main();
+}
