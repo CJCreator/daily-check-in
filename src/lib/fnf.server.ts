@@ -29,15 +29,62 @@ type AdminClient = Awaited<
 // it with the in-memory client.
 
 /**
+ * REM-019 (SRV-28): the scaffold step of initiateOffboarding. Re-running it
+ * for the same employee updates the draft in place. `prepared_by_user_id` is
+ * part of that update; the existing preparation no longer covers a changed
+ * offboarding, so the four-eyes step must be taken again.
+ */
+export async function upsertOffboardingSettlementCore(
+  db: AdminClient,
+  input: {
+    employee_id: string;
+    resignation_date: string;
+    last_working_day: string;
+    exit_reason: string | null;
+    notice_period_days: number;
+  },
+): Promise<{ id: string }> {
+  const { data: settlement, error: setErr } = await db
+    .from("fnf_settlements")
+    .upsert(
+      {
+        employee_id: input.employee_id,
+        status: "draft",
+        resignation_date: input.resignation_date,
+        last_working_day: input.last_working_day,
+        exit_reason: input.exit_reason,
+        notice_required_days: input.notice_period_days,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "employee_id" },
+    )
+    .select("id")
+    .single();
+  if (setErr) throw new Error(setErr.message);
+  return settlement as { id: string };
+}
+
+/**
  * F46: factored out of calculateFnfDraft's handler so finalizeAndSettleFnfCore
  * can recompute-and-compare against the stored draft using the *same* `db`
  * it was given (an in-memory test double in unit tests, the real admin
  * client in production) instead of each caller reaching for its own
  * ambient/module-level client.
  */
+/**
+ * Figures the HR user has just entered on the draft form. They take effect in the
+ * computation, not only in the saved row (REM-019, SRV-01/SRV-02).
+ */
+export type FnfDraftOverrides = {
+  noticeWaived?: boolean;
+  gratuityWaived?: boolean;
+  settlementTds?: number;
+};
+
 export async function calculateFnfDraftCore(
   db: AdminClient,
   settlementId: string,
+  overrides: FnfDraftOverrides = {},
 ) {
   const { data: settlement, error: setErr } = await db
     .from("fnf_settlements")

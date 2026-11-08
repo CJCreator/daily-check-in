@@ -4,7 +4,10 @@ import { TEST_IDS } from "../fixtures/seed";
 import {
   calculateFnfDraftCore,
   finalizeAndSettleFnfCore,
+  normalizeFnfSettingsInput,
+  normalizeInitiateOffboardingInput,
 } from "@/lib/fnf.functions";
+import { upsertOffboardingSettlementCore } from "@/lib/fnf.server";
 
 /**
  * F46: editing an fnf_clearances row after the draft was saved used to have
@@ -179,5 +182,262 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     await expect(finalizeAndSettleFnfCore(client, "set-1")).rejects.toThrow(
       /Sign in to finalize/,
     );
+  });
+});
+
+/**
+ * REM-019: F&F money defects found while extracting the settlement logic.
+ * Each block below names the finding it covers (SRV-xx).
+ */
+describe("REM-019: F&F money fixes", () => {
+  const EMP = TEST_IDS.employees.employee;
+  let db: InMemoryTestDatabase;
+  let client: any;
+
+  // Exit month June 2026, last working day Monday 15 June. Weekends 6-7 and 13-14.
+  const JUNE_WEEKDAYS_TO_LWD = [
+    "2026-06-01",
+    "2026-06-02",
+    "2026-06-03",
+    "2026-06-04",
+    "2026-06-05",
+    "2026-06-08",
+    "2026-06-09",
+    "2026-06-10",
+    "2026-06-11",
+    "2026-06-12",
+    "2026-06-15",
+  ];
+
+  function seedSettlement(
+    settlementOverrides: Record<string, unknown> = {},
+    employeeOverrides: Record<string, unknown> = {},
+  ) {
+    db = new InMemoryTestDatabase();
+    client = db.createClient();
+
+    db.tables.employees = [
+      {
+        id: EMP,
+        user_id: TEST_IDS.users.employee,
+        name: "Test Employee",
+        active: true,
+        team_id: null,
+        location_id: null,
+        join_date: "2020-01-01",
+        base_salary: 30000,
+        is_pf_eligible: false,
+        is_esi_eligible: false,
+        monthly_tds: 0,
+        offboarding_status: "clearance_pending",
+        resignation_date: "2026-06-01",
+        last_working_day: "2026-06-15",
+        exit_date: null,
+        ...employeeOverrides,
+      },
+    ];
+    db.tables.attendance_codes = [
+      {
+        id: "code-p",
+        short_code: "P",
+        label: "Present",
+        payroll_treatment: "paid_working",
+      },
+      {
+        id: "code-wo",
+        short_code: "WO",
+        label: "Week off",
+        payroll_treatment: "paid_non_working",
+      },
+      {
+        id: "code-ph",
+        short_code: "PH",
+        label: "Holiday",
+        payroll_treatment: "paid_non_working",
+      },
+    ];
+    db.tables.attendance_entries = [];
+    db.tables.company_holidays = [];
+    db.tables.fnf_clearances = [
+      {
+        id: "clear-1",
+        settlement_id: "set-1",
+        status: "cleared",
+        checkpoint_name: "IT Asset Return",
+        recovery_amount: 0,
+      },
+    ];
+    db.tables.leave_balances = [];
+    db.tables.fnf_settings = [];
+    db.tables.payroll_runs = [];
+    db.tables.payslips = [];
+    db.tables.leave_requests = [];
+    db.tables.fnf_settlements = [
+      {
+        id: "set-1",
+        employee_id: EMP,
+        status: "clearance_pending",
+        resignation_date: "2026-06-01",
+        last_working_day: "2026-06-15",
+        notice_required_days: 60,
+        notice_waived: false,
+        gratuity_waived: false,
+        prorated_salary_amount: 0,
+        net_settlement: 0,
+        gross_settlement: 0,
+        ...settlementOverrides,
+      },
+    ];
+  }
+
+  function storeDraft(figures: Record<string, unknown>) {
+    Object.assign(db.tables.fnf_settlements[0], figures);
+  }
+
+  it("SRV-01: a first draft that waives notice prices the recovery at zero", async () => {
+    seedSettlement();
+    const notWaived = await calculateFnfDraftCore(client, "set-1");
+    expect(notWaived.notice_recovery_amount).toBeGreaterThan(0);
+
+    const waived = await calculateFnfDraftCore(client, "set-1", {
+      noticeWaived: true,
+    });
+    expect(waived.notice_waived).toBe(true);
+    expect(waived.notice_recovery_amount).toBe(0);
+    expect(waived.net_settlement).toBeGreaterThan(notWaived.net_settlement);
+  });
+
+  it("SRV-01: a gratuity waiver entered on the form is priced in the same save", async () => {
+    seedSettlement();
+    const tenured = await calculateFnfDraftCore(client, "set-1");
+    expect(tenured.gratuity_amount).toBeGreaterThan(0);
+
+    const waived = await calculateFnfDraftCore(client, "set-1", {
+      gratuityWaived: true,
+    });
+    expect(waived.gratuity_waived).toBe(true);
+    expect(waived.gratuity_amount).toBe(0);
+  });
+
+  it("SRV-02: an explicit settlement_tds override is subtracted from net_settlement", async () => {
+    seedSettlement({ notice_required_days: 0 }, { monthly_tds: 500 });
+    const base = await calculateFnfDraftCore(client, "set-1");
+    expect(base.settlement_tds).toBe(500);
+
+    const withOverride = await calculateFnfDraftCore(client, "set-1", {
+      settlementTds: 1000,
+    });
+    expect(withOverride.settlement_tds).toBe(1000);
+    expect(withOverride.gross_settlement).toBe(base.gross_settlement);
+    expect(withOverride.net_settlement).toBe(
+      Math.max(0, base.gross_settlement - 1000),
+    );
+  });
+
+  it("SRV-02: finalize refuses a draft whose stored TDS is not reflected in its net", async () => {
+    seedSettlement();
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    storeDraft({
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement,
+      // HR stored a TDS override, but the stored net was computed without it.
+      settlement_tds: 1000,
+    });
+
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
+    ).rejects.toThrow(/no longer matches what current inputs compute/);
+  });
+
+  it("SRV-02: finalize accepts a draft whose net already reflects the stored TDS", async () => {
+    seedSettlement();
+    const calculated = await calculateFnfDraftCore(client, "set-1", {
+      settlementTds: 1000,
+    });
+    storeDraft({
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement,
+      settlement_tds: calculated.settlement_tds,
+    });
+
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
+    ).resolves.toEqual(expect.objectContaining({ stage: "prepared" }));
+  });
+
+  it("SRV-03: unmarked weekends in the exit month are week-offs, not Loss of Pay", async () => {
+    seedSettlement();
+    db.tables.attendance_entries = JUNE_WEEKDAYS_TO_LWD.map((date, i) => ({
+      id: `entry-${i}`,
+      employee_id: EMP,
+      date,
+      code_id: "code-p",
+      approval_state: "approved",
+    }));
+
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    // 11 marked weekdays plus 4 unmarked weekend days (implicit WO), all payable.
+    expect(calculated.prorated_payable_days).toBe(15);
+  });
+
+  it("SRV-03: a company holiday in the exit month is paid, as in payroll", async () => {
+    seedSettlement();
+    db.tables.company_holidays = [
+      { date: "2026-06-10", location_id: null, is_optional: false },
+    ];
+    db.tables.attendance_entries = JUNE_WEEKDAYS_TO_LWD.filter(
+      (d) => d !== "2026-06-10",
+    ).map((date, i) => ({
+      id: `entry-${i}`,
+      employee_id: EMP,
+      date,
+      code_id: "code-p",
+      approval_state: "approved",
+    }));
+
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    expect(calculated.prorated_payable_days).toBe(15);
+  });
+
+  it("SRV-07: an explicit 0-day contractual notice is kept, not replaced by the default", async () => {
+    seedSettlement({ notice_required_days: 0, notice_waived: false });
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    expect(calculated.required_notice_days).toBe(0);
+    expect(calculated.notice_recovery_amount).toBe(0);
+  });
+
+  it("SRV-07: initiateOffboarding accepts a 0-day notice period", () => {
+    const out = normalizeInitiateOffboardingInput({
+      employee_id: EMP,
+      resignation_date: "2026-06-01",
+      last_working_day: "2026-06-15",
+      notice_period_days: 0,
+    });
+    expect(out.notice_period_days).toBe(0);
+  });
+
+  it("SRV-07: the default notice days setting may be saved as 0, and defaults to 60 when absent", () => {
+    expect(
+      normalizeFnfSettingsInput({ default_notice_days: 0 }).default_notice_days,
+    ).toBe(0);
+    expect(normalizeFnfSettingsInput({}).default_notice_days).toBe(60);
+  });
+
+  it("SRV-28: re-running initiateOffboarding clears prepared_by_user_id", async () => {
+    seedSettlement({ prepared_by_user_id: "usr-preparer" });
+    await upsertOffboardingSettlementCore(client, {
+      employee_id: EMP,
+      resignation_date: "2026-06-01",
+      last_working_day: "2026-06-20",
+      exit_reason: null,
+      notice_period_days: 60,
+    });
+    const row = db.tables.fnf_settlements.find(
+      (s: any) => s.employee_id === EMP,
+    );
+    expect(row.last_working_day).toBe("2026-06-20");
+    expect(row.prepared_by_user_id).toBeNull();
   });
 });
