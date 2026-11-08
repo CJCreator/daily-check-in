@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 
 import { Route } from "@/routes/_authenticated/approvals";
+import * as approvalsKeyboard from "@/features/approvals/hooks/useApprovalsKeyboard";
 
 describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   let queryClient: QueryClient;
@@ -220,5 +221,90 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
     const html = await renderApprovals();
     // Mass reject button must not be present
     expect(html).not.toContain("Reject (");
+  });
+});
+
+describe("Approvals keyboard shortcuts (FE-25 / REM-021)", () => {
+  // Namespace import so a missing export fails only these tests, not the file.
+  const resolve = (approvalsKeyboard as unknown as Record<string, unknown>)
+    .resolveApprovalsShortcut as (
+    e: Record<string, unknown>,
+    ctx: Record<string, unknown>,
+  ) => string | null;
+
+  const ev = (key: string, mods: Record<string, boolean> = {}) => ({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    repeat: false,
+    isComposing: false,
+    targetIsTextEntry: false,
+    ...mods,
+  });
+  const armedCtx = {
+    dialogOpen: false,
+    rowCount: 3,
+    focusedIndex: 1,
+    armed: true,
+  };
+
+  it("plain a / r act on the explicitly focused, armed row", () => {
+    expect(resolve(ev("a"), armedCtx)).toBe("approve");
+    expect(resolve(ev("A"), armedCtx)).toBe("approve");
+    expect(resolve(ev("r"), armedCtx)).toBe("reject");
+    expect(resolve(ev("R"), armedCtx)).toBe("reject");
+  });
+
+  it("j / k navigate and remain available", () => {
+    expect(resolve(ev("j"), { ...armedCtx, armed: false })).toBe("next");
+    expect(resolve(ev("K"), { ...armedCtx, armed: false })).toBe("prev");
+  });
+
+  it("does not intercept Cmd/Ctrl/Alt chords (Ctrl+A select-all, Ctrl+R reload)", () => {
+    expect(resolve(ev("a", { ctrlKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("a", { metaKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("r", { ctrlKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("r", { metaKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("a", { altKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("j", { ctrlKey: true }), armedCtx)).toBeNull();
+  });
+
+  it("does not approve or reject on Shift chords or auto-repeat", () => {
+    expect(resolve(ev("A", { shiftKey: true }), armedCtx)).toBeNull();
+    expect(resolve(ev("R", { shiftKey: true }), armedCtx)).toBeNull();
+    expect(resolve({ ...ev("a"), repeat: true }, armedCtx)).toBeNull();
+    expect(resolve(ev("a", {}), { ...armedCtx })).toBe("approve");
+  });
+
+  it("ignores IME composition", () => {
+    expect(resolve({ ...ev("a"), isComposing: true }, armedCtx)).toBeNull();
+  });
+
+  it("does not arm a row until the user focuses one", () => {
+    expect(resolve(ev("a"), { ...armedCtx, armed: false })).toBeNull();
+    expect(resolve(ev("r"), { ...armedCtx, armed: false })).toBeNull();
+  });
+
+  it("does nothing when there is no valid focused row", () => {
+    expect(
+      resolve(ev("a"), { ...armedCtx, rowCount: 0, focusedIndex: 0 }),
+    ).toBeNull();
+    expect(resolve(ev("a"), { ...armedCtx, focusedIndex: -1 })).toBeNull();
+    expect(resolve(ev("r"), { ...armedCtx, focusedIndex: 3 })).toBeNull();
+  });
+
+  it("is inactive while any dialog or sheet is open", () => {
+    const open = { ...armedCtx, dialogOpen: true };
+    expect(resolve(ev("a"), open)).toBeNull();
+    expect(resolve(ev("r"), open)).toBeNull();
+    expect(resolve(ev("j"), open)).toBeNull();
+  });
+
+  it("is inactive while typing in a text field", () => {
+    expect(
+      resolve({ ...ev("a"), targetIsTextEntry: true }, armedCtx),
+    ).toBeNull();
   });
 });
