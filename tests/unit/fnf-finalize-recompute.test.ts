@@ -307,16 +307,17 @@ describe("REM-019: F&F money fixes", () => {
     expect(waived.net_settlement).toBeGreaterThan(notWaived.net_settlement);
   });
 
-  it("SRV-01: a gratuity waiver entered on the form is priced in the same save", async () => {
-    seedSettlement();
-    const tenured = await calculateFnfDraftCore(client, "set-1");
-    expect(tenured.gratuity_amount).toBeGreaterThan(0);
+  it("SRV-01: a gratuity tenure waiver entered on the form is priced in the same save", async () => {
+    // Joined about one year before the last working day: under the 5-year minimum.
+    seedSettlement({}, { join_date: "2025-06-01" });
+    const notWaived = await calculateFnfDraftCore(client, "set-1");
+    expect(notWaived.gratuity_amount).toBe(0);
 
     const waived = await calculateFnfDraftCore(client, "set-1", {
       gratuityWaived: true,
     });
     expect(waived.gratuity_waived).toBe(true);
-    expect(waived.gratuity_amount).toBe(0);
+    expect(waived.gratuity_amount).toBeGreaterThan(0);
   });
 
   it("SRV-02: an explicit settlement_tds override is subtracted from net_settlement", async () => {
