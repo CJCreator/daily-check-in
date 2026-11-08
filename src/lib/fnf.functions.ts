@@ -13,7 +13,10 @@ import {
 } from "@/lib/fnf";
 import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
 import { requirePermission } from "@/lib/authz.server";
-import { calculateFnfDraftCore } from "@/lib/fnf.server";
+import {
+  calculateFnfDraftCore,
+  upsertOffboardingSettlementCore,
+} from "@/lib/fnf.server";
 
 // Re-exported so existing callers and tests keep importing the Core from here.
 export { calculateFnfDraftCore };
@@ -163,33 +166,34 @@ export const getFnfSettings = createServerFn({ method: "GET" })
     } as FnfSettings;
   });
 
+export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
+  return {
+    encashment_wage_basis:
+      input.encashment_wage_basis === "gross_salary"
+        ? ("gross_salary" as const)
+        : ("basic_only" as const),
+    encashment_divisor: input.encashment_divisor || ("standard_days" as const),
+    default_notice_days: Math.max(0, Number(input.default_notice_days || 60)),
+    gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
+    gratuity_statutory_cap: Math.max(
+      0,
+      Number(input.gratuity_statutory_cap || 2000000),
+    ),
+    gratuity_days_multiplier: Math.max(
+      1,
+      Number(input.gratuity_days_multiplier || 15),
+    ),
+    gratuity_month_divisor: Math.max(
+      1,
+      Number(input.gratuity_month_divisor || 26),
+    ),
+    alumni_portal_days: Math.max(1, Number(input.alumni_portal_days || 90)),
+  };
+}
+
 export const saveFnfSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: Partial<FnfSettings>) => {
-    return {
-      encashment_wage_basis:
-        input.encashment_wage_basis === "gross_salary"
-          ? ("gross_salary" as const)
-          : ("basic_only" as const),
-      encashment_divisor:
-        input.encashment_divisor || ("standard_days" as const),
-      default_notice_days: Math.max(0, Number(input.default_notice_days || 60)),
-      gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
-      gratuity_statutory_cap: Math.max(
-        0,
-        Number(input.gratuity_statutory_cap || 2000000),
-      ),
-      gratuity_days_multiplier: Math.max(
-        1,
-        Number(input.gratuity_days_multiplier || 15),
-      ),
-      gratuity_month_divisor: Math.max(
-        1,
-        Number(input.gratuity_month_divisor || 26),
-      ),
-      alumni_portal_days: Math.max(1, Number(input.alumni_portal_days || 90)),
-    };
-  })
+  .validator(normalizeFnfSettingsInput)
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
@@ -367,32 +371,28 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
     }));
   });
 
+export function normalizeInitiateOffboardingInput(input: {
+  employee_id: string;
+  resignation_date: string;
+  last_working_day: string;
+  exit_reason?: string | null;
+  notice_period_days?: number;
+}) {
+  if (!input.employee_id) throw new Error("Employee ID is required.");
+  if (!input.resignation_date) throw new Error("Resignation date is required.");
+  if (!input.last_working_day) throw new Error("Last working day is required.");
+  return {
+    employee_id: String(input.employee_id),
+    resignation_date: String(input.resignation_date),
+    last_working_day: String(input.last_working_day),
+    exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
+    notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
+  };
+}
+
 export const initiateOffboarding = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      employee_id: string;
-      resignation_date: string;
-      last_working_day: string;
-      exit_reason?: string | null;
-      notice_period_days?: number;
-    }) => {
-      if (!input.employee_id) throw new Error("Employee ID is required.");
-      if (!input.resignation_date)
-        throw new Error("Resignation date is required.");
-      if (!input.last_working_day)
-        throw new Error("Last working day is required.");
-      return {
-        employee_id: String(input.employee_id),
-        resignation_date: String(input.resignation_date),
-        last_working_day: String(input.last_working_day),
-        exit_reason: input.exit_reason
-          ? String(input.exit_reason).trim()
-          : null,
-        notice_period_days: Math.max(0, Number(input.notice_period_days || 60)),
-      };
-    },
-  )
+  .validator(normalizeInitiateOffboardingInput)
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
@@ -437,23 +437,13 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     if (empErr) throw new Error(empErr.message);
 
     // 2. Scaffold F&F settlement draft
-    const { data: settlement, error: setErr } = await db
-      .from("fnf_settlements")
-      .upsert(
-        {
-          employee_id: data.employee_id,
-          status: "draft",
-          resignation_date: data.resignation_date,
-          last_working_day: data.last_working_day,
-          exit_reason: data.exit_reason,
-          notice_required_days: data.notice_period_days,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "employee_id" },
-      )
-      .select("id")
-      .single();
-    if (setErr) throw new Error(setErr.message);
+    const settlement = await upsertOffboardingSettlementCore(db, {
+      employee_id: data.employee_id,
+      resignation_date: data.resignation_date,
+      last_working_day: data.last_working_day,
+      exit_reason: data.exit_reason,
+      notice_period_days: data.notice_period_days,
+    });
 
     // 3. Populate clearances from catalog if not already populated
     const { data: existingClearances } = await db
