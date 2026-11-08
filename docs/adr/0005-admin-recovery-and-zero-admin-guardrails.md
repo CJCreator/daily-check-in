@@ -19,7 +19,10 @@ Administrative capabilities (payroll runs, salary configurations, employee manag
 ## Consequences
 
 - Mutations modifying `user_roles` or deactivating employees must check that at least one other active `hr_admin` exists before proceeding.
-- A new script `scripts/grant-admin.ts` provides a secure, deterministic command for promoting an employee to `hr_admin`.
+- A new script `scripts/grant-admin.ts` provides a secure, deterministic command for restoring administrative access. It grants `admin` and `hr_admin` additively (`ON CONFLICT DO NOTHING`), so existing roles such as `manager` and `team_lead` are kept. It never deletes a role.
+- Every run writes one `audit_logs` row with action `break_glass_admin_grant`, entity `user_roles`, and the system actor id `00000000-0000-0000-0000-000000000000`, because a CLI run has no signed-in user. If the audit row cannot be written, the script exits non-zero and says so. It does not roll back the grant.
+- The script refuses, without writing, any employee whose offboarding lifecycle is not `active` (`notice_period`, `clearance_pending`, `settlement_drafted`, `settled_and_archived`) or who is archived or deleted. It reactivates an inactive employee only when the lifecycle is `active`.
+- The script pages through every auth user, so accounts beyond the first 1000 can be recovered.
 - `docs/runbooks/admin-recovery.md` documents both the script usage and manual SQL fallback steps.
 
 ## Addendum (2026-09-29): first-sign-up bootstrap
@@ -38,3 +41,15 @@ behaviours (pinned by `tests/integration/real-db-signup-closed.test.ts`, run aga
    because the zero-admin guardrail keeps at least one admin, so it needs direct database access.
    After any restore or manual edit of `user_roles`, check the table is not empty before
    re-opening sign-in (see `docs/runbooks/backup-restore.md`).
+
+## Addendum (2026-11-08): additive break-glass grant
+
+The original script removed every existing role from the target and granted only `hr_admin`. It did not
+grant `admin`, which holds `roles.assign` and `payroll.publish`, so a recovered account could not restore
+role assignment. It wrote no audit row and reactivated employees in any lifecycle state. The consequences
+above describe the corrected behaviour. The earlier wording "promoting an employee to `hr_admin`" is
+superseded: the script adds `admin` and `hr_admin` and keeps every other role.
+
+The grant is still the documented break-glass path and is not a self-service route. An account that
+should hold admin for normal operation is granted it through `roles.assign` in the app. The script is
+for the case where no active admin can do that.
