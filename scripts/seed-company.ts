@@ -19,6 +19,10 @@
  * 8. F&F Clearance Checkpoints Catalog & Settings
  * 9. Interactive Sample Attendance & Leave Requests for Live UI Demo
  *
+ * Safety: seed, rollback and dry-run only touch localhost targets unless
+ * ALLOW_SEED=1 is set. A random demo password is generated per run and printed
+ * once; the production migration URL is never read.
+ *
  * Usage:
  *   bun scripts/seed-company.ts              # Seed database (Supabase API / Postgres / Mock)
  *   bun scripts/seed-company.ts --verify     # Validate hierarchy, rules, and balances
@@ -30,13 +34,90 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { randomInt } from "node:crypto";
 import { validateChain } from "../src/lib/approval";
 
 // =============================================================================
-// 1. DETERMINISTIC IDENTIFIERS & CONSTANTS
+// 0. SAFETY GUARDS & PASSWORD GENERATION
 // =============================================================================
 
-export const DEMO_PASSWORD = "KiroDemo@2026!"; // Enterprise compliant: >=8 chars, uppercase, lowercase, digit, symbol
+/** Hosts the seed may write to without an explicit ALLOW_SEED=1 override. */
+export const SEED_LOCAL_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+]);
+
+/**
+ * Database/API URLs the seed would connect to. Only DATABASE_URL and the
+ * Supabase URL are considered; the production migration URL is never read.
+ */
+export function getSeedTargetUrls(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return [env.DATABASE_URL, env.SUPABASE_URL || env.VITE_SUPABASE_URL].filter(
+    (u): u is string => !!u,
+  );
+}
+
+/**
+ * Refuses to touch any non-local target unless ALLOW_SEED=1 is set exactly.
+ * Error messages name the host only, never the full URL or credentials.
+ */
+export function assertSeedTargetAllowed(
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (env.ALLOW_SEED === "1") return;
+
+  for (const raw of getSeedTargetUrls(env)) {
+    let host: string;
+    try {
+      host = new URL(raw).hostname.toLowerCase();
+    } catch {
+      throw new Error(
+        "[Seed Refused] A configured database URL could not be parsed. Set ALLOW_SEED=1 only if this is a throwaway database.",
+      );
+    }
+    if (!SEED_LOCAL_HOSTS.has(host)) {
+      throw new Error(
+        `[Seed Refused] Target host "${host}" is not local. The seed and rollback only run against localhost unless ALLOW_SEED=1 is set.`,
+      );
+    }
+  }
+}
+
+function pickRandom(alphabet: string): string {
+  return alphabet[randomInt(alphabet.length)];
+}
+
+/**
+ * Generates a fresh demo password per seed run using a CSPRNG. Always includes
+ * upper, lower, digit and symbol characters to satisfy the enterprise policy.
+ */
+export function generateDemoPassword(length = 24): string {
+  if (length < 8)
+    throw new Error("Demo password must be at least 8 characters");
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digit = "23456789";
+  const symbol = "!@#$%^&*-_=+";
+  const all = upper + lower + digit + symbol;
+
+  const chars = [
+    pickRandom(upper),
+    pickRandom(lower),
+    pickRandom(digit),
+    pickRandom(symbol),
+  ];
+  while (chars.length < length) chars.push(pickRandom(all));
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
 
 export const SEED_IDS = {
   companyProfileId: 1,
@@ -2350,6 +2431,8 @@ export interface SeedResult {
   balancesCreated: number;
   mode: "supabase_client" | "postgres_direct" | "mock_in_memory" | "sql_export";
   message: string;
+  /** Set only for supabase_client runs; shown once by the CLI, never stored. */
+  demoPassword?: string;
 }
 
 export async function runSeed(
@@ -2475,9 +2558,11 @@ export async function runSeed(
     };
   }
 
-  // 2. Direct PostgreSQL Execution (via LOVABLE_DB_MIGRATION_URL or DATABASE_URL)
-  const dbUrl =
-    process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
+  // Every remote target must be local, or ALLOW_SEED=1 must be set explicitly.
+  assertSeedTargetAllowed();
+
+  // 2. Direct PostgreSQL Execution (via DATABASE_URL)
+  const dbUrl = process.env.DATABASE_URL;
   if (dbUrl) {
     console.log(
       "[Seed] Connecting to PostgreSQL directly via connection string...",
@@ -2634,12 +2719,13 @@ export async function runSeed(
 
     // 5. Provision auth users so every demo persona can immediately log in
     console.log("[Seed] Provisioning auth accounts...");
+    const demoPassword = generateDemoPassword();
     for (const emp of employees) {
       try {
         const { error } = await supabase.auth.admin.createUser({
           id: emp.userId,
           email: emp.email,
-          password: DEMO_PASSWORD,
+          password: demoPassword,
           email_confirm: true,
           user_metadata: { name: emp.name },
         });
@@ -2900,7 +2986,9 @@ export async function runSeed(
       holidaysCreated: getCompanyHolidaysData().length,
       balancesCreated: employees.length,
       mode: "supabase_client",
-      message: "Seeded into Supabase successfully with auth accounts.",
+      message:
+        "Seeded into Supabase successfully with auth accounts. Accounts that already existed keep their previous password.",
+      demoPassword,
     };
   }
 
@@ -2908,7 +2996,7 @@ export async function runSeed(
   const outPath = path.resolve(process.cwd(), "drizzle", "seed.sql");
   fs.writeFileSync(outPath, sql, "utf-8");
   console.log(
-    `\n [Notice] Neither SUPABASE_SERVICE_ROLE_KEY nor LOVABLE_DB_MIGRATION_URL was provided in environment.`,
+    `\n [Notice] Neither SUPABASE_SERVICE_ROLE_KEY nor DATABASE_URL was provided in environment.`,
   );
   console.log(` [Notice] Generated full idempotent SQL script: ${outPath}`);
   console.log(
@@ -3349,6 +3437,8 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (supabaseUrl && serviceRoleKey) {
+    // Rollback deletes records, so it is held to the same target guard as seeding.
+    assertSeedTargetAllowed();
     const supabase = createClient(supabaseUrl, serviceRoleKey);
     const employees = getEmployeesSeedSpecs();
     const demoEmpIds = employees.map((e) => e.id);
@@ -3450,8 +3540,7 @@ async function main() {
     const supabaseUrl =
       process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const dbUrl =
-      process.env.LOVABLE_DB_MIGRATION_URL || process.env.DATABASE_URL;
+    const dbUrl = process.env.DATABASE_URL;
 
     if (!serviceRoleKey && !dbUrl) {
       console.log(
@@ -3494,10 +3583,13 @@ async function main() {
   console.log(` Leave Rules Configured: ${result.leaveRulesCreated}`);
   console.log(` Balances Initialized: ${result.balancesCreated}`);
   console.log(` Gazetted Holidays: ${result.holidaysCreated}`);
-  console.log(` Default Demo Password: ${DEMO_PASSWORD}`);
   console.log(
     "--------------------------------------------------------------------",
   );
+  if (result.demoPassword) {
+    // Printed exactly once; the password is not written to any file.
+    console.log(` Demo Password (shown once): ${result.demoPassword}`);
+  }
   console.log(`HR Admin Login: kavita.rao@kirotech.in`);
   console.log(`Manager Login:  vikram.singhania@kirotech.in`);
   console.log(`Lead Login:     arjun.mehta@kirotech.in`);
