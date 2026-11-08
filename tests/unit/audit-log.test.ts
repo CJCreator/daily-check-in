@@ -9,6 +9,7 @@ import {
   decodeCursor,
   encodeCursor,
   escapeLike,
+  formatIstTimestamp,
   humanizeAction,
   isSecretKey,
   istRangeToUtc,
@@ -216,6 +217,28 @@ describe("audit metadata redaction", () => {
     expect(humanizeAction("calculate_payroll_run")).toBe(
       "Calculate payroll run",
     );
+  });
+});
+
+describe("audit timestamp format", () => {
+  it("renders an explicit dd-MMM-yyyy pattern in IST, independent of ICU", () => {
+    // 18:30 UTC is midnight IST, so the calendar day rolls over here.
+    expect(formatIstTimestamp("2026-03-01T18:30:00.000Z")).toBe(
+      "02-Mar-2026, 00:00:00 IST",
+    );
+    expect(formatIstTimestamp("2026-03-01T18:29:59.999Z")).toBe(
+      "01-Mar-2026, 23:59:59 IST",
+    );
+    expect(formatIstTimestamp("2026-12-31T18:30:00Z")).toBe(
+      "01-Jan-2027, 00:00:00 IST",
+    );
+    expect(formatIstTimestamp("2026-09-05T07:05:09+00:00")).toBe(
+      "05-Sep-2026, 12:35:09 IST",
+    );
+  });
+
+  it("returns the input unchanged when it is not a date", () => {
+    expect(formatIstTimestamp("not a date")).toBe("not a date");
   });
 });
 
