@@ -246,20 +246,35 @@ export function summarizeMetadata(metadata: unknown, maxLength = 140): string {
   return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
-const IST_FORMAT = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-});
+/** IST is a fixed UTC+05:30 offset with no daylight saving. */
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
+/**
+ * `02-Mar-2026, 00:00:00 IST`. Built from explicit arithmetic and fixed English month names,
+ * so the output does not depend on the runtime's ICU data or host timezone.
+ */
 export function formatIstTimestamp(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : `${IST_FORMAT.format(d)} IST`;
+  if (Number.isNaN(d.getTime())) return iso;
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = `${pad(ist.getUTCDate())}-${MONTH_NAMES[ist.getUTCMonth()]}-${ist.getUTCFullYear()}`;
+  const time = `${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())}:${pad(ist.getUTCSeconds())}`;
+  return `${date}, ${time} IST`;
 }
 
 /* ------------------------------------------------------------------------ CSV */
