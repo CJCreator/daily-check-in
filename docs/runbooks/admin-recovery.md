@@ -39,25 +39,32 @@ bun scripts/grant-admin.ts alice@example.com
 
 The script performs the following operations:
 
-1. Validates that an auth account exists for the specified email.
-2. Updates `user_roles` to assign `hr_admin` to the user's UUID.
-3. If an `employees` record is linked to this account and is currently marked inactive (`active = false`), it automatically clears `exit_date` and sets `active = true`.
+1. Finds the auth account for the email. It pages through every auth user, so accounts beyond the first 1000 are found.
+2. Adds the `admin` and `hr_admin` roles to the user's existing roles, using `ON CONFLICT DO NOTHING`. Existing roles such as `manager` and `team_lead` are kept. The script never deletes a role.
+3. If an `employees` record is linked to this account and is inactive (`active = false`) while its offboarding state is `active`, it clears `exit_date` and sets `active = true`. It does not reactivate anyone in another offboarding state.
+4. Writes one `audit_logs` row with action `break_glass_admin_grant`, entity type `user_roles`, the target user id, the roles newly granted, the prior roles, and the operator (OS user and host). The actor is the system id `00000000-0000-0000-0000-000000000000`.
+
+Exit codes: `0` success; `1` a technical error (no auth user, a failed query, or a failed write); `2` refused because the employee is in an offboarding state other than `active`, or is archived or deleted. Exit `2` makes no changes.
+
+If step 4 fails, the script exits `1` and says the roles were granted. Nothing is removed. Record the grant in the audit log by hand before closing the incident.
 
 Expected output:
 
 ```text
 [Admin Recovery] Searching for user: alice@example.com...
 [Admin Recovery] Found user: a1b2c3d4-... (alice@example.com)
-[Admin Recovery] Granted "hr_admin" role to alice@example.com.
-[Admin Recovery] Employee record is active (Alice Smith).
+[Admin Recovery] Granted "admin" and "hr_admin" to alice@example.com. Existing roles were kept.
 
  SUCCESS: Admin access restored successfully.
 Log in as "alice@example.com" to access HR Admin capabilities.
 ```
 
+If the employee is in notice period, clearance, settlement or archived, the script prints the offboarding state and exits `2`. Do not work around this by editing `employees` by hand. Resolve the offboarding case through HR, then rerun the script.
+
 ### 4. Verification & Audit Check
 
 1. Have the user log in at `/auth` (or `/set-password` if an invite was not completed).
-2. Confirm the user can access `/employees`, `/payroll-runs`, and `/salary-rules`.
+2. Confirm the user can access `/employees`, `/payroll-runs`, `/salary-rules`, and the role assignment screen (`roles.assign`).
 3. Verify that the admin roster shows at least one active HR Admin.
-4. Document the incident in internal audit logs noting timestamp, actor, and reason for break-glass usage.
+4. Confirm the audit row exists: `select created_at, metadata from audit_logs where action = 'break_glass_admin_grant' order by created_at desc limit 5;`. Check the target, the operator, and the `rolesGranted` list.
+5. Document the incident in internal audit logs noting timestamp, operator, and reason for break-glass usage. The script does not take a reason argument, so record the reason in the incident record.
