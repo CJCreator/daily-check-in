@@ -1,0 +1,425 @@
+Task ID,Agent,Batch,Wave,Access,File or Glob,Also touched by (sequenced)
+REM-001,orchestrator,0,a,owned,docs/remediation-plan/HUMAN_APPROVALS_REQUIRED.md,
+REM-002,backend-remediation,0,a,owned,docs/remediation-plan/investigations/REM-002-statutory-memo.md,
+REM-002,backend-remediation,0,a,read-only,src/**,
+REM-003,database-integrity,0,a,owned,docs/remediation-plan/investigations/REM-003-db-memo.md,
+REM-003,database-integrity,0,a,read-only,drizzle/**,
+REM-003,database-integrity,0,a,read-only,src/**,
+REM-004,frontend-remediation,0,a,owned,docs/remediation-plan/investigations/REM-004-fe-memo.md,
+REM-004,frontend-remediation,0,a,read-only,src/**,
+REM-005,database-integrity,0,a,owned,docs/remediation-plan/investigations/REM-005-ledger-design.md,
+REM-005,database-integrity,0,a,read-only,drizzle/**,
+REM-005,database-integrity,0,a,read-only,scripts/**,
+REM-006,architecture-debt,0,a,owned,docs/remediation-plan/investigations/REM-006-authority-map.md,
+REM-006,architecture-debt,0,a,read-only,src/**,
+REM-006,architecture-debt,0,a,read-only,drizzle/**,
+REM-007,architecture-debt,0,a,owned,docs/remediation-plan/investigations/REM-007-extraction-pattern.md,
+REM-007,architecture-debt,0,a,read-only,src/**,
+REM-008,database-integrity,0,a,owned,docs/remediation-plan/investigations/REM-008-restore-design.md,
+REM-008,database-integrity,0,a,read-only,scripts/**,
+REM-009,devops-infrastructure,0,a,owned,.claude/agents/*.md,
+REM-009,devops-infrastructure,0,a,owned,docs/remediation-plan/AGENT_TASK_TEMPLATES.md,
+REM-009,devops-infrastructure,0,a,read-only,src/**,
+REM-010,database-integrity,1,a,owned,scripts/restore-db.ts,
+REM-010,database-integrity,1,a,owned,scripts/backup-db.ts,REM-067; REM-077
+REM-010,database-integrity,1,a,owned,scripts/dr-drill.ts,
+REM-010,database-integrity,1,a,owned,docs/runbooks/backup-restore.md,REM-077
+REM-010,database-integrity,1,a,owned,tests/integration/real-db-backup-coverage.test.ts,
+REM-010,database-integrity,1,a,read-only,drizzle/**,
+REM-011,database-integrity,1,a,owned,drizzle/migrations/0099_transition_request_payroll_lock.sql,
+REM-011,database-integrity,1,a,owned,tests/integration/real-db-transition-request.test.ts,REM-044; REM-048
+REM-011,database-integrity,1,a,read-only,src/**,
+REM-012,backend-remediation,1,a,owned,src/lib/leave-approval.server.ts,REM-043
+REM-012,backend-remediation,1,a,owned,tests/unit/leave-approval.test.ts,
+REM-012,backend-remediation,1,a,read-only,src/lib/approvals.functions.ts,
+REM-013,database-integrity,1,a,owned,drizzle/migrations/0100_signup_link_pending_only.sql,
+REM-013,database-integrity,1,a,owned,tests/integration/real-db-signup-closed.test.ts,
+REM-013,database-integrity,1,a,read-only,src/**,
+REM-014,security-remediation,1,a,owned,scripts/seed-company.ts,
+REM-014,security-remediation,1,a,owned,docs/SEEDED-ONBOARDING-GUIDE.md,
+REM-014,security-remediation,1,a,owned,tests/unit/seed-company.test.ts,
+REM-014,security-remediation,1,a,read-only,drizzle/seed.sql,
+REM-015,security-remediation,1,a,owned,scripts/grant-admin.ts,
+REM-015,security-remediation,1,a,owned,docs/runbooks/admin-recovery.md,
+REM-015,security-remediation,1,a,owned,docs/adr/0005-admin-recovery-and-zero-admin-guardrails.md,
+REM-015,security-remediation,1,a,owned,tests/unit/grant-admin.test.ts,
+REM-015,security-remediation,1,a,read-only,drizzle/**,
+REM-017,security-remediation,1,a,owned,src/lib/bulk-upload.ts,
+REM-017,security-remediation,1,a,owned,src/lib/bulk-upload.server.ts,
+REM-017,security-remediation,1,a,owned,src/components/BulkUploadFlow.tsx,
+REM-017,security-remediation,1,a,owned,src/routes/_authenticated/holidays.tsx,
+REM-017,security-remediation,1,a,owned,src/lib/holidays-import.ts,
+REM-017,security-remediation,1,a,owned,package.json,REM-026; REM-031; REM-051; REM-055; REM-057; REM-018
+REM-017,security-remediation,1,a,owned,bun.lock,REM-023; REM-057; REM-018
+REM-017,security-remediation,1,a,owned,tests/unit/holidays-import.test.ts,
+REM-017,security-remediation,1,a,owned,tests/unit/bulk-upload.test.ts,
+REM-017,security-remediation,1,a,read-only,src/features/payroll/helpers.ts,
+REM-017,security-remediation,1,a,read-only,src/features/reports/exports.ts,
+REM-019,backend-remediation,1,a,owned,src/lib/fnf.functions.ts,
+REM-019,backend-remediation,1,a,owned,src/lib/fnf.server.ts,REM-060
+REM-019,backend-remediation,1,a,owned,tests/unit/fnf-finalize-recompute.test.ts,
+REM-019,backend-remediation,1,a,owned,tests/integration/real-db-fnf-draft.test.ts,REM-060
+REM-019,backend-remediation,1,a,read-only,src/lib/payroll.functions.ts,
+REM-019,backend-remediation,1,a,read-only,src/lib/fnf.ts,
+REM-019,backend-remediation,1,a,read-only,drizzle/**,
+REM-020,frontend-remediation,1,a,owned,src/lib/data.ts,REM-034; REM-053
+REM-020,frontend-remediation,1,a,owned,src/lib/leave-balance-summary.ts,
+REM-020,frontend-remediation,1,a,owned,src/components/leave/LeaveRequestSheet.tsx,REM-058
+REM-020,frontend-remediation,1,a,owned,tests/unit/leave-balance-summary.test.ts,
+REM-020,frontend-remediation,1,a,read-only,src/components/home/CockpitHome.tsx,
+REM-020,frontend-remediation,1,a,read-only,src/routes/_authenticated/requests.tsx,
+REM-021,frontend-remediation,1,a,owned,src/features/approvals/hooks/useApprovalsKeyboard.ts,
+REM-021,frontend-remediation,1,a,owned,src/routes/_authenticated/approvals.tsx,
+REM-021,frontend-remediation,1,a,owned,tests/unit/approvals-batch-interaction.test.ts,REM-022
+REM-021,frontend-remediation,1,a,read-only,src/features/approvals/hooks/useApprovalsActions.ts,
+REM-022,frontend-remediation,1,a,owned,src/features/approvals/hooks/useApprovalsActions.ts,
+REM-022,frontend-remediation,1,a,owned,src/routes/_authenticated/requests.tsx,REM-061
+REM-022,frontend-remediation,1,a,owned,tests/unit/approvals-batch-interaction.test.ts,REM-021
+REM-022,frontend-remediation,1,a,read-only,src/features/approvals/hooks/useApprovalsKeyboard.ts,
+REM-023,devops-infrastructure,1,a,owned,bun.lock,REM-017; REM-057; REM-018
+REM-023,devops-infrastructure,1,a,read-only,package.json,
+REM-024,backend-remediation,1,a,owned,src/lib/audit-log.ts,
+REM-024,backend-remediation,1,a,owned,tests/unit/audit-log.test.ts,
+REM-025,database-integrity,1,a,owned,scripts/prod-catch-up-0060-0098.sql,
+REM-025,database-integrity,1,a,owned,scripts/prod-preflight.sql,
+REM-025,database-integrity,1,a,read-only,scripts/build-prod-catch-up.ts,
+REM-025,database-integrity,1,a,read-only,drizzle/migrations/**,
+REM-016,database-integrity,1,b,owned,drizzle/migrations/0101_last_admin_guard_unified.sql,
+REM-016,database-integrity,1,b,owned,tests/integration/real-db-role-grants.test.ts,
+REM-016,database-integrity,1,b,read-only,src/**,
+REM-027,testing-qa,2,a,owned,tests/fixtures/playwright-fixtures.ts,
+REM-027,testing-qa,2,a,owned,tests/a11y/landing.spec.ts,
+REM-027,testing-qa,2,a,read-only,src/**,
+REM-028,testing-qa,2,a,owned,tests/unit/approval-chain.test.ts,
+REM-028,testing-qa,2,a,owned,tests/unit/leave-balance.test.ts,
+REM-028,testing-qa,2,a,owned,tests/unit/chain-flow.test.ts,
+REM-028,testing-qa,2,a,read-only,src/**,
+REM-029,performance-optimization,2,a,owned,scripts/check-budgets.ts,
+REM-029,performance-optimization,2,a,owned,src/components/QueryState.tsx,REM-066
+REM-029,performance-optimization,2,a,read-only,src/lib/data.ts,
+REM-030,devops-infrastructure,2,a,owned,.env.example,
+REM-030,devops-infrastructure,2,a,owned,.gitignore,
+REM-030,devops-infrastructure,2,a,owned,.prettierignore,
+REM-030,devops-infrastructure,2,a,owned,eslint.config.js,REM-035; REM-051; REM-052; REM-053; REM-063; REM-080
+REM-030,devops-infrastructure,2,a,owned,scripts/Redesign audit.txt,
+REM-030,devops-infrastructure,2,a,owned,docs/audits/,
+REM-030,devops-infrastructure,2,a,owned,src/assets/,
+REM-030,devops-infrastructure,2,a,owned,tests/fixtures/auth-fixtures.ts,
+REM-030,devops-infrastructure,2,a,owned,.scratch/Oppurtunities,
+REM-030,devops-infrastructure,2,a,owned,.scratch/Roles and architrcture,
+REM-030,devops-infrastructure,2,a,read-only,src/**/*.tsx,
+REM-032,devops-infrastructure,2,a,owned,src/routes/api/public/cron/*.ts,
+REM-032,devops-infrastructure,2,a,owned,src/lib/cron-job.server.ts,REM-067; REM-075
+REM-032,devops-infrastructure,2,a,owned,tests/unit/cron-job.test.ts,REM-067
+REM-032,devops-infrastructure,2,a,owned,docs/runbooks/hrms-cutover-2026-10-30.md,
+REM-032,devops-infrastructure,2,a,read-only,drizzle/**,
+REM-033,frontend-remediation,2,a,owned,src/routes/_authenticated/report.tsx,REM-065
+REM-033,frontend-remediation,2,a,owned,src/routes/_authenticated/mark.tsx,
+REM-033,frontend-remediation,2,a,owned,src/components/home/CockpitHome.tsx,REM-071
+REM-033,frontend-remediation,2,a,owned,src/lib/month.ts,
+REM-033,frontend-remediation,2,a,owned,src/lib/punch-bounds.ts,
+REM-033,frontend-remediation,2,a,owned,tests/unit/month.test.ts,
+REM-033,frontend-remediation,2,a,read-only,src/lib/data.ts,
+REM-035,backend-remediation,2,a,owned,src/lib/server-utils.server.ts,
+REM-035,backend-remediation,2,a,owned,src/lib/user-message.ts,
+REM-035,backend-remediation,2,a,owned,eslint.config.js,REM-030; REM-051; REM-052; REM-053; REM-063; REM-080
+REM-035,backend-remediation,2,a,owned,tests/unit/user-message.test.ts,
+REM-035,backend-remediation,2,a,read-only,src/lib/*.functions.ts,
+REM-035,backend-remediation,2,a,read-only,src/features/**,
+REM-036,backend-remediation,2,a,owned,src/lib/notify.server.ts,REM-043; REM-062; REM-075
+REM-036,backend-remediation,2,a,owned,tests/unit/notify-cliq-privacy.test.ts,
+REM-038,database-integrity,2,a,owned,drizzle/migrations/0102_fnf_delete_holiday_guard_payslips_bucket.sql,
+REM-038,database-integrity,2,a,owned,tests/integration/real-db-fnf-second-person.test.ts,
+REM-038,database-integrity,2,a,owned,tests/integration/real-db-policies.test.ts,
+REM-038,database-integrity,2,a,owned,scripts/verify-production.sql,REM-045
+REM-038,database-integrity,2,a,read-only,src/**,
+REM-042,backend-remediation,2,a,owned,src/lib/shift.functions.ts,
+REM-042,backend-remediation,2,a,owned,src/components/policies/ShiftPolicyPanel.tsx,
+REM-042,backend-remediation,2,a,owned,tests/unit/shift.test.ts,
+REM-042,backend-remediation,2,a,read-only,drizzle/**,
+REM-069,security-remediation,2,a,owned,src/lib/notify-email.functions.ts,REM-062
+REM-069,security-remediation,2,a,owned,src/lib/week-off.functions.ts,
+REM-069,security-remediation,2,a,owned,src/lib/holidays.functions.ts,REM-084; REM-063
+REM-069,security-remediation,2,a,owned,tests/unit/notify-deep-links.test.ts,
+REM-026,devops-infrastructure,2,b,owned,.github/workflows/ci.yml,REM-076
+REM-026,devops-infrastructure,2,b,owned,package.json,REM-017; REM-031; REM-051; REM-055; REM-057; REM-018
+REM-026,devops-infrastructure,2,b,read-only,tests/**,
+REM-026,devops-infrastructure,2,b,read-only,src/**,
+REM-031,documentation-devex,2,b,owned,compose.yml,
+REM-031,documentation-devex,2,b,owned,README.md,
+REM-031,documentation-devex,2,b,owned,docs/GETTING_STARTED.md,
+REM-031,documentation-devex,2,b,owned,package.json,REM-017; REM-026; REM-051; REM-055; REM-057; REM-018
+REM-031,documentation-devex,2,b,owned,scripts/db-reset.ts,
+REM-031,documentation-devex,2,b,owned,scripts/db-migrate.ts,
+REM-031,documentation-devex,2,b,read-only,drizzle/**,
+REM-031,documentation-devex,2,b,read-only,src/**,
+REM-034,frontend-remediation,2,b,owned,src/lib/data.ts,REM-020; REM-053
+REM-034,frontend-remediation,2,b,owned,src/routes/_authenticated/settings_.organization.tsx,
+REM-034,frontend-remediation,2,b,owned,src/features/settings/useCompanyLogo.ts,
+REM-034,frontend-remediation,2,b,owned,tests/unit/query-keys.test.ts,
+REM-034,frontend-remediation,2,b,read-only,src/lib/queryKeys.ts,
+REM-037,documentation-devex,2,c,owned,tests/README.md,REM-081
+REM-037,documentation-devex,2,c,owned,docs/ci-budgets.md,
+REM-037,documentation-devex,2,c,owned,docs/AUDIT-LEDGER.md,
+REM-041,database-integrity,3,a,owned,drizzle/migrations/0103_grant_matrix_as_code.sql,
+REM-041,database-integrity,3,a,owned,tests/integration/real-db-write-matrix.test.ts,
+REM-041,database-integrity,3,a,owned,tests/integration/real-db-read-matrix.test.ts,REM-071
+REM-041,database-integrity,3,a,owned,tests/integration/real-db-function-exposure.test.ts,REM-067
+REM-041,database-integrity,3,a,read-only,src/**,
+REM-045,database-integrity,3,a,owned,drizzle.config.ts,
+REM-045,database-integrity,3,a,owned,drizzle/schema.ts,
+REM-045,database-integrity,3,a,owned,drizzle/migrations/meta/,
+REM-045,database-integrity,3,a,owned,drizzle/migrations/0106_validate_constraints.sql,
+REM-045,database-integrity,3,a,owned,scripts/prod-catch-up/markers.sql,
+REM-045,database-integrity,3,a,owned,scripts/prod-catch-up/checks.sql,
+REM-045,database-integrity,3,a,owned,scripts/verify-production.sql,REM-038
+REM-045,database-integrity,3,a,owned,tests/integration/real-db-catalog-invariants.test.ts,REM-070
+REM-045,database-integrity,3,a,owned,tests/unit/prod-catch-up-script.test.ts,
+REM-045,database-integrity,3,a,read-only,src/**,
+REM-046,backend-remediation,3,a,owned,src/lib/payroll.functions.ts,
+REM-046,backend-remediation,3,a,owned,src/lib/payroll.server.ts,
+REM-046,backend-remediation,3,a,owned,tests/integration/real-db-payroll-publish.test.ts,
+REM-046,backend-remediation,3,a,owned,tests/unit/payroll-flow-actions.test.ts,
+REM-046,backend-remediation,3,a,read-only,src/lib/payroll.ts,
+REM-046,backend-remediation,3,a,read-only,drizzle/**,
+REM-047,backend-remediation,3,a,owned,src/lib/approvals.functions.ts,
+REM-047,backend-remediation,3,a,owned,src/lib/approvals.server.ts,
+REM-047,backend-remediation,3,a,owned,tests/integration/real-db-approvals.test.ts,
+REM-047,backend-remediation,3,a,read-only,src/lib/leave-approval.server.ts,
+REM-047,backend-remediation,3,a,read-only,drizzle/**,
+REM-048,database-integrity,3,a,owned,drizzle/migrations/0107_submit_leave_request.sql,
+REM-048,database-integrity,3,a,owned,tests/integration/real-db-transition-request.test.ts,REM-011; REM-044
+REM-048,database-integrity,3,a,read-only,src/**,
+REM-049,backend-remediation,3,a,owned,src/lib/employee.functions.ts,
+REM-049,backend-remediation,3,a,owned,src/lib/employee.server.ts,
+REM-049,backend-remediation,3,a,owned,src/lib/bulk-salaries.functions.ts,REM-043
+REM-049,backend-remediation,3,a,owned,src/lib/bulk-salaries.server.ts,
+REM-049,backend-remediation,3,a,owned,drizzle/migrations/0108_record_salary_revision.sql,
+REM-049,backend-remediation,3,a,owned,tests/integration/real-db-salary-revision.test.ts,
+REM-049,backend-remediation,3,a,read-only,src/lib/access.functions.ts,
+REM-049,backend-remediation,3,a,read-only,src/features/employees/**,
+REM-051,architecture-debt,3,a,owned,eslint.config.js,REM-030; REM-035; REM-052; REM-053; REM-063; REM-080
+REM-051,architecture-debt,3,a,owned,tsconfig.test.json,
+REM-051,architecture-debt,3,a,owned,tsconfig.json,
+REM-051,architecture-debt,3,a,owned,package.json,REM-017; REM-026; REM-031; REM-055; REM-057; REM-018
+REM-051,architecture-debt,3,a,read-only,src/**,
+REM-051,architecture-debt,3,a,read-only,tests/**,
+REM-054,frontend-remediation,3,a,owned,src/routes/_authenticated/route.tsx,REM-061
+REM-054,frontend-remediation,3,a,owned,src/routes/_authenticated/*.tsx,REM-053
+REM-054,frontend-remediation,3,a,owned,src/components/AppShell.tsx,REM-065; REM-074
+REM-054,frontend-remediation,3,a,read-only,src/lib/**,
+REM-055,testing-qa,3,a,owned,tests/unit/**,
+REM-055,testing-qa,3,a,owned,tests/integration/rls-enforcement.test.ts,
+REM-055,testing-qa,3,a,owned,tests/integration/server-functions.test.ts,
+REM-055,testing-qa,3,a,owned,tests/integration/external-integrations.test.ts,
+REM-055,testing-qa,3,a,owned,tests/fixtures/test-db.ts,
+REM-055,testing-qa,3,a,owned,tests/fixtures/time-control.ts,
+REM-055,testing-qa,3,a,owned,package.json,REM-017; REM-026; REM-031; REM-051; REM-057; REM-018
+REM-055,testing-qa,3,a,read-only,src/**,
+REM-043,security-remediation,3,b,owned,src/lib/attendance-correction.server.ts,
+REM-043,security-remediation,3,b,owned,src/lib/approval-authority.server.ts,
+REM-043,security-remediation,3,b,owned,src/lib/leave-approval.server.ts,REM-012
+REM-043,security-remediation,3,b,owned,src/lib/onboarding.server.ts,REM-050
+REM-043,security-remediation,3,b,owned,src/lib/bulk-salaries.functions.ts,REM-049
+REM-043,security-remediation,3,b,owned,src/lib/notify.server.ts,REM-036; REM-062; REM-075
+REM-043,security-remediation,3,b,owned,src/lib/permissions.ts,
+REM-043,security-remediation,3,b,owned,tests/unit/permissions-matrix.test.ts,
+REM-043,security-remediation,3,b,owned,tests/unit/no-inline-role-checks.test.ts,
+REM-043,security-remediation,3,b,read-only,src/lib/employee.functions.ts,
+REM-043,security-remediation,3,b,read-only,src/lib/fnf.functions.ts,
+REM-043,security-remediation,3,b,read-only,src/lib/approvals.functions.ts,
+REM-044,database-integrity,3,b,owned,drizzle/migrations/0104_storage_policies_on_permissions.sql,
+REM-044,database-integrity,3,b,owned,drizzle/migrations/0105_transition_request_authority_on_can.sql,
+REM-044,database-integrity,3,b,owned,tests/integration/real-db-transition-request.test.ts,REM-011; REM-048
+REM-044,database-integrity,3,b,owned,tests/integration/real-db-employee-documents.test.ts,
+REM-044,database-integrity,3,b,read-only,src/**,
+REM-050,backend-remediation,3,b,owned,src/lib/reimbursements.functions.ts,
+REM-050,backend-remediation,3,b,owned,src/lib/reimbursements.server.ts,
+REM-050,backend-remediation,3,b,owned,src/lib/access.functions.ts,
+REM-050,backend-remediation,3,b,owned,src/lib/access.server.ts,
+REM-050,backend-remediation,3,b,owned,src/lib/onboarding.functions.ts,
+REM-050,backend-remediation,3,b,owned,src/lib/onboarding.server.ts,REM-043
+REM-050,backend-remediation,3,b,owned,src/lib/codes.functions.ts,
+REM-050,backend-remediation,3,b,read-only,drizzle/**,
+REM-053,architecture-debt,3,b,owned,src/lib/data.ts,REM-020; REM-034
+REM-053,architecture-debt,3,b,owned,src/lib/queries/**,
+REM-053,architecture-debt,3,b,owned,src/lib/queryKeys.ts,
+REM-053,architecture-debt,3,b,owned,src/routes/_authenticated/*.tsx,REM-054
+REM-053,architecture-debt,3,b,owned,src/features/**,REM-052; REM-066
+REM-053,architecture-debt,3,b,owned,src/components/**,REM-052; REM-066
+REM-053,architecture-debt,3,b,owned,eslint.config.js,REM-030; REM-035; REM-051; REM-052; REM-063; REM-080
+REM-053,architecture-debt,3,b,read-only,src/lib/*.functions.ts,
+REM-084,architecture-debt,3,b,owned,src/lib/holidays.functions.ts,REM-069; REM-063
+REM-084,architecture-debt,3,b,owned,src/lib/worktime.functions.ts,
+REM-084,architecture-debt,3,b,owned,src/lib/tax.functions.ts,
+REM-084,architecture-debt,3,b,owned,src/lib/approval.ts,
+REM-084,architecture-debt,3,b,owned,src/lib/payroll-run.ts,
+REM-084,architecture-debt,3,b,read-only,src/lib/approvals.functions.ts,
+REM-084,architecture-debt,3,b,read-only,src/lib/payroll.functions.ts,
+REM-052,architecture-debt,3,c,owned,src/features/**,REM-053; REM-066
+REM-052,architecture-debt,3,c,owned,src/components/**,REM-053; REM-066
+REM-052,architecture-debt,3,c,owned,src/components/HrWorkHoursDashboard.tsx,
+REM-052,architecture-debt,3,c,owned,tests/**,
+REM-052,architecture-debt,3,c,owned,scripts/**,
+REM-052,architecture-debt,3,c,owned,eslint.config.js,REM-030; REM-035; REM-051; REM-053; REM-063; REM-080
+REM-052,architecture-debt,3,c,read-only,src/lib/**,
+REM-056,testing-qa,3,c,owned,tests/integration/real-db-*.test.ts,
+REM-056,testing-qa,3,c,owned,tests/unit/authz-server.test.ts,
+REM-056,testing-qa,3,c,owned,tests/unit/cron-routes.test.ts,
+REM-056,testing-qa,3,c,read-only,src/**,
+REM-057,architecture-debt,3,c,owned,package.json,REM-017; REM-026; REM-031; REM-051; REM-055; REM-018
+REM-057,architecture-debt,3,c,owned,bun.lock,REM-017; REM-023; REM-018
+REM-057,architecture-debt,3,c,owned,src/components/ui/*.tsx,
+REM-057,architecture-debt,3,c,owned,docs/DEPENDENCIES.md,
+REM-057,architecture-debt,3,c,read-only,src/features/**,
+REM-018,devops-infrastructure,4,a,owned,package.json,REM-017; REM-026; REM-031; REM-051; REM-055; REM-057
+REM-018,devops-infrastructure,4,a,owned,bun.lock,REM-017; REM-023; REM-057
+REM-018,devops-infrastructure,4,a,read-only,src/**,
+REM-058,frontend-remediation,4,a,owned,src/features/payroll/components/PayslipTable.tsx,REM-065
+REM-058,frontend-remediation,4,a,owned,src/features/salary-rules/RuleFields.tsx,
+REM-058,frontend-remediation,4,a,owned,src/components/policies/ExitPolicyPanel.tsx,
+REM-058,frontend-remediation,4,a,owned,src/components/policies/LeaveBalancesPanel.tsx,
+REM-058,frontend-remediation,4,a,owned,src/features/offboarding/SettlementDialog.tsx,
+REM-058,frontend-remediation,4,a,owned,src/features/offboarding/ClearanceDialog.tsx,
+REM-058,frontend-remediation,4,a,owned,src/components/leave/LeaveRequestSheet.tsx,REM-020
+REM-058,frontend-remediation,4,a,owned,src/features/attendance/DayDialog.tsx,
+REM-058,frontend-remediation,4,a,read-only,src/lib/**,
+REM-059,backend-remediation,4,a,owned,src/lib/tax.ts,
+REM-059,backend-remediation,4,a,owned,tests/unit/tax.test.ts,
+REM-059,backend-remediation,4,a,owned,tests/unit/tax-engine-invariants.test.ts,
+REM-059,backend-remediation,4,a,read-only,src/lib/tax.functions.ts,
+REM-060,database-integrity,4,a,owned,drizzle/migrations/0109_leave_code_encashable.sql,
+REM-060,database-integrity,4,a,owned,src/lib/fnf.server.ts,REM-019
+REM-060,database-integrity,4,a,owned,src/components/policies/LeaveRulesPanel.tsx,
+REM-060,database-integrity,4,a,owned,tests/integration/real-db-fnf-draft.test.ts,REM-019
+REM-060,database-integrity,4,a,read-only,src/lib/fnf.ts,
+REM-061,frontend-remediation,4,a,owned,src/routes/_authenticated/route.tsx,REM-054
+REM-061,frontend-remediation,4,a,owned,src/routes/auth.tsx,
+REM-061,frontend-remediation,4,a,owned,src/lib/notifications.ts,
+REM-061,frontend-remediation,4,a,owned,src/lib/nav.ts,
+REM-061,frontend-remediation,4,a,owned,src/routes/_authenticated/requests.tsx,REM-022
+REM-061,frontend-remediation,4,a,owned,src/routes/_authenticated/my-payslips.tsx,
+REM-061,frontend-remediation,4,a,owned,tests/unit/nav.test.ts,
+REM-061,frontend-remediation,4,a,owned,tests/unit/notification-deep-links.test.ts,
+REM-061,frontend-remediation,4,a,read-only,src/lib/data.ts,
+REM-063,backend-remediation,4,a,owned,src/lib/salary-rules.functions.ts,
+REM-063,backend-remediation,4,a,owned,src/lib/holidays.functions.ts,REM-069; REM-084
+REM-063,backend-remediation,4,a,owned,src/lib/csv.ts,
+REM-063,backend-remediation,4,a,owned,src/lib/payroll-reports.ts,
+REM-063,backend-remediation,4,a,owned,eslint.config.js,REM-030; REM-035; REM-051; REM-052; REM-053; REM-080
+REM-063,backend-remediation,4,a,owned,tests/unit/salary-rules.test.ts,
+REM-063,backend-remediation,4,a,owned,tests/unit/payroll-reports.test.ts,
+REM-063,backend-remediation,4,a,read-only,src/lib/approvals.functions.ts,
+REM-068,security-remediation,4,a,owned,src/server.ts,REM-075
+REM-068,security-remediation,4,a,owned,src/routes/__root.tsx,
+REM-068,security-remediation,4,a,owned,public/_headers,
+REM-068,security-remediation,4,a,owned,tests/unit/security.test.ts,
+REM-070,database-integrity,4,a,owned,drizzle/migrations/0113_fk_indexes.sql,
+REM-070,database-integrity,4,a,owned,scripts/prod-catch-up/catch-up.tpl.sql,
+REM-070,database-integrity,4,a,owned,tests/integration/real-db-catalog-invariants.test.ts,REM-045
+REM-070,database-integrity,4,a,read-only,src/**,
+REM-072,performance-optimization,4,a,owned,src/features/reports/ReportGrid.tsx,REM-065
+REM-072,performance-optimization,4,a,owned,tests/unit/virtualized-report-grid.test.ts,
+REM-072,performance-optimization,4,a,read-only,src/features/reports/ReportCell.tsx,
+REM-062,backend-remediation,4,b,owned,src/lib/worktime.server.ts,
+REM-062,backend-remediation,4,b,owned,src/lib/notify.server.ts,REM-036; REM-043; REM-075
+REM-062,backend-remediation,4,b,owned,src/lib/notify-email.functions.ts,REM-069
+REM-062,backend-remediation,4,b,owned,drizzle/migrations/0110_audit_system_actor_and_notification_dedup.sql,
+REM-062,backend-remediation,4,b,owned,tests/unit/work-sessions.test.ts,
+REM-062,backend-remediation,4,b,owned,tests/unit/notify-debounce.test.ts,
+REM-062,backend-remediation,4,b,read-only,src/lib/approvals.functions.ts,
+REM-064,database-integrity,4,b,owned,drizzle/migrations/0111_retention_safeguards.sql,
+REM-064,database-integrity,4,b,owned,src/lib/retention.functions.ts,
+REM-064,database-integrity,4,b,owned,src/lib/retention.server.ts,
+REM-064,database-integrity,4,b,owned,src/features/retention/PurgeDialog.tsx,
+REM-064,database-integrity,4,b,owned,tests/integration/real-db-retention.test.ts,
+REM-065,frontend-remediation,4,b,owned,src/features/work-hours/DashboardGroups.tsx,
+REM-065,frontend-remediation,4,b,owned,src/features/reports/ReportCell.tsx,
+REM-065,frontend-remediation,4,b,owned,src/features/reports/ReportGrid.tsx,REM-072
+REM-065,frontend-remediation,4,b,owned,src/components/NotificationBell.tsx,
+REM-065,frontend-remediation,4,b,owned,src/components/AppShell.tsx,REM-054; REM-074
+REM-065,frontend-remediation,4,b,owned,src/features/employees/TeamsSection.tsx,
+REM-065,frontend-remediation,4,b,owned,src/features/holidays/HolidayDialogs.tsx,
+REM-065,frontend-remediation,4,b,owned,src/routes/_authenticated/report.tsx,REM-033
+REM-065,frontend-remediation,4,b,owned,src/features/payroll/components/PayslipTable.tsx,REM-058
+REM-065,frontend-remediation,4,b,owned,src/components/ui/data-table-frame.tsx,
+REM-065,frontend-remediation,4,b,owned,src/styles.css,
+REM-065,frontend-remediation,4,b,owned,tests/a11y/accessibility.spec.ts,
+REM-065,frontend-remediation,4,b,read-only,src/lib/**,
+REM-067,database-integrity,4,b,owned,drizzle/migrations/0112_cron_secret_hashes_and_host_allowlist.sql,
+REM-067,database-integrity,4,b,owned,src/lib/cron-job.server.ts,REM-032; REM-075
+REM-067,database-integrity,4,b,owned,scripts/backup-db.ts,REM-010; REM-077
+REM-067,database-integrity,4,b,owned,tests/unit/cron-job.test.ts,REM-032
+REM-067,database-integrity,4,b,owned,tests/integration/real-db-function-exposure.test.ts,REM-041
+REM-066,frontend-remediation,5,a,owned,src/lib/format.ts,
+REM-066,frontend-remediation,5,a,owned,src/lib/command-palette.ts,
+REM-066,frontend-remediation,5,a,owned,src/components/QueryState.tsx,REM-029
+REM-066,frontend-remediation,5,a,owned,src/features/**,REM-052; REM-053
+REM-066,frontend-remediation,5,a,owned,src/components/**,REM-052; REM-053
+REM-066,frontend-remediation,5,a,owned,src/routes/**,
+REM-066,frontend-remediation,5,a,owned,tests/unit/format.test.ts,
+REM-066,frontend-remediation,5,a,read-only,src/lib/*.functions.ts,
+REM-066,frontend-remediation,5,a,read-only,src/lib/*.server.ts,
+REM-071,backend-remediation,5,a,owned,drizzle/migrations/0114_pending_counts_view.sql,
+REM-071,backend-remediation,5,a,owned,src/lib/queries/requests.ts,
+REM-071,backend-remediation,5,a,owned,src/components/home/CockpitHome.tsx,REM-033
+REM-071,backend-remediation,5,a,owned,src/components/home/TeamBlock.tsx,
+REM-071,backend-remediation,5,a,owned,src/features/approvals/hooks/useApprovalsData.ts,REM-074
+REM-071,backend-remediation,5,a,owned,src/features/work-hours/HrWorkHoursDashboard.tsx,
+REM-071,backend-remediation,5,a,owned,tests/integration/real-db-read-matrix.test.ts,REM-041
+REM-073,frontend-remediation,5,a,owned,src/routes/_authenticated/employees.tsx,
+REM-073,frontend-remediation,5,a,owned,src/features/employees/EmployeesTable.tsx,
+REM-073,frontend-remediation,5,a,owned,src/features/employees/EmployeeEditDialog.tsx,
+REM-073,frontend-remediation,5,a,owned,src/lib/role-grants.ts,
+REM-073,frontend-remediation,5,a,read-only,src/lib/employee.server.ts,
+REM-075,devops-infrastructure,5,a,owned,src/lib/error-capture.ts,
+REM-075,devops-infrastructure,5,a,owned,src/server.ts,REM-068
+REM-075,devops-infrastructure,5,a,owned,src/lib/cron-job.server.ts,REM-032; REM-067
+REM-075,devops-infrastructure,5,a,owned,src/lib/notify.server.ts,REM-036; REM-043; REM-062
+REM-075,devops-infrastructure,5,a,owned,docs/runbooks/observability.md,
+REM-075,devops-infrastructure,5,a,read-only,src/lib/*.functions.ts,
+REM-076,devops-infrastructure,5,a,owned,.github/workflows/ci.yml,REM-026
+REM-076,devops-infrastructure,5,a,owned,.github/dependabot.yml,
+REM-076,devops-infrastructure,5,a,owned,CODEOWNERS,
+REM-076,devops-infrastructure,5,a,owned,SECURITY.md,
+REM-076,devops-infrastructure,5,a,owned,LICENSE,
+REM-076,devops-infrastructure,5,a,owned,playwright.config.ts,
+REM-076,devops-infrastructure,5,a,owned,scripts/check-generated.ts,REM-082
+REM-076,devops-infrastructure,5,a,read-only,src/**,
+REM-077,devops-infrastructure,5,a,owned,docs/runbooks/backup-restore.md,REM-010
+REM-077,devops-infrastructure,5,a,owned,scripts/backup-db.ts,REM-010; REM-067
+REM-079,documentation-devex,5,a,owned,docs/PROJECT-DOCUMENTATION.md,
+REM-079,documentation-devex,5,a,owned,docs/runbooks/deployment.md,
+REM-079,documentation-devex,5,a,owned,docs/adr/**,
+REM-079,documentation-devex,5,a,owned,docs/runbooks/**,
+REM-079,documentation-devex,5,a,owned,docs/ARCHITECTURE.md,
+REM-079,documentation-devex,5,a,owned,docs/SERVER_FUNCTIONS.md,
+REM-079,documentation-devex,5,a,owned,docs/ERD.md,
+REM-079,documentation-devex,5,a,owned,docs/THREAT_MODEL.md,
+REM-079,documentation-devex,5,a,owned,.lovable/plan.md,
+REM-079,documentation-devex,5,a,owned,.kiro/specs/daily-check-in-app/tasks.md,
+REM-079,documentation-devex,5,a,read-only,src/**,
+REM-079,documentation-devex,5,a,read-only,drizzle/**,
+REM-081,testing-qa,5,a,owned,tests/perf/**,
+REM-081,testing-qa,5,a,owned,scripts/measure-auth-cost.ts,
+REM-081,testing-qa,5,a,owned,docs/runbooks/auth-validation-measurement.md,
+REM-081,testing-qa,5,a,owned,tests/README.md,REM-037
+REM-074,performance-optimization,5,b,owned,src/features/approvals/hooks/useApprovalsData.ts,REM-071
+REM-074,performance-optimization,5,b,owned,src/components/AppShell.tsx,REM-054; REM-065
+REM-074,performance-optimization,5,b,owned,src/router.tsx,
+REM-078,testing-qa,5,b,owned,.github/workflows/nightly.yml,
+REM-078,testing-qa,5,b,owned,tests/journey/**,
+REM-078,testing-qa,5,b,owned,tests/fixtures/real-backend.ts,
+REM-078,testing-qa,5,b,read-only,src/**,
+REM-080,backend-remediation,5,b,owned,src/lib/*.functions.ts,REM-082
+REM-080,backend-remediation,5,b,owned,src/lib/*.server.ts,REM-082
+REM-080,backend-remediation,5,b,owned,eslint.config.js,REM-030; REM-035; REM-051; REM-052; REM-053; REM-063
+REM-080,backend-remediation,5,b,read-only,src/features/**,
+REM-082,architecture-debt,5,c,owned,src/lib/*.server.ts,REM-080
+REM-082,architecture-debt,5,c,owned,src/lib/*.functions.ts,REM-080
+REM-082,architecture-debt,5,c,owned,src/integrations/supabase/types.ts,
+REM-082,architecture-debt,5,c,owned,scripts/check-generated.ts,REM-076
+REM-082,architecture-debt,5,c,read-only,src/features/**,
+REM-083,testing-qa,6,a,owned,docs/remediation-plan/CLOSURE_REPORT.md,
+REM-083,testing-qa,6,a,read-only,src/**,
+REM-083,testing-qa,6,a,read-only,drizzle/**,
