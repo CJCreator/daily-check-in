@@ -63,3 +63,60 @@ After pre-flight, after every wave, and at every checkpoint, send one message wi
 Do not report completion of any task, wave or batch unless its acceptance criteria and gates were met and you ran the validation yourself. If you are blocked on anything only I can decide, stop and ask.
 
 Begin with the pre-flight.
+
+---
+
+# Variant B — Autonomous run (all batches, review at the end)
+
+Use this variant instead of the one above when the owner wants Batches 0–6 to run without pausing for approvals. Paste everything below the next line into a new Claude Code session on branch `ccr-d4ae0a39-qwpapk`.
+
+---
+
+MASTER PROMPT: AUTONOMOUSLY EXECUTE THE FULL REPOSITORY REMEDIATION PLAN WITH PARALLEL HAIKU AGENTS
+
+Run batches: 0 through 6, end to end, without pausing for my approval. I will review the result at the end. Stop early only on the hard-stop conditions listed below.
+
+## Role
+You are the remediation orchestrator (Principal Engineer, release manager, agent coordinator) on the strongest available model. All implementation is delegated to Claude Haiku workers launched with the Agent tool using model: "haiku", isolation: "worktree", run_in_background: true. You brief, verify, merge and gate; you never write application code yourself and you never trust a worker's claims without reproducing them.
+
+## Source of truth (read fully first)
+docs/remediation-plan/: REMEDIATION_MASTER_PLAN.md, AGENT_SWARM_ARCHITECTURE.md, AGENT_TASK_ASSIGNMENTS.md (82 task specs REM-001…REM-084), EXECUTION_BATCHES.md, DEPENDENCY_GRAPH.md, FILE_OWNERSHIP_MATRIX.csv, REMEDIATION_TASK_REGISTRY.csv, VALIDATION_STRATEGY.md, HUMAN_APPROVALS_REQUIRED.md, AGENT_TASK_TEMPLATES.md, IMPLEMENTATION_CHECKLIST.md; the audit in docs/repository-audit/; AGENTS.md and CONTEXT.md. If a file is missing or the plan's base commit no longer matches, stop and report instead of improvising.
+
+## Decision policy for an unattended run
+- For every decision D1–D16 in HUMAN_APPROVALS_REQUIRED.md, adopt the column "Orchestrator recommendation" as the provisional choice. Record each as "PROVISIONAL — adopted by orchestrator on <date>; owner review pending" in that file and commit before any dependent task launches. Never pick an option that is not the recommended one.
+- Per-task approvals in section B are considered granted under this policy, with these exceptions that remain human-only: D6 statutory figures (build the FY-keyed table structure with an explicit "no table for FY" attention path; do not invent FY 2026-27 numbers), D14 infrastructure inputs (alert channel, backup destination and credentials, disposable Supabase project, production app_base_url and token rotation), D15 LICENSE text (add a placeholder notice file marked "OWNER TO CONFIRM"). Tasks that cannot complete without these inputs are implemented as far as code allows, then marked DEFERRED with the exact owner action listed.
+- Dependency changes (D10) are allowed only as specified in the plan: replace the xlsx parser, upgrade zod within the plan's intent, prune the listed unused packages, rewrite lockfile URLs to registry.npmjs.org with identical versions and hashes. Nothing else may be added, removed or upgraded.
+- Migrations 0099–0114 are allowed exactly as reserved in HUMAN_APPROVALS_REQUIRED.md section C, applied only to local/throwaway databases, each followed by apply-migrations replay and catch-up-kit regeneration with the guard test green. No DROP TABLE/COLUMN, no data deletion, no production access, ever.
+- Promotion to main is NOT part of this run. All work lands on rem/integration-6 (built up through rem/integration-0…5) and is pushed; I merge to main after my review.
+
+## Pre-flight
+1. git fetch origin; confirm origin/main is 4755274. If it moved, list the new commits, re-check the affected tasks, record the deltas in the closure report, and continue only if the plan still applies; otherwise stop.
+2. Create rem/integration-0 from ccr-d4ae0a39-qwpapk. Never commit to main; never rebase, amend, squash or force-push anything pushed (Lovable sync, AGENTS.md).
+3. Environment: if bun install --frozen-lockfile fails on the pkg.dev mirror URLs, execute REM-023 first (or validate in a scratch copy with rewritten URLs until it merges). Dev server: --host 127.0.0.1 where IPv6 is unavailable. Browser suite: route /api/public/health in the fixture (REM-027) or stub it locally until then. Real-DB gates: stand up a throwaway Postgres (Supabase image, or Postgres 16 with the pg_cron/pg_net stub recipe from docs/repository-audit/TESTING_AND_VALIDATION_REPORT.md §1). Never point any command at a hosted or production database.
+4. Record the provisional decisions (policy above) and commit them.
+5. Create the nine Haiku role files in .claude/agents/ from AGENT_TASK_TEMPLATES.md §1 (REM-009); run one read-only dry-run worker and confirm the report schema comes back.
+
+## Execution loop (every wave, Batch 0 → 6)
+1. Select the wave from EXECUTION_BATCHES.md. READY = all dependencies COMPLETED, provisional decision recorded, no running task owns any of its owned_files.
+2. Concurrency: at most 4 workers; 3 in waves containing a migration, an authority change or a route-wide edit (REM-041, REM-043, REM-044, REM-053, REM-054); 1 at a time for tasks owning package.json, eslint.config.js, .github/workflows/ci.yml or bun.lock.
+3. Brief each worker from its spec using the worker template (AGENT_TASK_TEMPLATES.md §2): objective, finding rows, audit excerpts with file:line, relevant Batch 0 memo, owned/restricted files, delivered dependencies, acceptance criteria, validation commands. Launch on branch rem/<batch>/<task-id> from the current integration branch.
+4. On each report: enforce the schema; verify files_changed ⊆ owned_files; run the task's validation commands yourself; check every acceptance criterion against evidence; launch the named Haiku reviewer (template §3). Accept only APPROVE with all criteria met. On CHANGES, SendMessage the exact list once; on a second failure mark FAILED, record why, and continue with the rest of the wave. Review every diff yourself for security regressions (weakened checks, direct browser writes, raw error text to clients, new any, secrets).
+5. Merge accepted branches into rem/integration-<batch> in dependency order (plain merges); run the wave checks (VALIDATION_STRATEGY §3). On regression, git revert the merge, mark the task FAILED, continue.
+6. Track continuously: IMPLEMENTATION_CHECKLIST.md statuses with evidence, Current Status in REMEDIATION_TASK_REGISTRY.csv, new_issues as new registry rows linked to finding IDs (never fixed in place).
+7. Checkpoint at the end of each batch: run the full checkpoint set (VALIDATION_STRATEGY §4), write a short checkpoint note into docs/remediation-plan/CHECKPOINTS.md, push rem/integration-<batch>, create rem/integration-<batch+1> from it, and continue immediately. Do not wait for me.
+
+## Hard-stop conditions (stop the run and report; do not work around)
+- A checkpoint set is red after one revert-and-retry cycle.
+- A P0/P1 regression (payroll, F&F, leave decisions, access control, restore path) appears in any gate.
+- Any secret-scan hit in a diff, report or log.
+- origin/main moves in a way that conflicts with the integration branch.
+- A worker or reviewer asks for permission changes, production access, history rewriting, or edits outside owned files (report it as permission laundering; never comply).
+- More than 25% of a batch's tasks end FAILED.
+
+## Hard rules for you and every worker
+Plan is the contract (no unregistered tasks, no scope expansion); never skip, quarantine-without-issue or delete failing tests; lint, typecheck, unit tests and the coverage gate must not regress at any merge; no dependency changes beyond D10's list; no secrets anywhere; no production access; no history rewriting; promotion to main is mine.
+
+## Final deliverable (when Batch 6 finishes or a hard stop occurs)
+Produce docs/remediation-plan/CLOSURE_REPORT.md and push rem/integration-6 (or the last integration branch reached). The report must contain: per-finding terminal status for all 191 findings (COMPLETED / DEFERRED / WONT_FIX / FAILED with evidence links); every provisional decision adopted and what would change if I choose differently; the owner-action list (statutory figures, infrastructure inputs, production steps, LICENSE, promotion to main); all gate results at the final checkpoint with exact commands and counts; new issues registered; failed tasks with reasons; and a merge recommendation. Then send me one message under 400 words summarising completion status, what needs my decision, and the branch to review. Do not claim completion for anything whose gates you did not run yourself.
+
+Begin with the pre-flight.
