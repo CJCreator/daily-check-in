@@ -10,7 +10,12 @@ import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
-import { assertUploadSize } from "@/lib/bulk-upload";
+import {
+  assertUploadSize,
+  downloadWorkbook,
+  fileToBase64,
+} from "@/lib/bulk-upload";
+import { parseHolidayUploadFile } from "@/lib/bulk-upload.functions";
 import { holdsAtLeast } from "@/lib/permissions";
 import {
   Select,
@@ -177,31 +182,13 @@ function HolidaysPage() {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
+    // REM-017: the file is parsed on the server (exceljs, size and row caps).
+    // Dates arrive as the cell's own yyyy-mm-dd, so no timezone shift (F20).
+    void (async () => {
       try {
-        const XLSX = await import("xlsx");
-        const buffer = evt.target?.result;
-        const workbook = XLSX.read(buffer, { type: "binary", cellDates: true });
-        const firstSheetName = workbook.SheetNames[0];
-        if (!firstSheetName) {
-          toast.error("Spreadsheet contains no sheets");
-          return;
-        }
-        const worksheet = workbook.Sheets[firstSheetName];
-        if (!worksheet) {
-          toast.error("Could not read sheet content");
-          return;
-        }
-        // F20: without raw/dateNF, a date cell comes back as a JS Date at
-        // 23:59:50 the previous day in IST (2026-01-26 imports as
-        // 2026-01-25). Matches bulk-upload.ts's parser, which already gets
-        // this right: dateNF formats the cell's own calendar date as a
-        // string, with no timezone conversion at all.
-        const rawJson = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-          worksheet,
-          { raw: false, dateNF: "yyyy-mm-dd" },
-        );
+        const rawJson = await parseHolidayUploadFile({
+          data: { contentBase64: await fileToBase64(file) },
+        });
 
         if (rawJson.length === 0) {
           toast.error("Spreadsheet has no data rows");
@@ -229,12 +216,11 @@ function HolidaysPage() {
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
-    };
-    reader.readAsBinaryString(file);
+    })();
   };
 
   const downloadSample = async () => {
-    const XLSX = await import("xlsx");
+    const { default: ExcelJS } = await import("exceljs");
     const sampleData = [
       { Date: `${selectedYear}-01-26`, Name: "Republic Day", Optional: "No" },
       {
@@ -249,10 +235,13 @@ function HolidaysPage() {
         Optional: "Yes",
       },
     ];
-    const ws = XLSX.utils.json_to_sheet(sampleData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Holidays");
-    XLSX.writeFile(wb, `holidays_${selectedYear}_template.xlsx`);
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet("Holidays");
+    sheet.addRows([
+      ["Date", "Name", "Optional"],
+      ...sampleData.map((r) => [r.Date, r.Name, r.Optional]),
+    ]);
+    await downloadWorkbook(book, `holidays_${selectedYear}_template.xlsx`);
   };
 
   return (
@@ -302,7 +291,7 @@ function HolidaysPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 className="hidden"
                 onChange={handleFileUpload}
               />
