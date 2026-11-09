@@ -2,25 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { round2 } from "@/lib/payroll";
-import {
-  listPayPeriodConflictsCore,
-  listBaseSalariesCore,
-  setBaseSalaryCore,
-  createPayrollRunCore,
-  listRunBlockersCore,
-  overrideBlockerCore,
-  calculatePayrollRunCore,
-  setPayslipDeductionCore,
-  finalizePayrollRunCore,
-  deletePayrollRunCore,
-  publishPayrollRunCore,
-  payslipDownloadUrlCore,
-} from "@/lib/payroll.server";
 
-export {
-  computePeriodForMonth,
-  isOwnerPayslipWindowOpen,
-} from "@/lib/payroll.server";
+export { computePeriodForMonth } from "@/lib/payroll";
+export { isOwnerPayslipWindowOpen } from "@/lib/payroll.server";
 
 export const listPayPeriodConflicts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -29,12 +13,17 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
     return { runId: String(input.runId) };
   })
   .handler(async ({ data, context }) =>
-    listPayPeriodConflictsCore(data, context),
+    (await import("@/lib/payroll.server")).listPayPeriodConflictsCore(
+      data,
+      context,
+    ),
   );
 
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => listBaseSalariesCore(context));
+  .handler(async ({ context }) =>
+    (await import("@/lib/payroll.server")).listBaseSalariesCore(context),
+  );
 
 export const setBaseSalary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -50,7 +39,9 @@ export const setBaseSalary = createServerFn({ method: "POST" })
       throw new Error("Enter a valid amount.");
     return { employeeId: String(input.employeeId), amount };
   })
-  .handler(async ({ data, context }) => setBaseSalaryCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).setBaseSalaryCore(data, context),
+  );
 
 export const createPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -62,7 +53,9 @@ export const createPayrollRun = createServerFn({ method: "POST" })
       teamId: input.teamId ? String(input.teamId) : null,
     };
   })
-  .handler(async ({ data, context }) => createPayrollRunCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).createPayrollRunCore(data, context),
+  );
 
 export const listRunBlockers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -70,7 +63,9 @@ export const listRunBlockers = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) => listRunBlockersCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).listRunBlockersCore(data, context),
+  );
 
 export const overrideBlocker = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -95,7 +90,9 @@ export const overrideBlocker = createServerFn({ method: "POST" })
       };
     },
   )
-  .handler(async ({ data, context }) => overrideBlockerCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).overrideBlockerCore(data, context),
+  );
 
 export const calculatePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -103,7 +100,12 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) => calculatePayrollRunCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).calculatePayrollRunCore(
+      data,
+      context,
+    ),
+  );
 
 export const setPayslipDeduction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -164,7 +166,12 @@ export const setPayslipDeduction = createServerFn({ method: "POST" })
       };
     },
   )
-  .handler(async ({ data, context }) => setPayslipDeductionCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).setPayslipDeductionCore(
+      data,
+      context,
+    ),
+  );
 
 export const finalizePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -172,7 +179,12 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) => finalizePayrollRunCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).finalizePayrollRunCore(
+      data,
+      context,
+    ),
+  );
 
 export const deletePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -180,7 +192,9 @@ export const deletePayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) => deletePayrollRunCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).deletePayrollRunCore(data, context),
+  );
 
 export const publishPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -188,7 +202,9 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) => publishPayrollRunCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).publishPayrollRunCore(data, context),
+  );
 
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -196,4 +212,9 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     if (!input?.payslipId) throw new Error("Missing payslip.");
     return { payslipId: String(input.payslipId) };
   })
-  .handler(async ({ data, context }) => payslipDownloadUrlCore(data, context));
+  .handler(async ({ data, context }) =>
+    (await import("@/lib/payroll.server")).payslipDownloadUrlCore(
+      data,
+      context,
+    ),
+  );

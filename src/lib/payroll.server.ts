@@ -1009,6 +1009,116 @@ export async function calculatePayrollRunCore(
   };
 }
 
+export const STALE_PAYSLIP_MESSAGE =
+  "This payslip was changed by someone else. Reload it and try again.";
+export const SAVE_DEDUCTION_FAILED_MESSAGE =
+  "Could not save the deduction. Try again.";
+export const YTD_REBUILD_WARNING =
+  "Payroll was finalized, but year-to-date totals could not be updated. Rebuild them before the next calculation.";
+export const PDF_LINK_WARNING =
+  "Payslips were published, but some PDF links could not be saved. Ask an admin to check the payslip downloads.";
+
+/**
+ * SRV-27: updates a payslip only while the stored deduction and total values still equal the
+ * values the caller read. A row that changed in between matches nothing and is refused.
+ */
+export async function updatePayslipDeductionCas(
+  db: AdminClient,
+  payslipId: string,
+  stored: Record<string, unknown>,
+  values: Record<string, unknown>,
+): Promise<void> {
+  let query: any = db
+    .from("payslips")
+    .update(values as any)
+    .eq("id", payslipId);
+  for (const [column, value] of Object.entries(stored)) {
+    query =
+      value === null || value === undefined
+        ? query.is(column, null)
+        : query.eq(column, value);
+  }
+  const { data, error } = await query.select("id");
+  if (error) throw new Error(SAVE_DEDUCTION_FAILED_MESSAGE);
+  if (!data || data.length === 0) throw new Error(STALE_PAYSLIP_MESSAGE);
+}
+
+export type StagedPayslipPdf = { id: string; path: string };
+
+/**
+ * SRV-25: PDFs are uploaded first (staged), the publish RPC runs next, and pdf_url is written
+ * only after the RPC succeeds. If staging or the RPC fails, every object uploaded so far is
+ * removed and the error is rethrown. A failed cleanup is logged and does not hide that error.
+ */
+export async function publishStagedPdfs(io: {
+  uploadAll: (uploaded: StagedPayslipPdf[]) => Promise<void>;
+  commit: () => Promise<void>;
+  setPdfUrl: (item: StagedPayslipPdf) => Promise<{ error: unknown }>;
+  removeObjects: (paths: string[]) => Promise<unknown>;
+}): Promise<{ count: number; pdfLinkWarning: string | null }> {
+  const uploaded: StagedPayslipPdf[] = [];
+  try {
+    await io.uploadAll(uploaded);
+    await io.commit();
+  } catch (e) {
+    if (uploaded.length > 0) {
+      try {
+        await io.removeObjects(uploaded.map((item) => item.path));
+      } catch (cleanupError) {
+        console.error("Could not remove staged payslip PDFs:", cleanupError);
+      }
+    }
+    throw e;
+  }
+
+  let linkFailures = 0;
+  for (let i = 0; i < uploaded.length; i += 15) {
+    const chunk = uploaded.slice(i, i + 15);
+    const results = await Promise.all(
+      chunk.map(async (item) => {
+        try {
+          const { error } = await io.setPdfUrl(item);
+          return !error;
+        } catch {
+          return false;
+        }
+      }),
+    );
+    linkFailures += results.filter((ok) => !ok).length;
+  }
+  return {
+    count: uploaded.length,
+    pdfLinkWarning: linkFailures > 0 ? PDF_LINK_WARNING : null,
+  };
+}
+
+/**
+ * SRV-34: the YTD rebuild runs after the finalize has committed, so its failure cannot undo
+ * the finalize. The raw reason goes to the audit row; the caller gets a fixed warning.
+ */
+export async function runYtdRebuild(rebuild: () => Promise<number>): Promise<{
+  ytdRowsUpdated: number;
+  ytdError: string | null;
+  ytdWarning: string | null;
+}> {
+  try {
+    return {
+      ytdRowsUpdated: await rebuild(),
+      ytdError: null,
+      ytdWarning: null,
+    };
+  } catch (e) {
+    return {
+      ytdRowsUpdated: 0,
+      ytdError:
+        e instanceof Error
+          ? e.message
+          : "Could not update year-to-date totals.",
+      ytdWarning: YTD_REBUILD_WARNING,
+    };
+  }
+}
+
 export async function setPayslipDeductionCore(
   data: {
     payslipId: string;
@@ -1120,9 +1230,20 @@ export async function setPayslipDeductionCore(
     marker["other"] = true;
   }
 
-  const { error } = await db
-    .from("payslips")
-    .update({
+  // SRV-27: the write only lands if the stored deduction and total values are still the ones
+  // read above, so a concurrent HR edit is refused instead of silently overwritten.
+  await updatePayslipDeductionCas(
+    db,
+    data.payslipId,
+    {
+      deduction_pf: (payslip as any).deduction_pf,
+      deduction_esi: (payslip as any).deduction_esi,
+      deduction_pt: (payslip as any).deduction_pt,
+      deduction_tds: (payslip as any).deduction_tds,
+      deduction_other: (payslip as any).deduction_other,
+      total_deductions: (payslip as any).total_deductions,
+    },
+    {
       deduction_pf: pf,
       deduction_esi: esi,
       deduction_pt: pt,
@@ -1132,9 +1253,8 @@ export async function setPayslipDeductionCore(
       deductions: total,
       net_pay: net,
       manual_deductions: Object.keys(marker).length > 0 ? marker : null,
-    })
-    .eq("id", data.payslipId);
-  if (error) throw new Error(error.message);
+    },
+  );
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
     actorUserId: context.userId,
@@ -1290,19 +1410,17 @@ export async function finalizePayrollRunCore(
   // WP 6.2: store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
   // double count. Calculation reads the payslips directly, so a failure here leaves tax correct
   // and is recorded in the audit row instead of undoing a finalize that already happened.
-  let ytdRowsUpdated = 0;
-  let ytdError: string | null = null;
-  try {
-    const { rebuildYtdAccumulators } = await import("@/lib/tax-payroll.server");
-    ytdRowsUpdated = await rebuildYtdAccumulators(
-      db,
-      run,
-      employees.map((e) => e.id),
-    );
-  } catch (e) {
-    ytdError =
-      e instanceof Error ? e.message : "Could not update year-to-date totals.";
-  }
+  const { ytdRowsUpdated, ytdError, ytdWarning } = await runYtdRebuild(
+    async () => {
+      const { rebuildYtdAccumulators } =
+        await import("@/lib/tax-payroll.server");
+      return rebuildYtdAccumulators(
+        db,
+        run,
+        employees.map((e) => e.id),
+      );
+    },
+  );
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -1322,7 +1440,7 @@ export async function finalizePayrollRunCore(
     },
     { critical: true },
   );
-  return { ok: true as const };
+  return { ok: true as const, ytdWarning };
 }
 
 /* ------------------------------------------------------------- delete draft */
@@ -1718,51 +1836,64 @@ export async function publishPayrollRunCore(
     ]),
   );
 
-  // Generate and upload PDFs concurrently in batches of 10
-  const uploaded: { id: string; path: string }[] = [];
-  const UPLOAD_CHUNK = 10;
-  for (let i = 0; i < payslips.length; i += UPLOAD_CHUNK) {
-    const chunk = payslips.slice(i, i + UPLOAD_CHUNK);
-    const chunkResults = await Promise.all(
-      chunk.map(async (payslip: any) => {
-        const teamId = teamOf.get(payslip.employee_id) ?? null;
-        const teamRule = ruleFor(run.rule_snapshot, teamId);
-        const bytes = await renderPayslipPdf(
-          payslip,
-          teamId ? (teamById.get(teamId) ?? null) : null,
-          profile,
-          teamRule,
+  // SRV-25: stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
+  // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
+  const { count, pdfLinkWarning } = await publishStagedPdfs({
+    uploadAll: async (uploaded) => {
+      // Generate and upload PDFs concurrently in batches of 10
+      const UPLOAD_CHUNK = 10;
+      for (let i = 0; i < payslips.length; i += UPLOAD_CHUNK) {
+        const chunk = payslips.slice(i, i + UPLOAD_CHUNK);
+        // allSettled: every upload in the batch finishes before a failure is thrown, so the
+        // caller's cleanup sees every object that was written.
+        const settled = await Promise.allSettled(
+          chunk.map(async (payslip: any) => {
+            const teamId = teamOf.get(payslip.employee_id) ?? null;
+            const teamRule = ruleFor(run.rule_snapshot, teamId);
+            const bytes = await renderPayslipPdf(
+              payslip,
+              teamId ? (teamById.get(teamId) ?? null) : null,
+              profile,
+              teamRule,
+            );
+            const path = `${payslip.employee_id}/${run.id}.pdf`;
+            const { error } = await db.storage
+              .from("payslips")
+              .upload(path, bytes, {
+                contentType: "application/pdf",
+                upsert: true,
+              });
+            if (error)
+              throw new Error(
+                `Could not generate payslip PDFs: ${error.message}`,
+              );
+            const item = { id: payslip.id as string, path };
+            uploaded.push(item);
+            return item;
+          }),
         );
-        const path = `${payslip.employee_id}/${run.id}.pdf`;
-        const { error } = await db.storage
-          .from("payslips")
-          .upload(path, bytes, {
-            contentType: "application/pdf",
-            upsert: true,
-          });
-        if (error)
-          throw new Error(`Could not generate payslip PDFs: ${error.message}`);
-        return { id: payslip.id, path };
-      }),
-    );
-    uploaded.push(...chunkResults);
-  }
-
-  // Update payslip records in parallel chunks of 15
-  for (let i = 0; i < uploaded.length; i += 15) {
-    const chunk = uploaded.slice(i, i + 15);
-    await Promise.all(
-      chunk.map((item) =>
-        db.from("payslips").update({ pdf_url: item.path }).eq("id", item.id),
-      ),
-    );
-  }
-
-  // Runs as the confirming user: the database checks auth.uid() against prepared_by_user_id.
-  const { error } = await context.supabase.rpc("publish_payroll_run", {
-    _run_id: run.id,
+        const failed = settled.find(
+          (r): r is PromiseRejectedResult => r.status === "rejected",
+        );
+        if (failed) throw failed.reason;
+      }
+    },
+    // Runs as the confirming user: the database checks auth.uid() against prepared_by_user_id.
+    commit: async () => {
+      const { error } = await context.supabase.rpc("publish_payroll_run", {
+        _run_id: run.id,
+      });
+      if (error) throw new Error(error.message);
+    },
+    setPdfUrl: async (item) => {
+      const { error } = await db
+        .from("payslips")
+        .update({ pdf_url: item.path })
+        .eq("id", item.id);
+      return { error };
+    },
+    removeObjects: async (paths) => db.storage.from("payslips").remove(paths),
   });
-  if (error) throw new Error(error.message);
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -1778,6 +1909,7 @@ export async function publishPayrollRunCore(
         periodEnd: run.period_end,
         payslipCount: payslips.length,
         preparedByUserId: run.prepared_by_user_id ?? null,
+        pdfLinkWarning,
       },
     },
     { critical: true },
@@ -1811,7 +1943,7 @@ export async function publishPayrollRunCore(
 
   await notify(db, notifications);
 
-  return { ok: true as const, count: uploaded.length, period };
+  return { ok: true as const, count, period, pdfLinkWarning };
 }
 
 /* ------------------------------------------------------------ download */
