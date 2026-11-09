@@ -21,7 +21,9 @@ async function planted(tx: any): Promise<string> {
 
 describe.skipIf(!testDbUrl)("real Postgres: audit_logs is append-only", () => {
   test("both triggers exist and are enabled", async () => {
-    const rows = await asRole(
+    const rows = await asRole<
+      { tgname: string; tgenabled: string; tgtype: number }[]
+    >(
       "owner",
       (tx) =>
         tx`SELECT tgname, tgenabled, tgtype FROM pg_trigger
@@ -43,7 +45,7 @@ describe.skipIf(!testDbUrl)("real Postgres: audit_logs is append-only", () => {
   });
 
   test("the trigger function is not callable by browser roles", async () => {
-    const rows = await asRole(
+    const rows = await asRole<{ anon_x: boolean; auth_x: boolean }[]>(
       "owner",
       (tx) =>
         tx`SELECT has_function_privilege('anon', 'public.guard_audit_logs_append_only()', 'EXECUTE') AS anon_x,

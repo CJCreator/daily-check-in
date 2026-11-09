@@ -12,7 +12,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 
-const root = join(import.meta.dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const migrationsDir = join(root, "drizzle", "migrations");
 
 const migrations = readdirSync(migrationsDir)
