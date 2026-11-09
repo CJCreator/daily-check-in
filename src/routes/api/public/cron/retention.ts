@@ -12,6 +12,7 @@ export const Route = createFileRoute("/api/public/cron/retention")({
     handlers: {
       POST: cronRoute({
         name: "retention",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { runScheduledRetentionReport } =
             await import("@/lib/retention.server");
