@@ -15,6 +15,7 @@ import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
 import { requirePermission } from "@/lib/authz.server";
 import {
   calculateFnfDraftCore,
+  previewFnfDraftCore,
   upsertOffboardingSettlementCore,
 } from "@/lib/fnf.server";
 
@@ -166,6 +167,21 @@ export const getFnfSettings = createServerFn({ method: "GET" })
     } as FnfSettings;
   });
 
+/**
+ * REM-019 review 2: a notice period typed as blank or as text is not a real
+ * value. It becomes the 60-day default; an explicit 0 is kept (SRV-07).
+ */
+export function noticeDaysInput(value: unknown): number {
+  const DEFAULT_NOTICE_DAYS = 60;
+  if (value === null || value === undefined) return DEFAULT_NOTICE_DAYS;
+  if (typeof value === "string" && value.trim() === "") {
+    return DEFAULT_NOTICE_DAYS;
+  }
+  const days = Number(value);
+  if (!Number.isFinite(days)) return DEFAULT_NOTICE_DAYS;
+  return Math.max(0, days);
+}
+
 export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
   return {
     encashment_wage_basis:
@@ -173,8 +189,8 @@ export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
         ? ("gross_salary" as const)
         : ("basic_only" as const),
     encashment_divisor: input.encashment_divisor || ("standard_days" as const),
-    // SRV-07: 0 is a valid default notice period.
-    default_notice_days: Math.max(0, Number(input.default_notice_days ?? 60)),
+    // SRV-07: 0 is a valid default notice period (REM-019 review 2: blank is not).
+    default_notice_days: noticeDaysInput(input.default_notice_days),
     gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
     gratuity_statutory_cap: Math.max(
       0,
@@ -387,8 +403,8 @@ export function normalizeInitiateOffboardingInput(input: {
     resignation_date: String(input.resignation_date),
     last_working_day: String(input.last_working_day),
     exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
-    // SRV-07: an explicit 0-day notice period is kept.
-    notice_period_days: Math.max(0, Number(input.notice_period_days ?? 60)),
+    // SRV-07: an explicit 0-day notice period is kept (REM-019 review 2: blank is not).
+    notice_period_days: noticeDaysInput(input.notice_period_days),
   };
 }
 
@@ -595,7 +611,8 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
-    return calculateFnfDraftCore(db, data.settlement_id);
+    // REM-019 review 3: the preview uses the TDS stored with the draft.
+    return previewFnfDraftCore(db, data.settlement_id);
   });
 
 export const saveFnfDraft = createServerFn({ method: "POST" })
@@ -709,13 +726,17 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
   });
 
 /**
- * The drafted figures finalize compares with a fresh recompute (REM-019, SRV-02).
- * Gross and gratuity are not listed: the net already moves with both, and
- * tests/unit/offboarding-flow-sequence.test.ts stores them as stale 0s. Adding
- * them needs that fixture corrected first (open item in the REM-019 report).
+ * The drafted figures finalize compares with a fresh recompute (REM-019, SRV-02,
+ * REM-019 review 4). A figure the draft never stored (null) is not compared.
  */
 const DRAFT_FIGURES = [
   { column: "net_settlement", computed: "net_settlement", label: "net" },
+  {
+    column: "gross_settlement",
+    computed: "gross_settlement",
+    label: "gross settlement",
+  },
+  { column: "gratuity_amount", computed: "gratuity_amount", label: "gratuity" },
   {
     column: "prorated_salary_amount",
     computed: "prorated_salary_amount",
