@@ -9,6 +9,11 @@ import { queryOptions } from "@tanstack/react-query";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { WeekOffRuleRow } from "@/lib/week-off";
 
+// SRV-17: intentionally NOT permission-gated. Any signed-in user may read
+// these three week-off columns, which are non-sensitive by design. salary_rules
+// holds pay figures, so this read stays on this exact column list. Do not
+// widen the select, and do not copy this ungated pattern for salary or PII
+// data. Those reads must go through requirePermission.
 export const getWeekOffRules = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async (): Promise<WeekOffRuleRow[]> => {

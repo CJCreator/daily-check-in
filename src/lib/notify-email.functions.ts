@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { renderEmail, type EmailTemplateKey } from "@/lib/email-templates";
 import { isTransientAuthError, retryTransient } from "@/lib/retry";
+import { sanitizeRedirectUrl } from "@/lib/security";
 
 type SendInput = {
   employeeIds: string[];
@@ -12,30 +13,42 @@ type SendInput = {
   redirectTo: string;
 };
 
+/**
+ * Input validator for sendNotificationEmails. Exported so unit tests can
+ * exercise it directly (createServerFn instances cannot be invoked outside
+ * a request).
+ *
+ * SRV-16: redirectTo is the invite redirect AND the base of the e-mail link,
+ * so it goes through sanitizeRedirectUrl, the same guard the other invite
+ * paths (employee, onboarding, bulk onboarding) use. That restricts it to
+ * the app origin and to /set-password or /auth.
+ */
+export function validateSendNotificationInput(input: SendInput): SendInput {
+  const employeeIds = Array.isArray(input?.employeeIds)
+    ? input.employeeIds.map(String)
+    : [];
+  if (!employeeIds.length) throw new Error("Pick at least one person.");
+  if (employeeIds.length > 200)
+    throw new Error("Send to at most 200 people at a time.");
+  const template =
+    input?.template === "announcement" ? "announcement" : "welcome";
+  if (template === "announcement" && !String(input?.body ?? "").trim()) {
+    throw new Error("Write a message first.");
+  }
+  if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
+    throw new Error("Invalid link.");
+  return {
+    employeeIds,
+    template,
+    subject: String(input?.subject ?? "").slice(0, 200),
+    body: String(input?.body ?? "").slice(0, 4000),
+    redirectTo: sanitizeRedirectUrl(String(input.redirectTo)),
+  };
+}
+
 export const sendNotificationEmails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: SendInput): SendInput => {
-    const employeeIds = Array.isArray(input?.employeeIds)
-      ? input.employeeIds.map(String)
-      : [];
-    if (!employeeIds.length) throw new Error("Pick at least one person.");
-    if (employeeIds.length > 200)
-      throw new Error("Send to at most 200 people at a time.");
-    const template =
-      input?.template === "announcement" ? "announcement" : "welcome";
-    if (template === "announcement" && !String(input?.body ?? "").trim()) {
-      throw new Error("Write a message first.");
-    }
-    if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
-      throw new Error("Invalid link.");
-    return {
-      employeeIds,
-      template,
-      subject: String(input?.subject ?? "").slice(0, 200),
-      body: String(input?.body ?? "").slice(0, 4000),
-      redirectTo: String(input.redirectTo),
-    };
-  })
+  .validator(validateSendNotificationInput)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { loadScope } = await import("@/lib/onboarding.server");
