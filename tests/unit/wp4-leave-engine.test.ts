@@ -9,6 +9,9 @@ import {
 import { getCurrentYearInIst, getCurrentMonthInIst } from "@/lib/timezone";
 import { setSimulatedTime, restoreRealTime } from "../fixtures/time-control";
 
+/** The leave-balance engine takes the admin client type; the in-memory client implements its surface. */
+type LeaveDb = Parameters<typeof accrueMonthlyLeaveBalances>[0];
+
 const CL_CODE = "code-cl";
 
 describe("WP4: F16 idempotent accrual + IST year/month boundary", () => {
@@ -30,7 +33,7 @@ describe("WP4: F16 idempotent accrual + IST year/month boundary", () => {
         requires_balance_check: true,
       },
     ];
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     const first = await accrueMonthlyLeaveBalances(client, 2026, 6);
     expect(first.processed).toBe(1);
@@ -63,7 +66,7 @@ describe("WP4: F16 idempotent accrual + IST year/month boundary", () => {
         requires_balance_check: true,
       },
     ];
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     await accrueMonthlyLeaveBalances(client, 2026, 6);
     const july = await accrueMonthlyLeaveBalances(client, 2026, 7);
@@ -155,7 +158,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
 
   it("two concurrent credit attempts for the same employee/date produce exactly one credit", async () => {
     const db = makeDb();
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     const [a, b] = await Promise.all([
       creditCompOffIfEligible(client, {
@@ -187,7 +190,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
 
   it("derives eligibility from Payroll Treatment, not a hard-coded short-code list — a custom paid-working code credits too", async () => {
     const db = makeDb();
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     const res = await creditCompOffIfEligible(client, {
       employeeId: TEST_IDS.employees.employee,
@@ -199,7 +202,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
 
   it("a code marked unpaid_loss_of_pay (even if not in the old hard-coded list) never credits", async () => {
     const db = makeDb();
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     const res = await creditCompOffIfEligible(client, {
       employeeId: TEST_IDS.employees.employee,
@@ -216,7 +219,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
       ...c,
       is_comp_off_credit_target: false,
     }));
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     const res = await creditCompOffIfEligible(client, {
       employeeId: TEST_IDS.employees.employee,
@@ -230,7 +233,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
   it("working on a regular (non-holiday, non-week-off) day credits nothing", async () => {
     const db = makeDb();
     db.tables.company_holidays = [];
-    const client = db.createClient();
+    const client = db.createClient() as unknown as LeaveDb;
 
     // 2026-01-27 is a Tuesday — a regular working day, no holiday configured.
     const res = await creditCompOffIfEligible(client, {

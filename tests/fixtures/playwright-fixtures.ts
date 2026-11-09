@@ -103,7 +103,7 @@ export async function authenticateAs(
 
       if (url.includes("/rest/v1/user_roles")) {
         const roles =
-          session.role === "dualRole"
+          (session.role as string) === "dualRole"
             ? ["manager", "team_lead"]
             : [session.role];
         return route.fulfill({

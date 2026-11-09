@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { PAYROLL_TREATMENTS } from "../../src/lib/attendance";
 
 const migrationsDir = join(
-  import.meta.dir,
+  (import.meta as ImportMeta & { dir: string }).dir,
   "..",
   "..",
   "drizzle",
