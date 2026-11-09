@@ -163,6 +163,48 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
       /'branding'[\s\S]{0,200}'employee-documents'[\s\S]{0,200}'payslips'/,
     );
   });
+
+  test("holiday guard trigger fires on every UPDATE, not only UPDATE OF date (REM-038 F1a)", () => {
+    const sql = m0102!.sql;
+    expect(sql).toMatch(
+      /CREATE TRIGGER company_holidays_payroll_guard\s+BEFORE DELETE OR UPDATE ON public\.company_holidays\s+FOR EACH ROW/,
+    );
+    expect(sql).not.toMatch(/BEFORE DELETE OR UPDATE OF/);
+  });
+
+  test("holiday guard checks NEW.date as well as OLD.date against locked runs (REM-038 F1b)", () => {
+    const body =
+      /CREATE OR REPLACE FUNCTION public\.check_company_holiday_payroll_lock\(\)[\s\S]*?\$\$;/.exec(
+        m0102!.sql,
+      )?.[0] ?? "";
+    expect(body).toMatch(/OLD\.date >= period_start/);
+    expect(body).toMatch(/NEW\.date/);
+    expect(body).toMatch(/status IN \('finalized', 'published'\)/);
+    expect(body).toMatch(/IF TG_OP = 'DELETE' THEN\s+RETURN OLD;/);
+    expect(body).toMatch(/RETURN NEW;/);
+  });
+
+  test("header records that ON CONFLICT DO NOTHING leaves an existing payslips bucket unchanged (REM-038 F3)", () => {
+    const header = m0102!.sql.split("CREATE OR REPLACE FUNCTION")[0]!;
+    expect(header).toMatch(/ON CONFLICT DO NOTHING/);
+    expect(header).toMatch(/payslips bucket/);
+    expect(header).toMatch(/unchanged/i);
+    expect(header).toMatch(/scripts\/verify-production\.sql/);
+  });
+
+  test("verify-production asserts the payslips bucket config matches 0102 (REM-038 F2)", () => {
+    const verify = readFileSync(
+      join(root, "scripts", "verify-production.sql"),
+      "utf8",
+    );
+    const row = /\('A32',[\s\S]*?\$q\$\)/.exec(verify)?.[0] ?? "";
+    expect(row).not.toBe("");
+    expect(row).toMatch(/'payslips'/);
+    expect(row).toMatch(/public\s*=\s*false/);
+    expect(row).toMatch(/file_size_limit\s*=\s*10485760/);
+    expect(row).toMatch(/allowed_mime_types\s*=\s*array\['application\/pdf'\]::text\[\]/);
+    expect(row).toMatch(/'true'/);
+  });
 });
 
 describe.skipIf(!testDbUrl)(
@@ -224,6 +266,91 @@ describe.skipIf(!testDbUrl)(
         { persona: "hr_admin", extraSeed: holidaySeed },
       );
       expect(remaining).toBe(0);
+    });
+
+    // REM-038. The fixture run covers 2031-01-01..2031-01-31; 2031-02-xx is outside it.
+    async function holidayOn(tx: any, date: string) {
+      await tx`INSERT INTO public.company_holidays (date, name, year) VALUES (${date}, ${HOLIDAY_NAME}, 2031)`;
+    }
+
+    test("a holiday moved from an unlocked date into a finalized run's period is refused (REM-038 F1b)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
+          },
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await holidayOn(tx, "2031-02-15");
+              await finalizeFixtureRun(tx, f);
+            },
+          },
+        ),
+      ).rejects.toThrow(/Cannot delete or alter holiday/);
+    });
+
+    test("a holiday inside a finalized run cannot be moved out to an unlocked date (REM-038 F1b)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`UPDATE public.company_holidays SET date = '2031-02-20' WHERE name = ${HOLIDAY_NAME}`;
+          },
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await holidaySeed(tx);
+              await finalizeFixtureRun(tx, f);
+            },
+          },
+        ),
+      ).rejects.toThrow(/Cannot delete or alter holiday/);
+    });
+
+    test("a location-only edit of a holiday covered by a finalized run is refused (REM-038 F1a)", async () => {
+      let locationId = "";
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`UPDATE public.company_holidays SET location_id = ${locationId}::uuid WHERE name = ${HOLIDAY_NAME}`;
+          },
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await holidaySeed(tx);
+              await finalizeFixtureRun(tx, f);
+              const [loc] = await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
+              locationId = loc.id as string;
+            },
+          },
+        ),
+      ).rejects.toThrow(/Cannot delete or alter holiday/);
+    });
+
+    test("a location-only edit with no finalized run is stored (REM-038 F1a)", async () => {
+      let locationId = "";
+      const stored = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx`UPDATE public.company_holidays SET location_id = ${locationId}::uuid WHERE name = ${HOLIDAY_NAME}`;
+          await tx.unsafe("RESET ROLE");
+          const [row] =
+            await tx`SELECT location_id::text AS loc FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          return row.loc as string;
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx) => {
+            await holidaySeed(tx);
+            const [loc] = await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
+            locationId = loc.id as string;
+          },
+        },
+      );
+      expect(stored).toBe(locationId);
     });
   },
 );
