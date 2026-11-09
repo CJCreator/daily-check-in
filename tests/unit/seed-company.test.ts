@@ -138,7 +138,10 @@ describe("Seed safety guards", () => {
       (seedModule as Record<string, unknown>).DEMO_PASSWORD,
     ).toBeUndefined();
     const source = fs.readFileSync(
-      path.resolve(import.meta.dir, "../../scripts/seed-company.ts"),
+      path.resolve(
+        (import.meta as ImportMeta & { dir: string }).dir,
+        "../../scripts/seed-company.ts",
+      ),
       "utf-8",
     );
     // Pattern guard: fails if any quoted string is assigned to or keyed as a

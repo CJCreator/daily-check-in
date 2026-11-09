@@ -14,7 +14,7 @@ import {
 } from "../../src/lib/permissions";
 
 const MIGRATION_PATH = join(
-  import.meta.dir,
+  (import.meta as ImportMeta & { dir: string }).dir,
   "..",
   "..",
   "drizzle",

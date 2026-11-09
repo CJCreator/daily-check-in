@@ -42,7 +42,7 @@ describe.skipIf(!testDbUrl)(
     }
 
     test("the browser role holds no column privilege to update employees", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ attname: string }[]>(
         "service_role",
         (tx) => tx`
         SELECT a.attname

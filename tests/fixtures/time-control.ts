@@ -21,7 +21,7 @@ class MockDate extends RealDate {
     }
   }
 
-  static now(): number {
+  static override now(): number {
     return simulatedNowMs !== null ? simulatedNowMs : RealDate.now();
   }
 }
