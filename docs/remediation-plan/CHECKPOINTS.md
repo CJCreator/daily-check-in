@@ -28,3 +28,19 @@ Recorded by the orchestrator on 2026-11-08, branch `rem/integration-0`.
 ### Decision
 
 Batch 0 design memos are accepted as design input for Batch 1 where a task does not depend on an open owner question. Tasks that depend on Q1, D3 or D6 are held.
+
+## Batch 1 status (interim, orchestrator)
+
+| Task | Status on rem/integration-0 | Notes |
+|---|---|---|
+| REM-010 restore (P0) | merged, REVIEW_REQUIRED | Local replica-mode drill passed. Owner: G0 probe on hosted role; D4 approval. |
+| REM-012 skip-level payroll lock and balance | merged, REVIEW_REQUIRED | Reject-in-locked-month left open (judgement call). NEW-REM-012-1 (check-then-act), -2 (no leave_rules row skips check). |
+| REM-015 break-glass grant | merged, REVIEW_REQUIRED | Refuses every non-active offboarding state (judgement call). Manual local-stack run not done. |
+| REM-019 F&F money | merged, REVIEW_REQUIRED | Finance sign-off required. Real-DB draft test not run. Finalize not extracted (audit-coverage test). |
+| REM-020 own-balance query | merged, partial | CockpitHome.tsx (restricted) still org-wide. NEW-REM-020-1. |
+| REM-021 approvals shortcuts | merged, COMPLETED | Initial focus ring on row 0 remains (NEW-REM-021-1). |
+| REM-022 deferred commits | HELD, not merged, REVIEW_REQUIRED | Core criterion unmet; per-user scoping of stored comments missing. |
+| REM-014 seed hardening | HELD, not merged, BLOCKED | Owned work done; tests/fixtures/auth-fixtures.ts still hard-codes the old password (NEW-REM-014-1). |
+| REM-017 xlsx replacement | HELD, not merged, BLOCKED | exceljs adds 2 moderate advisories (audit 16 -> 17, breaks G10); xlsx still needed for browser parse and restricted exports; lockfile URL form changed vs REM-023. Owner decisions needed. |
+| REM-011 / 013 / 016 migrations | running | Migrations 0099, 0100, 0101. |
+| REM-024, 025, 023, 009 | merged, COMPLETED | Both pre-existing red unit tests fixed. |
