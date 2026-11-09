@@ -49,6 +49,12 @@ const CLIQ_EVENT_BY_TITLE: Record<string, CliqEvent> = {
   "Company Announcement": "announcement",
 };
 
+/**
+ * Upper bound on how long a Cliq webhook call may hold up its caller. A timeout
+ * is reported as a failed delivery (returns false and logs), never as success.
+ */
+export const CLIQ_WEBHOOK_TIMEOUT_MS = 3000;
+
 export async function sendZohoCliqEvent(
   event: CliqEvent,
   title?: string,
@@ -65,6 +71,7 @@ export async function sendZohoCliqEvent(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(CLIQ_WEBHOOK_TIMEOUT_MS),
     });
     return res.ok;
   } catch (err) {
