@@ -30,7 +30,7 @@ describe("role_permissions reads go through the server", () => {
   test("the access matrix does not select role_permissions from the browser client", () => {
     const source = readFileSync(
       join(
-        import.meta.dir,
+        (import.meta as ImportMeta & { dir: string }).dir,
         "..",
         "..",
         "src",

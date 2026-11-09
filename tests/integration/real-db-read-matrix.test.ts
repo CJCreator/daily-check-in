@@ -105,13 +105,13 @@ describe.skipIf(!testDbUrl)(
   "real Postgres: the role grant matrix is scoped",
   () => {
     test("an employee with no role sees no role_permissions rows, but still sees the permission catalogue", async () => {
-      const grants = await asRole(
+      const grants = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT role_key FROM public.role_permissions`,
         { persona: "employee" },
       );
       expect(grants.length).toBe(0);
-      const catalogue = await asRole(
+      const catalogue = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT 1 FROM public.permissions`,
         { persona: "employee" },
@@ -120,7 +120,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("a team lead sees only the team_lead rows", async () => {
-      const roleKeys = await asRole(
+      const roleKeys = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT DISTINCT role_key FROM public.role_permissions`,
         { persona: "team_lead" },
@@ -171,11 +171,11 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("an HR admin (roles.assign) sees every row", async () => {
-      const [{ total }] = await asRole(
+      const [{ total }] = await asRole<{ total: number }[]>(
         "owner",
         (tx) => tx`SELECT count(*)::int AS total FROM public.role_permissions`,
       );
-      const seen = await asRole(
+      const seen = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT 1 FROM public.role_permissions`,
         { persona: "hr_admin" },

@@ -13,6 +13,8 @@
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 
+type Row = Record<string, unknown>;
+
 /** Functions an unauthenticated visitor legitimately calls (the sign-in page asks whether sign-up is open). */
 const ANON_ALLOWED = ["signup_open"];
 
@@ -85,7 +87,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("even a privileged caller cannot point the helper at another host: only cron routes are accepted", async () => {
-      const queued = await asRole("service_role", async (tx) => {
+      const queued = await asRole<Row[]>("service_role", async (tx) => {
         await tx`INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://app.example.test')
                ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
         for (const path of [
@@ -103,7 +105,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("a valid cron path is still sent, to the configured host, with the job's token", async () => {
-      const queued = await asRole("service_role", async (tx) => {
+      const queued = await asRole<Row[]>("service_role", async (tx) => {
         await tx`INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://app.example.test')
                ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
         await tx`SELECT public.trigger_scheduled_route('leave_accrual', '/api/public/cron/leave-accrual')`;
@@ -137,7 +139,7 @@ describe.skipIf(!testDbUrl)(
 
     // REM-041 (DB-21): no role needs EXECUTE on a trigger function. The trigger still fires.
     test("no trigger function is executable by anon or authenticated", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT p.oid::regprocedure::text AS fn,
@@ -153,7 +155,7 @@ describe.skipIf(!testDbUrl)(
 
     // REM-041 (DB-21): every invoker function in public pins its search_path.
     test("every invoker function in public has a fixed search_path", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT p.oid::regprocedure::text AS fn
@@ -167,7 +169,7 @@ describe.skipIf(!testDbUrl)(
 
     // REM-041 (DB-20): the payslip-file helper answers for the caller's session, never for an id the caller passes.
     test("can_access_payslip_file ignores a caller-supplied user id (HR admin with a random id still gets true)", async () => {
-      const [{ ok }] = await asRole(
+      const [{ ok }] = await asRole<Row[]>(
         "authenticated",
         (tx) =>
           tx`SELECT public.can_access_payslip_file('00000000-0000-0000-0000-000000000000'::uuid, 'probe.pdf') AS ok`,
@@ -177,7 +179,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("an employee gets false from the helper for another user's id", async () => {
-      const [{ ok }] = await asRole(
+      const [{ ok }] = await asRole<Row[]>(
         "authenticated",
         (tx, f) =>
           tx`SELECT public.can_access_payslip_file(${f.colleagueEmployeeId}::uuid, 'probe.pdf') AS ok`,
@@ -187,7 +189,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("only signed-in users may execute the payslip-file helper", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT has_function_privilege('anon', 'public.can_access_payslip_file(uuid,text)'::regprocedure, 'EXECUTE') AS anon_x,
