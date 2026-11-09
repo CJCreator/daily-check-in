@@ -8,6 +8,7 @@ import {
   uploadCompanyLogo,
   type CompanyProfile,
 } from "@/lib/company.functions";
+import { queryKeys } from "@/lib/queryKeys";
 
 export function useCompanyLogo(
   setProfileDraft: Dispatch<SetStateAction<CompanyProfile | null>>,
@@ -96,7 +97,7 @@ export function useCompanyLogo(
             : null,
         );
         queryClient.invalidateQueries({ queryKey: ["company-profile"] });
-        queryClient.invalidateQueries({ queryKey: ["company_profile"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
         toast.success("Company logo uploaded successfully");
       }
     } catch (err: any) {
@@ -123,7 +124,7 @@ export function useCompanyLogo(
             : null,
         );
         queryClient.invalidateQueries({ queryKey: ["company-profile"] });
-        queryClient.invalidateQueries({ queryKey: ["company_profile"] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
         toast.success("Company logo removed");
       }
     } catch (err: any) {

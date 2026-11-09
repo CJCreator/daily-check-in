@@ -26,6 +26,7 @@ import {
   type CompanyProfile,
 } from "@/lib/company.functions";
 import { isHrAdmin, meQuery } from "@/lib/data";
+import { queryKeys } from "@/lib/queryKeys";
 
 export const Route = createFileRoute("/_authenticated/settings_/organization")({
   head: () => ({
@@ -104,6 +105,8 @@ function OrganizationSettingsPage() {
     },
     onSuccess: (tab) => {
       queryClient.invalidateQueries({ queryKey: ["company-profile"] });
+      // FE-13: the header reads the canonical company profile key.
+      queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
       toast.success(PROFILE_TAB_LABEL[tab].success);
     },
     onError: (e: Error, tab) =>
