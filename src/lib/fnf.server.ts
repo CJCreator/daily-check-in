@@ -393,3 +393,33 @@ export async function calculateFnfDraftCore(
     clearances: clearances ?? [],
   };
 }
+
+/**
+ * REM-019 review 3: the TDS a saved draft carries, as an override for the
+ * preview. `settlement_tds` is NOT NULL in the schema, so the stored figure is
+ * always a number and is read back as the override the draft was saved with.
+ */
+export function tdsOverrideFromRow(stored: unknown): number | undefined {
+  if (stored === null || stored === undefined) return undefined;
+  const value = Number(stored);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * REM-019 review 3: the preview a reloaded draft shows. It uses the TDS stored
+ * with the draft, so it matches the net that finalize recomputes with.
+ */
+export async function previewFnfDraftCore(
+  db: AdminClient,
+  settlementId: string,
+) {
+  const { data: settlement, error: setErr } = await db
+    .from("fnf_settlements")
+    .select("settlement_tds")
+    .eq("id", settlementId)
+    .single();
+  if (setErr) throw new Error(setErr.message);
+  return calculateFnfDraftCore(db, settlementId, {
+    settlementTds: tdsOverrideFromRow(settlement?.settlement_tds),
+  });
+}
