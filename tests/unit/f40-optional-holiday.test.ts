@@ -1,17 +1,16 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeEach,
-  afterEach,
-  setSystemTime,
-} from "bun:test";
+import * as bunTest from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
 import {
   claimOptionalHolidayCore,
   getMyOptionalHolidayClaimsCore,
 } from "@/lib/holidays.functions";
+
+// The local bun:test declarations omit setSystemTime, which Bun exports at runtime.
+const { setSystemTime } = bunTest as typeof bunTest & {
+  setSystemTime: (now?: Date | number) => void;
+};
 
 // F40 (decision D5): "Optional holidays: approval and quota? Approval
 // through the normal chain; quota is configurable in Leave Rules, default

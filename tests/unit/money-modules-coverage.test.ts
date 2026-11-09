@@ -23,6 +23,12 @@ import {
 const CL = "code-cl";
 const TEN_DAYS_AGO = () => new Date(Date.now() - 10 * 86_400_000).toISOString();
 
+/** The server modules take the admin Supabase client; the in-memory one stands in for it. */
+type Db = Parameters<typeof rolloverAnnualBalances>[0];
+function asDb(db: InMemoryTestDatabase): Db {
+  return db.createClient() as unknown as Db;
+}
+
 /** Wrap a client so that `from(table)` has the given methods replaced. */
 function overriding(
   client: any,
@@ -64,7 +70,7 @@ describe("leave balance: concurrent-write safety", () => {
   it("gives up loudly when consumption can never be recorded, rather than dropping the deduction", async () => {
     const db = new InMemoryTestDatabase();
     db.tables.employees = [{ id: "e1", active: true, team_id: null }];
-    const client = overriding(db.createClient(), "leave_balances", {
+    const client = overriding(asDb(db), "leave_balances", {
       update: neverMatchingUpdate(),
     });
 
@@ -76,7 +82,7 @@ describe("leave balance: concurrent-write safety", () => {
   it("gives up loudly when a restore can never be applied", async () => {
     const db = new InMemoryTestDatabase();
     db.tables.employees = [{ id: "e1", active: true, team_id: null }];
-    const client = overriding(db.createClient(), "leave_balances", {
+    const client = overriding(asDb(db), "leave_balances", {
       update: neverMatchingUpdate(),
     });
 
@@ -88,7 +94,7 @@ describe("leave balance: concurrent-write safety", () => {
   it("refuses to initialise a balance without a leave code", async () => {
     const db = new InMemoryTestDatabase();
     await expect(
-      getOrInitializeLeaveBalance(db.createClient(), "e1", 2026, ""),
+      getOrInitializeLeaveBalance(asDb(db), "e1", 2026, ""),
     ).rejects.toThrow(/requires a codeId/);
   });
 });
@@ -116,7 +122,7 @@ describe("leave rollover", () => {
 
   it("carries forward only up to the cap and never overwrites an existing target year", async () => {
     const db = seed();
-    const client = db.createClient();
+    const client = asDb(db);
 
     const first = await rolloverAnnualBalances(client, 2025, 2026);
     expect(first.processed).toBe(1);
@@ -134,7 +140,7 @@ describe("leave rollover", () => {
 
   it("surfaces a real insert failure instead of reporting the employee as processed", async () => {
     const db = seed();
-    const client = overriding(db.createClient(), "leave_balances", {
+    const client = overriding(asDb(db), "leave_balances", {
       insert: failingInsert("XX000", "disk full"),
     });
 
@@ -145,7 +151,7 @@ describe("leave rollover", () => {
 
   it("treats a unique-violation from a concurrent run as success", async () => {
     const db = seed();
-    const client = overriding(db.createClient(), "leave_balances", {
+    const client = overriding(asDb(db), "leave_balances", {
       insert: failingInsert("23505", "duplicate"),
     });
 
@@ -158,14 +164,14 @@ describe("monthly accrual guards", () => {
   it.each([0, 13, 1.5, Number.NaN])("rejects month %p", async (month) => {
     const db = new InMemoryTestDatabase();
     await expect(
-      accrueMonthlyLeaveBalances(db.createClient(), 2026, month),
+      accrueMonthlyLeaveBalances(asDb(db), 2026, month),
     ).rejects.toThrow(/month 1-12/);
   });
 
   it("does nothing when there are no active employees", async () => {
     const db = new InMemoryTestDatabase();
     db.tables.employees = [{ id: "gone", active: false, team_id: null }];
-    const res = await accrueMonthlyLeaveBalances(db.createClient(), 2026, 6);
+    const res = await accrueMonthlyLeaveBalances(asDb(db), 2026, 6);
     expect(res).toEqual({ processed: 0, skipped: 0 });
   });
 
@@ -182,7 +188,7 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = withRpc(db.createClient(), async () => ({
+    const client = withRpc(asDb(db), async () => ({
       data: false,
       error: null,
     }));
@@ -207,7 +213,7 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = withRpc(db.createClient(), async () => ({
+    const client = withRpc(asDb(db), async () => ({
       data: null,
       error: { message: "log unavailable" },
     }));
@@ -235,7 +241,7 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = db.createClient();
+    const client = asDb(db);
     // June 2026 has 30 days; 15 are employed (16-30), so 0.5 day.
     expect(await accrueMonthlyLeaveBalances(client, 2026, 6)).toEqual({
       processed: 1,
@@ -263,7 +269,7 @@ describe("monthly accrual guards", () => {
         max_carry_forward: 3,
       },
     ];
-    const client = db.createClient();
+    const client = asDb(db);
     await accrueMonthlyLeaveBalances(client, 2026, 1);
     await accrueMonthlyLeaveBalances(client, 2026, 2);
     const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
@@ -284,7 +290,7 @@ describe("monthly accrual without leave_rules (salary_rules CL fallback)", () =>
 
   it("credits the org rule's CL allowance once per month", async () => {
     const db = seed([{ id: "s1", team_id: null, cl_monthly_allowance: 2 }]);
-    const client = db.createClient();
+    const client = asDb(db);
 
     expect(await accrueMonthlyLeaveBalances(client, 2026, 3)).toEqual({
       processed: 1,
@@ -300,7 +306,7 @@ describe("monthly accrual without leave_rules (salary_rules CL fallback)", () =>
 
   it("defaults to one day a month when no org rule exists", async () => {
     const db = seed([]);
-    const client = db.createClient();
+    const client = asDb(db);
     await accrueMonthlyLeaveBalances(client, 2026, 3);
     const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, CL);
     expect(bal.accrued_days).toBe(1);
@@ -308,7 +314,7 @@ describe("monthly accrual without leave_rules (salary_rules CL fallback)", () =>
 
   it("credits nothing when there is no CL code to credit", async () => {
     const db = seed([], false);
-    const res = await accrueMonthlyLeaveBalances(db.createClient(), 2026, 3);
+    const res = await accrueMonthlyLeaveBalances(asDb(db), 2026, 3);
     expect(res).toEqual({ processed: 0, skipped: 0 });
     expect(db.tables.leave_balances.length).toBe(0);
   });
@@ -344,7 +350,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
 
   it("credits Saturday work on a five-day week", async () => {
     const db = seed({ week_off_pattern: "five_day" });
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: SATURDAY,
       codeShortCode: "P",
@@ -354,7 +360,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
 
   it("does not credit Saturday work on a six-day week — it is an ordinary workday", async () => {
     const db = seed({ week_off_pattern: "six_day" });
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: SATURDAY,
       codeShortCode: "P",
@@ -364,7 +370,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
 
   it("still credits Sunday work on a six-day week", async () => {
     const db = seed({ week_off_pattern: "six_day" });
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: SUNDAY,
       codeShortCode: "P",
@@ -378,7 +384,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
       custom_week_off_days: ["5"], // Friday, as a numeric string
     });
     const friday = "2026-01-23";
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: friday,
       codeShortCode: "P",
@@ -388,7 +394,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
 
   it("falls back to the default week-off pattern when the rule leaves it unset", async () => {
     const db = seed({ week_off_pattern: null, custom_week_off_days: null });
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: SUNDAY,
       codeShortCode: "P",
@@ -398,7 +404,7 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
 
   it("surfaces an unexpected failure claiming the credit instead of crediting anyway", async () => {
     const db = seed(null);
-    const client = overriding(db.createClient(), "comp_off_credits", {
+    const client = overriding(asDb(db), "comp_off_credits", {
       insert: failingInsert("XX000", "claim failed"),
     });
     await expect(
@@ -440,7 +446,7 @@ describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
 
   it("raises nothing below the minimum worked hours", async () => {
     const db = seed(180);
-    const res = await creditCompOffIfEligible(db.createClient(), {
+    const res = await creditCompOffIfEligible(asDb(db), {
       employeeId: "e1",
       date: WORKED_DAY,
       codeShortCode: "P",
@@ -451,7 +457,7 @@ describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
 
   it("raises a pending credit with an expiry, and adds nothing until approved", async () => {
     const db = seed(480);
-    const client = db.createClient();
+    const client = asDb(db);
     const raised = await creditCompOffIfEligible(client, {
       employeeId: "e1",
       date: WORKED_DAY,
@@ -486,7 +492,7 @@ describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
 
   it("refuses to approve a credit twice", async () => {
     const db = seed(480);
-    const client = db.createClient();
+    const client = asDb(db);
     const raised = await creditCompOffIfEligible(client, {
       employeeId: "e1",
       date: WORKED_DAY,
@@ -536,7 +542,7 @@ describe("approval chain flow", () => {
       },
     ] as any;
 
-    const res = await findActionableStage(db.createClient(), stages, 1, "req");
+    const res = await findActionableStage(asDb(db), stages, 1, "req");
     expect(res.stage).toBeNull();
     expect(res.needsOwnerReview).toBe(true);
   });
@@ -554,7 +560,7 @@ describe("approval chain flow", () => {
         stage_entered_at: TEN_DAYS_AGO(),
       },
     ];
-    const client = db.createClient();
+    const client = asDb(db);
 
     expect(await sweepApprovalTimeouts(client)).toBe(1);
     expect(
@@ -586,7 +592,7 @@ describe("approval chain flow", () => {
         stage_entered_at: TEN_DAYS_AGO(),
       },
     ];
-    expect(await sweepApprovalTimeouts(db.createClient())).toBe(1);
+    expect(await sweepApprovalTimeouts(asDb(db))).toBe(1);
     expect(db.tables.notifications.length).toBe(0);
   });
 });
