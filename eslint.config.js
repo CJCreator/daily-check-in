@@ -14,6 +14,7 @@ export default tseslint.config(
       ".kilo",
       ".scratch",
       ".claude",
+      ".agents",
       "src/integrations/supabase/types.ts",
       "src/integrations/supabase/previewAuthStorage.ts",
     ],
