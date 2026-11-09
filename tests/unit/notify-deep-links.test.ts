@@ -8,7 +8,11 @@ import {
   resolveOptionalHolidayQuota,
 } from "../../src/lib/holidays.functions";
 
-const ROOT = join(import.meta.dir, "..", "..");
+const ROOT = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 const APP = "https://app.example.com";

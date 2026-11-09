@@ -15,7 +15,7 @@ import { syncRequest } from "../../src/lib/chain-flow.server";
 
 test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurrency-safe", async () => {
   const db = new InMemoryTestDatabase();
-  const client = db.createClient();
+  const client = db.createSupabaseClient();
 
   // Initialize balance with 0 used days
   await getOrInitializeLeaveBalance(
@@ -48,7 +48,7 @@ test("Batch 1 High Fix 1: recordLeaveConsumption conditional update is concurren
 test("Batch 1 High Fix 2: Offboarding cleanup auto-withdraws pending leave requests after LWD", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
-  const client = db.createClient();
+  const client = db.createSupabaseClient();
 
   const empId = TEST_IDS.employees.exitDrafted;
   const lwd = "2026-05-31";
@@ -120,7 +120,7 @@ test("Batch 1 High Fix 2: Offboarding cleanup auto-withdraws pending leave reque
 test("Batch 1 High Fix 3 & 4: Attendance supersede logic protects pending leave and supersedes approved leave", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
-  const client = db.createClient();
+  const client = db.createSupabaseClient();
 
   const empId = TEST_IDS.employees.employee;
   const today = "2026-09-19";
