@@ -76,3 +76,35 @@ Batch 0 design memos are accepted as design input for Batch 1 where a task does 
 |---|---|---|
 | `.xls` uploads | Accepted: `.xlsx` and CSV only | REM-017 behaviour change; accept attribute narrowed |
 | exceljs client chunk (~930 kB raw, lazy-loaded) | Accepted | Budget entry to be added in the Batch 2 budget harness task (REM-029), since `scripts/check-budgets.ts` is outside REM-017 scope |
+
+## Checkpoint 1 → 2 (Batch 1 Critical Fixes)
+
+Recorded on `rem/integration-0` at 6d5f2a2, 2026-11-09.
+
+### Gates (run by the orchestrator on the integration branch)
+
+| Gate | Command | Result |
+|---|---|---|
+| G1 typecheck | `bun run typecheck` | exit 0 |
+| G2 lint | `bun run lint` | 0 errors, 2 warnings (pre-existing, `useApprovalsActions.ts`) |
+| G3 unit | `bun run test:unit` | 1264 pass, 0 fail |
+| G8 build | `bun run build` | exit 0 |
+| G11 secret scan | pattern grep over HEAD tree | 0 credentials; matches triaged as placeholders, variable names or prose (`.env.example`, onboarding guide, ADR-0005, REM-007 memo) |
+| G5 real-DB | replay 0000–0101 on a throwaway Postgres 16 with a Supabase shim | per task reports; NOT re-run on the integrated branch; stubbed pg_cron/pg_net leave 20 known failures in the real-DB suite, unchanged by this batch |
+| G9 browser, G4 coverage, G10 audit | not run in this checkpoint | open |
+
+### Tasks
+
+| Task | Status |
+|---|---|
+| REM-009, 010, 011, 012, 013, 014, 015, 016, 017, 019, 020, 021, 022, 023, 024, 025 | merged |
+| REM-010 restore | merged; G0 probe and D4 approval are owner actions |
+| REM-012, 015, 019 | merged; owner sign-off items recorded above |
+| REM-017 | merged; `.xls` dropped, exceljs chunk accepted; streaming bound by pre-load zip checks, not exceljs streaming reader |
+| REM-011, 013, 016 | merged (migrations 0099, 0100, 0101) |
+
+### Open items carried into Batch 2
+
+- Owner: G0 probe, D4 approval, FY 2026-27 tax figures (D6), CI token (D12), infra inputs (D14, alert channel only), CODEOWNERS handle, hosted duplicate-email check before 0100 deploys, Auth confirmation setting.
+- Worker follow-ups: NEW-REM-011-1/2 (timeout sweep and plain reject under a locked run), NEW-REM-013-1 (bootstrap sign-up can claim any unlinked row), NEW-REM-016-1/2/3 (TypeScript and DB disagree on alumni; TS error mapping; stale doc name), NEW-REM-017S-1 (peak memory), NEW-REM-022C-1/2 (sign-out flush ordering; legacy unscoped records).
+- Batch 2 was not started at this checkpoint.
