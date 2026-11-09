@@ -15,7 +15,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Employee } from "@/lib/data";
 import { primaryRole } from "@/lib/roles";
-import { currentMonthKey, isoDate, monthLabel, shiftMonth } from "@/lib/month";
+import {
+  currentMonthKey,
+  isoDate,
+  monthLabel,
+  sanitizeMonthParam,
+  shiftMonth,
+} from "@/lib/month";
 import { exportCsv, exportExcel } from "@/features/reports/exports";
 import { ReportBulkBar } from "@/features/reports/ReportBulkBar";
 import {
@@ -28,7 +34,8 @@ import { useReportEdits } from "@/features/reports/useReportEdits";
 
 export const Route = createFileRoute("/_authenticated/report")({
   validateSearch: (search: Record<string, unknown>) => ({
-    month: typeof search["month"] === "string" ? search["month"] : undefined,
+    // FE-08: a malformed ?month= (e.g. abc, 2026-13) is dropped so the page falls back to the current month.
+    month: sanitizeMonthParam(search["month"]),
     teamId:
       typeof search["teamId"] === "string"
         ? search["teamId"]
