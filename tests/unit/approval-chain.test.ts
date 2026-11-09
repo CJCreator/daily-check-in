@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 
 import {
+  cellStyle,
+  computeLeaveThresholdWarning,
+  getCoverageConflictMetrics,
+  hasCoverageConflict,
+  neutralCellClass,
+  policyWarningAdvisory,
   resolveVisibleStatus,
   validateChain,
   isFinalizingRole,
@@ -361,4 +367,182 @@ test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, 
       /Pick a status code/i,
     );
   }
+});
+
+test("Approval: validateChain checks auto-approve timeouts on non-final stages against the 1 to 365 day range", () => {
+  const withTimeout = (days: number) =>
+    validateChain([
+      { stage_order: 1, approver_role: "team_lead", timeout_days: days },
+      { stage_order: 2, approver_role: "manager", timeout_days: null },
+    ]);
+
+  assert.equal(withTimeout(1).ok, true);
+  assert.equal(withTimeout(365).ok, true);
+
+  const tooShort = withTimeout(0);
+  assert.equal(tooShort.ok, false);
+  assert.match(tooShort.message!, /between 1 and 365 days/);
+
+  const tooLong = withTimeout(366);
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.message!, /between 1 and 365 days/);
+});
+
+test("Approval: cellStyle paints approved and unset cells with the colour and its contrast, and leaves other states to CSS", () => {
+  const seenColours: string[] = [];
+  const contrast = (hex: string) => {
+    seenColours.push(hex);
+    return "#000000";
+  };
+
+  for (const visible of [null, undefined, "approved"] as const) {
+    const style = cellStyle(visible, "#ffcc00", contrast) as Record<
+      string,
+      string
+    >;
+    assert.equal(style["--cell-bg"], "#ffcc00");
+    assert.equal(style["--cell-color"], "#000000");
+    assert.equal(style["backgroundColor"], "var(--cell-bg)");
+    assert.equal(style["color"], "var(--cell-color)");
+  }
+  assert.deepEqual(seenColours, ["#ffcc00", "#ffcc00", "#ffcc00"]);
+
+  assert.equal(cellStyle("applied", "#ffcc00", contrast), undefined);
+  assert.equal(cellStyle("rejected", "#ffcc00", contrast), undefined);
+  assert.equal(cellStyle("withdrawn", "#ffcc00", contrast), undefined);
+});
+
+test("Approval: neutralCellClass gives approved and unset cells no class, pending cells a dashed outline, and closed cells a strike-through", () => {
+  assert.equal(neutralCellClass(null), "");
+  assert.equal(neutralCellClass(undefined), "");
+  assert.equal(neutralCellClass("approved"), "");
+
+  assert.match(neutralCellClass("applied"), /border-dashed/);
+  assert.doesNotMatch(neutralCellClass("applied"), /line-through/);
+
+  assert.match(neutralCellClass("rejected"), /line-through/);
+  assert.match(neutralCellClass("withdrawn"), /line-through/);
+  assert.match(neutralCellClass("cancelled"), /line-through/);
+});
+
+test("Approval: hasCoverageConflict reads a plain-object team map and treats unknown employees as teamless", () => {
+  const teams = { "emp-a": "team-1", "emp-b": "team-1", "emp-c": "team-2" };
+  const request = { id: "r-1", employee_id: "emp-a", date: "2026-07-01" };
+
+  assert.equal(
+    hasCoverageConflict(request, {
+      employeeTeamMap: teams,
+      pendingRequests: [
+        { id: "r-2", employee_id: "emp-b", date: "2026-07-01" },
+      ],
+    }),
+    true,
+  );
+  // A teammate on another team does not conflict.
+  assert.equal(
+    hasCoverageConflict(request, {
+      employeeTeamMap: teams,
+      pendingRequests: [
+        { id: "r-3", employee_id: "emp-c", date: "2026-07-01" },
+      ],
+    }),
+    false,
+  );
+  // An employee with no team in the map cannot conflict with anyone.
+  assert.equal(
+    hasCoverageConflict(
+      { id: "r-4", employee_id: "emp-missing", date: "2026-07-01" },
+      {
+        employeeTeamMap: teams,
+        pendingRequests: [
+          { id: "r-5", employee_id: "emp-b", date: "2026-07-01" },
+        ],
+      },
+    ),
+    false,
+  );
+});
+
+test("Approval: getCoverageConflictMetrics counts team pending and approved-out requests from a plain-object map", () => {
+  const teams = { "emp-a": "team-1", "emp-b": "team-1", "emp-c": "team-2" };
+  const request = { id: "r-1", employee_id: "emp-a", date: "2026-07-27" };
+  const allEmployees = [
+    { id: "emp-a", team_id: "team-1" },
+    { id: "emp-b", team_id: "team-1" },
+    { id: "emp-c", team_id: "team-2" },
+  ];
+
+  const metrics = getCoverageConflictMetrics(
+    request,
+    {
+      employeeTeamMap: teams,
+      pendingRequests: [
+        { id: "r-2", employee_id: "emp-b", date: "2026-07-27" },
+        { id: "r-3", employee_id: "emp-c", date: "2026-07-27" },
+        { id: "r-4", employee_id: "emp-b", date: "2026-07-28" },
+      ],
+      approvedLeaves: [
+        { employee_id: "emp-b", date: "2026-07-27" },
+        { employee_id: "emp-c", date: "2026-07-27" },
+      ],
+    },
+    allEmployees,
+  );
+
+  assert.deepEqual(metrics, {
+    teamSize: 2,
+    pendingCount: 1,
+    approvedOutCount: 1,
+    isMonthEnd: true,
+  });
+});
+
+test("Approval: getCoverageConflictMetrics falls back to a team of one and no approved-out count when context is thin", () => {
+  const metrics = getCoverageConflictMetrics(
+    { id: "r-1", employee_id: "emp-x", date: "2026-07-15" },
+    { pendingRequests: [] },
+    [{ id: "emp-x", team_id: "team-1" }],
+  );
+
+  assert.deepEqual(metrics, {
+    teamSize: 1,
+    pendingCount: 0,
+    approvedOutCount: 0,
+    isMonthEnd: false,
+  });
+});
+
+test("Approval: policy warnings use the correct ordinal suffix and stay silent at or under the limit", () => {
+  const ordinalFor = (count: number) =>
+    policyWarningAdvisory({
+      codeLabel: "WFH",
+      monthlyCount: count,
+      threshold: 1,
+    });
+
+  assert.equal(ordinalFor(2), "2nd WFH day this month (limit 1)");
+  assert.equal(ordinalFor(3), "3rd WFH day this month (limit 1)");
+  assert.equal(ordinalFor(4), "4th WFH day this month (limit 1)");
+  assert.equal(ordinalFor(11), "11th WFH day this month (limit 1)");
+  assert.equal(ordinalFor(12), "12th WFH day this month (limit 1)");
+  assert.equal(ordinalFor(21), "21st WFH day this month (limit 1)");
+  assert.equal(ordinalFor(22), "22nd WFH day this month (limit 1)");
+
+  assert.equal(
+    policyWarningAdvisory({ codeLabel: "WFH", monthlyCount: 1, threshold: 1 }),
+    null,
+  );
+  assert.equal(
+    policyWarningAdvisory({ codeLabel: "WFH", monthlyCount: 5, threshold: 0 }),
+    null,
+  );
+
+  assert.equal(
+    computeLeaveThresholdWarning({ threshold: 2, currentCount: 3 }),
+    "3rd day this month (limit 2)",
+  );
+  assert.equal(
+    computeLeaveThresholdWarning({ threshold: null, currentCount: 9 }),
+    null,
+  );
 });
