@@ -978,7 +978,7 @@ describe.skipIf(!testDbUrl)(
   "real Postgres: transition_request payroll lock",
   () => {
     const REFUSAL =
-      /Payroll for 2026-09-01 is finalized, so this request can't be approved here/;
+      /Payroll for 2026-09-01 is finalized, so this request can't be decided here/;
 
     /** A payroll run with the given status over the period. */
     async function payrollRunOver(
@@ -1065,6 +1065,61 @@ describe.skipIf(!testDbUrl)(
         expect(out.used).toBe(0);
       });
     }
+
+    test("approve_complete is refused when a finalized run covers the request date, and the state is unchanged", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const before = {
+            state: await stateOf(tx, "authenticated", id),
+            events: await eventActions(tx, "authenticated", id),
+          };
+          const error = await refusalOf(tx, () =>
+            transition(tx, id, "approve_complete"),
+          );
+          return {
+            error,
+            before,
+            after: {
+              state: await stateOf(tx, "authenticated", id),
+              events: await eventActions(tx, "authenticated", id),
+            },
+            attendance: await attendanceCount(
+              tx,
+              "authenticated",
+              f.teammateEmployeeId,
+              "2026-09-01",
+            ),
+            used: await balanceUsed(
+              tx,
+              "authenticated",
+              f.teammateEmployeeId,
+              f.attendanceCodeId,
+            ),
+          };
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, HR_STAGE_CHAIN),
+            );
+            await payrollRunOver(tx, "finalized");
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.error).toMatch(REFUSAL);
+      expect(out.after).toEqual(out.before);
+      expect(out.after.state.status).toBe("pending");
+      expect(out.after.events.map((e) => e.action)).not.toContain("approved");
+      expect(out.attendance).toBe(0);
+      expect(out.used).toBe(0);
+    });
 
     test("force approve and force reject are refused when a finalized run covers the request date", async () => {
       let id = "";
