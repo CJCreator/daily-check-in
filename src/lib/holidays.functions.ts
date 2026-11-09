@@ -46,8 +46,39 @@ export type CompanyHoliday = {
 // SRV-17: intentionally NOT permission-gated. It reads company_holidays
 // (public calendar data: date, name, optional flag, location). It is
 // authenticated but not role-gated. Do not point this read at sensitive
-// tables. The select is "*", so any new company_holidays column is exposed
-// to every signed-in user; review that before adding one.
+// tables. The query reads all columns (select "*") server-side, but the
+// response is an explicit field map (toCompanyHolidayRow): only the eight
+// fields in CompanyHoliday are returned to the client. A new
+// company_holidays column is NOT sent to signed-in users unless it is added
+// to that map, so review the map before adding a field to the response.
+export async function fetchCompanyHolidays(
+  db: AdminClient,
+  year: number,
+): Promise<CompanyHoliday[]> {
+  const { data: rows, error } = await db
+    .from("company_holidays")
+    .select("*")
+    .eq("year", year)
+    .order("date", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (rows ?? []).map(toCompanyHolidayRow);
+}
+
+/** SRV-17: the explicit response field map. Exported for unit tests. */
+export function toCompanyHolidayRow(r: any): CompanyHoliday {
+  return {
+    id: r.id,
+    date: r.date,
+    holiday_date: r.date,
+    name: r.name,
+    is_optional: r.is_optional,
+    year: r.year,
+    location_id: r.location_id ?? null,
+    created_at: r.created_at,
+  };
+}
+
 export const listCompanyHolidays = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { year?: number }) => {
@@ -58,23 +89,7 @@ export const listCompanyHolidays = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }) => {
     const db = await admin();
-    const { data: rows, error } = await db
-      .from("company_holidays")
-      .select("*")
-      .eq("year", data.year)
-      .order("date", { ascending: true });
-
-    if (error) throw new Error(error.message);
-    return (rows ?? []).map((r) => ({
-      id: r.id,
-      date: r.date,
-      holiday_date: r.date,
-      name: r.name,
-      is_optional: r.is_optional,
-      year: r.year,
-      location_id: (r as any).location_id ?? null,
-      created_at: r.created_at,
-    })) as CompanyHoliday[];
+    return fetchCompanyHolidays(db, data.year);
   });
 
 export async function assertHolidayNotInLockedPayroll(

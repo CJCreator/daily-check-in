@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { validateSendNotificationInput } from "../../src/lib/notify-email.functions";
-import { resolveOptionalHolidayQuota } from "../../src/lib/holidays.functions";
+import {
+  fetchCompanyHolidays,
+  resolveOptionalHolidayQuota,
+} from "../../src/lib/holidays.functions";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -74,12 +77,31 @@ describe("SRV-16: sendNotificationEmails sanitises redirectTo like the other inv
     ).toThrow(/Invalid link/);
   });
 
-  it("fails closed in production when APP_URL is missing", () => {
+  it("fails closed in production when APP_URL is missing, with a generic message", () => {
     delete process.env["APP_URL"];
     process.env["NODE_ENV"] = "production";
-    expect(() =>
-      validateSendNotificationInput(input(`${APP}/set-password`)),
-    ).toThrow(/APP_URL must be configured/);
+    let message = "";
+    try {
+      validateSendNotificationInput(input(`${APP}/set-password`));
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toBe("Invalid redirect destination.");
+    expect(message).not.toMatch(/APP_URL|configur/i);
+  });
+
+  it("refuses a redirect outside production when APP_URL is unset (development needs APP_URL)", () => {
+    delete process.env["APP_URL"];
+    for (const nodeEnv of ["development", "test"]) {
+      process.env["NODE_ENV"] = nodeEnv;
+      let message = "";
+      try {
+        validateSendNotificationInput(input(`${APP}/set-password`));
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toBe("Invalid redirect destination.");
+    }
   });
 
   it("still validates the other fields unchanged", () => {
@@ -95,7 +117,10 @@ describe("SRV-16: sendNotificationEmails sanitises redirectTo like the other inv
 /* ---------------------------------------------------------------- SRV-17 */
 
 describe("SRV-17: the three ungated config reads are intentional and non-sensitive", () => {
-  it("getWeekOffRules selects only the week-off columns from salary_rules", () => {
+  // TEXT GUARD (not behavioural): getWeekOffRules is a createServerFn and
+  // cannot be invoked outside a request, and week-off.functions.ts has no
+  // exported core to call. This only checks the source text.
+  it("TEXT GUARD: getWeekOffRules source selects only the week-off columns from salary_rules", () => {
     const src = read("src/lib/week-off.functions.ts");
     expect(src).toMatch(/SRV-17/);
     expect(src).toMatch(
@@ -105,16 +130,72 @@ describe("SRV-17: the three ungated config reads are intentional and non-sensiti
     expect(src).not.toMatch(/basic|salary_amount|ctc|gross|pay_/i);
   });
 
-  it("listCompanyHolidays is marked as an ungated read of company_holidays only", () => {
-    const src = read("src/lib/holidays.functions.ts");
-    const block = src.slice(
-      src.indexOf("// SRV-17: intentionally NOT permission-gated. It reads"),
-      src.indexOf("export async function assertHolidayNotInLockedPayroll"),
+  it("fetchCompanyHolidays filters by year, orders by date, and returns only the public holiday fields", async () => {
+    const calls: { method: string; args: unknown[] }[] = [];
+    const rows = [
+      {
+        id: "h2",
+        date: "2026-12-25",
+        name: "Christmas",
+        is_optional: false,
+        year: 2026,
+        location_id: null,
+        created_at: "2026-01-02T00:00:00Z",
+        // A column the response must never carry, even if one is added later.
+        internal_note: "not for employees",
+        salary_amount: 99999,
+      },
+    ];
+    const chain: any = {
+      select: (...args: unknown[]) => (
+        calls.push({ method: "select", args }),
+        chain
+      ),
+      eq: (...args: unknown[]) => (calls.push({ method: "eq", args }), chain),
+      order: (...args: unknown[]) => {
+        calls.push({ method: "order", args });
+        return Promise.resolve({ data: rows, error: null });
+      },
+    };
+    const fakeDb: any = {
+      from: (table: string) => {
+        calls.push({ method: "from", args: [table] });
+        return chain;
+      },
+    };
+
+    const out = await fetchCompanyHolidays(fakeDb, 2026);
+
+    expect(calls).toEqual([
+      { method: "from", args: ["company_holidays"] },
+      { method: "select", args: ["*"] },
+      { method: "eq", args: ["year", 2026] },
+      { method: "order", args: ["date", { ascending: true }] },
+    ]);
+    expect(out).toEqual([
+      {
+        id: "h2",
+        date: "2026-12-25",
+        holiday_date: "2026-12-25",
+        name: "Christmas",
+        is_optional: false,
+        year: 2026,
+        location_id: null,
+        created_at: "2026-01-02T00:00:00Z",
+      },
+    ]);
+    expect(Object.keys(out[0]!).sort()).toEqual(
+      [
+        "created_at",
+        "date",
+        "holiday_date",
+        "id",
+        "is_optional",
+        "location_id",
+        "name",
+        "year",
+      ].sort(),
     );
-    expect(block).toMatch(/export const listCompanyHolidays/);
-    expect(block).toMatch(/SRV-17/);
-    expect(block).toMatch(/\.from\("company_holidays"\)/);
-    expect(block).not.toMatch(/salary|payroll|employees/i);
   });
 
   it("getOptionalHolidayQuota exposes only the single quota number", async () => {

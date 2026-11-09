@@ -42,8 +42,31 @@ export function validateSendNotificationInput(input: SendInput): SendInput {
     template,
     subject: String(input?.subject ?? "").slice(0, 200),
     body: String(input?.body ?? "").slice(0, 4000),
-    redirectTo: sanitizeRedirectUrl(String(input.redirectTo)),
+    redirectTo: sanitizeNotifyRedirect(String(input.redirectTo)),
   };
+}
+
+/** Messages from sanitizeRedirectUrl that reveal deployment configuration. */
+const APP_URL_CONFIG_ERRORS = [
+  "APP_URL must be configured to validate redirect destinations.",
+  "Cannot validate redirect URL without APP_URL or host.",
+];
+
+/**
+ * Runs sanitizeRedirectUrl for a signed-in caller. The APP_URL-missing
+ * messages name server configuration, so they are replaced with a generic
+ * message. Other validation messages (origin and path checks) pass through.
+ */
+function sanitizeNotifyRedirect(redirectTo: string): string {
+  try {
+    return sanitizeRedirectUrl(redirectTo);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (APP_URL_CONFIG_ERRORS.includes(message)) {
+      throw new Error("Invalid redirect destination.");
+    }
+    throw err;
+  }
 }
 
 export const sendNotificationEmails = createServerFn({ method: "POST" })
