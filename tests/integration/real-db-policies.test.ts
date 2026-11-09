@@ -330,6 +330,24 @@ describe.skipIf(!testDbUrl)(
       ).rejects.toThrow(/Cannot delete or alter holiday/);
     });
 
+    test("a holiday covered by a finalized run cannot be deleted (REM-038 regression)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`DELETE FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          },
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await holidaySeed(tx);
+              await finalizeFixtureRun(tx, f);
+            },
+          },
+        ),
+      ).rejects.toThrow(/Cannot delete or alter holiday/);
+    });
+
     test("a location-only edit with no finalized run is stored (REM-038 F1a)", async () => {
       let locationId = "";
       const stored = await asRole(
