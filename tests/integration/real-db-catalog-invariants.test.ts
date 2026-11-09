@@ -88,14 +88,18 @@ describe.skipIf(!testDbUrl)(
       "hr_admin",
     ] as Persona[]) {
       test(`${persona} cannot see cron tokens or deployment configuration`, async () => {
-        const rows = await asRole(
+        // Refused outright (no table privilege) or filtered to no rows: both mean the token is not visible.
+        const outcome = await asRole(
           "authenticated",
-          async (tx) => ({
-            secrets: await tx`SELECT token FROM public.cron_secrets`,
-          }),
+          (tx) => tx`SELECT token FROM public.cron_secrets`,
           { persona },
+        ).then(
+          (rows: unknown[]) => ({ rows: rows.length }),
+          (e: Error) => ({ denied: e.message }),
         );
-        expect(rows.secrets.length).toBe(0);
+        if ("denied" in outcome)
+          expect(outcome.denied).toMatch(/permission denied/);
+        else expect(outcome.rows).toBe(0);
       });
     }
 
