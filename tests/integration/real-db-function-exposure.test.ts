@@ -134,5 +134,66 @@ describe.skipIf(!testDbUrl)(
       );
       expect(rows.length).toBe(1);
     });
+
+    // REM-041 (DB-21): no role needs EXECUTE on a trigger function. The trigger still fires.
+    test("no trigger function is executable by anon or authenticated", async () => {
+      const rows = await asRole(
+        "owner",
+        (tx) => tx`
+        SELECT p.oid::regprocedure::text AS fn,
+               has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_x,
+               has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_x
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prorettype = 'trigger'::regtype
+          AND (has_function_privilege('anon', p.oid, 'EXECUTE')
+               OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))`,
+      );
+      expect(rows.map((r: any) => r.fn)).toEqual([]);
+    });
+
+    // REM-041 (DB-21): every invoker function in public pins its search_path.
+    test("every invoker function in public has a fixed search_path", async () => {
+      const rows = await asRole(
+        "owner",
+        (tx) => tx`
+        SELECT p.oid::regprocedure::text AS fn
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prokind = 'f' AND NOT p.prosecdef AND p.proconfig IS NULL
+          AND NOT EXISTS (SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`,
+      );
+      expect(rows.map((r: any) => r.fn)).toEqual([]);
+    });
+
+    // REM-041 (DB-20): the payslip-file helper answers for the caller's session, never for an id the caller passes.
+    test("can_access_payslip_file ignores a caller-supplied user id (HR admin with a random id still gets true)", async () => {
+      const [{ ok }] = await asRole(
+        "authenticated",
+        (tx) =>
+          tx`SELECT public.can_access_payslip_file('00000000-0000-0000-0000-000000000000'::uuid, 'probe.pdf') AS ok`,
+        { persona: "hr_admin" },
+      );
+      expect(ok).toBe(true);
+    });
+
+    test("an employee gets false from the helper for another user's id", async () => {
+      const [{ ok }] = await asRole(
+        "authenticated",
+        (tx, f) =>
+          tx`SELECT public.can_access_payslip_file(${f.colleagueEmployeeId}::uuid, 'probe.pdf') AS ok`,
+        { persona: "employee" },
+      );
+      expect(ok).toBe(false);
+    });
+
+    test("only signed-in users may execute the payslip-file helper", async () => {
+      const rows = await asRole(
+        "owner",
+        (tx) => tx`
+        SELECT has_function_privilege('anon', 'public.can_access_payslip_file(uuid,text)'::regprocedure, 'EXECUTE') AS anon_x,
+               has_function_privilege('authenticated', 'public.can_access_payslip_file(uuid,text)'::regprocedure, 'EXECUTE') AS auth_x`,
+      );
+      expect(rows[0]).toEqual({ anon_x: false, auth_x: true });
+    });
   },
 );
