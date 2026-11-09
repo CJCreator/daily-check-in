@@ -4,6 +4,7 @@ import {
   type AttendanceCode,
   type Summary,
 } from "@/lib/attendance";
+import { downloadWorkbook } from "@/lib/bulk-upload";
 import { isoDate } from "@/lib/month";
 import type { Employee } from "@/lib/data";
 
@@ -74,7 +75,7 @@ export async function exportExcel({
   codeById,
   month,
 }: ReportExportInput) {
-  const XLSX = await import("xlsx");
+  const { default: ExcelJS } = await import("exceljs");
   const header = [
     "Employee",
     "Employee ID",
@@ -96,8 +97,7 @@ export async function exportExcel({
     }),
     ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
   ]);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Attendance");
-  XLSX.writeFile(wb, `attendance-${month}.xlsx`);
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet("Attendance").addRows([header, ...dataRows]);
+  await downloadWorkbook(book, `attendance-${month}.xlsx`);
 }
