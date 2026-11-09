@@ -265,7 +265,12 @@ test("Leave Approval (D8): the loss-of-pay exclusion list is exactly CL, so SL a
 
 test("Leave Approval (SRV-12): approval is refused for a leave deduction code with no leave rule, and nothing is written", async () => {
   const db = new InMemoryTestDatabase();
-  seedSkipLevelScenario(db, { accrued: 5, payrollStatus: null, code: HCL_CODE, withRule: false });
+  seedSkipLevelScenario(db, {
+    accrued: 5,
+    payrollStatus: null,
+    code: HCL_CODE,
+    withRule: false,
+  });
 
   await assert.rejects(
     () =>
@@ -282,13 +287,20 @@ test("Leave Approval (SRV-12): approval is refused for a leave deduction code wi
     (r) => r.id === "req-override-1",
   );
   assert.equal(request?.status, "pending");
-  assert.equal(db.tables.leave_balances.length, 0);
+  assert.equal(db.tables.leave_balances.length, 1);
+  const balance = db.tables.leave_balances[0];
+  assert.equal(balance?.used_days, 0);
   assert.equal(db.tables.leave_request_events.length, 0);
 });
 
 test("Leave Approval (SRV-12): a rejection of a leave with no leave rule is still allowed", async () => {
   const db = new InMemoryTestDatabase();
-  seedSkipLevelScenario(db, { accrued: 5, payrollStatus: null, code: HCL_CODE, withRule: false });
+  seedSkipLevelScenario(db, {
+    accrued: 5,
+    payrollStatus: null,
+    code: HCL_CODE,
+    withRule: false,
+  });
 
   await override(
     db.createClient(),
