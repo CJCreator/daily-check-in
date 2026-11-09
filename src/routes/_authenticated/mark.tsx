@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { StatRow, Stat } from "@/components/ui/stat-row";
@@ -29,8 +30,10 @@ import {
   isoDate,
   monthLabel,
   monthStart,
+  sanitizeMonthParam,
   shiftMonth,
 } from "@/lib/month";
+import { checkSelfPunchEligibility } from "@/lib/punch-bounds";
 import { type Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
@@ -43,11 +46,8 @@ import { SessionTimelinePanel } from "@/features/attendance/SessionTimelinePanel
 
 export const Route = createFileRoute("/_authenticated/mark")({
   validateSearch: (search: Record<string, unknown>) => ({
-    month:
-      typeof search["month"] === "string" &&
-      /^\d{4}-\d{2}$/.test(search["month"])
-        ? search["month"]
-        : undefined,
+    // FE-08: only a real month (01-12) survives; 2026-13 or abc fall back to the current month.
+    month: sanitizeMonthParam(search["month"]),
     employeeId:
       typeof search["employeeId"] === "string" && search["employeeId"]
         ? search["employeeId"]
@@ -90,7 +90,8 @@ function MarkPage() {
   const meResult = useQuery(meQuery);
   const me = meResult.data;
   const roles: Role[] = me?.roles ?? [];
-  const { data: codes = [] } = useQuery(codesQuery);
+  const codesResult = useQuery(codesQuery);
+  const codes = useMemo(() => codesResult.data ?? [], [codesResult.data]);
 
   const isManagement =
     holdsAtLeast(roles, "attendance.correct", "org") ||
@@ -103,10 +104,27 @@ function MarkPage() {
   const isSettled = isArchivedStatus(me?.employee?.offboarding_status);
   const lastWorkingDay =
     me?.employee?.last_working_day || me?.employee?.exit_date;
-  const { data: entries = [] } = useQuery({
+  const entriesResult = useQuery({
     ...monthEntriesQuery(month, employeeId),
     enabled: !!employeeId && !isSettled,
   });
+  const entries = useMemo(() => entriesResult.data ?? [], [entriesResult.data]);
+  // FE-12: "Not marked" must not show while the month loads or after it fails. The employee
+  // lookup and the disabled-until-known entries query both count as loading.
+  const entriesPending =
+    meResult.isPending ||
+    (entriesResult.isPending && entriesResult.fetchStatus !== "idle");
+  const calendarQuery = {
+    data: entries,
+    isPending: entriesPending || codesResult.isPending,
+    isError: meResult.isError || entriesResult.isError || codesResult.isError,
+    error: meResult.error ?? entriesResult.error ?? codesResult.error,
+    refetch: () => {
+      void meResult.refetch();
+      void entriesResult.refetch();
+      void codesResult.refetch();
+    },
+  };
 
   const clearFn = useServerFn(clearAttendanceEntry);
   const punch = useServerFn(punchAttendance);
@@ -153,41 +171,19 @@ function MarkPage() {
     mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
       if (!employeeId)
         throw new Error("No employee record linked to your account");
-      if (isSettled) {
-        throw new Error(
-          "Your account has completed Full & Final settlement. Attendance marking is disabled.",
-        );
-      }
-      if (lastWorkingDay && date > lastWorkingDay) {
-        throw new Error(
-          `Cannot mark attendance after your Last Working Day (${lastWorkingDay}).`,
-        );
-      }
-      if (date !== today) {
-        throw new Error(
-          "You can only mark today here. Apply for leave or request a correction for other days.",
-        );
-      }
-      const code = codeById.get(codeId);
-      const existingEntry = entryByDate.get(date);
-      if (existingEntry?.leave_request_id) {
-        throw new Error(
-          "This day is attached to a leave request. Please withdraw the request in My Requests before marking attendance.",
-        );
-      }
-      if (existingEntry?.approval_state === "applied") {
-        throw new Error(
-          "This day is currently awaiting approval. Please withdraw the request in My Requests before marking attendance.",
-        );
-      }
-      // F17: only self-punchable codes (P, WFH) may be self-marked. A database trigger
-      // (migration 0036) enforces this even if this client-side check is bypassed.
-      if (!code?.self_punchable || code.requires_approval) {
-        throw new Error(
-          "This attendance code can only be set by your manager or HR.",
-        );
-      }
-      const mode = code.short_code === "WFH" ? "wfh" : "office";
+      // F17 / FE-46: the eligibility rules live in lib/punch-bounds; a database trigger
+      // (migration 0036) still enforces the code rule even if this client check is bypassed.
+      const eligibility = checkSelfPunchEligibility({
+        date,
+        today,
+        lastWorkingDay,
+        isSettled,
+        existingEntry: entryByDate.get(date) ?? null,
+        code: codeById.get(codeId) ?? null,
+      });
+      if (!eligibility.allowed) throw new Error(eligibility.message);
+      const mode =
+        codeById.get(codeId)?.short_code === "WFH" ? "wfh" : "office";
       await punch({ data: { codeId, mode } });
     },
     onMutate: async ({ date, codeId }) => {
@@ -461,28 +457,34 @@ function MarkPage() {
         </p>
       )}
 
-      <AttendanceCalendar
-        month={month}
-        days={days}
-        firstWeekday={firstWeekday}
-        today={today}
-        focusedDayIndex={focusedDayIndex}
-        setFocusedDayIndex={setFocusedDayIndex}
-        entryByDate={entryByDate}
-        codeById={codeById}
-        onKeyDown={handleCalendarKeyDown}
-        onCellClick={handleCellClick}
-      />
+      <QueryState query={calendarQuery} loadingMessage="Loading attendance…">
+        {() => (
+          <>
+            <AttendanceCalendar
+              month={month}
+              days={days}
+              firstWeekday={firstWeekday}
+              today={today}
+              focusedDayIndex={focusedDayIndex}
+              setFocusedDayIndex={setFocusedDayIndex}
+              entryByDate={entryByDate}
+              codeById={codeById}
+              onKeyDown={handleCalendarKeyDown}
+              onCellClick={handleCellClick}
+            />
 
-      <StatRow className="mt-4">
-        {SUMMARY_COLUMNS.map((col) => (
-          <Stat
-            key={col.key}
-            label={col.key === "payable" ? "Recorded Days" : col.label}
-            value={formatDays(summary[col.key])}
-          />
-        ))}
-      </StatRow>
+            <StatRow className="mt-4">
+              {SUMMARY_COLUMNS.map((col) => (
+                <Stat
+                  key={col.key}
+                  label={col.key === "payable" ? "Recorded Days" : col.label}
+                  value={formatDays(summary[col.key])}
+                />
+              ))}
+            </StatRow>
+          </>
+        )}
+      </QueryState>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {activeCodes.map((c) => (

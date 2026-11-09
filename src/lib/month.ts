@@ -9,6 +9,22 @@ export function currentMonthKey(): string {
   return monthKey(new Date());
 }
 
+const MONTH_KEY_PATTERN = /^(\d{4})-(\d{2})$/;
+
+/** True only for a real YYYY-MM month (01-12). Anything else would make date-fns throw. */
+export function isValidMonthKey(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = MONTH_KEY_PATTERN.exec(value);
+  if (!match) return false;
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12;
+}
+
+/** Route search helper: a valid month key, or undefined so the caller falls back to the current month. */
+export function sanitizeMonthParam(value: unknown): string | undefined {
+  return isValidMonthKey(value) ? value : undefined;
+}
+
 /** F65: the last *completed* month — the sensible default for a payroll run picker. */
 export function previousMonthKey(): string {
   return shiftMonth(currentMonthKey(), -1);
