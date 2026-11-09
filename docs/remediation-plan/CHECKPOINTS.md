@@ -28,3 +28,51 @@ Recorded by the orchestrator on 2026-11-08, branch `rem/integration-0`.
 ### Decision
 
 Batch 0 design memos are accepted as design input for Batch 1 where a task does not depend on an open owner question. Tasks that depend on Q1, D3 or D6 are held.
+
+## Batch 1 status (interim, orchestrator)
+
+| Task | Status on rem/integration-0 | Notes |
+|---|---|---|
+| REM-010 restore (P0) | merged, REVIEW_REQUIRED | Local replica-mode drill passed. Owner: G0 probe on hosted role; D4 approval. |
+| REM-012 skip-level payroll lock and balance | merged, REVIEW_REQUIRED | Reject-in-locked-month left open (judgement call). NEW-REM-012-1 (check-then-act), -2 (no leave_rules row skips check). |
+| REM-015 break-glass grant | merged, REVIEW_REQUIRED | Refuses every non-active offboarding state (judgement call). Manual local-stack run not done. |
+| REM-019 F&F money | merged, REVIEW_REQUIRED | Finance sign-off required. Real-DB draft test not run. Finalize not extracted (audit-coverage test). |
+| REM-020 own-balance query | merged, partial | CockpitHome.tsx (restricted) still org-wide. NEW-REM-020-1. |
+| REM-021 approvals shortcuts | merged, COMPLETED | Initial focus ring on row 0 remains (NEW-REM-021-1). |
+| REM-022 deferred commits | HELD, not merged, REVIEW_REQUIRED | Core criterion unmet; per-user scoping of stored comments missing. |
+| REM-014 seed hardening | HELD, not merged, BLOCKED | Owned work done; tests/fixtures/auth-fixtures.ts still hard-codes the old password (NEW-REM-014-1). |
+| REM-017 xlsx replacement | HELD, not merged, BLOCKED | exceljs adds 2 moderate advisories (audit 16 -> 17, breaks G10); xlsx still needed for browser parse and restricted exports; lockfile URL form changed vs REM-023. Owner decisions needed. |
+| REM-011 / 013 / 016 migrations | running | Migrations 0099, 0100, 0101. |
+| REM-024, 025, 023, 009 | merged, COMPLETED | Both pre-existing red unit tests fixed. |
+
+## Owner decisions received 2026-11-09
+
+| Item | Decision | Effect |
+|---|---|---|
+| D1 admin payroll publish | Remove admin's `payroll.publish` grant (option a) | Batch 3 migration (REM-044); behaviour change for admins who publish today |
+| D6 FY 2026-27 tax | Owner will supply figures | FY-keyed tables; attention item until supplied. Owner action pending |
+| D3 ledger | Option A | REM-045 may proceed; Lovable check of drizzle.config.ts still required |
+| D4 backup primary | PITR / pg_dump primary; JSON secondary | G0 hosted-role probe is still an owner action |
+| SRV-10 proration | Calendar-day denominator | Pay changes for affected joiners and leavers; to be implemented |
+| SRV-08/09 ESI and gratuity | Defer to Batch 4 | No change now |
+| REM-014 auth fixture | Orchestrator fixes `tests/fixtures/auth-fixtures.ts` in a follow-up, then REM-014 merges | Follow-up task |
+| REM-022 stored comments | Scope per user; clear on sign-out | Fix then merge |
+| REM-020 home chips | Edit restricted `CockpitHome.tsx` | Fix then merge |
+| REM-019 F&F | Keep merged; finance signs off before release | Flagged |
+| REM-012 reject lock | Allow rejections in locked months | Keep as merged |
+| REM-015 break-glass | Keep refusal of non-active offboarding states | Keep as merged |
+| D8 alumni / negatives | Keep provisional choices | Confirmed |
+| D13 CSP | Enforce in production; report-only in preview | Batch 4 |
+| D15 LICENSE | Proprietary placeholder marked OWNER TO CONFIRM | CODEOWNERS handle still needed |
+| D16 typed client (REM-082) | Defer | Stretch, not scheduled |
+| D14 infrastructure | Alert channel only selected; backup destination, nightly Supabase project and production app_base_url not provided | Treated as deferred; owner to confirm |
+| CI workflow token (D12) | Owner will provide a token with workflow scope | REM-026, REM-031 |
+| REM-030 deletions | Approved | .env deleted only after confirming no secret |
+| REM-017 XLSX | Require streaming with entry-size limits | Needed before merge |
+
+### Further owner decisions, 2026-11-09
+
+| Item | Decision | Effect |
+|---|---|---|
+| `.xls` uploads | Accepted: `.xlsx` and CSV only | REM-017 behaviour change; accept attribute narrowed |
+| exceljs client chunk (~930 kB raw, lazy-loaded) | Accepted | Budget entry to be added in the Batch 2 budget harness task (REM-029), since `scripts/check-budgets.ts` is outside REM-017 scope |
