@@ -456,17 +456,6 @@ describe("REM-019: F&F money fixes", () => {
     }));
   }
 
-  /** Every exit-month weekday up to the LWD is marked present, so the gross is well above any TDS used here. */
-  function markExitMonthPresent() {
-    db.tables.attendance_entries = JUNE_WEEKDAYS_TO_LWD.map((date, i) => ({
-      id: `entry-${i}`,
-      employee_id: EMP,
-      date,
-      code_id: "code-p",
-      approval_state: "approved",
-    }));
-  }
-
   it("REM-019 review 3: the preview after a saved TDS override shows the override, not the monthly TDS", async () => {
     seedSettlement({ notice_required_days: 0 }, { monthly_tds: 500 });
     markExitMonthPresent();

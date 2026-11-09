@@ -19,6 +19,9 @@ import {
   type Persona,
 } from "../fixtures/real-db";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
 type SeededClaim = { claimId: string; documentId: string };
@@ -156,7 +159,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
 
   test("a manager reads claims of the team they manage, not of other teams", async () => {
     const ids: any = {};
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) => tx`SELECT id FROM public.reimbursement_claims`,
       { persona: "manager", extraSeed: claimsSeed(ids) },
@@ -169,7 +172,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
 
   test("a team lead reads claims of the team they lead, not of other teams", async () => {
     const ids: any = {};
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) => tx`SELECT id FROM public.reimbursement_claims`,
       { persona: "team_lead", extraSeed: claimsSeed(ids) },
@@ -181,7 +184,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
 
   test("HR reads every claim", async () => {
     const ids: any = {};
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) => tx`SELECT id FROM public.reimbursement_claims`,
       { persona: "hr_admin", extraSeed: claimsSeed(ids) },
@@ -221,7 +224,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
   });
 
   test("everyone can read the category list", async () => {
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) =>
         tx`SELECT key FROM public.reimbursement_categories ORDER BY sort_order`,
@@ -301,7 +304,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
   }
 
   test("the decision functions are executable by signed-in users and the service role only", async () => {
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "service_role",
       (tx) => tx`
         SELECT p.proname,
@@ -733,7 +736,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
           return r;
         });
         expect(run.status).toBe("finalized");
-        const audit = await asOwner(
+        const audit = await asOwner<Row[]>(
           tx,
           () => tx`SELECT entity_id, action FROM public.audit_logs
                    WHERE action = 'reimbursement_paid'

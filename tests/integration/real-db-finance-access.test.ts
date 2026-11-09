@@ -14,6 +14,9 @@ import {
   type Persona,
 } from "../fixtures/real-db";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 /** Financial rows belonging to the colleague on the *other* team, i.e. not the caller's report. */
 async function plantFinance(tx: any, f: Fixture) {
   await tx`INSERT INTO public.employee_tax_declarations (employee_id, financial_year)
@@ -24,7 +27,7 @@ async function plantFinance(tx: any, f: Fixture) {
 }
 
 async function visibleRows(persona: Persona, table: string) {
-  const rows = await asRole(
+  const rows = await asRole<Row[]>(
     "authenticated",
     (tx) => tx.unsafe(`SELECT 1 FROM public.${table}`),
     { persona, extraSeed: plantFinance },
@@ -81,7 +84,7 @@ describe.skipIf(!testDbUrl)("real Postgres: finance tables are HR-only", () => {
   });
 
   test("an employee can still read their own tax declaration", async () => {
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) => tx`SELECT 1 FROM public.employee_tax_declarations`,
       {
@@ -108,7 +111,7 @@ describe.skipIf(!testDbUrl)("real Postgres: finance tables are HR-only", () => {
   });
 
   test("a manager still sees work patterns of their own team, not of other teams", async () => {
-    const rows = await asRole(
+    const rows = await asRole<Row[]>(
       "authenticated",
       (tx) => tx`SELECT employee_id FROM public.work_patterns`,
       { persona: "manager", extraSeed: plantFinance },
