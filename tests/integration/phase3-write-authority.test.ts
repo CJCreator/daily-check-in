@@ -1,12 +1,23 @@
 /**
- * Attendance WRITE authority after migrations 0071 and 0072 (step 3.2), real Postgres.
+ * Attendance WRITE authority after migrations 0071, 0072 and 0103, real Postgres.
  *
  * Decided rules (owner, 2026-10-29):
  *   - HR and the skip-level manager may enter any attendance code for the employee.
  *   - A team lead may enter only self-markable codes (P, WFH, OD) for their team.
  *   - An employee may never change a colleague's entry, and cannot backdate their own.
  *
- * Each case updates one past-date entry as the caller and counts the rows the database allowed.
+ * REM-041 (DB-08): the browser role holds no INSERT, UPDATE or DELETE on attendance_entries (0103).
+ * Every attendance write now goes through a server function that uses the service role
+ * (overrideAttendanceEntry, batchOverrideAttendanceEntries, punchAttendance, clearAttendanceEntry in
+ * approvals.functions.ts). So the six cases below check that the browser's direct write is refused,
+ * whatever the persona. The seventh checks that the service-role write path still works.
+ *
+ * Note: the team-lead limit above is a database trigger (0036, 0072, enforce_attendance_self_punch).
+ * That trigger returns early when auth.uid() is NULL, which is the service-role path, so the limit
+ * was never applied to the server functions. Those functions do not enforce it in code either. That
+ * gap is recorded in the REM-041 report; it is not changed here.
+ *
+ * Each case runs one past-date update and counts the rows it changed (or records the refusal).
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -27,16 +38,25 @@ async function seedEntry(tx: any, employeeId: string, f: Fixture) {
     VALUES (${employeeId}, ${PAST_DATE}, ${f.attendanceCodeId})`;
 }
 
-/** Updates the target's past-date entry to the given short code and returns the rows changed. */
+/**
+ * Updates the target's past-date entry to the given short code and returns the rows changed.
+ * `browser` is the signed-in data API role. `service` is the connection owner with no signed-in
+ * user, which is what the server functions look like to the database.
+ */
 async function setCode(
+  mode: "browser" | "service",
   persona: Persona,
   targetOf: (f: Fixture) => string,
   shortCode: string,
   seed?: (tx: any, f: Fixture) => Promise<void>,
 ): Promise<number> {
   return asRole(
-    "authenticated",
+    mode === "browser" ? "authenticated" : "owner",
     async (tx, f) => {
+      if (mode === "service") {
+        await tx`SELECT set_config('request.jwt.claims', '', true)`;
+        await tx`SELECT set_config('request.jwt.claim.sub', '', true)`;
+      }
       const rows = await tx`
         UPDATE public.attendance_entries
         SET note = 'phase3 write check',
@@ -56,54 +76,88 @@ async function setCode(
 }
 
 describe.skipIf(!testDbUrl)(
-  "real Postgres: attendance write authority (0071, 0072)",
+  "real Postgres: attendance write authority (0071, 0072, 0103)",
   () => {
-    test("a skip-level manager may enter a leave code for a report", async () => {
+    test("a skip-level manager's direct leave-code write is refused for the browser role", async () => {
       const seed = async (tx: any, f: Fixture) => {
         await tx`UPDATE public.employees SET skip_level_manager_id = ${f.employeeId} WHERE id = ${f.colleagueEmployeeId}`;
         await seedEntry(tx, f.colleagueEmployeeId, f);
       };
-      expect(
-        await setCode("employee", (f) => f.colleagueEmployeeId, "SL", seed),
-      ).toBe(1);
+      await expect(
+        setCode(
+          "browser",
+          "employee",
+          (f) => f.colleagueEmployeeId,
+          "SL",
+          seed,
+        ),
+      ).rejects.toThrow(/permission denied/i);
     });
 
-    test("HR may enter a leave code for any employee", async () => {
+    test("HR's direct leave-code write for any employee is refused for the browser role", async () => {
       const seed = async (tx: any, f: Fixture) =>
         seedEntry(tx, f.colleagueEmployeeId, f);
-      expect(
-        await setCode("hr_admin", (f) => f.colleagueEmployeeId, "SL", seed),
-      ).toBe(1);
+      await expect(
+        setCode(
+          "browser",
+          "hr_admin",
+          (f) => f.colleagueEmployeeId,
+          "SL",
+          seed,
+        ),
+      ).rejects.toThrow(/permission denied/i);
     });
 
-    test("a team lead may enter a self-markable code for a teammate", async () => {
-      const seed = async (tx: any, f: Fixture) =>
-        seedEntry(tx, f.teammateEmployeeId, f);
-      expect(
-        await setCode("team_lead", (f) => f.teammateEmployeeId, "P", seed),
-      ).toBe(1);
-    });
-
-    test("a team lead may NOT enter a leave code for a teammate", async () => {
+    test("a team lead's direct self-markable write for a teammate is refused for the browser role", async () => {
       const seed = async (tx: any, f: Fixture) =>
         seedEntry(tx, f.teammateEmployeeId, f);
       await expect(
-        setCode("team_lead", (f) => f.teammateEmployeeId, "SL", seed),
-      ).rejects.toThrow(/cannot be self-marked/);
+        setCode("browser", "team_lead", (f) => f.teammateEmployeeId, "P", seed),
+      ).rejects.toThrow(/permission denied/i);
     });
 
-    test("an employee cannot change a colleague's past attendance", async () => {
+    test("a team lead's direct leave-code write for a teammate is refused for the browser role", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.teammateEmployeeId, f);
+      await expect(
+        setCode(
+          "browser",
+          "team_lead",
+          (f) => f.teammateEmployeeId,
+          "SL",
+          seed,
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("an employee's direct write to a colleague's past attendance is refused for the browser role", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.colleagueEmployeeId, f);
+      await expect(
+        setCode("browser", "employee", (f) => f.colleagueEmployeeId, "P", seed),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("an employee's direct write to their own past attendance is refused for the browser role", async () => {
+      const seed = async (tx: any, f: Fixture) =>
+        seedEntry(tx, f.employeeId, f);
+      await expect(
+        setCode("browser", "employee", (f) => f.employeeId, "P", seed),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("the service-role write path still updates attendance (server functions, REM-041)", async () => {
       const seed = async (tx: any, f: Fixture) =>
         seedEntry(tx, f.colleagueEmployeeId, f);
       expect(
-        await setCode("employee", (f) => f.colleagueEmployeeId, "P", seed),
-      ).toBe(0);
-    });
-
-    test("an employee cannot backdate their own past attendance", async () => {
-      const seed = async (tx: any, f: Fixture) =>
-        seedEntry(tx, f.employeeId, f);
-      expect(await setCode("employee", (f) => f.employeeId, "P", seed)).toBe(0);
+        await setCode(
+          "service",
+          "hr_admin",
+          (f) => f.colleagueEmployeeId,
+          "SL",
+          seed,
+        ),
+      ).toBe(1);
     });
   },
 );
