@@ -8,15 +8,34 @@
 --     employees, was not guarded for either role.
 --
 -- After this migration one definition and one lock cover every path:
---   * "active holder" is public.is_active_employee_standing: the 0098 definition (active, not
---     archived, not deleted, not settled_and_archived) plus alumni (D8, provisional). has_role()
---     excludes the same people, so the guard counts exactly the people who can act in the role.
+--   * "active holder" is public.is_active_employee_standing: active, not archived, not deleted, not
+--     settled_and_archived, and not alumni (D8, provisional). The guard and the TypeScript rules in
+--     src/lib/role-grants.ts (isEmployeeActive) use this same definition.
+--   * has_role() does NOT use the same definition. It excludes active = false and the offboarding
+--     statuses alumni and settled_and_archived. It does not look at is_archived or deleted_at, so it
+--     can still return true for an archived or soft-deleted employee whose active flag is true. The
+--     guard does not count such a person as a holder. Recorded as NEW-REM-016F-1; not changed here.
 --   * Statement-level AFTER triggers on user_roles and employees refuse any statement that leaves
 --     admin or hr_admin without an active holder when the statement touched an active holder. They
 --     run for every caller (owner, service_role, authenticated). They check the statement's final
 --     state, so a bulk DELETE of every holder is refused as one unit.
---   * revoke_role_guarded keeps its signature, grants and 'last_active_admin' message, and takes the
---     same lock and definition.
+--   * revoke_role_guarded keeps its signature, grants and 'last_active_admin' message, adds the
+--     'last_active_hr_admin' refusal for HR Admin, and takes the same lock and definition.
+--
+-- Lock order (REM-016 fix). Every path takes the advisory lock 'last_admin_guard' before it takes any
+-- row lock on user_roles or employees:
+--   1. revoke_role_guarded takes the lock first, then reads and deletes.
+--   2. A BEFORE STATEMENT trigger (take_last_admin_guard_lock) takes the same lock before any UPDATE or
+--      DELETE statement on user_roles or employees touches a row. A BEFORE statement trigger cannot read
+--      the old rows, so it takes the lock for every such statement, not only those that touch a holder.
+--      The cost: UPDATE and DELETE statements on those two tables queue behind each other for the length
+--      of their transaction. Inserts are not locked.
+--   3. The AFTER statement checks only read, under the lock held since step 1 or 2. They do not take it.
+-- A direct DELETE that held a row lock while it waited for the lock could deadlock with the RPC, which
+-- held the lock while it waited for the row. Taking the lock first on both paths removes that cycle.
+--
+-- Migration 0101 is unreleased. This revision replaces its earlier body in place, so no new migration
+-- number was added and drizzle/migrations/meta/_journal.json is unchanged.
 --
 -- Nothing is dropped except the superseded trigger and function. No data is changed.
 -- -----------------------------------------------------------------------------
@@ -65,7 +84,8 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.active_role_holder_count(public.app_role, uuid)
   FROM PUBLIC, anon, authenticated;
 
--- 3. has_role() excludes alumni (D8). Same signature, so existing grants and policies are kept.
+-- 3. has_role() excludes alumni (D8). Same signature, so existing grants and policies are kept. It does
+--    not exclude is_archived or deleted_at; see the header and NEW-REM-016F-1.
 CREATE OR REPLACE FUNCTION public.has_role(_user_id uuid, _role public.app_role)
 RETURNS boolean
 LANGUAGE sql
@@ -85,10 +105,26 @@ $$;
 
 -- 4. Statement-level guards. A row-level check would see the statement's starting snapshot and let
 --    every row through, because each row still sees the others. The AFTER statement check sees the
---    final state, so bulk writes are judged as a whole. The advisory lock serialises the check with
---    revoke_role_guarded and with concurrent writers, and the count runs after the lock is taken.
---    The lock is taken only when the statement touched an active holder, so unrelated employee
---    updates do not queue behind it.
+--    final state, so bulk writes are judged as a whole.
+--
+--    The lock comes first. take_last_admin_guard_lock is a BEFORE STATEMENT trigger on UPDATE and DELETE
+--    of user_roles and employees, so it runs before any row of the statement is locked. The AFTER checks
+--    below count under that lock and do not take it again. Lock order is in the header.
+CREATE OR REPLACE FUNCTION public.take_last_admin_guard_lock()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('last_admin_guard', 0));
+  RETURN NULL;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.take_last_admin_guard_lock()
+  FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.guard_last_admin_on_user_roles()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -109,7 +145,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtextextended('last_admin_guard', 0));
+  -- The lock is already held: take_last_admin_guard_lock ran BEFORE this statement.
   FOREACH _role IN ARRAY ARRAY['admin'::public.app_role, 'hr_admin'::public.app_role] LOOP
     SELECT EXISTS (
       SELECT 1
@@ -153,7 +189,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtextextended('last_admin_guard', 0));
+  -- The lock is already held: take_last_admin_guard_lock ran BEFORE this statement.
   FOREACH _role IN ARRAY ARRAY['admin'::public.app_role, 'hr_admin'::public.app_role] LOOP
     SELECT EXISTS (
       SELECT 1
@@ -184,6 +220,17 @@ REVOKE EXECUTE ON FUNCTION public.guard_last_admin_on_user_roles(), public.guard
 --    per trigger and no column list, so each statement type gets its own trigger.
 DROP TRIGGER IF EXISTS trg_guard_last_hr_admin ON public.user_roles;
 DROP FUNCTION IF EXISTS public.guard_last_hr_admin();
+
+-- Lock first (see the header). BEFORE STATEMENT runs before any row of the statement is locked.
+DROP TRIGGER IF EXISTS trg_last_admin_lock_user_roles ON public.user_roles;
+CREATE TRIGGER trg_last_admin_lock_user_roles
+  BEFORE UPDATE OR DELETE ON public.user_roles
+  FOR EACH STATEMENT EXECUTE FUNCTION public.take_last_admin_guard_lock();
+
+DROP TRIGGER IF EXISTS trg_last_admin_lock_employees ON public.employees;
+CREATE TRIGGER trg_last_admin_lock_employees
+  BEFORE UPDATE OR DELETE ON public.employees
+  FOR EACH STATEMENT EXECUTE FUNCTION public.take_last_admin_guard_lock();
 
 DROP TRIGGER IF EXISTS trg_guard_last_admin_user_roles_upd ON public.user_roles;
 CREATE TRIGGER trg_guard_last_admin_user_roles_upd

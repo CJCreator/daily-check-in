@@ -127,17 +127,26 @@ function fakeDb(
           !e.deleted_at &&
           e.offboarding_status !== "settled_and_archived",
       );
-    if (args._role === "admin" && active(args._user_id)) {
+    if (
+      (args._role === "admin" || args._role === "hr_admin") &&
+      active(args._user_id)
+    ) {
       const others = roles.filter(
         (r) =>
-          r.role === "admin" &&
+          r.role === args._role &&
           r.user_id !== args._user_id &&
           active(r.user_id),
       );
       if (others.length === 0) {
         return {
           data: null,
-          error: { message: "last_active_admin", code: "23514" },
+          error: {
+            message:
+              args._role === "admin"
+                ? "last_active_admin"
+                : "last_active_hr_admin",
+            code: "23514",
+          },
         };
       }
     }
@@ -375,20 +384,70 @@ describe("revokeRole", () => {
     expect(db.tables["user_roles"]!.map((r) => r.user_id)).toEqual(["u-bob"]);
   });
 
-  test("the last HR holder can be revoked, with a warning", async () => {
+  test("the last active HR holder cannot be revoked and the row stays (REM-016)", async () => {
     const db = fakeDb({
       employees: [person("ana")],
       user_roles: [{ id: "r1", user_id: "u-ana", role: "hr_admin" }],
+    });
+    await expect(
+      revokeRole(db.client, actor, target("ana"), "hr_admin", "Left HR"),
+    ).rejects.toMatchObject({
+      code: "last_hr_admin",
+      message:
+        "This is the last active HR Admin. Grant HR Admin to someone else first.",
+    });
+    expect(db.tables["user_roles"]!.map((r) => r.role)).toEqual(["hr_admin"]);
+    expect(db.auditInserts).toHaveLength(0);
+  });
+
+  test("the last HR holder may be revoked while another active HR Admin remains", async () => {
+    const db = fakeDb({
+      employees: [person("ana"), person("bob")],
+      user_roles: [
+        { id: "r1", user_id: "u-ana", role: "hr_admin" },
+        { id: "r2", user_id: "u-bob", role: "hr_admin" },
+      ],
     });
     const result = await revokeRole(
       db.client,
       actor,
       target("ana"),
       "hr_admin",
-      "Left HR",
+      "Moved to Finance",
     );
     expect(result.changed).toBe(true);
-    expect(result.warnings).toEqual(["last_hr_admin"]);
+    expect(result.warnings).toEqual([]);
+    expect(db.tables["user_roles"]!.map((r) => r.user_id)).toEqual(["u-bob"]);
+  });
+
+  test("a stale count cannot remove the last HR Admin: the database refusal maps to last_hr_admin", async () => {
+    const db = fakeDb({
+      employees: [person("ana"), person("bob")],
+      user_roles: [
+        { id: "r1", user_id: "u-ana", role: "hr_admin" },
+        { id: "r2", user_id: "u-bob", role: "hr_admin" },
+      ],
+    });
+    // The screen's count says two holders, but the database now has one (bob was just removed by
+    // another writer). The guarded delete must refuse, and the caller sees the clean refusal.
+    const stale = supabaseRoleStore(db.client);
+    const store: RoleRowStore = {
+      ...stale,
+      async activeHolderCount() {
+        return 2;
+      },
+      async revokeGuarded(userId, role) {
+        db.tables["user_roles"] = db.tables["user_roles"]!.filter(
+          (r) => r.user_id !== "u-bob",
+        );
+        return stale.revokeGuarded(userId, role);
+      },
+    };
+    await expect(
+      revokeRole(db.client, actor, target("ana"), "hr_admin", "Left HR", store),
+    ).rejects.toMatchObject({ code: "last_hr_admin" });
+    expect(db.tables["user_roles"]!.map((r) => r.user_id)).toEqual(["u-ana"]);
+    expect(db.auditInserts).toHaveLength(0);
   });
 
   test("employee cannot be revoked", async () => {
@@ -411,6 +470,29 @@ describe("supabaseRoleStore.revokeGuarded", () => {
     const store = supabaseRoleStore(db.client);
     expect(await store.revokeGuarded("u-a", "admin")).toBe("blocked");
     expect(db.tables["user_roles"]).toHaveLength(1);
+  });
+
+  test("reports blocked_hr and keeps the row for the last active HR Admin (REM-016)", async () => {
+    const db = fakeDb({
+      employees: [person("a")],
+      user_roles: [{ id: "r1", user_id: "u-a", role: "hr_admin" }],
+    });
+    const store = supabaseRoleStore(db.client);
+    expect(await store.revokeGuarded("u-a", "hr_admin")).toBe("blocked_hr");
+    expect(db.tables["user_roles"]).toHaveLength(1);
+  });
+
+  test("deletes an HR Admin row while another active HR Admin remains", async () => {
+    const db = fakeDb({
+      employees: [person("a"), person("b")],
+      user_roles: [
+        { id: "r1", user_id: "u-a", role: "hr_admin" },
+        { id: "r2", user_id: "u-b", role: "hr_admin" },
+      ],
+    });
+    const store = supabaseRoleStore(db.client);
+    expect(await store.revokeGuarded("u-a", "hr_admin")).toBe("deleted");
+    expect(db.tables["user_roles"]!.map((r) => r.user_id)).toEqual(["u-b"]);
   });
 
   test("deletes while another active Admin remains, and reports absent rows", async () => {
