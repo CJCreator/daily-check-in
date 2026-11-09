@@ -13,6 +13,8 @@
  * Runs only with TEST_DATABASE_URL set.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { buildMatrix } from "../../src/features/access/matrix";
 import { ROLE_PERMISSIONS, ROLE_KEYS } from "../../src/lib/permissions";
@@ -22,45 +24,95 @@ import { asRole, testDbUrl } from "../fixtures/real-db";
 const suffix = () => Math.random().toString(36).slice(2, 10);
 const jitter = () => new Promise((r) => setTimeout(r, Math.random() * 6));
 
+// REM-041 (DB-23): the browser never reads role_permissions directly. The matrix tab gets its rows
+// from getPermissionGrants, which applies the same scope the policy used. Runs without a database.
+describe("role_permissions reads go through the server", () => {
+  test("the access matrix does not select role_permissions from the browser client", () => {
+    const source = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "..",
+        "src",
+        "features",
+        "access",
+        "useAccess.ts",
+      ),
+      "utf8",
+    );
+    expect(source).not.toMatch(/from\("role_permissions"\)/);
+    expect(source).toMatch(/getPermissionGrants\(\)/);
+  });
+});
+
 describe.skipIf(!testDbUrl)(
   "real Postgres: permission catalogue for the matrix",
   () => {
-    test("a signed-in user can read every permission and every role grant", async () => {
-      await asRole("authenticated", async (tx) => {
-        const perms = await tx`SELECT key, description FROM public.permissions`;
-        const grants = await tx`
-        SELECT role_key, permission_key, scope FROM public.role_permissions`;
-        expect(perms.length).toBeGreaterThan(20);
-        const matrix = buildMatrix(perms, grants);
-        expect(matrix).toHaveLength(perms.length);
-        for (const row of matrix)
-          expect(row.description.length).toBeGreaterThan(0);
-        expect(new Set(grants.map((g: any) => g.role_key))).toEqual(
-          new Set(ROLE_KEYS),
-        );
-      });
+    // REM-041 (DB-23): every signed-in user reads the catalogue. The grant rows are scoped to
+    // roles.assign holders (and to each user's own roles, see real-db-read-matrix.test.ts), so the
+    // full-matrix assertions below run as an HR admin, who holds roles.assign.
+    test("a signed-in user can read the permission catalogue", async () => {
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const perms =
+            await tx`SELECT key, description FROM public.permissions`;
+          expect(perms.length).toBeGreaterThan(20);
+          for (const row of perms)
+            expect((row.description as string).length).toBeGreaterThan(0);
+        },
+        { persona: "employee" },
+      );
+    });
+
+    test("a roles.assign holder reads every permission and every role grant", async () => {
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const perms =
+            await tx`SELECT key, description FROM public.permissions`;
+          const grants = await tx`
+          SELECT role_key, permission_key, scope FROM public.role_permissions`;
+          const matrix = buildMatrix(perms, grants);
+          expect(matrix).toHaveLength(perms.length);
+          for (const row of matrix)
+            expect(row.description.length).toBeGreaterThan(0);
+          expect(new Set(grants.map((g: any) => g.role_key))).toEqual(
+            new Set(ROLE_KEYS),
+          );
+        },
+        { persona: "hr_admin" },
+      );
     });
 
     test("every grant in the TypeScript matrix exists in the database", async () => {
-      await asRole("authenticated", async (tx) => {
-        const grants = await tx`
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const grants = await tx`
         SELECT role_key, permission_key, scope FROM public.role_permissions`;
-        const expected = new Set<string>();
-        for (const role of ROLE_KEYS) {
-          for (const [perm, scope] of Object.entries(ROLE_PERMISSIONS[role])) {
-            expected.add(`${role}|${perm}|${scope}`);
+          const expected = new Set<string>();
+          for (const role of ROLE_KEYS) {
+            for (const [perm, scope] of Object.entries(
+              ROLE_PERMISSIONS[role],
+            )) {
+              expected.add(`${role}|${perm}|${scope}`);
+            }
           }
-        }
-        const actual = new Set(
-          grants.map(
-            (g: any) => `${g.role_key}|${g.permission_key}|${g.scope}`,
-          ),
-        );
-        // Later migrations may add grants (for example Admin confirming publish), never drop these.
-        for (const grant of expected) expect(actual.has(grant)).toBe(true);
-      });
+          const actual = new Set(
+            grants.map(
+              (g: any) => `${g.role_key}|${g.permission_key}|${g.scope}`,
+            ),
+          );
+          // Later migrations may add grants (for example Admin confirming publish), never drop these.
+          for (const grant of expected) expect(actual.has(grant)).toBe(true);
+        },
+        { persona: "hr_admin" },
+      );
     });
 
+    // REM-041: the browser role holds no INSERT on the grant matrix at all (0103), so the write is
+    // refused by the privilege check before any trigger or policy runs.
     test("a browser user cannot change the catalogue", async () => {
       await asRole("authenticated", async (tx) => {
         await tx.unsafe("SAVEPOINT sp_cat");
@@ -72,7 +124,7 @@ describe.skipIf(!testDbUrl)(
           message = (e as Error).message;
         }
         await tx.unsafe("ROLLBACK TO SAVEPOINT sp_cat");
-        expect(message).not.toBeNull();
+        expect(message).toMatch(/permission denied/i);
       });
     });
   },
