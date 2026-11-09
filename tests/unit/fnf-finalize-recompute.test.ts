@@ -7,7 +7,10 @@ import {
   normalizeFnfSettingsInput,
   normalizeInitiateOffboardingInput,
 } from "@/lib/fnf.functions";
-import { upsertOffboardingSettlementCore } from "@/lib/fnf.server";
+import {
+  previewFnfDraftCore,
+  upsertOffboardingSettlementCore,
+} from "@/lib/fnf.server";
 
 /**
  * F46: editing an fnf_clearances row after the draft was saved used to have
@@ -440,5 +443,122 @@ describe("REM-019: F&F money fixes", () => {
     );
     expect(row.last_working_day).toBe("2026-06-20");
     expect(row.prepared_by_user_id).toBeNull();
+  });
+
+  /** Every exit-month weekday up to the LWD is marked present, so the gross is well above any TDS used here. */
+  function markExitMonthPresent() {
+    db.tables.attendance_entries = JUNE_WEEKDAYS_TO_LWD.map((date, i) => ({
+      id: `entry-${i}`,
+      employee_id: EMP,
+      date,
+      code_id: "code-p",
+      approval_state: "approved",
+    }));
+  }
+
+  /** Every exit-month weekday up to the LWD is marked present, so the gross is well above any TDS used here. */
+  function markExitMonthPresent() {
+    db.tables.attendance_entries = JUNE_WEEKDAYS_TO_LWD.map((date, i) => ({
+      id: `entry-${i}`,
+      employee_id: EMP,
+      date,
+      code_id: "code-p",
+      approval_state: "approved",
+    }));
+  }
+
+  it("REM-019 review 3: the preview after a saved TDS override shows the override, not the monthly TDS", async () => {
+    seedSettlement({ notice_required_days: 0 }, { monthly_tds: 500 });
+    markExitMonthPresent();
+    // What the draft save stores when HR enters a TDS override of 1000.
+    const saved = await calculateFnfDraftCore(client, "set-1", {
+      settlementTds: 1000,
+    });
+    storeDraft({
+      prorated_salary_amount: saved.prorated_salary_amount,
+      net_settlement: saved.net_settlement,
+      gross_settlement: saved.gross_settlement,
+      settlement_tds: 1000,
+    });
+
+    const preview = await previewFnfDraftCore(client, "set-1");
+    expect(preview.settlement_tds).toBe(1000);
+    expect(preview.net_settlement).toBe(
+      Math.max(0, preview.gross_settlement - 1000),
+    );
+    expect(preview.net_settlement).not.toBe(
+      Math.max(0, preview.gross_settlement - 500),
+    );
+  });
+
+  it("REM-019 review 4: finalize refuses when the stored gross settlement no longer matches", async () => {
+    seedSettlement({ notice_required_days: 0 });
+    markExitMonthPresent();
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    storeDraft({
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement + 1,
+    });
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
+    ).rejects.toThrow(/gross settlement no longer matches/);
+  });
+
+  it("REM-019 review 4: finalize refuses when the stored gratuity no longer matches", async () => {
+    // Joined 2020: eligible for gratuity, so the gratuity figure is non-zero.
+    seedSettlement({ notice_required_days: 0 });
+    markExitMonthPresent();
+    const calculated = await calculateFnfDraftCore(client, "set-1");
+    expect(calculated.gratuity_amount).toBeGreaterThan(0);
+    storeDraft({
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      net_settlement: calculated.net_settlement,
+      gross_settlement: calculated.gross_settlement,
+      gratuity_amount: 0,
+    });
+    await expect(
+      finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
+    ).rejects.toThrow(/gratuity no longer matches/);
+  });
+
+  it("REM-019 review 2: blank or invalid default notice days become the 60-day default, and an explicit 0 is kept", () => {
+    const blank = "" as unknown as number;
+    const invalid = "abc" as unknown as number;
+    expect(
+      normalizeFnfSettingsInput({ default_notice_days: blank })
+        .default_notice_days,
+    ).toBe(60);
+    expect(
+      normalizeFnfSettingsInput({ default_notice_days: invalid })
+        .default_notice_days,
+    ).toBe(60);
+    expect(
+      normalizeFnfSettingsInput({ default_notice_days: 0 }).default_notice_days,
+    ).toBe(0);
+  });
+
+  it("REM-019 review 2: blank or invalid notice period on initiate becomes 60 days, and an explicit 0 is kept", () => {
+    const base = {
+      employee_id: EMP,
+      resignation_date: "2026-06-01",
+      last_working_day: "2026-06-15",
+    };
+    const blank = "" as unknown as number;
+    const invalid = "abc" as unknown as number;
+    expect(
+      normalizeInitiateOffboardingInput({ ...base, notice_period_days: blank })
+        .notice_period_days,
+    ).toBe(60);
+    expect(
+      normalizeInitiateOffboardingInput({
+        ...base,
+        notice_period_days: invalid,
+      }).notice_period_days,
+    ).toBe(60);
+    expect(
+      normalizeInitiateOffboardingInput({ ...base, notice_period_days: 0 })
+        .notice_period_days,
+    ).toBe(0);
   });
 });
