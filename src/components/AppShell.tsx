@@ -54,6 +54,7 @@ import {
   ROLE_LABEL,
   scopedRequestsQuery,
 } from "@/lib/data";
+import { clearPendingRecords } from "@/lib/pending-store";
 import { roleLabelFor } from "@/lib/roles";
 import {
   getManageHubs,
@@ -223,6 +224,8 @@ export function AppShell({
   }, [mobileOpen]);
 
   async function signOut() {
+    // Read the user id before the cache is cleared; clears only this user's pending records.
+    clearPendingRecords(queryClient.getQueryData(meQuery.queryKey)?.userId);
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();

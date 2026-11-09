@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Calendar, History, Plus, Undo2 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,6 +38,18 @@ import {
   type RequestWithEvents,
 } from "@/lib/data";
 import { getStageSummary } from "@/lib/stage-view";
+import { createPendingStore } from "@/lib/pending-store";
+
+/** A withdrawal that is scheduled or running; `requestIds` shrinks as each one is withdrawn. */
+interface PendingWithdrawal {
+  id: string;
+  requestIds: string[];
+}
+
+/** Durable record so a withdrawal inside its undo window survives a page close. */
+const pendingWithdrawalStores = createPendingStore<PendingWithdrawal>(
+  "checkindaily.pendingWithdrawals.v1",
+);
 
 export const Route = createFileRoute("/_authenticated/requests")({
   head: () => ({
@@ -66,6 +78,12 @@ function RequestsPage() {
   const meResult = useQuery(meQuery);
   const { data: me } = meResult;
   const employeeId = me?.employee?.id;
+  const userId = me?.userId ?? null;
+  // Records are read and written for the signed-in user only; no user, no persistence.
+  const pendingWithdrawalStore = useMemo(
+    () => pendingWithdrawalStores.forUser(userId),
+    [userId],
+  );
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
@@ -99,43 +117,76 @@ function RequestsPage() {
   );
   const groups = useMemo(() => groupLeaveRequests(requests), [requests]);
 
+  // Withdrawals inside their undo window (timeoutId set) or running (timeoutId null).
+  const activeWithdrawalsRef = useRef<
+    Map<
+      string,
+      {
+        timeoutId: ReturnType<typeof setTimeout> | null;
+        record: PendingWithdrawal;
+      }
+    >
+  >(new Map());
+
+  /** Sends the withdrawals in a record; the durable record shrinks as each one succeeds. */
+  const runWithdrawal = async (record: PendingWithdrawal) => {
+    activeWithdrawalsRef.current.set(record.id, { timeoutId: null, record });
+    try {
+      let outcome: string | undefined;
+      for (let i = 0; i < record.requestIds.length; i++) {
+        const res = await withdraw({
+          data: { requestId: record.requestIds[i]! },
+        });
+        outcome = res.outcome;
+        const rest = record.requestIds.slice(i + 1);
+        if (rest.length > 0) {
+          pendingWithdrawalStore.put({ id: record.id, requestIds: rest });
+        } else {
+          pendingWithdrawalStore.remove(record.id);
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["entries"] });
+      queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+      toast.success(
+        outcome === "cancellation_requested"
+          ? "Cancellation requested. An approver will decide."
+          : "Request withdrawn.",
+      );
+    } catch (err: any) {
+      toast.error(err.message || "Failed to withdraw request");
+    } finally {
+      pendingWithdrawalStore.remove(record.id);
+      activeWithdrawalsRef.current.delete(record.id);
+      setPendingWithdrawals((prev) => {
+        const next = new Map(prev);
+        next.delete(record.id);
+        return next;
+      });
+    }
+  };
+
   /** Withdraws every day of a grouped application, after a 5-second undo window. */
   const handleWithdrawWithUndo = (
     group: LeaveRequestGroup<RequestWithEvents>,
   ) => {
-    const requestId = group.key;
-    const timeoutId = setTimeout(async () => {
-      try {
-        let outcome: string | undefined;
-        for (const id of group.ids) {
-          const res = await withdraw({ data: { requestId: id } });
-          outcome = res.outcome;
-        }
-        const res = { outcome };
-        queryClient.invalidateQueries({ queryKey: ["requests"] });
-        queryClient.invalidateQueries({ queryKey: ["entries"] });
-        queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
-        toast.success(
-          res.outcome === "cancellation_requested"
-            ? "Cancellation requested. An approver will decide."
-            : "Request withdrawn.",
-        );
-      } catch (err: any) {
-        toast.error(err.message || "Failed to withdraw request");
-      } finally {
-        setPendingWithdrawals((prev) => {
-          const next = new Map(prev);
-          next.delete(requestId);
-          return next;
-        });
-      }
+    const record: PendingWithdrawal = {
+      id: group.key,
+      requestIds: [...group.ids],
+    };
+    const timeoutId = setTimeout(() => {
+      void runWithdrawal(record);
     }, 5000);
+    activeWithdrawalsRef.current.set(record.id, { timeoutId, record });
+    pendingWithdrawalStore.put(record);
 
     const cancelFn = () => {
       clearTimeout(timeoutId);
+      activeWithdrawalsRef.current.delete(record.id);
+      pendingWithdrawalStore.remove(record.id);
       setPendingWithdrawals((prev) => {
         const next = new Map(prev);
-        next.delete(requestId);
+        next.delete(record.id);
         return next;
       });
       toast.info("Withdrawal cancelled.");
@@ -143,7 +194,7 @@ function RequestsPage() {
 
     setPendingWithdrawals((prev) => {
       const next = new Map(prev);
-      next.set(requestId, { timeoutId, cancelFn });
+      next.set(record.id, { timeoutId, cancelFn });
       return next;
     });
 
@@ -155,6 +206,40 @@ function RequestsPage() {
       duration: 5000,
     });
   };
+
+  // Latest handlers for the mount-only effect below.
+  const lifecycleRef = useRef({
+    replay: () => {},
+    flush: () => {},
+  });
+  useEffect(() => {
+    lifecycleRef.current = {
+      // Withdrawals whose page closed before the undo window ended.
+      replay: () => {
+        for (const record of pendingWithdrawalStore.list()) {
+          if (!activeWithdrawalsRef.current.has(record.id)) {
+            void runWithdrawal(record);
+          }
+        }
+      },
+      // Unload: send scheduled withdrawals now; the durable record covers a fetch that never finishes.
+      flush: () => {
+        for (const entry of Array.from(activeWithdrawalsRef.current.values())) {
+          if (entry.timeoutId === null) continue;
+          clearTimeout(entry.timeoutId);
+          void runWithdrawal(entry.record);
+        }
+      },
+    };
+  });
+
+  // Re-runs when the user id becomes known so a record left by this user replays.
+  useEffect(() => {
+    lifecycleRef.current.replay();
+    const onBeforeUnload = () => lifecycleRef.current.flush();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [pendingWithdrawalStore]);
 
   return (
     <AppShell

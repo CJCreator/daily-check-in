@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +13,8 @@ import {
 
 import { Route } from "@/routes/_authenticated/approvals";
 import * as approvalsKeyboard from "@/features/approvals/hooks/useApprovalsKeyboard";
+import * as approvalsActions from "@/features/approvals/hooks/useApprovalsActions";
+import { clearPendingRecords, createPendingStore } from "@/lib/pending-store";
 
 describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   let queryClient: QueryClient;
@@ -306,5 +310,256 @@ describe("Approvals keyboard shortcuts (FE-25 / REM-021)", () => {
     expect(
       resolve({ ...ev("a"), targetIsTextEntry: true }, armedCtx),
     ).toBeNull();
+  });
+});
+
+describe("Deferred approval and withdrawal commits survive a page close (FE-11 / REM-022)", () => {
+  // Namespace import so a missing export fails only these tests, not the file.
+  const actionsModule = approvalsActions as unknown as Record<string, unknown>;
+  const createPendingStore = actionsModule.createPendingStore as <
+    T extends { id: string },
+  >(
+    key: string,
+    storage?: MemoryStorage | null,
+  ) => {
+    list(): T[];
+    put(item: T): void;
+    remove(id: string): void;
+  };
+
+  class MemoryStorage {
+    private data = new Map<string, string>();
+    getItem(key: string) {
+      return this.data.has(key) ? this.data.get(key)! : null;
+    }
+    setItem(key: string, value: string) {
+      this.data.set(key, String(value));
+    }
+    removeItem(key: string) {
+      this.data.delete(key);
+    }
+    raw(key: string) {
+      return this.data.get(key) ?? null;
+    }
+  }
+
+  const KEY = "checkindaily.test.pending";
+  const readSource = (rel: string) =>
+    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+
+  it("keeps a deferred approval in storage so a reloaded page can find it", () => {
+    const storage = new MemoryStorage();
+    const before = createPendingStore<{
+      id: string;
+      isOverride: boolean;
+      comment: string | null;
+      empName: string;
+      date: string;
+    }>(KEY, storage);
+    before.put({
+      id: "req-1",
+      isOverride: false,
+      comment: "ok",
+      empName: "Dev One",
+      date: "2026-10-21",
+    });
+
+    // A new store instance over the same storage stands in for the reloaded page.
+    const after = createPendingStore<{ id: string; comment: string | null }>(
+      KEY,
+      storage,
+    );
+    expect(after.list()).toEqual([
+      expect.objectContaining({
+        id: "req-1",
+        isOverride: false,
+        comment: "ok",
+        empName: "Dev One",
+        date: "2026-10-21",
+      }),
+    ]);
+  });
+
+  it("replaces a record with the same id instead of duplicating it", () => {
+    const storage = new MemoryStorage();
+    const store = createPendingStore<{ id: string; v: number }>(KEY, storage);
+    store.put({ id: "a", v: 1 });
+    store.put({ id: "a", v: 2 });
+    expect(store.list()).toEqual([{ id: "a", v: 2 }]);
+  });
+
+  it("removes only the committed or undone record and clears the key when empty", () => {
+    const storage = new MemoryStorage();
+    const store = createPendingStore<{ id: string }>(KEY, storage);
+    store.put({ id: "a" });
+    store.put({ id: "b" });
+    store.remove("a");
+    expect(store.list()).toEqual([{ id: "b" }]);
+    store.remove("b");
+    expect(store.list()).toEqual([]);
+    expect(storage.raw(KEY)).toBeNull();
+  });
+
+  it("treats corrupt stored data as empty instead of throwing", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(KEY, "{not json");
+    const store = createPendingStore<{ id: string }>(KEY, storage);
+    expect(store.list()).toEqual([]);
+    expect(() => store.put({ id: "x" })).not.toThrow();
+    expect(store.list()).toEqual([{ id: "x" }]);
+  });
+
+  it("never throws when storage is unavailable (private mode, blocked site data)", () => {
+    const broken = {
+      getItem() {
+        throw new Error("denied");
+      },
+      setItem() {
+        throw new Error("quota");
+      },
+      removeItem() {
+        throw new Error("denied");
+      },
+    } as unknown as MemoryStorage;
+    const store = createPendingStore<{ id: string }>(KEY, broken);
+    expect(() => store.put({ id: "a" })).not.toThrow();
+    expect(() => store.remove("a")).not.toThrow();
+    expect(store.list()).toEqual([]);
+  });
+
+  it("the approval hook persists a commit when it is deferred and clears it once committed or undone", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).toContain("pendingApprovals.put(");
+    expect(source).toContain("pendingApprovals.remove(");
+  });
+
+  it("the approval hook replays stored commits on load", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).toContain("pendingApprovals.list()");
+  });
+
+  it("the withdrawal flow persists its pending commit, replays it on load and flushes on unload", () => {
+    const source = readSource("src/routes/_authenticated/requests.tsx");
+    expect(source).toContain("pendingWithdrawalStore.put(");
+    expect(source).toContain("pendingWithdrawalStore.remove(");
+    expect(source).toContain("pendingWithdrawalStore.list()");
+    expect(source).toContain('"beforeunload"');
+  });
+
+  it("the approval hook has no eslint-disable workaround for exhaustive-deps", () => {
+    const source = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(source).not.toContain("eslint-disable");
+  });
+});
+
+describe("Pending records are scoped to the signed-in user (REM-022 r2)", () => {
+  class Mem {
+    private data = new Map<string, string>();
+    getItem(key: string) {
+      return this.data.has(key) ? this.data.get(key)! : null;
+    }
+    setItem(key: string, value: string) {
+      this.data.set(key, String(value));
+    }
+    removeItem(key: string) {
+      this.data.delete(key);
+    }
+    keys() {
+      return Array.from(this.data.keys());
+    }
+  }
+
+  type Rec = { id: string; comment: string | null };
+  const KEY = "checkindaily.test.scoped";
+  const rec = (id: string): Rec => ({ id, comment: "ok" });
+  const readSource = (rel: string) =>
+    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+
+  it("does not replay a record stored for user A to user B on a shared browser", () => {
+    const storage = new Mem();
+    createPendingStore<Rec>(KEY, storage).forUser("user-a").put(rec("req-1"));
+
+    // A fresh store over the same storage stands in for a reload by user B.
+    const reloaded = createPendingStore<Rec>(KEY, storage);
+    expect(reloaded.forUser("user-b").list()).toEqual([]);
+    expect(reloaded.forUser("user-a").list()).toEqual([rec("req-1")]);
+  });
+
+  it("neither persists nor replays anything when there is no user id", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    for (const nobody of [null, undefined, ""]) {
+      root.forUser(nobody).put(rec("req-1"));
+      expect(root.forUser(nobody).list()).toEqual([]);
+    }
+    expect(storage.keys()).toEqual([]);
+  });
+
+  it("clear(userId) removes only that user's records", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    root.forUser("user-a").put(rec("a-1"));
+    root.forUser("user-b").put(rec("b-1"));
+
+    root.clear("user-a");
+    expect(root.forUser("user-a").list()).toEqual([]);
+    expect(root.forUser("user-b").list()).toEqual([rec("b-1")]);
+  });
+
+  it("sign-out clears the signed-out user's records from every pending store", () => {
+    const storage = new Mem();
+    const approvals = createPendingStore<Rec>(`${KEY}.approvals`, storage);
+    const withdrawals = createPendingStore<Rec>(`${KEY}.withdrawals`, storage);
+    approvals.forUser("user-a").put(rec("a-1"));
+    withdrawals.forUser("user-a").put(rec("a-2"));
+    approvals.forUser("user-b").put(rec("b-1"));
+
+    clearPendingRecords("user-a");
+    expect(approvals.forUser("user-a").list()).toEqual([]);
+    expect(withdrawals.forUser("user-a").list()).toEqual([]);
+    expect(approvals.forUser("user-b").list()).toEqual([rec("b-1")]);
+  });
+
+  it("sign-out without a known user id clears nothing", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    root.forUser("user-a").put(rec("a-1"));
+
+    clearPendingRecords(null);
+    clearPendingRecords(undefined);
+    expect(root.forUser("user-a").list()).toEqual([rec("a-1")]);
+  });
+
+  it("the hook and the route import the store from the lib module, not from the hook", () => {
+    const route = readSource("src/routes/_authenticated/requests.tsx");
+    expect(route).toContain('from "@/lib/pending-store"');
+    expect(route).not.toContain("features/approvals/hooks");
+
+    const hook = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(hook).toContain('from "@/lib/pending-store"');
+  });
+
+  it("the hook and the withdrawal flow key stored records by the signed-in user id", () => {
+    const hook = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(hook).toContain("meQuery");
+    expect(hook).toContain("forUser(userId)");
+
+    const route = readSource("src/routes/_authenticated/requests.tsx");
+    expect(route).toContain("forUser(userId)");
+  });
+
+  it("sign-out calls clearPendingRecords for the signed-out user", () => {
+    const appShell = readSource("src/components/AppShell.tsx");
+    expect(appShell).toContain("clearPendingRecords(");
   });
 });
