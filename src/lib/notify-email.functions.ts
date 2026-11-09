@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { renderEmail, type EmailTemplateKey } from "@/lib/email-templates";
 import { isTransientAuthError, retryTransient } from "@/lib/retry";
+import { sanitizeRedirectUrl } from "@/lib/security";
 
 type SendInput = {
   employeeIds: string[];
@@ -12,30 +13,65 @@ type SendInput = {
   redirectTo: string;
 };
 
+/**
+ * Input validator for sendNotificationEmails. Exported so unit tests can
+ * exercise it directly (createServerFn instances cannot be invoked outside
+ * a request).
+ *
+ * SRV-16: redirectTo is the invite redirect AND the base of the e-mail link,
+ * so it goes through sanitizeRedirectUrl, the same guard the other invite
+ * paths (employee, onboarding, bulk onboarding) use. That restricts it to
+ * the app origin and to /set-password or /auth.
+ */
+export function validateSendNotificationInput(input: SendInput): SendInput {
+  const employeeIds = Array.isArray(input?.employeeIds)
+    ? input.employeeIds.map(String)
+    : [];
+  if (!employeeIds.length) throw new Error("Pick at least one person.");
+  if (employeeIds.length > 200)
+    throw new Error("Send to at most 200 people at a time.");
+  const template =
+    input?.template === "announcement" ? "announcement" : "welcome";
+  if (template === "announcement" && !String(input?.body ?? "").trim()) {
+    throw new Error("Write a message first.");
+  }
+  if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
+    throw new Error("Invalid link.");
+  return {
+    employeeIds,
+    template,
+    subject: String(input?.subject ?? "").slice(0, 200),
+    body: String(input?.body ?? "").slice(0, 4000),
+    redirectTo: sanitizeNotifyRedirect(String(input.redirectTo)),
+  };
+}
+
+/** Messages from sanitizeRedirectUrl that reveal deployment configuration. */
+const APP_URL_CONFIG_ERRORS = [
+  "APP_URL must be configured to validate redirect destinations.",
+  "Cannot validate redirect URL without APP_URL or host.",
+];
+
+/**
+ * Runs sanitizeRedirectUrl for a signed-in caller. The APP_URL-missing
+ * messages name server configuration, so they are replaced with a generic
+ * message. Other validation messages (origin and path checks) pass through.
+ */
+function sanitizeNotifyRedirect(redirectTo: string): string {
+  try {
+    return sanitizeRedirectUrl(redirectTo);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (APP_URL_CONFIG_ERRORS.includes(message)) {
+      throw new Error("Invalid redirect destination.");
+    }
+    throw err;
+  }
+}
+
 export const sendNotificationEmails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: SendInput): SendInput => {
-    const employeeIds = Array.isArray(input?.employeeIds)
-      ? input.employeeIds.map(String)
-      : [];
-    if (!employeeIds.length) throw new Error("Pick at least one person.");
-    if (employeeIds.length > 200)
-      throw new Error("Send to at most 200 people at a time.");
-    const template =
-      input?.template === "announcement" ? "announcement" : "welcome";
-    if (template === "announcement" && !String(input?.body ?? "").trim()) {
-      throw new Error("Write a message first.");
-    }
-    if (!/^https?:\/\//.test(String(input?.redirectTo ?? "")))
-      throw new Error("Invalid link.");
-    return {
-      employeeIds,
-      template,
-      subject: String(input?.subject ?? "").slice(0, 200),
-      body: String(input?.body ?? "").slice(0, 4000),
-      redirectTo: String(input.redirectTo),
-    };
-  })
+  .validator(validateSendNotificationInput)
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { loadScope } = await import("@/lib/onboarding.server");

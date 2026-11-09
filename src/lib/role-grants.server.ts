@@ -9,11 +9,13 @@
  * Every change writes an audit row with `critical: true`. If that row cannot be written the change
  * is undone and the call fails, so a role never changes without a record.
  *
- * Last-Admin guard. Removing an Admin goes through the database function public.revoke_role_guarded
- * (migration 0098). It takes an advisory lock for the role, refuses to remove the last active Admin,
- * and deletes in the same transaction, so there is never a moment with no Admin and two Admins
- * revoking each other at once cannot both succeed. tests/integration/real-db-role-grants.test.ts
- * races it over real connections. RoleRowStore is the seam the unit tests replace.
+ * Last-Admin guard. Removing an Admin or an HR Admin goes through the database function
+ * public.revoke_role_guarded (migration 0098, guarded for both roles by 0101). It takes the advisory
+ * lock first, refuses to remove the last active holder, and deletes in the same transaction, so there
+ * is never a moment with no holder and two revokes at once cannot both succeed. The database triggers
+ * from 0101 take the same lock before any row lock, so a direct write cannot deadlock with this path.
+ * tests/integration/real-db-role-grants.test.ts races it over real connections. RoleRowStore is the
+ * seam the unit tests replace.
  */
 import { hasOrgPermission, type UserClient } from "@/lib/authz.server";
 import type { PermissionKey } from "@/lib/permissions";
@@ -101,12 +103,16 @@ export async function resolveRoleTarget(
 
 /* ---------------------------------------------------------------- role rows */
 
-export type RevokeOutcome = "deleted" | "blocked" | "absent";
+/**
+ * "blocked" is the last active Admin, "blocked_hr" the last active HR Admin. The names keep the
+ * original Admin outcome, which callers and tests already use.
+ */
+export type RevokeOutcome = "deleted" | "blocked" | "blocked_hr" | "absent";
 
 export type RoleRowStore = {
   /**
-   * Removes the row through public.revoke_role_guarded: "blocked" when it was the last active Admin
-   * (nothing was removed), "absent" when the person did not hold the role.
+   * Removes the row through public.revoke_role_guarded: "blocked" or "blocked_hr" when it was the last
+   * active Admin or HR Admin (nothing was removed), "absent" when the person did not hold the role.
    */
   revokeGuarded(userId: string, role: Role): Promise<RevokeOutcome>;
   /** Plain delete, used only to undo a grant whose audit row could not be written. */
@@ -117,6 +123,7 @@ export type RoleRowStore = {
 };
 
 export const LAST_ADMIN_MESSAGE = "last_active_admin";
+export const LAST_HR_ADMIN_MESSAGE = "last_active_hr_admin";
 
 export function supabaseRoleStore(db: AdminClient): RoleRowStore {
   return {
@@ -127,6 +134,7 @@ export function supabaseRoleStore(db: AdminClient): RoleRowStore {
       });
       if (error) {
         if (error.message.includes(LAST_ADMIN_MESSAGE)) return "blocked";
+        if (error.message.includes(LAST_HR_ADMIN_MESSAGE)) return "blocked_hr";
         throw new Error(error.message);
       }
       return data === true ? "deleted" : "absent";
@@ -340,6 +348,12 @@ export async function revokeRole(
     throw new RoleChangeError(
       "This is the last active Admin. Grant Admin to someone else first.",
       "last_admin",
+    );
+  }
+  if (outcome === "blocked_hr") {
+    throw new RoleChangeError(
+      "This is the last active HR Admin. Grant HR Admin to someone else first.",
+      "last_hr_admin",
     );
   }
   const roles = previousRoles.filter((r) => r !== role);

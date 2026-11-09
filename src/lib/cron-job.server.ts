@@ -29,7 +29,15 @@ export type CronJobDependencies = {
     errorMessage: string,
   ) => Promise<void>;
   now?: () => Date;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  heartbeatTimeoutMs?: number;
 };
+
+/**
+ * Upper bound on how long the job's response waits for the heartbeat ping. A ping that is
+ * slower than this is abandoned and logged; it never fails the job.
+ */
+const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5_000;
 
 function bearer(request: Request): string | null {
   const match = /^Bearer ([^\s,]+)$/.exec(
@@ -106,6 +114,41 @@ async function notifyHrOfFailure(
   );
 }
 
+/**
+ * Ping the dead-man switch (ADR-0006). Awaited so the Workers runtime cannot cancel it
+ * mid-flight. The abort signal is advisory only: a fetch that ignores it is still raced
+ * against the same timeout, so the ping settles within timeoutMs either way. Never throws:
+ * a failed or timed-out ping is logged only. The URL is never logged.
+ */
+async function pingHeartbeat(
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+  url: string,
+  timeoutMs: number,
+): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`Heartbeat ping timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    const response = await Promise.race([
+      fetchImpl(url, { signal: controller.signal }),
+      timedOut,
+    ]);
+    if (!response.ok) {
+      console.error(`Heartbeat ping returned HTTP ${response.status}`);
+    }
+  } catch (error) {
+    console.error("Heartbeat ping failed:", error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function errorMessage(error: unknown): string {
   if (
     error &&
@@ -123,6 +166,12 @@ export async function runCronJob(
   request: Request,
   dependencies: CronJobDependencies = {},
 ): Promise<Response> {
+  // Unauthenticated probes stop here: no client, no platform check and no database read.
+  const token = bearer(request);
+  if (!token) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
   const client =
     dependencies.client ??
     (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -132,11 +181,7 @@ export async function runCronJob(
 
   const platformDenied = await authenticate(request);
   if (platformDenied) {
-    const authorized = await databaseSecretMatches(
-      client,
-      job.name,
-      bearer(request),
-    );
+    const authorized = await databaseSecretMatches(client, job.name, token);
     if (!authorized) {
       return new Response("Unauthorized", { status: 401 });
     }
@@ -159,8 +204,10 @@ export async function runCronJob(
     if (job.heartbeat) {
       const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
       if (heartbeatUrl) {
-        fetch(heartbeatUrl).catch((error) =>
-          console.error("Heartbeat ping failed:", error),
+        await pingHeartbeat(
+          dependencies.fetch ?? fetch,
+          heartbeatUrl,
+          dependencies.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
         );
       }
     }

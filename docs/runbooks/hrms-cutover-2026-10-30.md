@@ -32,6 +32,19 @@ Things that cannot be undone by the script itself: the payout and GL tables are 
 
 **Not yet proven:** nothing has run on the hosted project. The script was proven only on local copies. Run it first on a staging copy of production if you have one (`docs/runbooks/staging-baseline.md`).
 
+## Step 1a. Scheduled jobs: production configuration (OWNER ACTION)
+
+The nine scheduled routes (`src/routes/api/public/cron/*.ts`) are inert until the items below are done. Every item marked OWNER ACTION needs a value or decision that is not in the repository. Do not guess these values; record who set each one and when in the cutover log.
+
+- [ ] **OWNER ACTION: production base URL.** Set `app_config.app_base_url` (key `app_base_url`) to the production `https://` address. The value is not in the repository. Check: `select key, value from public.app_config where key = 'app_base_url';` returns one non-empty `https://` value.
+- [ ] **OWNER ACTION: cron token.** Confirm `LOVABLE_CRON_SECRET` is set in the production environment. `LOVABLE_CRON_SECRET_PREVIOUS` is optional and only needed during a rotation. Record that it is set, never its value.
+- [ ] **OWNER ACTION: cron secrets.** Confirm a `cron_secrets` row exists for each of the nine job names (`alumni_expiry`, `approval_timeouts`, `document_expiry`, `leave_accrual`, `leave_rollover`, `offboarding_advance`, `probation_review`, `retention`, `work_sessions`). `/go-live` reports missing ones. Record the names only, never the token values.
+- [ ] **OWNER ACTION: heartbeat destination (decision D14, partial).** The alert channel and the dead-man-switch ping URL have not been provided. Once they are, set `CRON_HEARTBEAT_URL` to that URL. Until then, no ping is sent and no alert fires. All nine jobs share this one URL, so a successful ping means at least one job succeeded, not that each job ran. The owner decides whether a per-job URL is needed.
+- [ ] **Schedules exist.** Check that each route has a pg_cron schedule: `select jobname, schedule, active from cron.job order by jobname;`. If a route has no schedule, record it in the cutover log. This runbook does not create schedules.
+- [ ] **Unauthenticated probes are refused cheaply.** A request without a bearer header must return 401 and must not touch the database: `curl -i -X POST <OWNER ACTION: production base URL>/api/public/cron/work-sessions` should show `HTTP/2 401`.
+- [ ] **Verify `cron_job_runs` after the first scheduled run.** Run `select job_name, status, started_at, completed_at, error_message from public.cron_job_runs where started_at > now() - interval '24 hours' order by started_at desc;`. Expect a `success` row for each job that has run in that window. Several jobs do not run every day: `work_sessions` runs hourly, `retention` weekly, `leave_accrual` monthly and `leave_rollover` yearly (31 December). Check those rows in the window that matches their schedule and record that they have been seen. Any `failure` row needs its `error_message` read and recorded before go-live.
+- [ ] **Heartbeat received.** Once `CRON_HEARTBEAT_URL` is set, confirm the monitor records a ping after a successful run. A missing ping is a failure to investigate, not a reason to skip the check.
+
 ## Step 2. First admin and the go-live checklist (Admin)
 
 1. Make sure at least one active person holds the `admin` role. If nobody does, grant it once with SQL (the preflight check B31 tells you), then use `/access` for everything after that. Record the grant in the cutover log.

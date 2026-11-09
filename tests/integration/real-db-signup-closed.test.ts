@@ -202,6 +202,17 @@ describe("migration 0100: sign-up linking and e-mail uniqueness (REM-013)", () =
     expect(migration).not.toMatch(/user_id IS DISTINCT FROM NEW\.id/);
   });
 
+  test("REM-013 A: the bootstrap UPDATE only claims a row that is still unlinked", () => {
+    // Under READ COMMITTED a concurrent sign-up can select the same unlinked row. The UPDATE must
+    // re-check user_id IS NULL after the row lock, so the second sign-up cannot overwrite the first.
+    expect(migration).toMatch(
+      /UPDATE public\.employees\s+SET user_id = NEW\.id, status = 'active', first_login_at = now\(\)\s+WHERE id = v_existing AND user_id IS NULL;/,
+    );
+    expect(migration).not.toMatch(
+      /SET user_id = NEW\.id, status = 'active', first_login_at = now\(\)\s+WHERE id = v_existing;/,
+    );
+  });
+
   test("creates a unique index on lower(email)", () => {
     expect(migration).toMatch(
       /CREATE UNIQUE INDEX IF NOT EXISTS \w+\s+ON public\.employees \(lower\(email\)\)/,

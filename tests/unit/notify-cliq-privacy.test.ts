@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { notify, sendZohoCliqNotification } from "../../src/lib/notify.server";
+import {
+  notify,
+  sendZohoCliqEvent,
+  sendZohoCliqNotification,
+} from "../../src/lib/notify.server";
 
 const SENSITIVE = ["Rohan Joshi", "2026-09-18", "medical appointment"];
 const WEBHOOK = "https://cliq.zoho.com/api/v2/channelsbyname/alerts";
@@ -103,4 +107,169 @@ describe("S10: Zoho Cliq payloads never contain employee names, dates or free te
     );
     expectClean(sentPayloads[0]!);
   });
+});
+
+/** A webhook that never answers and only settles when its abort signal fires. */
+function hangingFetch(_url: any, init: any): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () =>
+      reject(init.signal.reason ?? new Error("aborted")),
+    );
+  });
+}
+
+describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
+  const originalFetch = globalThis.fetch;
+  const originalTimeout = AbortSignal.timeout;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    process.env["ZOHO_CLIQ_WEBHOOK_URL"] = WEBHOOK;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    AbortSignal.timeout = originalTimeout;
+    console.error = originalConsoleError;
+    delete process.env["ZOHO_CLIQ_WEBHOOK_URL"];
+  });
+
+  it("passes AbortSignal.timeout(3000) as the webhook fetch signal", async () => {
+    const requestedDelays: number[] = [];
+    const createdSignals: AbortSignal[] = [];
+    AbortSignal.timeout = ((ms: number) => {
+      requestedDelays.push(ms);
+      const signal = originalTimeout.call(AbortSignal, ms);
+      createdSignals.push(signal);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const seenSignals: unknown[] = [];
+    globalThis.fetch = (async (_url: any, init: any) => {
+      seenSignals.push(init.signal);
+      return new Response("{}", { status: 200 });
+    }) as any;
+
+    const delivered = await sendZohoCliqEvent("generic", "Some title");
+
+    expect(delivered).toBe(true);
+    expect(requestedDelays).toEqual([3000]);
+    expect(seenSignals).toHaveLength(1);
+    expect(seenSignals[0]).toBe(createdSignals[0]);
+  });
+
+  it("a hanging webhook does not delay notify() beyond the timeout", async () => {
+    globalThis.fetch = hangingFetch;
+    console.error = () => {};
+
+    const fakeDb = {
+      from: () => ({
+        insert: () => Promise.resolve({ error: null }),
+      }),
+    };
+
+    const started = Date.now();
+    await notify(fakeDb, [
+      {
+        userId: "hr-1",
+        type: "payroll_ready",
+        entityType: "payroll_run",
+        entityId: "run-1",
+        message: "Payroll is ready.",
+      },
+    ]);
+    const elapsed = Date.now() - started;
+
+    expect(elapsed).toBeGreaterThanOrEqual(2900);
+    expect(elapsed).toBeLessThan(4500);
+  }, 10_000);
+
+  it("N hanging alerts delay notify() by about one timeout, not N timeouts", async () => {
+    globalThis.fetch = hangingFetch;
+    console.error = () => {};
+
+    const fakeDb = {
+      from: () => ({
+        insert: () => Promise.resolve({ error: null }),
+      }),
+    };
+
+    const alertCount = 4;
+    const started = Date.now();
+    await notify(
+      fakeDb,
+      Array.from({ length: alertCount }, (_, i) => ({
+        userId: `approver-${i}`,
+        type: "approval_waiting",
+        entityType: "leave_request",
+        entityId: `req-${i}`,
+        message: "A request is waiting.",
+      })),
+    );
+    const elapsed = Date.now() - started;
+
+    // Sequential delivery would take about alertCount * 3000 ms (12 s here).
+    expect(elapsed).toBeGreaterThanOrEqual(2900);
+    expect(elapsed).toBeLessThan(2 * 3000);
+  }, 10_000);
+
+  it("a non-ok webhook response is logged with its HTTP status only", async () => {
+    const secretBody = "SECRET-BODY-TEXT";
+    globalThis.fetch = (async () =>
+      new Response(secretBody, { status: 503 })) as any;
+    const logged: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+
+    const delivered = await sendZohoCliqEvent("generic", "Some title");
+
+    expect(delivered).toBe(false);
+    expect(logged).toHaveLength(1);
+    const line = logged[0]!.map(String).join(" ");
+    expect(line).toContain("503");
+    expect(line).not.toContain(secretBody);
+    expect(line).not.toContain(WEBHOOK);
+  });
+
+  it("a thrown delivery error is logged as name and message only, never the error object or URL", async () => {
+    globalThis.fetch = (async () => {
+      throw new TypeError(`Failed to parse URL from ${WEBHOOK}`);
+    }) as any;
+    const logged: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+
+    const delivered = await sendZohoCliqEvent("generic", "Some title");
+
+    expect(delivered).toBe(false);
+    expect(logged).toHaveLength(1);
+    for (const arg of logged[0]!) {
+      expect(typeof arg).not.toBe("object");
+    }
+    const line = logged[0]!.map(String).join(" ");
+    expect(line).toContain("TypeError");
+    expect(line).toContain("Failed to parse URL from");
+    expect(line).not.toContain(WEBHOOK);
+  });
+
+  it("a timed-out webhook is reported as not delivered and logged, not treated as success", async () => {
+    globalThis.fetch = hangingFetch;
+    const logged: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+
+    const delivered = await sendZohoCliqEvent(
+      "approval_waiting",
+      "Leave Approval Needed",
+    );
+
+    expect(delivered).toBe(false);
+    expect(logged).toHaveLength(1);
+    expect(String(logged[0]![0])).toContain(
+      "Failed to deliver Zoho Cliq notification",
+    );
+  }, 10_000);
 });
