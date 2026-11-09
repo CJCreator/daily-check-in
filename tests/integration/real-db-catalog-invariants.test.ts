@@ -94,7 +94,7 @@ describe.skipIf(!testDbUrl)(
           (tx) => tx`SELECT token FROM public.cron_secrets`,
           { persona },
         ).then(
-          (rows: unknown[]) => ({ rows: rows.length }),
+          (rows) => ({ rows: (rows as unknown[]).length }),
           (e: Error) => ({ denied: e.message }),
         );
         if ("denied" in outcome)
