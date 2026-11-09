@@ -323,7 +323,24 @@ const IGNORED_BROWSER_ERRORS: RegExp[] = [];
 export const test = base.extend<{
   authenticatedPage: (role: keyof typeof AUTH_FIXTURES) => Promise<Page>;
   browserErrorGuard: void;
+  healthProbeMock: void;
 }>({
+  // Auto fixture: the HealthGate probe (/api/public/health) is answered locally on every page. The
+  // real route reaches the production Supabase gateway, so without this the suite failed whenever
+  // that gateway was unreachable, and a 503 from the probe was logged as a browser error.
+  healthProbeMock: [
+    async ({ page }, use) => {
+      await page.route(/\/api\/public\/health(\?|$)/, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }),
+        }),
+      );
+      await use();
+    },
+    { auto: true },
+  ],
   // Auto fixture: every test importing this `test` fails if the page logged an error. This is what
   // caught the router's "state update on a component that hasn't mounted yet" warning, which the
   // browser console reported but no assertion checked.
