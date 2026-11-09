@@ -33,7 +33,10 @@ export type CronJobDependencies = {
   heartbeatTimeoutMs?: number;
 };
 
-/** A heartbeat that takes longer than this is abandoned; it never delays the job's response. */
+/**
+ * Upper bound on how long the job's response waits for the heartbeat ping. A ping that is
+ * slower than this is abandoned and logged; it never fails the job.
+ */
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5_000;
 
 function bearer(request: Request): string | null {
@@ -113,22 +116,36 @@ async function notifyHrOfFailure(
 
 /**
  * Ping the dead-man switch (ADR-0006). Awaited so the Workers runtime cannot cancel it
- * mid-flight, and bounded by a timeout. Never throws: a failed ping is logged only.
+ * mid-flight. The abort signal is advisory only: a fetch that ignores it is still raced
+ * against the same timeout, so the ping settles within timeoutMs either way. Never throws:
+ * a failed or timed-out ping is logged only. The URL is never logged.
  */
 async function pingHeartbeat(
   fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
   url: string,
   timeoutMs: number,
 ): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`Heartbeat ping timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
   try {
-    const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const response = await Promise.race([
+      fetchImpl(url, { signal: controller.signal }),
+      timedOut,
+    ]);
     if (!response.ok) {
       console.error(`Heartbeat ping returned HTTP ${response.status}`);
     }
   } catch (error) {
     console.error("Heartbeat ping failed:", error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
