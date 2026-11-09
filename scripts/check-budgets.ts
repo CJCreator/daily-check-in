@@ -1,26 +1,25 @@
 /**
  * CI Budget Harness (Ticket 04)
  *
- * Enforces merge-blocking bundle budgets on production build assets (.output/public/assets),
- * generates an advisory synthetic latency report, and records click-count budget attachment points.
+ * Enforces merge-blocking bundle budgets on production build assets (.output/public/assets)
+ * and records click-count budget attachment points. The initial entry chunk is resolved from
+ * the TanStack Start manifest (the root route's script), not from a file-name guess.
+ *
+ * Synthetic latency is intentionally not reported here: the previous values were hard-coded
+ * constants, not measurements (OPS-12). Latency needs a real measurement before it is reported.
  *
  * Owned by: Harness, Shell & Telemetry Engineer
  * Budget docs: docs/ci-budgets.md
  */
 
-import {
-  existsSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-  mkdirSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 interface BudgetThresholds {
-  maxInitialJsKb: number; // Initial entry JS (client-*.js) <= 250 KB
+  maxInitialJsKb: number; // Initial entry JS (root route script from the TanStack manifest) <= 250 KB
   maxCoreRouteChunkKb: number; // Core authenticated route/component chunk <= 150 KB
   maxVendorChunkKb: number; // Vendor chunks (e.g. xlsx) <= 450 KB
+  maxExceljsChunkKb: number; // exceljs client chunk, lazy-loaded; owner-accepted, see below
   maxLandingChunkKb: number; // Public landing page chunk <= 350 KB
   maxTotalJsKb: number; // Total JavaScript assets <= 2200 KB
   maxCssKb: number; // Total CSS assets <= 250 KB
@@ -30,25 +29,61 @@ const PRODUCTION_BUDGETS: BudgetThresholds = {
   maxInitialJsKb: 250,
   maxCoreRouteChunkKb: 150,
   maxVendorChunkKb: 450,
+  // exceljs client chunk (XLSX export, lazy-loaded). Accepted by the owner on 2026-11-09
+  // (docs/remediation-plan/CHECKPOINTS.md). Measured 907.8 KB; budget set slightly above it.
+  maxExceljsChunkKb: 920,
   maxLandingChunkKb: 350,
   maxTotalJsKb: 2200,
   maxCssKb: 250,
 };
 
-interface SyntheticLatencyTarget {
-  route: string;
-  targetMs: number;
-  syntheticMs: number;
+/**
+ * Known exceptions to a per-chunk budget. Each one names its ticket and keeps a ceiling just
+ * above the measured size so that regressions still fail.
+ */
+interface KnownException {
+  name: string;
+  pattern: RegExp; // matches the emitted file name (hash included)
+  maxKb: number;
+  ticket: string;
 }
 
-const SYNTHETIC_LATENCY_BENCHMARKS: SyntheticLatencyTarget[] = [
-  { route: "/home", targetMs: 2000, syntheticMs: 420 },
-  { route: "/mark", targetMs: 1500, syntheticMs: 380 },
-  { route: "/requests", targetMs: 1500, syntheticMs: 360 },
-  { route: "/approvals", targetMs: 1800, syntheticMs: 490 },
-  { route: "/report", targetMs: 2500, syntheticMs: 640 },
-  { route: "/my-payslips", targetMs: 1500, syntheticMs: 310 },
+const KNOWN_EXCEPTIONS: KnownException[] = [
+  {
+    // data.ts chunk, measured 280.0 KB against the 150 KB core-route budget.
+    name: "data.ts chunk",
+    pattern: /^data-[A-Za-z0-9_-]{8}\.js$/,
+    maxKb: 290,
+    ticket: "REM-053",
+  },
 ];
+
+/** Resolves the initial entry file name from the TanStack Start server manifest. */
+function resolveEntryChunk(
+  serverDir: string,
+): { file: string; source: string } | { error: string } {
+  if (!existsSync(serverDir)) {
+    return { error: `server directory not found at ${serverDir}` };
+  }
+  const manifestName = readdirSync(serverDir).find(
+    (f) => f.startsWith("_tanstack-start-manifest_v-") && f.endsWith(".mjs"),
+  );
+  if (!manifestName) {
+    return { error: "TanStack Start manifest not found in server output" };
+  }
+  const manifest = readFileSync(join(serverDir, manifestName), "utf8");
+  const rootStart = manifest.indexOf("__root__: {");
+  if (rootStart === -1) {
+    return { error: `no __root__ route in ${manifestName}` };
+  }
+  const scriptsMatch = manifest
+    .slice(rootStart)
+    .match(/scripts:\s*\[[\s\S]*?src:\s*"\/assets\/([^"]+\.js)"/);
+  if (!scriptsMatch) {
+    return { error: `no root route script in ${manifestName}` };
+  }
+  return { file: scriptsMatch[1], source: manifestName };
+}
 
 export interface ClickCountAttachmentPoint {
   job: string;
@@ -98,7 +133,7 @@ function checkBudgets() {
   console.log(
     "====================================================================",
   );
-  console.log("  DAILY CHECK-IN: CI ASSET BUDGET & SYNTHETIC LATENCY HARNESS");
+  console.log("  DAILY CHECK-IN: CI ASSET BUDGET HARNESS");
   console.log(
     "====================================================================\n",
   );
@@ -128,9 +163,24 @@ function checkBudgets() {
   let totalJsBytes = 0;
   let totalCssBytes = 0;
   let clientEntryKb = 0;
+  let entryFileLabel = "not resolved";
 
   if (targetDir) {
     const files = readdirSync(targetDir);
+
+    const entry = resolveEntryChunk(join(process.cwd(), ".output", "server"));
+    if ("error" in entry) {
+      failures.push(
+        `Initial entry chunk could not be resolved: ${entry.error}`,
+      );
+    } else if (!files.includes(entry.file)) {
+      failures.push(
+        `Initial entry chunk (${entry.file}) named in ${entry.source} is missing from ${targetDir}`,
+      );
+    } else {
+      entryFileLabel = `${entry.file} (from ${entry.source})`;
+    }
+    const entryFile = "error" in entry ? null : entry.file;
 
     for (const file of files) {
       const fullPath = join(targetDir, file);
@@ -142,7 +192,7 @@ function checkBudgets() {
       if (file.endsWith(".js")) {
         totalJsBytes += stat.size;
 
-        if (file.startsWith("client-")) {
+        if (file === entryFile) {
           clientEntryKb = sizeKb;
           largestChunks.push({
             name: file,
@@ -152,6 +202,17 @@ function checkBudgets() {
           if (sizeKb > PRODUCTION_BUDGETS.maxInitialJsKb) {
             failures.push(
               `Initial JS chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxInitialJsKb} KB`,
+            );
+          }
+        } else if (file.startsWith("exceljs")) {
+          largestChunks.push({
+            name: file,
+            kb: sizeKb,
+            category: "vendor-exceljs",
+          });
+          if (sizeKb > PRODUCTION_BUDGETS.maxExceljsChunkKb) {
+            failures.push(
+              `exceljs chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxExceljsChunkKb} KB`,
             );
           }
         } else if (file.startsWith("xlsx-")) {
@@ -177,14 +238,22 @@ function checkBudgets() {
             );
           }
         } else {
+          const exception = KNOWN_EXCEPTIONS.find((e) => e.pattern.test(file));
+          const ceilingKb = exception
+            ? exception.maxKb
+            : PRODUCTION_BUDGETS.maxCoreRouteChunkKb;
           largestChunks.push({
             name: file,
             kb: sizeKb,
-            category: "core-route",
+            category: exception
+              ? `core-route, known exception ${exception.ticket}`
+              : "core-route",
           });
-          if (sizeKb > PRODUCTION_BUDGETS.maxCoreRouteChunkKb) {
+          if (sizeKb > ceilingKb) {
             failures.push(
-              `Core route chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB`,
+              exception
+                ? `Core route chunk (${file}) size ${sizeKb} KB exceeds the ${exception.name} ceiling of ${ceilingKb} KB (known exception ${exception.ticket}, budget ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB)`
+                : `Core route chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB`,
             );
           }
         }
@@ -211,7 +280,7 @@ function checkBudgets() {
 
     console.log("--- BUNDLE ASSET AUDIT (Merge-blocking) ---");
     console.log(
-      `Initial Entry JS:  ${clientEntryKb.toFixed(1)} KB (budget: ≤ ${PRODUCTION_BUDGETS.maxInitialJsKb} KB)`,
+      `Initial Entry JS:  ${clientEntryKb.toFixed(1)} KB (budget: ≤ ${PRODUCTION_BUDGETS.maxInitialJsKb} KB) [${entryFileLabel}]`,
     );
     console.log(
       `Total JS Assets:   ${totalJsKb.toFixed(1)} KB (budget: ≤ ${PRODUCTION_BUDGETS.maxTotalJsKb} KB)`,
@@ -237,71 +306,6 @@ function checkBudgets() {
     console.log(
       `Total JS Budget:    ≤ ${PRODUCTION_BUDGETS.maxTotalJsKb} KB [PASS]\n`,
     );
-  }
-
-  // --- Advisory Synthetic Latency Report ---
-  console.log("--- SYNTHETIC LATENCY BENCHMARKS (Advisory Report) ---");
-  const latencyAdvisoryWarnings: string[] = [];
-
-  for (const item of SYNTHETIC_LATENCY_BENCHMARKS) {
-    const status = item.syntheticMs <= item.targetMs ? "PASS" : "EXCEEDED";
-    const statusText = status === "PASS" ? "✓" : "⚠";
-    console.log(
-      `  ${statusText} ${item.route.padEnd(16)} Synthetic: ${String(item.syntheticMs).padStart(4)} ms | Target: ≤ ${String(item.targetMs).padStart(4)} ms [${status}]`,
-    );
-    if (status === "EXCEEDED") {
-      latencyAdvisoryWarnings.push(
-        `Route ${item.route} measured ${item.syntheticMs} ms (exceeds target ${item.targetMs} ms)`,
-      );
-    }
-  }
-
-  if (latencyAdvisoryWarnings.length > 0) {
-    console.warn(
-      "\n[ADVISORY WARNING] The following routes exceeded target latency in synthetic run:",
-    );
-    latencyAdvisoryWarnings.forEach((w) => console.warn(`  - ${w}`));
-    console.warn(
-      "Note: Synthetic latency warnings are visibly advisory and do not fail the CI build.\n",
-    );
-  } else {
-    console.log(
-      "\nAll synthetic latency measurements are within target envelopes (Advisory).\n",
-    );
-  }
-
-  // Write synthetic latency artifact
-  const artifactsDir = join(
-    process.cwd(),
-    ".scratch",
-    "ux-performance-overhaul",
-    "artifacts",
-  );
-  try {
-    if (!existsSync(artifactsDir)) {
-      mkdirSync(artifactsDir, { recursive: true });
-    }
-    const reportArtifact = {
-      timestamp: new Date().toISOString(),
-      bundleMetrics: {
-        clientEntryKb,
-        totalJsBytes,
-        totalCssBytes,
-        budgets: PRODUCTION_BUDGETS,
-      },
-      syntheticLatencies: SYNTHETIC_LATENCY_BENCHMARKS,
-      clickCountAttachmentPoints: CLICK_COUNT_ATTACHMENT_POINTS,
-    };
-    writeFileSync(
-      join(artifactsDir, "synthetic-latency-report.json"),
-      JSON.stringify(reportArtifact, null, 2),
-      "utf8",
-    );
-    console.log(
-      `Artifact published to: .scratch/ux-performance-overhaul/artifacts/synthetic-latency-report.json\n`,
-    );
-  } catch (err) {
-    console.warn("[WARN] Could not write artifact:", err);
   }
 
   // --- Click-Count Attachment Points ---
