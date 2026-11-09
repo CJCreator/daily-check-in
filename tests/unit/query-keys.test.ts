@@ -140,7 +140,10 @@ function exportBlock(source: string, name: string): string {
 }
 
 function readSource(rel: string): string {
-  return readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+  return readFileSync(
+    join((import.meta as ImportMeta & { dir: string }).dir, "../..", rel),
+    "utf8",
+  );
 }
 
 describe("REM-034 client data layer (FE-13, FE-15, FE-16)", () => {

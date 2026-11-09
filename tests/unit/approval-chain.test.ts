@@ -29,7 +29,6 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
   assert.match(empty.message!, /at least one/i);
 
   // Chain ending in an employee role cannot finalize
-  // @ts-expect-error test intentionally invalid role
   const invalidLast = validateChain([
     { stage_order: 1, approver_role: "employee", timeout_days: 2 },
   ]);
@@ -197,12 +196,12 @@ test("Approval: isSkipLevelOverrider identifies authorized skip-level relationsh
 test("Approval: isSkipLevelOverriderQuery returns false immediately when employeeId is null/undefined", async () => {
   const query = isSkipLevelOverriderQuery(null);
   assert.equal(query.enabled, false);
-  const result = await query.queryFn();
+  const result = await (query.queryFn as () => Promise<boolean>)();
   assert.equal(result, false);
 
   const queryUndef = isSkipLevelOverriderQuery(undefined);
   assert.equal(queryUndef.enabled, false);
-  const resultUndef = await queryUndef.queryFn();
+  const resultUndef = await (queryUndef.queryFn as () => Promise<boolean>)();
   assert.equal(resultUndef, false);
 });
 
@@ -310,7 +309,6 @@ test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, 
   const { submitLeaveRequestRange } =
     await import("../../src/lib/approvals.functions");
 
-  // @ts-expect-error server function internal validator
   const validator = (submitLeaveRequestRange as any).__validator;
   if (typeof validator === "function") {
     // Valid single day range

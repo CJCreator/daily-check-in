@@ -4,7 +4,10 @@ import { dbError, toUserMessage } from "../../src/lib/user-message";
 import * as serverUtils from "../../src/lib/server-utils.server";
 import { fetchAll } from "../../src/lib/fetch-all";
 import { Linter } from "eslint";
-import eslintConfig from "../../eslint.config.js";
+// eslint.config.js is plain JS with no declaration file, so importing it by a literal path fails typecheck.
+// A variable specifier keeps TypeScript from resolving it; the module is still loaded at runtime.
+const eslintConfigPath = "../../eslint.config.js";
+const eslintConfig: unknown = (await import(eslintConfigPath)).default;
 
 const RAW_UNIQUE =
   'duplicate key value violates unique constraint "employees_code_key"';

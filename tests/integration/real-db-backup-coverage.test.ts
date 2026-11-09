@@ -25,6 +25,9 @@ import {
 } from "../../scripts/dr-drill";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 const drillSourceUrl = process.env["DRILL_SOURCE_DB_URL"];
 const drillTargetUrl = process.env["DRILL_TARGET_DB_URL"];
 
@@ -35,7 +38,7 @@ describe.skipIf(!testDbUrl)(
   "real Postgres: backup and restore cover every table",
   () => {
     const publicTables = () =>
-      asRole(
+      asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -72,7 +75,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("restore order puts every table after the tables it references (deferred columns aside)", async () => {
-      const fks = await asRole(
+      const fks = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT c.conrelid::regclass::text AS child, c.confrelid::regclass::text AS parent, a.attname AS col
@@ -99,7 +102,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("every deferred column is a real foreign key, so the list cannot rot", async () => {
-      const fks = await asRole(
+      const fks = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT c.conrelid::regclass::text AS child, a.attname AS col
@@ -199,7 +202,12 @@ describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
     let source: any;
     let target: any;
 
-    const tmpRoot = path.join(import.meta.dir, "..", "..", "backups");
+    const tmpRoot = path.join(
+      (import.meta as ImportMeta & { dir: string }).dir,
+      "..",
+      "..",
+      "backups",
+    );
 
     test("setup: connect to the two loopback drill databases", async () => {
       assertLoopbackUrl(drillSourceUrl!);
