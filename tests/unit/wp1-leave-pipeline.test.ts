@@ -1,4 +1,5 @@
 import test from "node:test";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
 
 import { InMemoryTestDatabase } from "../fixtures/test-db";
@@ -130,7 +131,7 @@ test("WP1 / F97: Past-dated leave requires reason and blocks if payslip already 
 test("WP1 / F43: Requester cannot approve or override their own leave request", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
-  const client = db.createClient();
+  const client = db.createClient() as unknown as SupabaseClient;
 
   // Manager creates a leave request for themselves
   const mgrEmpId = TEST_IDS.employees.manager;
@@ -297,7 +298,7 @@ test("WP1 / F44: hasCoverageConflict is team-scoped and requestsAwaiting support
 test("WP1 / F39: restoreLeaveConsumption restores balance and clamps to 0", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
-  const client = db.createClient();
+  const client = db.createClient() as unknown as SupabaseClient;
 
   const empId = "emp-restore-clean";
   const codeId = TEST_IDS.codes.requiresApproval;

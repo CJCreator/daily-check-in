@@ -457,7 +457,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       // 2. componentDidCatch logs diagnostics and reports telemetry
       boundary.componentDidCatch(testError, testErrorInfo as any);
       expect(consoleErrorMock).toHaveBeenCalled();
-      const loggedCall = consoleErrorMock.mock.calls.find((c) =>
+      const loggedCall = consoleErrorMock.mock.calls.find((c: unknown[]) =>
         String(c[0]).includes("[CustomTestBoundary]"),
       );
       expect(loggedCall).toBeDefined();
@@ -516,7 +516,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       };
 
       // When route changes:
-      boundary.props = {
+      (boundary as { props: unknown }).props = {
         boundaryName: "KeyResetBoundary",
         resetKeys: ["/new-route"],
         children: React.createElement("div", null, "Content"),

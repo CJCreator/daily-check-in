@@ -19,7 +19,7 @@ async function can(
   perm: string,
   target: (f: Fixture) => string | null,
   options: {
-    extraSeed?: (tx: any, fixture: Fixture) => Promise<void>;
+    extraSeed?: ((tx: any, fixture: Fixture) => Promise<void>) | undefined;
   } = {},
 ): Promise<boolean> {
   return asRole(
@@ -28,7 +28,10 @@ async function can(
       const [row] = await tx`SELECT public.can(${perm}, ${target(f)}) AS ok`;
       return row.ok === true;
     },
-    { persona, extraSeed: options.extraSeed },
+    {
+      persona,
+      ...(options.extraSeed ? { extraSeed: options.extraSeed } : {}),
+    },
   );
 }
 
