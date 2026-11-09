@@ -92,3 +92,50 @@ describe.skipIf(!testDbUrl)("real Postgres: who can see what", () => {
     }
   }
 });
+
+/**
+ * REM-041 (DB-23): role_permissions shows the grant matrix only to roles.assign holders and to the roles the
+ * caller holds. The permissions catalogue stays readable by every signed-in user.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: the role grant matrix is scoped",
+  () => {
+    test("an employee with no role sees no role_permissions rows, but still sees the permission catalogue", async () => {
+      const grants = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT role_key FROM public.role_permissions`,
+        { persona: "employee" },
+      );
+      expect(grants.length).toBe(0);
+      const catalogue = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT 1 FROM public.permissions`,
+        { persona: "employee" },
+      );
+      expect(catalogue.length).toBeGreaterThan(0);
+    });
+
+    test("a team lead sees only the team_lead rows", async () => {
+      const roleKeys = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT DISTINCT role_key FROM public.role_permissions`,
+        { persona: "team_lead" },
+      );
+      expect(roleKeys.map((r: any) => r.role_key)).toEqual(["team_lead"]);
+    });
+
+    test("an HR admin (roles.assign) sees every row", async () => {
+      const [{ total }] = await asRole(
+        "owner",
+        (tx) => tx`SELECT count(*)::int AS total FROM public.role_permissions`,
+      );
+      const seen = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT 1 FROM public.role_permissions`,
+        { persona: "hr_admin" },
+      );
+      expect(seen.length).toBe(total);
+      expect(total).toBeGreaterThan(0);
+    });
+  },
+);
