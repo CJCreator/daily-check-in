@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { saveShiftStandards } from "@/lib/shift.functions";
 import { DEFAULT_SHIFT, shiftSettingsQuery, shortTime } from "@/lib/worktime";
 
 /** Organization shift standards (moved from the Work Hours dashboard, behavior unchanged). */
@@ -24,18 +25,17 @@ export function ShiftPolicyPanel() {
     (maxHours !== null &&
       Number(maxHours) !== Number(settings.max_daily_hours));
 
+  const saveStandards = useServerFn(saveShiftStandards);
+
   const saveSettings = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase
-        .from("work_shift_settings")
-        .update({
-          start_time: shortTime(orgStart ?? settings.start_time),
-          end_time: shortTime(orgEnd ?? settings.end_time),
-          max_daily_hours: Number(maxHours ?? settings.max_daily_hours),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", 1);
-      if (error) throw error;
+      await saveStandards({
+        data: {
+          startTime: shortTime(orgStart ?? settings.start_time),
+          endTime: shortTime(orgEnd ?? settings.end_time),
+          maxDailyHours: Number(maxHours ?? settings.max_daily_hours),
+        },
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["work-shift-settings"] });

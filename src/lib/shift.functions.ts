@@ -12,7 +12,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { grantedFrom, hasOrgPermission } from "@/lib/authz.server";
+import {
+  grantedFrom,
+  hasOrgPermission,
+  requireOrgPermission,
+  type UserClient,
+} from "@/lib/authz.server";
 import { fields, parseInput } from "@/lib/validation";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -96,4 +101,101 @@ export const setEmployeeShift = createServerFn({ method: "POST" })
       },
     });
     return { ok: true as const };
+  });
+
+const DENIED_STANDARDS =
+  "Only people who can manage policies can change the standard shift.";
+
+const standardsSchema = z.object({
+  startTime: z.string().trim().regex(TIME, "Use a time such as 09:30."),
+  endTime: z.string().trim().regex(TIME, "Use a time such as 18:30."),
+  maxDailyHours: z
+    .number()
+    .finite()
+    .min(1, "The daily cap must be at least 1 hour.")
+    .max(24, "The daily cap cannot exceed 24 hours."),
+});
+
+export type ShiftStandardsInput = z.infer<typeof standardsSchema>;
+
+/**
+ * Organization shift standards (`work_shift_settings`, row 1). Checks `policies.manage` first,
+ * then validates, writes, and records a critical audit row. If the audit row cannot be written
+ * the previous standards are put back, so a change never survives without its audit trail.
+ */
+export async function saveShiftStandardsCore(
+  ctx: { supabase: UserClient; db: any; userId: string },
+  input: unknown,
+): Promise<{ ok: true }> {
+  await requireOrgPermission(ctx.supabase, "policies.manage", DENIED_STANDARDS);
+  const parsed = parseInput(standardsSchema)(input);
+  const problem = validateShiftTimes(parsed.startTime, parsed.endTime);
+  if (problem) throw new Error(problem);
+
+  const start = parsed.startTime.slice(0, 5);
+  const end = parsed.endTime.slice(0, 5);
+  const table = () => ctx.db.from("work_shift_settings");
+
+  const { data: previous, error: loadError } = await table()
+    .select("start_time, end_time, max_daily_hours")
+    .eq("id", 1)
+    .maybeSingle();
+  if (loadError) throw new Error(loadError.message);
+  if (!previous) throw new Error("Shift standards are not configured.");
+
+  const { error: updateError } = await table()
+    .update({
+      start_time: start,
+      end_time: end,
+      max_daily_hours: parsed.maxDailyHours,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", 1);
+  if (updateError) throw new Error(updateError.message);
+
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  try {
+    await recordCriticalAudit(ctx.db, {
+      actorUserId: ctx.userId,
+      action: "update_shift_standards",
+      entityType: "work_shift_settings",
+      entityId: "1",
+      metadata: {
+        previousStart: previous.start_time,
+        previousEnd: previous.end_time,
+        previousMaxDailyHours: previous.max_daily_hours,
+        start,
+        end,
+        maxDailyHours: parsed.maxDailyHours,
+      },
+    });
+  } catch (auditError) {
+    const { error: restoreError } = await table()
+      .update({
+        start_time: previous.start_time,
+        end_time: previous.end_time,
+        max_daily_hours: previous.max_daily_hours,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+    if (restoreError) {
+      throw new Error(
+        `${(auditError as Error).message} The previous shift standards could not be restored: ${restoreError.message}`,
+      );
+    }
+    throw auditError;
+  }
+  return { ok: true as const };
+}
+
+export const saveShiftStandards = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(standardsSchema))
+  .handler(async ({ data, context }) => {
+    const db = (await import("@/integrations/supabase/client.server"))
+      .supabaseAdmin;
+    return saveShiftStandardsCore(
+      { supabase: context.supabase, db, userId: context.userId },
+      data,
+    );
   });
