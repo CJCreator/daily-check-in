@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 
 import type { BulkSpec } from "../../src/lib/bulk-upload";
 import { gridToRows } from "../../src/lib/bulk-upload";
 import {
   BULK_UPLOAD_MAX_BYTES,
+  BULK_UPLOAD_MAX_ENTRY_BYTES,
   BULK_UPLOAD_MAX_ROWS,
+  BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES,
   BulkUploadError,
   decodeUploadPayload,
   parseBulkWorkbook,
@@ -59,6 +62,132 @@ async function templateBytes(dataRows: string[][]): Promise<Uint8Array> {
     for (const row of dataRows) sheet.addRow(row);
   });
 }
+
+type CraftedEntry = {
+  name: string;
+  data: Uint8Array;
+  /** Uncompressed size written to the zip headers; defaults to the real size. */
+  declaredSize?: number;
+};
+
+/**
+ * Builds a deflated zip by hand so tests can craft entries whose real or
+ * declared uncompressed size is far larger than their compressed size.
+ */
+function craftZip(entries: CraftedEntry[]): Uint8Array {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, "utf8");
+    const packed = Buffer.from(deflateRawSync(entry.data));
+    const usize = entry.declaredSize ?? entry.data.byteLength;
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8); // deflate
+    local.writeUInt32LE(packed.byteLength, 18);
+    local.writeUInt32LE(usize, 22);
+    local.writeUInt16LE(name.byteLength, 26);
+    locals.push(local, name, packed);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(packed.byteLength, 20);
+    central.writeUInt32LE(usize, 24);
+    central.writeUInt16LE(name.byteLength, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+
+    offset += local.byteLength + name.byteLength + packed.byteLength;
+  }
+  const cd = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cd.byteLength, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...locals, cd, eocd]));
+}
+
+const MB = 1024 * 1024;
+
+test("REM-017S: a crafted workbook whose sheet expands past the per-entry cap is refused before parse", async () => {
+  // ~25 MB of zeros deflates to a few tens of KB, so the compressed cap passes.
+  const bomb = craftZip([
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: new Uint8Array(BULK_UPLOAD_MAX_ENTRY_BYTES + MB),
+    },
+  ]);
+  assert.ok(bomb.byteLength < BULK_UPLOAD_MAX_BYTES);
+  await assert.rejects(
+    () => parseBulkWorkbook(bomb, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError &&
+      /too large once unpacked/i.test(err.message),
+  );
+});
+
+test("REM-017S: an entry whose header understates its size is still refused by counting the real output", async () => {
+  const bomb = craftZip([
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: new Uint8Array(BULK_UPLOAD_MAX_ENTRY_BYTES + MB),
+      declaredSize: 1,
+    },
+  ]);
+  await assert.rejects(
+    () => parseBulkWorkbook(bomb, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError &&
+      /too large once unpacked/i.test(err.message),
+  );
+});
+
+test("REM-017S: many entries that each pass the per-entry cap are refused once the total cap is crossed", async () => {
+  const each = Math.floor(BULK_UPLOAD_MAX_ENTRY_BYTES * 0.9);
+  const count = Math.ceil(BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES / each) + 1;
+  const bomb = craftZip(
+    Array.from({ length: count }, (_, i) => ({
+      name: `xl/extra${i}.xml`,
+      data: new Uint8Array(each),
+    })),
+  );
+  assert.ok(bomb.byteLength < BULK_UPLOAD_MAX_BYTES);
+  await assert.rejects(
+    () => parseBulkWorkbook(bomb, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError &&
+      /too large once unpacked/i.test(err.message),
+  );
+});
+
+test("REM-017S: a normal workbook passes the zip gate and yields identical rows", async () => {
+  const dataRows: string[][] = Array.from({ length: 500 }, (_, i) => [
+    `Person ${i}`,
+    `person${i}@example.com`,
+    i % 2 === 0 ? "Ops" : "Platform",
+  ]);
+  const bytes = await templateBytes(dataRows);
+  const rows = await parseBulkWorkbook(bytes, SPEC);
+  assert.equal(rows.length, dataRows.length + 1); // example row is kept
+  assert.deepEqual(rows[0], {
+    name: "Asha Rao",
+    email: "asha@example.com",
+    team: "Platform",
+  });
+  assert.deepEqual(rows[500], {
+    name: "Person 499",
+    email: "person499@example.com",
+    team: "Platform",
+  });
+});
 
 test("REM-017: a file over the byte cap is rejected before any parse is attempted", async () => {
   // Not a workbook at all: if the cap were checked after parsing, the error
