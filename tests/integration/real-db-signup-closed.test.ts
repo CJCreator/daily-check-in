@@ -1,15 +1,23 @@
 /**
  * Audit finding N4 / ADR 0005 addendum: the `handle_new_user()` trigger on auth.users decides who
- * may have an account. These tests pin its three behaviours against a real Postgres:
+ * may have an account. These tests pin its behaviours against a real Postgres:
  *
  *  1. Once any role exists, a stranger's sign-up is refused ("Sign-ups are closed").
- *  2. A person HR has already onboarded is linked to their employee record and gets no role.
+ *  2. A person HR has already onboarded (a PENDING, UNLINKED employee row) is linked to their
+ *     employee record and gets no role.
  *  3. Only while `user_roles` is empty does the first sign-up become HR admin (the bootstrap).
+ *  4. (REM-013, DB-02 / DB-19) A sign-up never re-points an existing employee link, never links
+ *     an active or already-linked row, and e-mail is unique case-insensitively.
  *
- * Runs only when TEST_DATABASE_URL is set; every case rolls back.
+ * The real-database cases run only when TEST_DATABASE_URL is set; every case rolls back.
+ * The migration-file checks at the bottom run everywhere.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+
+const SIGN_UP_SAVEPOINT = "sign_up_attempt";
 
 describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
   test("a stranger cannot create an account once roles exist", async () => {
@@ -61,5 +69,142 @@ describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
       return tx`SELECT role FROM public.user_roles WHERE user_id = ${id}`;
     });
     expect(roles.map((r: any) => r.role)).toEqual(["hr_admin"]);
+  });
+
+  test("DB-02: a sign-up with an already-linked employee's e-mail cannot re-point that link", async () => {
+    const outcome = await asRole(
+      "authenticated",
+      async (tx) => {
+        await tx.unsafe("RESET ROLE");
+        await tx`SET LOCAL session_replication_role = replica`;
+        const [{ id: victim }] = await tx`INSERT INTO auth.users (id, email)
+                 VALUES (gen_random_uuid(), 'linked@example.test') RETURNING id`;
+        await tx`INSERT INTO public.employees (name, email, status, user_id)
+                 VALUES ('Linked Person', 'linked@example.test', 'active', ${victim})`;
+        await tx`SET LOCAL session_replication_role = origin`;
+
+        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        let error: string | null = null;
+        try {
+          await tx`INSERT INTO auth.users (id, email)
+                   VALUES (gen_random_uuid(), 'LINKED@example.test')`;
+        } catch (e: any) {
+          error = String(e.message);
+          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        }
+        const [emp] = await tx`SELECT user_id FROM public.employees
+                 WHERE lower(email) = 'linked@example.test'`;
+        return { error, stillLinkedToVictim: emp.user_id === victim };
+      },
+      { hrAdmin: true },
+    );
+    expect(outcome.error).toMatch(/Sign-ups are closed/);
+    expect(outcome.stillLinkedToVictim).toBe(true);
+  });
+
+  test("DB-02: an active, unlinked employee is not linked by a sign-up", async () => {
+    const outcome = await asRole(
+      "authenticated",
+      async (tx) => {
+        await tx.unsafe("RESET ROLE");
+        await tx`INSERT INTO public.employees (name, email, status)
+                 VALUES ('Active Unlinked', 'active-unlinked@example.test', 'active')`;
+        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        let error: string | null = null;
+        try {
+          await tx`INSERT INTO auth.users (id, email)
+                   VALUES (gen_random_uuid(), 'active-unlinked@example.test')`;
+        } catch (e: any) {
+          error = String(e.message);
+          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        }
+        const [emp] = await tx`SELECT user_id FROM public.employees
+                 WHERE email = 'active-unlinked@example.test'`;
+        return { error, userId: emp.user_id };
+      },
+      { hrAdmin: true },
+    );
+    expect(outcome.error).toMatch(/Sign-ups are closed/);
+    expect(outcome.userId).toBeNull();
+  });
+
+  test("DB-02: a pending employee is linked once; a second sign-up with the same e-mail is refused", async () => {
+    const outcome = await asRole(
+      "authenticated",
+      async (tx) => {
+        await tx.unsafe("RESET ROLE");
+        await tx`INSERT INTO public.employees (name, email, status)
+                 VALUES ('Once Pending', 'once@example.test', 'pending')`;
+        const [{ id: first }] = await tx`INSERT INTO auth.users (id, email)
+                 VALUES (gen_random_uuid(), 'once@example.test') RETURNING id`;
+
+        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        let error: string | null = null;
+        try {
+          await tx`INSERT INTO auth.users (id, email)
+                   VALUES (gen_random_uuid(), 'once@example.test')`;
+        } catch (e: any) {
+          error = String(e.message);
+          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+        }
+        const [emp] = await tx`SELECT user_id FROM public.employees
+                 WHERE email = 'once@example.test'`;
+        return { error, linkedToFirst: emp.user_id === first };
+      },
+      { hrAdmin: true },
+    );
+    expect(outcome.error).toMatch(/Sign-ups are closed/);
+    expect(outcome.linkedToFirst).toBe(true);
+  });
+
+  test("DB-19: employee e-mail is unique case-insensitively", async () => {
+    await expect(
+      asRole(
+        "authenticated",
+        async (tx) => {
+          await tx.unsafe("RESET ROLE");
+          await tx`INSERT INTO public.employees (name, email)
+                   VALUES ('Dup One', 'dup-check@example.test')`;
+          await tx`INSERT INTO public.employees (name, email)
+                   VALUES ('Dup Two', 'DUP-CHECK@example.test')`;
+        },
+        { hrAdmin: true },
+      ),
+    ).rejects.toThrow(/duplicate key value violates unique constraint/);
+  });
+});
+
+// Migration 0100 content checks. These run without a database.
+describe("migration 0100: sign-up linking and e-mail uniqueness (REM-013)", () => {
+  const migration = readFileSync(
+    join(
+      import.meta.dir,
+      "..",
+      "..",
+      "drizzle",
+      "migrations",
+      "0100_signup_link_pending_only.sql",
+    ),
+    "utf8",
+  );
+
+  test("preflight fails loudly on duplicate e-mails and never deletes or rewrites rows", () => {
+    expect(migration).toMatch(/RAISE EXCEPTION/);
+    expect(migration).toMatch(
+      /GROUP BY lower\(email\)\s+HAVING count\(\*\) > 1/i,
+    );
+    expect(migration).not.toMatch(/\bDELETE\s+FROM\b/i);
+    expect(migration).not.toMatch(/\bDROP\s+(TABLE|COLUMN)\b/i);
+  });
+
+  test("the re-link branch is gated on a pending, unlinked row", () => {
+    expect(migration).toMatch(/user_id IS NULL\s+AND status = 'pending'/);
+    expect(migration).not.toMatch(/user_id IS DISTINCT FROM NEW\.id/);
+  });
+
+  test("creates a unique index on lower(email)", () => {
+    expect(migration).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS \w+\s+ON public\.employees \(lower\(email\)\)/,
+    );
   });
 });
