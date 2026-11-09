@@ -96,7 +96,12 @@ export const meQuery = queryOptions({
     const user = userData.user;
     if (!user) return null;
 
-    const [{ data: employeeInitial }, { data: roleRows }] = await Promise.all([
+    // FE-15: a transient failure must throw, not look like "no employee record"
+    // (which would strip navigation and show the account as unlinked).
+    const [
+      { data: employeeInitial, error: employeeError },
+      { data: roleRows, error: roleError },
+    ] = await Promise.all([
       supabase
         .from("employees")
         .select(EMPLOYEE_COLUMNS)
@@ -104,6 +109,8 @@ export const meQuery = queryOptions({
         .maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", user.id),
     ]);
+    if (employeeError) throw new Error(employeeError.message);
+    if (roleError) throw new Error(roleError.message);
     let employee = employeeInitial;
 
     if (employee && (employee as Employee).status === "pending") {
@@ -113,6 +120,7 @@ export const meQuery = queryOptions({
         .select(EMPLOYEE_COLUMNS)
         .eq("user_id", user.id)
         .maybeSingle();
+      if (refreshed.error) throw new Error(refreshed.error.message);
       employee = refreshed.data ?? employee;
     }
 
@@ -180,12 +188,19 @@ export const teamsQuery = queryOptions({
 export const employeesQuery = queryOptions({
   queryKey: ["employees"],
   queryFn: async (): Promise<Employee[]> => {
-    const { data, error } = await supabase
-      .from("employees")
-      .select(EMPLOYEE_COLUMNS)
-      .order("name");
-    if (error) throw error;
-    return (data ?? []) as Employee[];
+    // FE-16: page past PostgREST's 1,000-row cap.
+    return fetchAll<Employee>((rangeFrom, rangeTo) => {
+      const q = supabase
+        .from("employees")
+        .select(EMPLOYEE_COLUMNS)
+        .order("name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(rangeFrom, rangeTo);
+      return q as unknown as PromiseLike<{
+        data: Employee[] | null;
+        error: { message: string } | null;
+      }>;
+    });
   },
 });
 
@@ -207,11 +222,19 @@ export const isSkipLevelOverriderQuery = (employeeId?: string | null) =>
 export const rolesQuery = queryOptions({
   queryKey: ["all-roles"],
   queryFn: async (): Promise<{ user_id: string; role: Role }[]> => {
-    const { data, error } = await supabase
-      .from("user_roles")
-      .select("user_id, role");
-    if (error) throw error;
-    return (data ?? []) as { user_id: string; role: Role }[];
+    // FE-16: page past PostgREST's 1,000-row cap.
+    return fetchAll<{ user_id: string; role: Role }>((rangeFrom, rangeTo) => {
+      const q = supabase
+        .from("user_roles")
+        .select("user_id, role")
+        .order("user_id", { ascending: true })
+        .order("role", { ascending: true })
+        .range(rangeFrom, rangeTo);
+      return q as unknown as PromiseLike<{
+        data: { user_id: string; role: Role }[] | null;
+        error: { message: string } | null;
+      }>;
+    });
   },
 });
 
@@ -388,12 +411,20 @@ export function myRequestsQuery(employeeId?: string | null) {
     queryKey: ["requests", "mine", employeeId ?? "none"],
     queryFn: async (): Promise<RequestWithEvents[]> => {
       if (!employeeId) return [];
-      const { data, error } = await supabase
-        .from("leave_requests")
-        .select(REQUEST_SELECT)
-        .eq("employee_id", employeeId);
-      if (error) throw error;
-      return mapRequests((data ?? []) as any[]);
+      // FE-16: page past PostgREST's 1,000-row cap.
+      const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+        const q = supabase
+          .from("leave_requests")
+          .select(REQUEST_SELECT)
+          .eq("employee_id", employeeId)
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        return q as unknown as PromiseLike<{
+          data: any[] | null;
+          error: { message: string } | null;
+        }>;
+      });
+      return mapRequests(rows);
     },
   });
 }
@@ -470,12 +501,19 @@ export const salaryRulesQuery = queryOptions({
 export const payrollRunsQuery = queryOptions({
   queryKey: ["payroll-runs"],
   queryFn: async (): Promise<PayrollRun[]> => {
-    const { data, error } = await supabase
-      .from("payroll_runs")
-      .select("*")
-      .order("period_start", { ascending: false });
-    if (error) throw error;
-    return (data ?? []) as unknown as PayrollRun[];
+    // FE-16: page past PostgREST's 1,000-row cap.
+    return fetchAll<PayrollRun>((rangeFrom, rangeTo) => {
+      const q = supabase
+        .from("payroll_runs")
+        .select("*")
+        .order("period_start", { ascending: false })
+        .order("id", { ascending: true })
+        .range(rangeFrom, rangeTo);
+      return q as unknown as PromiseLike<{
+        data: PayrollRun[] | null;
+        error: { message: string } | null;
+      }>;
+    });
   },
 });
 
@@ -490,28 +528,26 @@ export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
     queryFn: async (): Promise<string[]> => {
       if (runIds !== undefined && runIds.length === 0) return [];
       // F35: page — payslips across every run can exceed the 1,000-row cap.
-      try {
-        const rows = await fetchAll<{
-          payroll_run_id: string;
-          employee_id: string;
-        }>((rangeFrom, rangeTo) => {
-          let q = supabase
-            .from("payslips")
-            .select("payroll_run_id,employee_id")
-            .order("payroll_run_id", { ascending: true })
-            .range(rangeFrom, rangeTo);
-          if (runIds && runIds.length > 0) {
-            q = q.in("payroll_run_id", runIds);
-          }
-          return q as unknown as PromiseLike<{
-            data: { payroll_run_id: string; employee_id: string }[] | null;
-            error: { message: string } | null;
-          }>;
-        });
-        return rows.map((r) => `${r.payroll_run_id}:${r.employee_id}`);
-      } catch {
-        return [];
-      }
+      // FE-15: errors propagate; an empty list here would make finalized cells look editable.
+      const rows = await fetchAll<{
+        payroll_run_id: string;
+        employee_id: string;
+      }>((rangeFrom, rangeTo) => {
+        let q = supabase
+          .from("payslips")
+          .select("payroll_run_id,employee_id")
+          .order("payroll_run_id", { ascending: true })
+          .order("employee_id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        if (runIds && runIds.length > 0) {
+          q = q.in("payroll_run_id", runIds);
+        }
+        return q as unknown as PromiseLike<{
+          data: { payroll_run_id: string; employee_id: string }[] | null;
+          error: { message: string } | null;
+        }>;
+      });
+      return rows.map((r) => `${r.payroll_run_id}:${r.employee_id}`);
     },
   });
 }
@@ -554,13 +590,21 @@ export function runPayslipsQuery(runId: string | null) {
     queryKey: ["payslips", "run", runId ?? "none"],
     queryFn: async (): Promise<Payslip[]> => {
       if (!runId) return [];
-      const { data, error } = await supabase
-        .from("payslips")
-        .select("*")
-        .eq("payroll_run_id", runId)
-        .order("employee_name");
-      if (error) throw error;
-      return mapPayslips((data ?? []) as any[]);
+      // FE-16: page past PostgREST's 1,000-row cap.
+      const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+        const q = supabase
+          .from("payslips")
+          .select("*")
+          .eq("payroll_run_id", runId)
+          .order("employee_name", { ascending: true })
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        return q as unknown as PromiseLike<{
+          data: any[] | null;
+          error: { message: string } | null;
+        }>;
+      });
+      return mapPayslips(rows);
     },
   });
 }
@@ -570,13 +614,21 @@ export function myPayslipsQuery(employeeId?: string | null) {
     queryKey: ["payslips", "mine", employeeId ?? "none"],
     queryFn: async (): Promise<Payslip[]> => {
       if (!employeeId) return [];
-      const { data, error } = await supabase
-        .from("payslips")
-        .select("*")
-        .eq("employee_id", employeeId)
-        .order("period_start", { ascending: false });
-      if (error) throw error;
-      return mapPayslips((data ?? []) as any[]);
+      // FE-16: page past PostgREST's 1,000-row cap.
+      const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+        const q = supabase
+          .from("payslips")
+          .select("*")
+          .eq("employee_id", employeeId)
+          .order("period_start", { ascending: false })
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo);
+        return q as unknown as PromiseLike<{
+          data: any[] | null;
+          error: { message: string } | null;
+        }>;
+      });
+      return mapPayslips(rows);
     },
   });
 }
@@ -680,12 +732,19 @@ export type LeaveBalance = {
 export const leaveBalancesQuery = queryOptions({
   queryKey: ["leave-balances"],
   queryFn: async (): Promise<LeaveBalance[]> => {
-    const { data, error } = await supabase
-      .from("leave_balances")
-      .select("*")
-      .order("year", { ascending: false });
-    if (error) throw error;
-    return (data ?? []) as LeaveBalance[];
+    // FE-16: page past PostgREST's 1,000-row cap. Org-wide, so HR can exceed it quickly.
+    return fetchAll<LeaveBalance>((rangeFrom, rangeTo) => {
+      const q = supabase
+        .from("leave_balances")
+        .select("*")
+        .order("year", { ascending: false })
+        .order("id", { ascending: true })
+        .range(rangeFrom, rangeTo);
+      return q as unknown as PromiseLike<{
+        data: LeaveBalance[] | null;
+        error: { message: string } | null;
+      }>;
+    });
   },
 });
 
