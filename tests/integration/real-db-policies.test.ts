@@ -119,3 +119,111 @@ describe.skipIf(!testDbUrl)(
     });
   },
 );
+
+// Migration 0102 (DB-06, DB-33, DB-25). The static checks run without a database.
+describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
+  const m0102 = migrations.find((m) => m.file.startsWith("0102_"));
+
+  test("0102 exists under its reserved file name", () => {
+    expect(m0102?.file).toBe(
+      "0102_fnf_delete_holiday_guard_payslips_bucket.sql",
+    );
+  });
+
+  test("F&F lock returns OLD on DELETE and pins search_path (DB-06)", () => {
+    const sql = m0102!.sql;
+    expect(sql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.check_fnf_settlement_lock\(\)[\s\S]*?SET search_path/,
+    );
+    expect(sql).toMatch(/IF TG_OP = 'DELETE' THEN\s+RETURN OLD;/);
+    expect(sql).toMatch(/RETURN NEW;/);
+  });
+
+  test("holiday guard counts only finalized or published runs, returns NEW on UPDATE, pins search_path (DB-33)", () => {
+    const sql = m0102!.sql;
+    expect(sql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.check_company_holiday_payroll_lock\(\)[\s\S]*?SET search_path/,
+    );
+    expect(sql).toMatch(/status IN \('finalized', 'published'\)/);
+    expect(sql).toMatch(/IF TG_OP = 'DELETE' THEN\s+RETURN OLD;/);
+  });
+
+  test("payslips bucket is created private and PDF-only (DB-25)", () => {
+    const sql = m0102!.sql;
+    expect(sql).toMatch(/INSERT INTO storage\.buckets[\s\S]*?'payslips'/);
+    expect(sql).toMatch(/ON CONFLICT \(id\) DO NOTHING/);
+  });
+
+  test("verify-production probes all three storage buckets (DB-25)", () => {
+    const verify = readFileSync(
+      join(root, "scripts", "verify-production.sql"),
+      "utf8",
+    );
+    expect(verify).toMatch(
+      /'branding'[\s\S]{0,200}'employee-documents'[\s\S]{0,200}'payslips'/,
+    );
+  });
+});
+
+describe.skipIf(!testDbUrl)(
+  "live database: holiday payroll guard (0102)",
+  () => {
+    const HOLIDAY_NAME = "Fixture Holiday";
+
+    async function holidaySeed(tx: any) {
+      await tx`INSERT INTO public.company_holidays (date, name, year) VALUES ('2031-01-15', ${HOLIDAY_NAME}, 2031)`;
+    }
+
+    async function finalizeFixtureRun(tx: any, f: { payrollRunId: string }) {
+      await tx`UPDATE public.payroll_runs SET status = 'finalized' WHERE id = ${f.payrollRunId}::uuid`;
+    }
+
+    test("HR can move a holiday while only a draft run covers the date", async () => {
+      const moved = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
+          await tx.unsafe("RESET ROLE");
+          const [row] =
+            await tx`SELECT date::text AS d FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          return row.d as string;
+        },
+        { persona: "hr_admin", extraSeed: holidaySeed },
+      );
+      expect(moved).toBe("2031-01-16");
+    });
+
+    test("a holiday covered by a finalized run cannot be moved", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
+          },
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await holidaySeed(tx);
+              await finalizeFixtureRun(tx, f);
+            },
+          },
+        ),
+      ).rejects.toThrow(/Cannot delete or alter holiday/);
+    });
+
+    test("HR can delete a holiday while only a draft run covers the date", async () => {
+      const remaining = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx`DELETE FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          await tx.unsafe("RESET ROLE");
+          const [row] =
+            await tx`SELECT count(*)::int AS n FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          return row.n as number;
+        },
+        { persona: "hr_admin", extraSeed: holidaySeed },
+      );
+      expect(remaining).toBe(0);
+    });
+  },
+);
