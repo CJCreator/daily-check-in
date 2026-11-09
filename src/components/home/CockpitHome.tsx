@@ -39,10 +39,10 @@ import {
   chainsQuery,
   codesQuery,
   employeesQuery,
-  leaveBalancesQuery,
   meQuery,
   monthEntriesQuery,
   myRequestsQuery,
+  ownLeaveBalancesQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
 import { currentMonthKey, isoDate } from "@/lib/month";
@@ -120,7 +120,11 @@ export function CockpitHome() {
         monthEntriesResult.fetchStatus !== "idle"),
   };
   const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
-  const { data: balances = [] } = useQuery(leaveBalancesQuery);
+  // Viewer's own balances only: the org-wide query would expose every employee's chips to HR.
+  const { data: balances = [] } = useQuery({
+    ...ownLeaveBalancesQuery(employeeId),
+    enabled: !!employeeId,
+  });
   // Split shifts: query all sessions for today
   const { data: todaySessions = [] } = useQuery(
     myWorkSessionsQuery(today, employeeId),
