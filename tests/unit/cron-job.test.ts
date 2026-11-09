@@ -297,6 +297,55 @@ test("Cron Job: a hung heartbeat is abandoned at the timeout and never fails the
   }
 });
 
+test("Cron Job: a heartbeat that ignores the abort signal cannot hold the response", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+  const timeoutMs = 20;
+  const guardMs = 2_000;
+  let guard: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const started = Date.now();
+    const response = await Promise.race([
+      runCronJob(
+        {
+          name: "document_expiry",
+          heartbeat: true,
+          handler: async () => ({ itemsProcessed: 0 }),
+        },
+        request(),
+        {
+          client: fake.client,
+          authenticate: async () => null,
+          notifyHrOfFailure: async () => {},
+          now: fixedNow,
+          heartbeatTimeoutMs: timeoutMs,
+          // Ignores init.signal and never settles, as a fetch that does not honour abort would.
+          fetch: () => new Promise<Response>(() => {}),
+        },
+      ),
+      new Promise<"hung">((resolve) => {
+        guard = setTimeout(() => resolve("hung"), guardMs);
+      }),
+    ]);
+    const elapsed = Date.now() - started;
+
+    assert.notEqual(response, "hung", "the response was held by the heartbeat");
+    assert.ok(response instanceof Response);
+    assert.equal(response.status, 200);
+    assert.ok(
+      elapsed < guardMs,
+      `the response took ${elapsed}ms; expected it to return at the ${timeoutMs}ms heartbeat timeout`,
+    );
+    assert.equal(fake.runs[0]?.status, "success");
+  } finally {
+    clearTimeout(guard);
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+});
+
 test("Cron Job: a rejected heartbeat is logged and the job still succeeds", async () => {
   const fake = fakeClient();
   const previous = process.env["CRON_HEARTBEAT_URL"];
