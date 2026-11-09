@@ -1,0 +1,2041 @@
+/**
+ * REM-046: payroll server Cores. Each `*Core` function holds the body of one
+ * server function from payroll.functions.ts; the wrappers there are adapters.
+ */
+
+import { monthRange, monthLabel } from "@/lib/month";
+import {
+  alumniWindowOpen,
+  DEFAULT_FNF_SETTINGS,
+  isArchivedStatus,
+} from "@/lib/fnf";
+import {
+  buildCodeTreatmentsSnapshot,
+  buildCompanyProfileSnapshot,
+  buildLeaveRulesSnapshot,
+  buildSnapshot,
+  computeAvailableLeaveBalance,
+  computePeriodForMonth,
+  computePayslip,
+  isWeekOff,
+  round2,
+  ruleFor,
+  type RuleSnapshot,
+  type SalaryRule,
+} from "@/lib/payroll";
+import {
+  PAYROLL_TREATMENTS,
+  summarize,
+  type CodeTreatmentMap,
+  type PayrollTreatment,
+} from "@/lib/attendance";
+import {
+  assertPayrollRunAction,
+  assertPayrollRunCalculated,
+  computeInputFingerprint,
+} from "@/lib/payroll-run";
+import {
+  hasPermission,
+  requirePermission,
+  type UserClient,
+} from "@/lib/authz.server";
+import { netPayWithReimbursements } from "@/lib/reimbursements";
+import {
+  holidayDatesForEmployee,
+  holidayFingerprintEntries,
+  payrollCalendarForEmployee,
+} from "@/lib/holidays";
+
+export type PayrollContext = { supabase: UserClient; userId: string };
+
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
+async function admin(): Promise<AdminClient> {
+  const mod = await import("@/integrations/supabase/client.server");
+  return mod.supabaseAdmin;
+}
+
+function dayCount(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+/* ------------------------------------------------ pay-period overlaps */
+
+async function payPeriodConflictsFor(db: AdminClient, runId: string) {
+  const { findPayPeriodConflicts } = await import("@/lib/payroll-overlap");
+  const { data: run } = await db
+    .from("payroll_runs")
+    .select("id, period_start, period_end, team_id, status")
+    .eq("id", runId)
+    .maybeSingle();
+  if (!run) return [];
+  const { data: others } = await db
+    .from("payroll_runs")
+    .select("id, period_start, period_end, team_id, status")
+    .lte("period_start", run.period_end)
+    .gte("period_end", run.period_start);
+  const ids = (others ?? []).map((r) => r.id);
+  const { data: slips } = ids.length
+    ? await db
+        .from("payslips")
+        .select(
+          "payroll_run_id, employee_id, employee_name, period_start, period_end",
+        )
+        .in("payroll_run_id", ids)
+    : { data: [] };
+  return findPayPeriodConflicts(run, others ?? [], slips ?? []);
+}
+
+async function assertNoPayPeriodConflicts(db: AdminClient, runId: string) {
+  const conflicts = await payPeriodConflictsFor(db, runId);
+  if (conflicts.length) {
+    const { describeConflicts } = await import("@/lib/payroll-overlap");
+    throw new Error(describeConflicts(conflicts));
+  }
+}
+
+/** HR-only: conflicting pay periods for a run, shown before finalize/publish. */
+export async function listPayPeriodConflictsCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  return payPeriodConflictsFor(await admin(), data.runId);
+}
+
+/* --------------------------------------------------------- base salary */
+
+export async function listBaseSalariesCore(context: PayrollContext) {
+  await requirePermission(
+    context.supabase,
+    "salary.view",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const { data } = await db.from("employees").select("id, base_salary");
+  const map: Record<string, number | null> = {};
+  for (const row of (data ?? []) as {
+    id: string;
+    base_salary: number | null;
+  }[]) {
+    map[row.id] = row.base_salary === null ? null : Number(row.base_salary);
+  }
+
+  // F5: base_salary is statutory-adjacent PII; every bulk read is logged.
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(db, {
+    actorUserId: context.userId,
+    action: "read_base_salaries",
+    entityType: "employee",
+    entityId: null,
+    metadata: { count: Object.keys(map).length },
+  });
+
+  return map;
+}
+
+export async function setBaseSalaryCore(
+  data: { employeeId: string; amount: number | null },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "salary.edit",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const { error } = await db
+    .from("employees")
+    .update({ base_salary: data.amount })
+    .eq("id", data.employeeId);
+  if (error) throw new Error(error.message);
+
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId: context.userId,
+    action: "set_base_salary",
+    entityType: "employee",
+    entityId: data.employeeId,
+    metadata: { employeeId: data.employeeId, amount: data.amount },
+  });
+
+  return { ok: true as const };
+}
+
+/* ------------------------------------------------------------- scoping */
+
+async function scopeEmployees(
+  db: AdminClient,
+  teamId: string | null,
+  periodStart?: string,
+  periodEnd?: string,
+) {
+  const mod = await import("@/lib/blockers.server");
+  return mod.scopeEmployees(db, teamId, periodStart, periodEnd);
+}
+
+async function loadRun(db: AdminClient, runId: string) {
+  const { data } = await db
+    .from("payroll_runs")
+    .select("*")
+    .eq("id", runId)
+    .maybeSingle();
+  if (!data) throw new Error("Payroll run not found.");
+  return data as any;
+}
+
+async function blockersFor(
+  db: AdminClient,
+  run: any,
+  preloadedEmployees?: any[],
+) {
+  const mod = await import("@/lib/blockers.server");
+  return mod.runBlockers(db, run, preloadedEmployees);
+}
+
+export { computePeriodForMonth };
+
+/* -------------------------------------------------------- payroll runs */
+
+export async function createPayrollRunCore(
+  data: { month: string; teamId: string | null },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const { data: caller } = await context.supabase
+    .from("employees")
+    .select("id")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  const employeeId = caller?.id ?? null;
+  const db = await admin();
+
+  const { data: rules } = await db.from("salary_rules").select("*");
+  // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
+  // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
+  const num = (v: unknown) =>
+    v === null || v === undefined ? null : Number(v);
+  const snapshot = buildSnapshot(
+    ((rules ?? []) as any[]).map((r) => ({
+      id: r.id,
+      team_id: r.team_id,
+      standard_days_per_period: num(r.standard_days_per_period),
+      cl_monthly_allowance: num(r.cl_monthly_allowance),
+      late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+      basic_percentage: num(r.basic_percentage),
+      pt_amount: num(r.pt_amount),
+      pt_threshold_gross: num(r.pt_threshold_gross),
+      max_cl_carry_forward: num(r.max_cl_carry_forward),
+      pf_rate_percentage: num(r.pf_rate_percentage),
+      pf_wage_ceiling: num(r.pf_wage_ceiling),
+      esi_rate_percentage: num(r.esi_rate_percentage),
+      esi_wage_ceiling: num(r.esi_wage_ceiling),
+      week_off_pattern: r.week_off_pattern ?? null,
+      custom_week_off_days: Array.isArray(r.custom_week_off_days)
+        ? r.custom_week_off_days.map((d: unknown) => Number(d))
+        : null,
+      payroll_cutoff_day: num(r.payroll_cutoff_day),
+      pay_divisor_strategy: r.pay_divisor_strategy ?? null,
+      hra_percentage: num(r.hra_percentage),
+      pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+    })) as SalaryRule[],
+  );
+
+  const effectiveRule =
+    data.teamId && snapshot.teams[data.teamId]
+      ? snapshot.teams[data.teamId]
+      : snapshot.org;
+  const cutoff = effectiveRule?.payroll_cutoff_day ?? 0;
+  const { from, to } = computePeriodForMonth(data.month, cutoff);
+
+  // F36: a run may not be created for a period that has not ended yet —
+  // publishing the running month permanently underpays, and a future
+  // month produces all-zero payslips.
+  const { getTodayInIst } = await import("@/lib/timezone");
+  const today = getTodayInIst();
+  if (to >= today) {
+    throw new Error(
+      "You can only create a payroll run for a month that has already ended.",
+    );
+  }
+
+  let existingQuery = db
+    .from("payroll_runs")
+    .select("id")
+    .eq("period_start", from);
+  existingQuery = data.teamId
+    ? existingQuery.eq("team_id", data.teamId)
+    : existingQuery.is("team_id", null);
+  const { data: existing } = await existingQuery.maybeSingle();
+  // A run for this period/team already exists — hand it back instead of erroring.
+  if (existing)
+    return {
+      ok: true as const,
+      runId: existing.id as string,
+      existed: true as const,
+    };
+
+  const { data: overlappingRuns } = await db
+    .from("payroll_runs")
+    .select("id, period_start, period_end, team_id")
+    .lte("period_start", to)
+    .gte("period_end", from);
+
+  const conflicting = (overlappingRuns ?? []).filter((r: any) => {
+    if (!data.teamId) {
+      return true;
+    } else {
+      return r.team_id === null || r.team_id === data.teamId;
+    }
+  });
+
+  const firstConflicting = conflicting[0];
+  if (firstConflicting) {
+    throw new Error(
+      `An overlapping payroll run (${firstConflicting.period_start} to ${firstConflicting.period_end}) already exists for this scope.`,
+    );
+  }
+
+  // F23: `rule_snapshot` previously held only `salary_rules` (org/team pay
+  // params and week-off patterns via buildSnapshot above). CONTEXT.md
+  // says it also freezes attendance-code treatments (F1), leave rules
+  // and the company-profile fields the payslip PDF renders, so a later
+  // edit in Settings/Codes/Leave Rules never changes an already-created
+  // run's numbers or paperwork. Capture all three at creation time.
+  const [
+    { data: codeRows },
+    { data: leaveRuleRows },
+    { data: companyProfileRow },
+  ] = await Promise.all([
+    db
+      .from("attendance_codes")
+      .select("id, short_code, payroll_treatment, day_weight"),
+    db
+      .from("leave_rules")
+      .select(
+        "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+      ),
+    db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+  ]);
+
+  snapshot.codeTreatments = buildCodeTreatmentsSnapshot(
+    (codeRows ?? []) as any[],
+  );
+  snapshot.leaveRules = buildLeaveRulesSnapshot((leaveRuleRows ?? []) as any[]);
+  snapshot.companyProfile = buildCompanyProfileSnapshot(companyProfileRow);
+
+  const { data: run, error } = await db
+    .from("payroll_runs")
+    .insert({
+      period_start: from,
+      period_end: to,
+      team_id: data.teamId,
+      status: "draft",
+      rule_snapshot: snapshot as any,
+      created_by: employeeId,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    // F24: the exclusion/unique constraints in migration 0035 are the
+    // real guard against a duplicate/overlapping run racing this
+    // application-level check; translate their violation into the same
+    // friendly message instead of leaking a Postgres error code.
+    if (error.code === "23P01" || error.code === "23505") {
+      throw new Error(
+        "An overlapping payroll run already exists for this scope.",
+      );
+    }
+    throw new Error(error.message);
+  }
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId: context.userId,
+    action: "create_payroll_run",
+    entityType: "payroll_runs",
+    entityId: run.id as string,
+    metadata: {
+      runId: run.id,
+      periodStart: from,
+      periodEnd: to,
+      teamId: data.teamId,
+    },
+  });
+  return {
+    ok: true as const,
+    runId: run.id as string,
+    existed: false as const,
+  };
+}
+
+export async function listRunBlockersCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  return blockersFor(db, run);
+}
+
+export async function overrideBlockerCore(
+  data: {
+    runId: string;
+    leaveRequestId: string | null;
+    employeeId: string | null;
+    kind: "pending_leave" | "missing_salary";
+    note: string | null;
+  },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const { data: caller } = await context.supabase
+    .from("employees")
+    .select("id")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  const employeeId = caller?.id ?? null;
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertPayrollRunAction(run, "override_blocker");
+
+  if (data.kind === "missing_salary" && data.employeeId) {
+    // F50: upsert on the run+employee unique index (migration 0015)
+    // instead of a bare insert, so clicking "override" twice for the same
+    // employee updates the one row instead of racing the constraint into
+    // a raw error or (pre-0015) creating a duplicate.
+    const { error } = await db.from("payroll_run_overrides").upsert(
+      {
+        payroll_run_id: data.runId,
+        employee_id: data.employeeId,
+        kind: "missing_salary",
+        overridden_by: employeeId,
+        note: data.note ?? "Zero/unpaid salary authorized by HR",
+      },
+      { onConflict: "payroll_run_id,employee_id" },
+    );
+    if (error) throw new Error(error.message);
+  } else if (data.leaveRequestId) {
+    const { error } = await db.from("payroll_run_overrides").upsert(
+      {
+        payroll_run_id: data.runId,
+        leave_request_id: data.leaveRequestId,
+        kind: "leave_request",
+        overridden_by: employeeId,
+        note: data.note,
+      },
+      { onConflict: "payroll_run_id,leave_request_id" },
+    );
+    if (error) throw new Error(error.message);
+  }
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId: context.userId,
+    action: "override_payroll_blocker",
+    entityType: "payroll_runs",
+    entityId: data.runId,
+    metadata: {
+      runId: data.runId,
+      kind: data.kind,
+      employeeId: data.employeeId,
+      leaveRequestId: data.leaveRequestId,
+      note: data.note,
+    },
+  });
+  return { ok: true as const };
+}
+
+export async function calculatePayrollRunCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertPayrollRunAction(run, "calculate");
+
+  const employees = await scopeEmployees(
+    db,
+    run.team_id,
+    run.period_start,
+    run.period_end,
+  );
+  if (employees.length === 0)
+    throw new Error("No active or eligible employees in this scope.");
+
+  const blockers = await blockersFor(db, run, employees);
+  if (blockers.length > 0) {
+    const leaveBlockers = blockers.filter(
+      (b: any) => b.kind === "pending_leave",
+    );
+    const salaryBlockers = blockers.filter(
+      (b: any) => b.kind === "missing_salary",
+    );
+    const messages: string[] = [];
+    if (leaveBlockers.length > 0) {
+      messages.push(
+        `${leaveBlockers.length} leave request(s) awaiting approval.`,
+      );
+    }
+    if (salaryBlockers.length > 0) {
+      messages.push(
+        `${salaryBlockers.length} employee(s) missing base salary.`,
+      );
+    }
+    throw new Error(
+      `${messages.join(" ")} Resolve or override all blockers before calculating payroll.`,
+    );
+  }
+
+  const { getTodayInIst } = await import("@/lib/timezone");
+  const today = getTodayInIst();
+
+  const { data: codes } = await db
+    .from("attendance_codes")
+    .select("id, short_code, payroll_treatment, day_weight");
+  // F22: fetched here (calculate time) so its state can be baked into
+  // `input_hash` below — a later edit on the Leave Rules screen must be
+  // caught the same way a salary-rule or attendance edit is.
+  const { data: leaveRuleRowsForFingerprint } = await db
+    .from("leave_rules")
+    .select(
+      "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+    );
+  const shortById = new Map(
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.short_code as string,
+    ]),
+  );
+
+  // F1: derive category/weight from the configured Payroll Treatment
+  // instead of hard-coding by short code. Decision D2: a code with no
+  // recognized treatment is backfilled to unpaid_loss_of_pay and surfaced
+  // to HR under "items requiring attention" rather than silently paid.
+  const codeTreatmentMap: CodeTreatmentMap = {};
+  const itemsRequiringAttention: (
+    | {
+        kind: "unclassified_code";
+        codeId: string;
+        shortCode: string;
+      }
+    | {
+        kind: "missing_tax_declaration";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
+        kind: "reimbursement_receipt_archived";
+        claimId: string;
+        employeeId: string;
+        message: string;
+      }
+  )[] = [];
+  for (const c of (codes ?? []) as any[]) {
+    const shortCode = c.short_code as string;
+    const treatment = c.payroll_treatment as string | null;
+    const weight =
+      c.day_weight !== null && c.day_weight !== undefined
+        ? Number(c.day_weight)
+        : undefined;
+    if (
+      treatment &&
+      (PAYROLL_TREATMENTS as readonly string[]).includes(treatment)
+    ) {
+      codeTreatmentMap[shortCode] = {
+        treatment: treatment as PayrollTreatment,
+        ...(weight !== undefined ? { weight } : {}),
+      };
+    } else {
+      codeTreatmentMap[shortCode] = {
+        treatment: "unpaid_loss_of_pay",
+        ...(weight !== undefined ? { weight } : {}),
+      };
+      itemsRequiringAttention.push({
+        kind: "unclassified_code",
+        codeId: c.id as string,
+        shortCode,
+      });
+    }
+  }
+
+  const { fetchAll } = await import("@/lib/fetch-all.server");
+  const empIds = employees.map((e) => e.id);
+  const entries =
+    empIds.length === 0
+      ? []
+      : await fetchAll<{
+          employee_id: string;
+          date: string;
+          code_id: string;
+          approval_state: string;
+          updated_at: string;
+        }>((from, to) =>
+          db
+            .from("attendance_entries")
+            .select("employee_id, date, code_id, approval_state, updated_at")
+            .in("employee_id", empIds)
+            .gte("date", run.period_start)
+            .lte("date", run.period_end)
+            .range(from, to),
+        );
+
+  const byEmployee = new Map<string, string[]>();
+  const datesMarkedByEmployee = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (entry.approval_state !== "approved") continue;
+    const code = shortById.get(entry.code_id);
+    if (!code) continue;
+    const list = byEmployee.get(entry.employee_id);
+    if (list) list.push(code);
+    else byEmployee.set(entry.employee_id, [code]);
+
+    let dateSet = datesMarkedByEmployee.get(entry.employee_id);
+    if (!dateSet) {
+      dateSet = new Set();
+      datesMarkedByEmployee.set(entry.employee_id, dateSet);
+    }
+    dateSet.add(entry.date);
+  }
+
+  // Fetch mandatory company holidays in this period to auto-credit
+  // WP 6.8: each employee gets the all-location holidays plus those of their own location.
+  const { data: holidays } = await db
+    .from("company_holidays")
+    .select("date, location_id")
+    .eq("is_optional", false)
+    .gte("date", run.period_start)
+    .lte("date", run.period_end);
+  const holidayRows = ((holidays ?? []) as any[]).map((h) => ({
+    date: h.date as string,
+    location_id: (h.location_id ?? null) as string | null,
+  }));
+
+  // F34: recalculation must keep only the deductions HR explicitly
+  // overrode (setPayslipDeduction marks them in `manual_deductions`);
+  // everything else must be recomputed fresh so it tracks the new
+  // attendance, not frozen at whatever the first calculation produced.
+  const { data: previous } = await db
+    .from("payslips")
+    .select(
+      "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
+    )
+    .eq("payroll_run_id", run.id);
+  const manualDeductionsByEmployee = new Map<string, any>();
+  for (const p of (previous ?? []) as any[]) {
+    const marker = (p.manual_deductions ?? null) as Record<
+      string,
+      boolean
+    > | null;
+    if (!marker) continue; // nothing was explicitly overridden — recompute everything
+    const override: Record<string, number> = {};
+    const fields: Record<string, string> = {
+      pf: "deduction_pf",
+      esi: "deduction_esi",
+      pt: "deduction_pt",
+      tds: "deduction_tds",
+      other: "deduction_other",
+    };
+    for (const [key, column] of Object.entries(fields)) {
+      if (marker[key] && p[column] !== null && p[column] !== undefined) {
+        override[key] = Number(p[column]);
+      }
+    }
+    if (Array.isArray((marker as any)?.itemized_deductions)) {
+      (override as any).itemized_deductions = (
+        marker as any
+      ).itemized_deductions;
+    }
+    if (Object.keys(override).length > 0) {
+      manualDeductionsByEmployee.set(p.employee_id as string, override);
+    }
+  }
+
+  const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
+
+  // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
+  // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
+  const { loadRunTaxInputs } = await import("@/lib/tax-payroll.server");
+  const taxInputs = await loadRunTaxInputs(db, run, employees);
+  for (const missing of taxInputs.missingDeclaration) {
+    itemsRequiringAttention.push({
+      kind: "missing_tax_declaration",
+      employeeId: missing.employeeId,
+      employeeName: missing.employeeName,
+      message: `${missing.employeeName} has no tax declaration for ${taxInputs.financialYear}. TDS was worked out under the new regime with no investments.`,
+    });
+  }
+
+  // WP 6.7: approved, unpaid claims dated on or before the period end are paid as a non-taxable
+  // earning. They are read fresh on every calculation and nothing is reserved here, so a recalculation
+  // never double counts or loses a claim, and a deleted draft releases them by itself. The claim is
+  // marked paid only when the run is finalized (finalize_payroll_run).
+  const { loadRunReimbursements } = await import("@/lib/reimbursements.server");
+  const reimbursementInputs = await loadRunReimbursements(
+    db,
+    run.period_end,
+    employees.map((e) => ({ id: e.id, name: e.name })),
+  );
+  for (const item of reimbursementInputs.attention) {
+    itemsRequiringAttention.push(item);
+  }
+
+  const runYear = parseInt(run.period_start.slice(0, 4), 10);
+  const { data: balanceRows } = await db
+    .from("leave_balances")
+    .select(
+      "employee_id, carried_forward_days, accrued_days, used_days, code_id",
+    )
+    .eq("year", runYear);
+
+  // L1: every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is
+  // checked against its own balance. Before, all of them were charged to the CL balance.
+  const leaveCodeIds = ((codes ?? []) as any[])
+    .filter((c) => summarize([c.short_code], codeTreatmentMap).casual_leave > 0)
+    .map((c) => c.id as string);
+  const leaveCodeSet = new Set(leaveCodeIds);
+  const shortCodeById = new Map<string, string>(
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.short_code as string,
+    ]),
+  );
+  const codeWeightById = new Map<string, number>(
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.day_weight !== null && c.day_weight !== undefined
+        ? Number(c.day_weight)
+        : c.short_code === "HCL"
+          ? 0.5
+          : 1.0,
+    ]),
+  );
+  // employee -> leave code id -> balance going into the period
+  const balanceByEmployee = new Map<
+    string,
+    Map<string, { totalEarned: number; used: number }>
+  >();
+  for (const b of (balanceRows ?? []) as any[]) {
+    if (!b.code_id || !leaveCodeSet.has(b.code_id)) continue;
+    let perCode = balanceByEmployee.get(b.employee_id);
+    if (!perCode) {
+      perCode = new Map();
+      balanceByEmployee.set(b.employee_id, perCode);
+    }
+    const totalEarned =
+      Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
+    perCode.set(b.code_id, { totalEarned, used: 0 });
+  }
+
+  // F50: `leave_balances.used_days` is a whole-year running total that
+  // includes leave approved for months *after* this run's period (e.g. a
+  // December CL request approved in September), so subtracting it from
+  // the yearly total wrongly lowers this month's available balance and
+  // later accruals inflate it. Compute consumption "as of the run's
+  // period end" directly from approved requests dated on or before
+  // `period_end`, instead of the aggregate column.
+  if (leaveCodeIds.length > 0) {
+    const yearStart = `${runYear}-01-01`;
+    const approvedLeaveRows = await fetchAll<{
+      employee_id: string;
+      date: string;
+      code_id: string;
+    }>((rangeFrom, rangeTo) =>
+      db
+        .from("leave_requests")
+        .select("employee_id, date, code_id")
+        .in("code_id", leaveCodeIds)
+        .eq("status", "approved")
+        .gte("date", yearStart)
+        .lte("date", run.period_end)
+        .range(rangeFrom, rangeTo),
+    );
+    for (const row of approvedLeaveRows) {
+      const bal = balanceByEmployee.get(row.employee_id)?.get(row.code_id);
+      if (!bal) continue;
+      const weight = codeWeightById.get(row.code_id) ?? 1.0;
+      bal.used += weight;
+    }
+  }
+
+  // Precompute all ISO date strings in this period once
+  const periodDates: string[] = [];
+  const pStart = new Date(run.period_start + "T00:00:00Z");
+  const pEnd = new Date(run.period_end + "T00:00:00Z");
+  const pCur = new Date(pStart);
+  while (pCur <= pEnd) {
+    periodDates.push(pCur.toISOString().slice(0, 10));
+    pCur.setUTCDate(pCur.getUTCDate() + 1);
+  }
+
+  const rows = employees.map((employee) => {
+    const start =
+      employee.join_date > run.period_start
+        ? employee.join_date
+        : run.period_start;
+    const effectiveEnd =
+      employee.exit_date && employee.exit_date < run.period_end
+        ? employee.exit_date
+        : run.period_end;
+    const countUntil = effectiveEnd < today ? effectiveEnd : today;
+    const scopedDays = start > countUntil ? 0 : dayCount(start, countUntil);
+    // D1: proration only applies to an employee whose scope within the
+    // period is shorter than the period itself (a joiner/leaver) — never
+    // to a full month just because it happens to be 28 or 29 days long.
+    const fullPeriod =
+      start === run.period_start && effectiveEnd === run.period_end;
+
+    const employeeRule = ruleFor(snapshot, employee.team_id);
+    const holidayDates = holidayDatesForEmployee(
+      holidayRows,
+      employee.location_id,
+    );
+
+    // Auto-apply company holidays (the employee's own calendar) and scheduled
+    // week-offs within scopedDays when the day is not already marked.
+    const markedDates = datesMarkedByEmployee.get(employee.id) ?? new Set();
+    const employeeIsWeekOff = (d: string) =>
+      isWeekOff(
+        d,
+        employeeRule.week_off_pattern,
+        employeeRule.custom_week_off_days,
+      );
+    const calendar = payrollCalendarForEmployee({
+      periodDates,
+      start,
+      countUntil,
+      markedDates,
+      holidayDates,
+      isWeekOff: employeeIsWeekOff,
+    });
+    const codes = [
+      ...(byEmployee.get(employee.id) ?? []),
+      ...calendar.implicitCodes,
+    ];
+
+    const prevDeductions = manualDeductionsByEmployee.get(employee.id);
+
+    // L1: available balance per leave code. A code with no balance row falls back to the
+    // rule's monthly allowance inside computePayslip.
+    const leaveAvailableByCode: Record<string, number> = {};
+    const empPools = balanceByEmployee.get(employee.id);
+    if (empPools) {
+      const currentRunUsed = new Map<string, number>();
+      for (const c of codes) {
+        const w = summarize([c], codeTreatmentMap).casual_leave;
+        if (w > 0) currentRunUsed.set(c, (currentRunUsed.get(c) ?? 0) + w);
+      }
+      for (const [codeId, pool] of empPools) {
+        const shortCode = shortCodeById.get(codeId);
+        if (!shortCode) continue;
+        leaveAvailableByCode[shortCode] = computeAvailableLeaveBalance({
+          totalEarned: pool.totalEarned,
+          usedAsOfPeriodEnd: pool.used,
+          currentPeriodUsed: currentRunUsed.get(shortCode) ?? 0,
+        });
+      }
+    }
+
+    const workingDaysInPeriod = calendar.workingDaysInPeriod;
+
+    const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
+    const breakdown = computePayslip({
+      approvedCodes: codes,
+      scopedDays,
+      baseSalary: Number(employee.base_salary ?? 0),
+      rule: employeeRule,
+      leaveAvailableByCode,
+      isPfEligible: employee.is_pf_eligible,
+      pfCapped: employee.pf_capped,
+      isEsiEligible: employee.is_esi_eligible,
+      monthlyTds: employeeTax?.monthlyTds ?? 0,
+      ...(employeeTax?.taxProfile
+        ? { taxProfile: employeeTax.taxProfile }
+        : {}),
+      manualDeductions: prevDeductions,
+      codeTreatmentMap,
+      fullPeriod,
+      calendarDaysInPeriod: periodDates.length,
+      workingDaysInPeriod,
+    });
+
+    return {
+      payroll_run_id: run.id,
+      employee_id: employee.id,
+      employee_name: employee.name,
+      period_start: run.period_start,
+      period_end: run.period_end,
+      present_days: breakdown.present_days,
+      paid_holidays: breakdown.paid_holidays,
+      week_offs: breakdown.week_offs,
+      on_duty_wfh_days: breakdown.on_duty_wfh_days,
+      comp_off_days: breakdown.comp_off_days,
+      casual_leave_days: breakdown.casual_leave_days,
+      late_arrivals: breakdown.late_arrivals,
+      loss_of_pay_days: breakdown.loss_of_pay_days,
+      payable_days: breakdown.payable_days,
+      base_salary: breakdown.base_salary,
+      gross_pay: breakdown.gross_pay,
+      basic_wage: breakdown.basic_wage,
+      hra: breakdown.hra,
+      special_allowance: breakdown.special_allowance,
+      pan: employee.pan ?? null,
+      uan: employee.uan ?? null,
+      esi_number: employee.esi_number ?? null,
+      deduction_pf: breakdown.deduction_pf,
+      deduction_esi: breakdown.deduction_esi,
+      deduction_pt: breakdown.deduction_pt,
+      deduction_tds: breakdown.deduction_tds,
+      deduction_other: breakdown.deduction_other,
+      total_deductions: breakdown.total_deductions,
+      deductions: breakdown.total_deductions,
+      reimbursements:
+        reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
+      reimbursement_items:
+        reimbursementInputs.byEmployee.get(employee.id)?.items ?? [],
+      net_pay: netPayWithReimbursements(
+        breakdown.gross_pay,
+        breakdown.total_deductions,
+        reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
+      ),
+      pdf_url: null,
+      // F34: carry the override marker forward so the *next*
+      // recalculation still knows which fields are HR-owned vs. derived.
+      manual_deductions:
+        prevDeductions && Object.keys(prevDeductions).length > 0
+          ? {
+              ...Object.fromEntries(
+                Object.keys(prevDeductions)
+                  .filter((k) => k !== "itemized_deductions")
+                  .map((k) => [k, true]),
+              ),
+              ...(Array.isArray(prevDeductions.itemized_deductions)
+                ? { itemized_deductions: prevDeductions.itemized_deductions }
+                : {}),
+            }
+          : null,
+    };
+  });
+
+  const inputHash = await computeInputFingerprint(
+    entries,
+    employees,
+    holidayFingerprintEntries(holidayRows),
+    (codes ?? []) as any[],
+    (leaveRuleRowsForFingerprint ?? []) as any[],
+    taxInputs.fingerprint,
+  );
+
+  // F50: replace the previous run's payslips with this one's in a single
+  // upsert keyed on (payroll_run_id, employee_id) rather than delete-then
+  // insert, so a failed write can't wipe a run that already had payslips
+  // (and any employee dropped from scope since the last calculation is
+  // explicitly removed rather than left stale).
+  const { error: deleteStaleError } = await db
+    .from("payslips")
+    .delete()
+    .eq("payroll_run_id", run.id)
+    .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
+  if (deleteStaleError) throw new Error(deleteStaleError.message);
+
+  const { error } = await db
+    .from("payslips")
+    .upsert(rows as any, { onConflict: "payroll_run_id,employee_id" });
+  if (error) throw new Error(error.message);
+
+  // F33: only now — after the payslips are durably written — mark the run
+  // as calculated. Nothing previously set this column, so finalize was
+  // permanently blocked with "Calculate the run before finalizing it."
+  const { error: markError } = await db
+    .from("payroll_runs")
+    .update({
+      calculated_at: new Date().toISOString(),
+      input_hash: inputHash,
+      items_requiring_attention: itemsRequiringAttention as any,
+    })
+    .eq("id", run.id);
+  if (markError) throw new Error(markError.message);
+
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: context.userId,
+      action: "calculate_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id,
+      metadata: {
+        runId: run.id,
+        periodStart: run.period_start,
+        periodEnd: run.period_end,
+        payslipCount: rows.length,
+        itemsRequiringAttention: itemsRequiringAttention.length,
+        missingTaxDeclarations: taxInputs.missingDeclaration.length,
+      },
+    },
+    { critical: true },
+  );
+
+  return {
+    ok: true as const,
+    count: rows.length,
+    itemsRequiringAttention,
+  };
+}
+
+export const STALE_PAYSLIP_MESSAGE =
+  "This payslip was changed by someone else. Reload it and try again.";
+export const SAVE_DEDUCTION_FAILED_MESSAGE =
+  "Could not save the deduction. Try again.";
+export const YTD_REBUILD_WARNING =
+  "Payroll was finalized, but year-to-date totals could not be updated. Rebuild them before the next calculation.";
+export const PDF_LINK_WARNING =
+  "Payslips were published, but some PDF links could not be saved. Ask an admin to check the payslip downloads.";
+
+/**
+ * SRV-27: updates a payslip only while the stored deduction and total values still equal the
+ * values the caller read. A row that changed in between matches nothing and is refused.
+ */
+export async function updatePayslipDeductionCas(
+  db: AdminClient,
+  payslipId: string,
+  stored: Record<string, unknown>,
+  values: Record<string, unknown>,
+): Promise<void> {
+  let query: any = db
+    .from("payslips")
+    .update(values as any)
+    .eq("id", payslipId);
+  for (const [column, value] of Object.entries(stored)) {
+    query =
+      value === null || value === undefined
+        ? query.is(column, null)
+        : query.eq(column, value);
+  }
+  const { data, error } = await query.select("id");
+  if (error) throw new Error(SAVE_DEDUCTION_FAILED_MESSAGE);
+  if (!data || data.length === 0) throw new Error(STALE_PAYSLIP_MESSAGE);
+}
+
+export type StagedPayslipPdf = { id: string; path: string };
+
+/**
+ * SRV-25: PDFs are uploaded first (staged), the publish RPC runs next, and pdf_url is written
+ * only after the RPC succeeds. If staging or the RPC fails, every object uploaded so far is
+ * removed and the error is rethrown. A failed cleanup is logged and does not hide that error.
+ */
+export async function publishStagedPdfs(io: {
+  uploadAll: (uploaded: StagedPayslipPdf[]) => Promise<void>;
+  commit: () => Promise<void>;
+  setPdfUrl: (item: StagedPayslipPdf) => Promise<{ error: unknown }>;
+  removeObjects: (paths: string[]) => Promise<unknown>;
+}): Promise<{ count: number; pdfLinkWarning: string | null }> {
+  const uploaded: StagedPayslipPdf[] = [];
+  try {
+    await io.uploadAll(uploaded);
+    await io.commit();
+  } catch (e) {
+    if (uploaded.length > 0) {
+      try {
+        await io.removeObjects(uploaded.map((item) => item.path));
+      } catch (cleanupError) {
+        console.error("Could not remove staged payslip PDFs:", cleanupError);
+      }
+    }
+    throw e;
+  }
+
+  let linkFailures = 0;
+  for (let i = 0; i < uploaded.length; i += 15) {
+    const chunk = uploaded.slice(i, i + 15);
+    const results = await Promise.all(
+      chunk.map(async (item) => {
+        try {
+          const { error } = await io.setPdfUrl(item);
+          return !error;
+        } catch {
+          return false;
+        }
+      }),
+    );
+    linkFailures += results.filter((ok) => !ok).length;
+  }
+  return {
+    count: uploaded.length,
+    pdfLinkWarning: linkFailures > 0 ? PDF_LINK_WARNING : null,
+  };
+}
+
+/**
+ * SRV-34: the YTD rebuild runs after the finalize has committed, so its failure cannot undo
+ * the finalize. The raw reason goes to the audit row; the caller gets a fixed warning.
+ */
+export async function runYtdRebuild(rebuild: () => Promise<number>): Promise<{
+  ytdRowsUpdated: number;
+  ytdError: string | null;
+  ytdWarning: string | null;
+}> {
+  try {
+    return {
+      ytdRowsUpdated: await rebuild(),
+      ytdError: null,
+      ytdWarning: null,
+    };
+  } catch (e) {
+    return {
+      ytdRowsUpdated: 0,
+      ytdError:
+        e instanceof Error
+          ? e.message
+          : "Could not update year-to-date totals.",
+      ytdWarning: YTD_REBUILD_WARNING,
+    };
+  }
+}
+
+export async function setPayslipDeductionCore(
+  data: {
+    payslipId: string;
+    deductions?: number | undefined;
+    pf?: number | undefined;
+    esi?: number | undefined;
+    pt?: number | undefined;
+    tds?: number | undefined;
+    other?: number | undefined;
+    itemizedDeductions?:
+      Array<{ id: string; name: string; amount: number }> | undefined;
+  },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const { data: payslip } = await db
+    .from("payslips")
+    .select("*")
+    .eq("id", data.payslipId)
+    .maybeSingle();
+  if (!payslip) throw new Error("Payslip not found.");
+  const run = await loadRun(db, (payslip as any).payroll_run_id);
+  assertPayrollRunAction(run, "set_deduction");
+
+  const pf =
+    data.pf !== undefined
+      ? data.pf
+      : Number((payslip as any).deduction_pf ?? 0);
+  const esi =
+    data.esi !== undefined
+      ? data.esi
+      : Number((payslip as any).deduction_esi ?? 0);
+  const pt =
+    data.pt !== undefined
+      ? data.pt
+      : Number((payslip as any).deduction_pt ?? 0);
+  const tds =
+    data.tds !== undefined
+      ? data.tds
+      : Number((payslip as any).deduction_tds ?? 0);
+  let other =
+    data.other !== undefined
+      ? data.other
+      : Number((payslip as any).deduction_other ?? 0);
+
+  if (data.itemizedDeductions !== undefined) {
+    const itemizedSum = data.itemizedDeductions.reduce(
+      (sum, item) => sum + item.amount,
+      0,
+    );
+    if (data.other === undefined) {
+      other = round2(itemizedSum);
+    }
+  } else if (
+    data.deductions !== undefined &&
+    data.pf === undefined &&
+    data.esi === undefined &&
+    data.pt === undefined &&
+    data.tds === undefined &&
+    data.other === undefined
+  ) {
+    const standardSum = pf + esi + pt + tds;
+    other = Math.max(0, round2(data.deductions - standardSum));
+  }
+
+  const total = round2(pf + esi + pt + tds + other);
+  const gross = Number((payslip as any).gross_pay ?? 0);
+  // F6: total deductions may not exceed gross — net pay must never go
+  // negative. (A recovery amount owed beyond gross belongs on an F&F
+  // Recovery Demand Notice, not a running payslip.)
+  if (total > gross) {
+    throw new Error(
+      `Total deductions (${total}) cannot exceed gross pay (${gross}).`,
+    );
+  }
+  // WP 6.7: reimbursements are paid on top and never reduce or change gross or the deductions.
+  const net = netPayWithReimbursements(
+    gross,
+    total,
+    Number((payslip as any).reimbursements ?? 0),
+  );
+
+  // F34: remember which fields HR explicitly set so the next
+  // recalculation keeps only those, not every deduction verbatim.
+  const marker: Record<string, any> = {
+    ...(((payslip as any).manual_deductions as Record<string, any> | null) ??
+      {}),
+  };
+  if (data.pf !== undefined) marker["pf"] = true;
+  if (data.esi !== undefined) marker["esi"] = true;
+  if (data.pt !== undefined) marker["pt"] = true;
+  if (data.tds !== undefined) marker["tds"] = true;
+  if (data.itemizedDeductions !== undefined) {
+    marker["itemized_deductions"] = data.itemizedDeductions;
+    marker["other"] = true;
+  } else if (
+    data.other !== undefined ||
+    (data.deductions !== undefined &&
+      data.pf === undefined &&
+      data.esi === undefined &&
+      data.pt === undefined &&
+      data.tds === undefined)
+  ) {
+    marker["other"] = true;
+  }
+
+  // SRV-27: the write only lands if the stored deduction and total values are still the ones
+  // read above, so a concurrent HR edit is refused instead of silently overwritten.
+  await updatePayslipDeductionCas(
+    db,
+    data.payslipId,
+    {
+      deduction_pf: (payslip as any).deduction_pf,
+      deduction_esi: (payslip as any).deduction_esi,
+      deduction_pt: (payslip as any).deduction_pt,
+      deduction_tds: (payslip as any).deduction_tds,
+      deduction_other: (payslip as any).deduction_other,
+      total_deductions: (payslip as any).total_deductions,
+    },
+    {
+      deduction_pf: pf,
+      deduction_esi: esi,
+      deduction_pt: pt,
+      deduction_tds: tds,
+      deduction_other: other,
+      total_deductions: total,
+      deductions: total,
+      net_pay: net,
+      manual_deductions: Object.keys(marker).length > 0 ? marker : null,
+    },
+  );
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId: context.userId,
+    action: "set_payslip_deduction",
+    entityType: "payslips",
+    entityId: data.payslipId,
+    metadata: {
+      payslipId: data.payslipId,
+      before: {
+        pf: Number((payslip as any).deduction_pf ?? 0),
+        esi: Number((payslip as any).deduction_esi ?? 0),
+        pt: Number((payslip as any).deduction_pt ?? 0),
+        tds: Number((payslip as any).deduction_tds ?? 0),
+        other: Number((payslip as any).deduction_other ?? 0),
+      },
+      after: { pf, esi, pt, tds, other, total, net },
+    },
+  });
+  return { ok: true as const };
+}
+
+export async function finalizePayrollRunCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertPayrollRunAction(run, "finalize");
+  await assertNoPayPeriodConflicts(db, run.id);
+  assertPayrollRunCalculated(run);
+
+  // F36: the running month may never be finalized/published — it
+  // permanently underpays once the month is still in progress.
+  const { getTodayInIst } = await import("@/lib/timezone");
+  const today = getTodayInIst();
+  if (run.period_end >= today) {
+    throw new Error(
+      "This period hasn't ended yet. You can finalize it once the month is over.",
+    );
+  }
+
+  const { count } = await db
+    .from("payslips")
+    .select("id", { count: "exact", head: true })
+    .eq("payroll_run_id", run.id);
+  if (!count) throw new Error("Calculate the run before finalizing it.");
+
+  const employees = await scopeEmployees(
+    db,
+    run.team_id,
+    run.period_start,
+    run.period_end,
+  );
+  if (employees.length > 0) {
+    const { data: modifiedAttendance } = await db
+      .from("attendance_entries")
+      .select("id")
+      .in(
+        "employee_id",
+        employees.map((e) => e.id),
+      )
+      .gte("date", run.period_start)
+      .lte("date", run.period_end)
+      .gt("updated_at", run.calculated_at)
+      .limit(1);
+
+    if (modifiedAttendance && modifiedAttendance.length > 0) {
+      throw new Error(
+        "Attendance was modified after payroll was calculated. Please recalculate before finalizing.",
+      );
+    }
+
+    // F22: catches what the updated_at check above cannot — a deleted
+    // attendance row, a changed salary/statutory flag, a join/exit-date
+    // edit, or a holiday-calendar change since calculation.
+    const { fetchAll } = await import("@/lib/fetch-all.server");
+    const empIds = employees.map((e) => e.id);
+    const currentEntries = await fetchAll<{
+      employee_id: string;
+      date: string;
+      code_id: string;
+      approval_state: string;
+      updated_at: string;
+    }>((from, to) =>
+      db
+        .from("attendance_entries")
+        .select("employee_id, date, code_id, approval_state, updated_at")
+        .in("employee_id", empIds)
+        .gte("date", run.period_start)
+        .lte("date", run.period_end)
+        .range(from, to),
+    );
+    const { data: currentHolidays } = await db
+      .from("company_holidays")
+      .select("date, location_id")
+      .eq("is_optional", false)
+      .gte("date", run.period_start)
+      .lte("date", run.period_end);
+    // F22: re-read the same two tables the calculate-time fingerprint
+    // hashed — a Codes-screen treatment edit or a Leave-Rules edit made
+    // after calculation must block finalize exactly like a deleted
+    // attendance row or a salary change does.
+    const [{ data: currentCodes }, { data: currentLeaveRules }] =
+      await Promise.all([
+        db
+          .from("attendance_codes")
+          .select("id, short_code, payroll_treatment, day_weight"),
+        db
+          .from("leave_rules")
+          .select(
+            "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+          ),
+      ]);
+    const currentHash = await computeInputFingerprint(
+      currentEntries,
+      employees,
+      holidayFingerprintEntries((currentHolidays ?? []) as any[]),
+      (currentCodes ?? []) as any[],
+      (currentLeaveRules ?? []) as any[],
+      (
+        await (
+          await import("@/lib/tax-payroll.server")
+        ).loadRunTaxInputs(db, run, employees)
+      ).fingerprint,
+    );
+    if (run.input_hash && currentHash !== run.input_hash) {
+      throw new Error(
+        "Attendance, salary, code treatment, leave rules or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
+      );
+    }
+  }
+
+  // The RPC runs as the signed-in user so the database records prepared_by_user_id = auth.uid().
+  const { error } = await context.supabase.rpc("finalize_payroll_run", {
+    _run_id: run.id,
+  });
+  if (error) throw new Error(error.message);
+
+  // WP 6.7: the finalize above marked the run's claims paid in the same transaction (and wrote
+  // their audit rows); only the notifications are sent here.
+  try {
+    const { notifyClaimsPaid } = await import("@/lib/reimbursements.server");
+    await notifyClaimsPaid(db, run.id);
+  } catch (e) {
+    console.error("Could not notify paid reimbursements:", e);
+  }
+
+  // WP 6.2: store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
+  // double count. Calculation reads the payslips directly, so a failure here leaves tax correct
+  // and is recorded in the audit row instead of undoing a finalize that already happened.
+  const { ytdRowsUpdated, ytdError, ytdWarning } = await runYtdRebuild(
+    async () => {
+      const { rebuildYtdAccumulators } =
+        await import("@/lib/tax-payroll.server");
+      return rebuildYtdAccumulators(
+        db,
+        run,
+        employees.map((e) => e.id),
+      );
+    },
+  );
+
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: context.userId,
+      action: "finalize_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id,
+      metadata: {
+        runId: run.id,
+        periodStart: run.period_start,
+        periodEnd: run.period_end,
+        ytdRowsUpdated,
+        ytdError,
+      },
+    },
+    { critical: true },
+  );
+  return { ok: true as const, ytdWarning };
+}
+
+/* ------------------------------------------------------------- delete draft */
+
+export async function deletePayrollRunCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertPayrollRunAction(run, "delete");
+
+  // Clean up associated draft payslips and overrides
+  const { error: ovErr } = await db
+    .from("payroll_run_overrides")
+    .delete()
+    .eq("payroll_run_id", run.id);
+  if (ovErr) throw new Error(ovErr.message);
+
+  const { error: psErr } = await db
+    .from("payslips")
+    .delete()
+    .eq("payroll_run_id", run.id);
+  if (psErr) throw new Error(psErr.message);
+
+  const { error: runErr } = await db
+    .from("payroll_runs")
+    .delete()
+    .eq("id", run.id);
+  if (runErr) throw new Error(runErr.message);
+
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, {
+    actorUserId: context.userId,
+    action: "delete_payroll_run",
+    entityType: "payroll_runs",
+    entityId: run.id,
+    metadata: { periodStart: run.period_start, periodEnd: run.period_end },
+  });
+
+  return { ok: true as const, runId: run.id };
+}
+
+/* ------------------------------------------------------------- publish */
+
+async function renderPayslipPdf(
+  payslip: any,
+  teamName: string | null,
+  companyProfile?: any,
+  rule?: any,
+) {
+  const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
+  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } =
+    await import("@/lib/payroll");
+  const period = `${payslip.period_start} to ${payslip.period_end}`;
+
+  const lines: any[] = [];
+  const logo = await loadLogoBytes(
+    companyProfile?.logo_pdf_url || companyProfile?.logo_url,
+  );
+  if (logo) {
+    lines.push({
+      kind: "image",
+      jpegBytes: logo.bytes,
+      width: logo.width,
+      height: logo.height,
+    });
+    lines.push({ kind: "gap", height: 4 });
+  }
+
+  lines.push({
+    kind: "text",
+    text: companyProfile?.legal_name || "Company Name",
+    size: 16,
+    bold: true,
+  });
+
+  const addressParts = [
+    companyProfile?.address_line1,
+    companyProfile?.address_line2,
+    companyProfile?.city,
+    companyProfile?.state
+      ? `${companyProfile.state} ${companyProfile.pincode ?? ""}`.trim()
+      : companyProfile?.pincode,
+  ].filter(Boolean);
+  if (addressParts.length > 0) {
+    lines.push({ kind: "text", text: addressParts.join(", "), size: 9 });
+  }
+
+  const regIds = [
+    companyProfile?.cin ? `CIN: ${companyProfile.cin}` : null,
+    companyProfile?.gstin ? `GSTIN: ${companyProfile.gstin}` : null,
+    companyProfile?.pan ? `PAN: ${companyProfile.pan}` : null,
+  ].filter(Boolean);
+  if (regIds.length > 0) {
+    lines.push({ kind: "text", text: regIds.join("  |  "), size: 8 });
+  }
+
+  lines.push({ kind: "gap", height: 4 });
+  lines.push({
+    kind: "text",
+    text: companyProfile?.payslip_title || "PAYSLIP",
+    size: 14,
+    bold: true,
+  });
+  lines.push({ kind: "text", text: period, size: 10 });
+  lines.push({ kind: "rule" });
+  lines.push({
+    kind: "text",
+    text: payslip.employee_name,
+    size: 13,
+    bold: true,
+  });
+  lines.push({
+    kind: "text",
+    text: `Team: ${teamName || "Not assigned"}`,
+    size: 10,
+  });
+
+  if (payslip.pan || payslip.uan || payslip.esi_number) {
+    const ids = [
+      payslip.pan ? `PAN: ${payslip.pan}` : null,
+      payslip.uan ? `UAN: ${payslip.uan}` : null,
+      payslip.esi_number ? `ESI No: ${payslip.esi_number}` : null,
+    ]
+      .filter(Boolean)
+      .join("  |  ");
+    lines.push({ kind: "text", text: ids, size: 9 });
+  }
+
+  lines.push({ kind: "gap", height: 8 });
+  lines.push({
+    kind: "text",
+    text: "Attendance breakdown",
+    size: 11,
+    bold: true,
+  });
+
+  for (const column of PAYSLIP_DAY_COLUMNS) {
+    if (
+      column.key === "late_arrivals" &&
+      companyProfile?.show_late_arrivals === false
+    )
+      continue;
+    if (
+      column.key === "comp_off_days" &&
+      companyProfile?.show_comp_off === false
+    )
+      continue;
+
+    lines.push({
+      kind: "text",
+      text: `${column.label.padEnd(24, ".")} ${Number(payslip[column.key] ?? 0)}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+
+  lines.push({ kind: "rule" });
+  lines.push({ kind: "text", text: "Earnings", size: 11, bold: true });
+  lines.push({
+    kind: "text",
+    text: `Base salary${" ".repeat(13)} ₹ ${formatMoney(Number(payslip.base_salary))}`,
+    size: 10,
+    indent: 8,
+  });
+  lines.push({
+    kind: "text",
+    text: `Gross pay${" ".repeat(15)} ₹ ${formatMoney(Number(payslip.gross_pay))}`,
+    size: 10,
+    indent: 8,
+  });
+  if (payslip.basic_wage !== null && payslip.basic_wage !== undefined) {
+    lines.push({
+      kind: "text",
+      text: `Basic Wage${" ".repeat(14)} ₹ ${formatMoney(Number(payslip.basic_wage))}`,
+      size: 10,
+      indent: 8,
+    });
+    const hraRate = rule?.hra_percentage ?? 40;
+    const hra = round2((Number(payslip.basic_wage) * hraRate) / 100);
+    if (hra > 0) {
+      lines.push({
+        kind: "text",
+        text: `HRA${" ".repeat(21)} ₹ ${formatMoney(hra)}`,
+        size: 10,
+        indent: 8,
+      });
+    }
+    const specialAllowance = Math.max(
+      0,
+      round2(Number(payslip.gross_pay) - Number(payslip.basic_wage) - hra),
+    );
+    if (specialAllowance > 0) {
+      lines.push({
+        kind: "text",
+        text: `Special Allowance${" ".repeat(7)} ₹ ${formatMoney(specialAllowance)}`,
+        size: 10,
+        indent: 8,
+      });
+    }
+  }
+
+  // WP 6.7: approved reimbursement claims are paid on top of gross, outside the taxable gross.
+  const reimbursementItems = Array.isArray(payslip.reimbursement_items)
+    ? (payslip.reimbursement_items as any[])
+    : [];
+  if (Number(payslip.reimbursements ?? 0) > 0) {
+    lines.push({ kind: "gap", height: 4 });
+    lines.push({
+      kind: "text",
+      text: "Reimbursements (non-taxable)",
+      size: 10,
+      bold: true,
+      indent: 8,
+    });
+    for (const item of reimbursementItems) {
+      const label = `${item.category ?? "Claim"} ${item.expense_date ?? ""}`
+        .trim()
+        .padEnd(24, " ");
+      lines.push({
+        kind: "text",
+        text: `${label} ₹ ${formatMoney(Number(item.amount))}`,
+        size: 10,
+        indent: 16,
+      });
+    }
+    lines.push({
+      kind: "text",
+      text: `Total reimbursements${" ".repeat(4)} ₹ ${formatMoney(Number(payslip.reimbursements))}`,
+      size: 10,
+      indent: 8,
+      bold: true,
+    });
+  }
+
+  lines.push({ kind: "rule" });
+  lines.push({
+    kind: "text",
+    text: "Statutory Deductions",
+    size: 11,
+    bold: true,
+  });
+  const isPreStatutory =
+    (payslip as any).basic_wage === null ||
+    (payslip as any).basic_wage === undefined;
+  if (isPreStatutory) {
+    lines.push({
+      kind: "text",
+      text: "Statutory components: N/A (Pre-statutory record)",
+      size: 10,
+      indent: 8,
+    });
+  } else {
+    lines.push({
+      kind: "text",
+      text: `Provident Fund (PF)${" ".repeat(5)} ₹ ${formatMoney(Number(payslip.deduction_pf ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `ESI${" ".repeat(21)} ₹ ${formatMoney(Number(payslip.deduction_esi ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `Professional Tax (PT)${" ".repeat(3)} ₹ ${formatMoney(Number(payslip.deduction_pt ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+    lines.push({
+      kind: "text",
+      text: `TDS (Income Tax)${" ".repeat(8)} ₹ ${formatMoney(Number(payslip.deduction_tds ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+  const itemizedList = (payslip.manual_deductions as any)?.itemized_deductions;
+  if (Array.isArray(itemizedList) && itemizedList.length > 0) {
+    for (const item of itemizedList) {
+      if (Number(item.amount) > 0) {
+        const itemLabel = String(item.name || "Deduction").padEnd(24, " ");
+        lines.push({
+          kind: "text",
+          text: `${itemLabel} ₹ ${formatMoney(Number(item.amount))}`,
+          size: 10,
+          indent: 8,
+        });
+      }
+    }
+  } else if (Number(payslip.deduction_other ?? 0) > 0) {
+    const otherLabel = (
+      companyProfile?.other_deductions_label || "Other Deductions"
+    ).padEnd(24, " ");
+    lines.push({
+      kind: "text",
+      text: `${otherLabel} ₹ ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+  lines.push({
+    kind: "text",
+    text: `Total Deductions${" ".repeat(8)} ₹ ${formatMoney(Number(payslip.total_deductions ?? payslip.deductions ?? 0))}`,
+    size: 10,
+    indent: 8,
+    bold: true,
+  });
+
+  lines.push({ kind: "gap", height: 6 });
+  lines.push({
+    kind: "text",
+    text: `Net pay ₹ ${formatMoney(Number(payslip.net_pay))}`,
+    size: 13,
+    bold: true,
+    indent: 8,
+  });
+
+  if (companyProfile?.signatory_name) {
+    lines.push({ kind: "gap", height: 12 });
+    lines.push({
+      kind: "text",
+      text: `Authorized Signatory: ${companyProfile.signatory_name} (${companyProfile.signatory_designation || "HR Operations"})`,
+      size: 9,
+    });
+  }
+
+  lines.push({ kind: "gap", height: 8 });
+  lines.push({
+    kind: "text",
+    text:
+      companyProfile?.payslip_disclaimer ||
+      "Computer generated payslip. No signature required.",
+    size: 8,
+  });
+  return buildPdf(lines);
+}
+
+export async function publishPayrollRunCore(
+  data: { runId: string },
+  context: PayrollContext,
+) {
+  await requirePermission(
+    context.supabase,
+    "payroll.publish",
+    "Only HR / Admin can publish payroll.",
+  );
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertPayrollRunAction(run, "publish");
+  // D11: the preparer cannot confirm their own run. The database enforces this too
+  // (guard_payroll_run_transition, 0082); this check only stops before PDFs are written.
+  if (run.prepared_by_user_id && run.prepared_by_user_id === context.userId) {
+    throw new Error(
+      "The person who prepared this payroll run cannot publish it. A different HR or Admin user must confirm.",
+    );
+  }
+  await assertNoPayPeriodConflicts(db, run.id);
+
+  const { data: payslips } = await db
+    .from("payslips")
+    .select("*")
+    .eq("payroll_run_id", run.id);
+  if (!payslips || payslips.length === 0)
+    throw new Error("This run has no payslips.");
+
+  const [{ data: teams }, { data: employees }, { data: liveProfile }] =
+    await Promise.all([
+      db.from("teams").select("id, name"),
+      db.from("employees").select("id, team_id"),
+      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+    ]);
+  // F23: render from the run's own snapshot, taken at creation time, so a
+  // Settings edit after the run was created (e.g. a relabeled deduction)
+  // never changes an already-created run's payslip PDFs. Runs created
+  // before this snapshot field existed fall back to the live profile.
+  const snapshotProfile = (run.rule_snapshot as any)?.companyProfile;
+  const profile = snapshotProfile !== undefined ? snapshotProfile : liveProfile;
+  const teamById = new Map(
+    ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
+  );
+  const teamOf = new Map(
+    ((employees ?? []) as any[]).map((e) => [
+      e.id as string,
+      e.team_id as string | null,
+    ]),
+  );
+
+  // SRV-25: stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
+  // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
+  const { count, pdfLinkWarning } = await publishStagedPdfs({
+    uploadAll: async (uploaded) => {
+      // Generate and upload PDFs concurrently in batches of 10
+      const UPLOAD_CHUNK = 10;
+      for (let i = 0; i < payslips.length; i += UPLOAD_CHUNK) {
+        const chunk = payslips.slice(i, i + UPLOAD_CHUNK);
+        // allSettled: every upload in the batch finishes before a failure is thrown, so the
+        // caller's cleanup sees every object that was written.
+        const settled = await Promise.allSettled(
+          chunk.map(async (payslip: any) => {
+            const teamId = teamOf.get(payslip.employee_id) ?? null;
+            const teamRule = ruleFor(run.rule_snapshot, teamId);
+            const bytes = await renderPayslipPdf(
+              payslip,
+              teamId ? (teamById.get(teamId) ?? null) : null,
+              profile,
+              teamRule,
+            );
+            const path = `${payslip.employee_id}/${run.id}.pdf`;
+            const { error } = await db.storage
+              .from("payslips")
+              .upload(path, bytes, {
+                contentType: "application/pdf",
+                upsert: true,
+              });
+            if (error)
+              throw new Error(
+                `Could not generate payslip PDFs: ${error.message}`,
+              );
+            const item = { id: payslip.id as string, path };
+            uploaded.push(item);
+            return item;
+          }),
+        );
+        const failed = settled.find(
+          (r): r is PromiseRejectedResult => r.status === "rejected",
+        );
+        if (failed) throw failed.reason;
+      }
+    },
+    // Runs as the confirming user: the database checks auth.uid() against prepared_by_user_id.
+    commit: async () => {
+      const { error } = await context.supabase.rpc("publish_payroll_run", {
+        _run_id: run.id,
+      });
+      if (error) throw new Error(error.message);
+    },
+    setPdfUrl: async (item) => {
+      const { error } = await db
+        .from("payslips")
+        .update({ pdf_url: item.path })
+        .eq("id", item.id);
+      return { error };
+    },
+    removeObjects: async (paths) => db.storage.from("payslips").remove(paths),
+  });
+
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: context.userId,
+      action: "publish_payroll_run",
+      entityType: "payroll_runs",
+      entityId: run.id,
+      metadata: {
+        runId: run.id,
+        periodStart: run.period_start,
+        periodEnd: run.period_end,
+        payslipCount: payslips.length,
+        preparedByUserId: run.prepared_by_user_id ?? null,
+        pdfLinkWarning,
+      },
+    },
+    { critical: true },
+  );
+
+  const period = monthLabel(run.period_start.slice(0, 7));
+  const { notify } = await import("@/lib/notify.server");
+
+  // Batch query employee user IDs to eliminate N+1 queries
+  const empIds = Array.from(
+    new Set((payslips as any[]).map((p) => p.employee_id)),
+  );
+  const { data: empUsers } = await db
+    .from("employees")
+    .select("id, user_id")
+    .in("id", empIds);
+  const userIdByEmp = new Map(
+    ((empUsers ?? []) as any[]).map((u) => [
+      u.id as string,
+      u.user_id as string | null,
+    ]),
+  );
+
+  const notifications = (payslips as any[]).map((payslip) => ({
+    userId: userIdByEmp.get(payslip.employee_id) ?? null,
+    type: "payslip_published",
+    entityType: "payslip",
+    entityId: payslip.id as string,
+    message: `Your payslip for ${period} has been published.`,
+  }));
+
+  await notify(db, notifications);
+
+  return { ok: true as const, count, period, pdfLinkWarning };
+}
+
+/* ------------------------------------------------------------ download */
+
+/**
+ * Mirrors the payslips RLS rule (migration 0042, alumni_access_active). An
+ * alumni or settled_and_archived employee may read their own payslip only
+ * inside the alumni window, the same rule fnf.ts alumniWindowOpen applies.
+ * Any other offboarding status is not restricted by the window.
+ */
+export function isOwnerPayslipWindowOpen(
+  employee: {
+    offboarding_status?: string | null;
+    alumni_access_until?: string | null;
+    last_working_day?: string | null;
+    exit_date?: string | null;
+  },
+  allowedDays: number,
+  nowMs?: number,
+): boolean {
+  if (!isArchivedStatus(employee.offboarding_status)) return true;
+  return alumniWindowOpen(employee, allowedDays, nowMs);
+}
+
+export async function payslipDownloadUrlCore(
+  data: { payslipId: string },
+  context: PayrollContext,
+) {
+  const { supabase, userId } = context;
+  const { data: me } = await supabase
+    .from("employees")
+    .select(
+      "id, offboarding_status, alumni_access_until, last_working_day, exit_date",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+  // Reading any employee's payslip is an org-wide salary.view right (HR only).
+  const isHr = await hasPermission(supabase, "salary.view");
+
+  const db = await admin();
+  const { data: payslip } = await db
+    .from("payslips")
+    .select("id, employee_id, pdf_url, payroll_run_id")
+    .eq("id", data.payslipId)
+    .maybeSingle();
+  if (!payslip || !(payslip as any).pdf_url)
+    throw new Error("This payslip isn't published yet.");
+
+  const run = await loadRun(db, (payslip as any).payroll_run_id);
+  const isOwner = me?.id && (payslip as any).employee_id === me.id;
+  if (!isHr && !(isOwner && run.status === "published"))
+    throw new Error("You can't open this payslip.");
+
+  // S6: settled employees keep self-service access only inside the alumni
+  // window, the same rule the payslips RLS policy enforces. The window
+  // length is read from fnf_settings (row 1) the way the database does.
+  // A failed settings read denies access rather than guessing the window.
+  if (!isHr && isOwner && me) {
+    let allowedDays = DEFAULT_FNF_SETTINGS.alumni_portal_days;
+    if (isArchivedStatus(me.offboarding_status)) {
+      const { data: fnfSettings, error: fnfError } = await db
+        .from("fnf_settings")
+        .select("alumni_portal_days")
+        .eq("id", 1)
+        .maybeSingle();
+      if (fnfError) throw new Error("You can't open this payslip.");
+      allowedDays =
+        fnfSettings?.alumni_portal_days ??
+        DEFAULT_FNF_SETTINGS.alumni_portal_days;
+    }
+    if (!isOwnerPayslipWindowOpen(me, allowedDays))
+      throw new Error("You can't open this payslip.");
+  }
+
+  // F5: audit log HR reading another employee's statutory payroll document
+  if (isHr && !isOwner) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: userId,
+      action: "read_employee_payslip",
+      entityType: "payslips",
+      entityId: data.payslipId,
+      metadata: {
+        employeeId: (payslip as any).employee_id,
+        payrollRunId: (payslip as any).payroll_run_id,
+      },
+    });
+  }
+
+  const { data: signed, error } = await db.storage
+    .from("payslips")
+    .createSignedUrl((payslip as any).pdf_url as string, 120);
+  if (error || !signed) throw new Error("Could not open the payslip.");
+  return { url: signed.signedUrl };
+}
