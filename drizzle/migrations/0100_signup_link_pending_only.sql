@@ -55,7 +55,7 @@ BEGIN
     IF v_existing IS NOT NULL THEN
       UPDATE public.employees
       SET user_id = NEW.id, status = 'active', first_login_at = now()
-      WHERE id = v_existing;
+      WHERE id = v_existing AND user_id IS NULL;
     ELSE
       INSERT INTO public.employees (user_id, name, email, status)
       VALUES (
