@@ -159,7 +159,11 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
     }
 
     function renderGrid(rows: ReportRow[]) {
-      const days = [new Date(2026, 9, 1), new Date(2026, 9, 2), new Date(2026, 9, 3)];
+      const days = [
+        new Date(2026, 9, 1),
+        new Date(2026, 9, 2),
+        new Date(2026, 9, 3),
+      ];
       const noop = () => {};
       const element = React.createElement(ReportGrid, {
         query: {
