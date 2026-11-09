@@ -107,6 +107,13 @@ function unpackedTooLargeError(): BulkUploadError {
   );
 }
 
+/** The archive is valid zip data but not the canonical layout this gate can verify. */
+function nonCanonicalError(): BulkUploadError {
+  return new BulkUploadError(
+    "That file is not laid out like a standard .xlsx workbook. Save it again as .xlsx or .csv and try again.",
+  );
+}
+
 function unreadableError(): BulkUploadError {
   return new BulkUploadError(
     "We could not read that file. Save it as .xlsx or .csv and try again.",
@@ -200,8 +207,31 @@ const ZIP_CENTRAL_SIG = 0x02014b50;
 const ZIP_LOCAL_SIG = 0x04034b50;
 const ZIP_METHOD_STORED = 0;
 const ZIP_METHOD_DEFLATE = 8;
+const ZIP_ZIP64_LOCATOR_SIG = 0x07064b50;
+const ZIP_EXTRA_ZIP64_ID = 0x0001;
 
-/** Reads the zip central directory. Zip64 archives are refused: spreadsheets do not use them. */
+/**
+ * True when an extra-field block carries a zip64 record. Zip64 is refused: a
+ * spreadsheet does not need it, and the zip reader treats it differently.
+ */
+function hasZip64Extra(view: DataView, start: number, length: number): boolean {
+  const end = start + length;
+  for (let p = start; p + 4 <= end;) {
+    if (view.getUint16(p, true) === ZIP_EXTRA_ZIP64_ID) return true;
+    p += 4 + view.getUint16(p + 2, true);
+  }
+  return false;
+}
+
+/**
+ * Reads the zip central directory and refuses any layout the zip reader could
+ * read differently from this gate. exceljs loads through JSZip, which shifts all
+ * reads by the bytes between the central directory and the end record, and reads
+ * every central record whose signature matches, whatever the declared count.
+ * Only the canonical layout is accepted: the central directory fills exactly
+ * cdOffset..end record, holds exactly `count` records, the archive starts at
+ * offset 0, and every entry's local header and data lie before the directory.
+ */
 function readZipDirectory(bytes: Uint8Array): ZipEntry[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // The end-of-central-directory record sits at the end, after at most a 64 KB comment.
@@ -215,18 +245,34 @@ function readZipDirectory(bytes: Uint8Array): ZipEntry[] {
   }
   if (eocd < 0) throw unreadableError();
 
+  // A zip64 archive has a locator immediately before the end record.
+  if (eocd >= 20 && view.getUint32(eocd - 20, true) === ZIP_ZIP64_LOCATOR_SIG) {
+    throw nonCanonicalError();
+  }
+  const diskNumber = view.getUint16(eocd + 4, true);
+  const diskWithCentralDir = view.getUint16(eocd + 6, true);
+  const countOnDisk = view.getUint16(eocd + 8, true);
   const count = view.getUint16(eocd + 10, true);
   const cdSize = view.getUint32(eocd + 12, true);
   const cdOffset = view.getUint32(eocd + 16, true);
-  if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-    throw unreadableError();
+  if (
+    count === 0xffff ||
+    countOnDisk === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  ) {
+    throw nonCanonicalError();
+  }
+  if (diskNumber !== 0 || diskWithCentralDir !== 0 || countOnDisk !== count) {
+    throw nonCanonicalError();
   }
   if (count > MAX_ZIP_ENTRIES) {
     throw new BulkUploadError(
       "That file has too many internal parts to be a workbook. Save it again as .xlsx or .csv.",
     );
   }
-  if (cdOffset + cdSize > eocd) throw unreadableError();
+  // No bytes may sit between the central directory and the end record.
+  if (cdOffset + cdSize !== eocd) throw nonCanonicalError();
 
   const decoder = new TextDecoder();
   const entries: ZipEntry[] = [];
@@ -239,15 +285,42 @@ function readZipDirectory(bytes: Uint8Array): ZipEntry[] {
     const extraLength = view.getUint16(pos + 30, true);
     const commentLength = view.getUint16(pos + 32, true);
     const nameStart = pos + 46;
-    if (nameStart + nameLength > eocd) throw unreadableError();
+    const extraStart = nameStart + nameLength;
+    const recordEnd = extraStart + extraLength + commentLength;
+    if (recordEnd > eocd) throw unreadableError();
+    if (hasZip64Extra(view, extraStart, extraLength)) {
+      throw nonCanonicalError();
+    }
+    const localOffset = view.getUint32(pos + 42, true);
+    const packedSize = view.getUint32(pos + 20, true);
+    // The local header and its data must lie wholly inside the archive body.
+    if (localOffset + 30 > cdOffset) throw nonCanonicalError();
+    const localDataEnd =
+      localOffset +
+      30 +
+      view.getUint16(localOffset + 26, true) +
+      view.getUint16(localOffset + 28, true) +
+      packedSize;
+    if (localDataEnd > cdOffset) throw nonCanonicalError();
     entries.push({
-      name: decoder.decode(bytes.subarray(nameStart, nameStart + nameLength)),
+      name: decoder.decode(bytes.subarray(nameStart, extraStart)),
       method: view.getUint16(pos + 10, true),
-      packedSize: view.getUint32(pos + 20, true),
+      packedSize,
       declaredSize: view.getUint32(pos + 24, true),
-      localOffset: view.getUint32(pos + 42, true),
+      localOffset,
     });
-    pos = nameStart + nameLength + extraLength + commentLength;
+    pos = recordEnd;
+  }
+  // Records beyond `count` that the zip reader would also read.
+  if (pos !== eocd) throw nonCanonicalError();
+
+  // The archive starts at offset 0: no bytes ahead of its first local header.
+  if (view.getUint32(0, true) !== ZIP_LOCAL_SIG) throw nonCanonicalError();
+  if (
+    entries.length > 0 &&
+    entries.reduce((min, e) => Math.min(min, e.localOffset), Infinity) !== 0
+  ) {
+    throw nonCanonicalError();
   }
   return entries;
 }
