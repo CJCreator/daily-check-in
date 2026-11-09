@@ -41,7 +41,7 @@ test("External Integrations: outbound email goes through the retry helper", () =
   // tests/unit/retry.test.ts; this only guards that the invite email call actually uses it.
   const source = readFileSync(
     join(
-      import.meta.dir,
+      (import.meta as ImportMeta & { dir: string }).dir,
       "..",
       "..",
       "src",

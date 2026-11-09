@@ -9,7 +9,10 @@
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
 
-const catalog = <T>(fn: (tx: any) => Promise<T>) => asRole("service_role", fn);
+/** One row of a raw catalog query; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
+const catalog = (fn: (tx: any) => Promise<Row[]>) => asRole("service_role", fn);
 
 describe.skipIf(!testDbUrl)(
   "real Postgres: schema-wide access invariants",
@@ -109,7 +112,7 @@ describe.skipIf(!testDbUrl)(
                ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
       };
       const read = (persona: Persona) =>
-        asRole(
+        asRole<Row[]>(
           "authenticated",
           (tx) => tx`SELECT value FROM public.app_config`,
           {

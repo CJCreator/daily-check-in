@@ -11,8 +11,11 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 const routesDir = join(
-  import.meta.dir,
+  (import.meta as ImportMeta & { dir: string }).dir,
   "..",
   "..",
   "src",
@@ -36,7 +39,7 @@ describe.skipIf(!testDbUrl)(
       const secretName = route.replace(/-/g, "_");
 
       test(`${route}: a cron_secrets token exists for the database scheduler`, async () => {
-        const rows = await asRole(
+        const rows = await asRole<Row[]>(
           "service_role",
           (tx) =>
             tx`SELECT 1 FROM public.cron_secrets WHERE name = ${secretName}`,
@@ -45,7 +48,7 @@ describe.skipIf(!testDbUrl)(
       });
 
       test(`${route}: a pg_cron job calls it`, async () => {
-        const rows = await asRole(
+        const rows = await asRole<Row[]>(
           "owner",
           (tx) =>
             tx`SELECT jobname FROM cron.job WHERE command LIKE ${`%/api/public/cron/${route}'%`}`,

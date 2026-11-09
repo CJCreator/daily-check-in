@@ -18,6 +18,9 @@ import {
   type Persona,
 } from "../fixtures/real-db";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 const PERSONAS: Persona[] = ["employee", "team_lead", "manager", "hr_admin"];
 const MARK_DATE = "2031-02-01"; // tags the rows this file plants
 
@@ -146,7 +149,7 @@ describe.skipIf(!testDbUrl)(
 
     for (const persona of PERSONAS) {
       test(`${persona} sees only their own notification, HR included`, async () => {
-        const rows = await asRole(
+        const rows = await asRole<Row[]>(
           "authenticated",
           (tx) =>
             tx`SELECT message FROM public.notifications WHERE type = 'note'`,

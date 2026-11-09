@@ -178,7 +178,7 @@ describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
 describe("migration 0100: sign-up linking and e-mail uniqueness (REM-013)", () => {
   const migration = readFileSync(
     join(
-      import.meta.dir,
+      (import.meta as ImportMeta & { dir: string }).dir,
       "..",
       "..",
       "drizzle",
