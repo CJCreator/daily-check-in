@@ -48,8 +48,8 @@ export default tseslint.config(
         "warn",
         { allowConstantExport: true },
       ],
-      "@typescript-eslint/no-unused-vars": "off",
-      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-unused-vars": "warn",
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   },
   {
@@ -62,6 +62,38 @@ export default tseslint.config(
     files: ["src/components/ui/**/*.{ts,tsx}", "src/components/StatusChip.tsx"],
     rules: {
       "react-refresh/only-export-components": "off",
+    },
+  },
+  {
+    // REM-051 (SRV-45): a *.functions.ts wrapper must not statically import a
+    // *.server.ts module, except authz.server. A static import is hoisted into
+    // the client bundle unless the Start compiler strips it. Dynamic
+    // import("...server") inside the handler is allowed.
+    // Warning level on purpose: src/lib/approvals.functions.ts (approval-authority.server)
+    // and src/lib/fnf.functions.ts (pdf.server) violate it today. Move those imports to
+    // dynamic import in the handler, then raise this to "error". The paths list
+    // below repeats the server-only check because this block replaces the base rule.
+    files: ["src/**/*.functions.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "warn",
+        {
+          paths: [
+            {
+              name: "server-only",
+              message:
+                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["*.server", "**/*.server", "!**/authz.server"],
+              message:
+                "Do not statically import a *.server module from a *.functions.ts file (REM-051). Import it with await import() inside the handler. authz.server is the only static exception.",
+            },
+          ],
+        },
+      ],
     },
   },
   {

@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "format": "prettier --write .",
     "test": "bun test tests/unit tests/integration tests/perf",
     "test:node": "node --test tests/unit/*.test.mjs",
