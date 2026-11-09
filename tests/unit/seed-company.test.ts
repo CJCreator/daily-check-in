@@ -141,7 +141,10 @@ describe("Seed safety guards", () => {
       path.resolve(import.meta.dir, "../../scripts/seed-company.ts"),
       "utf-8",
     );
-    expect(source).not.toContain("KiroDemo@");
+    // Pattern guard: fails if any quoted string is assigned to or keyed as a
+    // demo/DEMO password in the seed script (no literal value is stored here).
+    expect(source).not.toMatch(/DEMO_PASSWORD\s*=\s*["'`][^"'`]+["'`]/);
+    expect(source).not.toMatch(/password:\s*["'`][^"'`]{6,}["'`]/i);
     expect(source).not.toContain("LOVABLE_DB_MIGRATION_URL");
   });
 });
