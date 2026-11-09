@@ -88,6 +88,8 @@ FROM (
       $q$select (to_regprocedure('public.record_scheduled_route_failure(text,text)') is not null)::text$q$),
     ('A31', 'data retention policies are seeded and the weekly report job is scheduled (0092)', 'true',
       $q$select ((select count(*) from public.retention_policies) >= 11 and (select count(*) from cron.job where jobname = 'retention-weekly') = 1)::text$q$),
+    ('A32', 'payslips bucket is private, PDF-only, 10 MB cap, as set by 0102 (0102 uses ON CONFLICT DO NOTHING, so this is the drift control)', 'true',
+      $q$select (count(*) = 1)::text from storage.buckets where id = 'payslips' and public = false and file_size_limit = 10485760 and allowed_mime_types = array['application/pdf']::text[]$q$),
     ('A23', 'drizzle migration tracking: newest entry, if the platform keeps one', NULL,
       $q$select max(created_at)::text from drizzle.__drizzle_migrations$q$),
     ('A24', 'supabase migration tracking: newest version, if the platform keeps one', NULL,
