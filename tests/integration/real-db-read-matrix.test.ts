@@ -124,6 +124,48 @@ describe.skipIf(!testDbUrl)(
       expect(roleKeys.map((r: any) => r.role_key)).toEqual(["team_lead"]);
     });
 
+    // getPermissionGrants (access.functions.ts) lets a teams.manage holder in, and without roles.assign
+    // it returns only the grant rows for the roles the caller holds. The policy the browser role runs
+    // under gives the same rows, so this checks the database facts that result is built from.
+    test("a teams.manage-only caller gets only their own role's grants, as getPermissionGrants returns", async () => {
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const [tm] =
+            await tx`SELECT public.has_org_permission('teams.manage') AS ok`;
+          const [ra] =
+            await tx`SELECT public.has_org_permission('roles.assign') AS ok`;
+          expect(tm.ok).toBe(true);
+          expect(ra.ok).toBe(false);
+
+          const visible =
+            await tx`SELECT role_key FROM public.role_permissions`;
+          await tx`RESET ROLE`;
+          const [{ n }] = await tx`
+            SELECT count(*)::int AS n FROM public.role_permissions WHERE role_key = 'manager'`;
+          const [{ total }] = await tx`
+            SELECT count(*)::int AS total FROM public.role_permissions`;
+          await tx.unsafe("SET LOCAL ROLE authenticated");
+
+          expect(new Set(visible.map((r: any) => r.role_key))).toEqual(
+            new Set(["manager"]),
+          );
+          expect(visible.length).toBe(n);
+          expect(n).toBeGreaterThan(0);
+          expect(n).toBeLessThan(total);
+        },
+        {
+          persona: "manager",
+          extraSeed: async (tx) => {
+            await tx`
+              INSERT INTO public.role_permissions (role_key, permission_key, scope)
+              VALUES ('manager', 'teams.manage', 'org')
+              ON CONFLICT (role_key, permission_key) DO UPDATE SET scope = 'org'`;
+          },
+        },
+      );
+    });
+
     test("an HR admin (roles.assign) sees every row", async () => {
       const [{ total }] = await asRole(
         "owner",
