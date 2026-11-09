@@ -11,10 +11,15 @@
 -- period. payroll_locked_for (0087) is the same rule as payrollLockState, so this matches the
 -- TypeScript check in assertPayrollOpenForApproval (leave-approval.server.ts).
 --
--- Not changed here: a plain stage reject, and the timeout sweep. A stage reject leaves the request
--- pending. Its attendance entry is deleted, so the database still writes under a locked date. The
--- timeout path can approve a request without a user. Both are recorded in the REM-011 report as open
--- decisions, not silently changed.
+-- Not changed here: a plain stage reject, and the timeout sweep. A plain stage reject sets the request
+-- to rejected and deletes its attendance entry, so the database still writes under a locked date. The
+-- timeout path can approve a request without a user, and it does not reach the check. Both are recorded
+-- in the REM-011 report as open decisions, not silently changed.
+--
+-- Why force_reject is refused but a plain reject is not: force_reject is an HR force-resolve. It runs
+-- on the same path as force_approve and is locked with it. A plain reject is a stage decision whose
+-- treatment under a locked date has not been decided, so this migration leaves it as it was rather
+-- than choose for the product owner.
 
 CREATE OR REPLACE FUNCTION public.transition_request(_request_id uuid, _action text, _comment text)
 RETURNS jsonb
@@ -206,7 +211,7 @@ BEGIN
     -- the authority checks, so an unauthorised caller still gets the authority message first.
     IF _action IN ('approve', 'approve_complete', 'force_approve', 'force_reject')
       AND public.payroll_locked_for(v_req.employee_id, v_req.date) THEN
-      RAISE EXCEPTION 'Payroll for % is finalized, so this request can''t be approved here. Record it as a payroll adjustment in the next payroll period (ADR-0013).', v_req.date
+      RAISE EXCEPTION 'Payroll for % is finalized, so this request can''t be decided here. Record it as a payroll adjustment in the next payroll period (ADR-0013).', v_req.date
         USING ERRCODE = 'check_violation';
     END IF;
 
