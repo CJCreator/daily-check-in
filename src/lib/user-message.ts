@@ -21,22 +21,47 @@ type PgLikeError =
   | null
   | undefined;
 
-const DB_CODE_MESSAGES: Record<string, string> = {
-  "23505": "This record already exists.",
-  "23P01": "This conflicts with an existing record.",
-  "23503": "This record is linked to other data and cannot be changed.",
-  "23502": "A required value is missing.",
-  "42501": "You are not allowed to do this.",
-  PGRST116: "Not found.",
-};
+// A Map, not a plain object: a plain object returns inherited members such as
+// "constructor" for an unknown code.
+const DB_CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
+  ["23505", "This record already exists."],
+  ["23P01", "This conflicts with an existing record."],
+  ["23503", "This record is linked to other data and cannot be changed."],
+  ["23502", "A required value is missing."],
+  ["42501", "You are not allowed to do this."],
+  ["PGRST116", "Not found."],
+]);
 
 /**
  * Raw database or PostgREST text. Matching messages are never shown to users.
- * Heuristic: unknown database wording that matches none of these falls
- * through to the application message, so keep the list current.
+ * Each alternative is anchored to Postgres or PostgREST phrasing, so application
+ * text that only shares a word ("violates the policy") is kept. Unknown database
+ * wording that matches none of these falls through to the application message,
+ * so keep the list current.
  */
-const RAW_DB_TEXT =
-  /duplicate key|violates|permission denied|null value in column|invalid input syntax|syntax error at or near|foreign key|check constraint|new row for relation|schema cache|\bPGRST\d+\b|\brelation "|\bcolumn "/i;
+const RAW_DB_TEXT = new RegExp(
+  [
+    "duplicate key value violates unique constraint",
+    "violates (?:foreign key|unique|check|exclusion|not-null) constraint",
+    "violates row-level security policy",
+    "violates check option",
+    "null value in column",
+    "invalid input (?:syntax|value) for",
+    "value too long for type",
+    "syntax error at or near",
+    "permission denied for (?:table|relation|schema|sequence|function|column|database)",
+    "could not serialize access",
+    "deadlock detected",
+    "current transaction is aborted",
+    "canceling statement due to (?:statement timeout|user request)",
+    "new row for relation",
+    "schema cache",
+    "\\bPGRST\\d+\\b",
+    'relation "[^"]+" does not exist',
+    'column "[^"]+" (?:of relation|does not exist)',
+  ].join("|"),
+  "i",
+);
 
 function readCode(error: PgLikeError): string | undefined {
   const code = error?.code;
@@ -53,7 +78,7 @@ export function dbError(error: PgLikeError, fallback: string): Error {
   console.error(
     `[dbError] code=${code ?? "none"} message=${raw || "none"} fallback=${fallback}`,
   );
-  const mapped = code ? DB_CODE_MESSAGES[code] : undefined;
+  const mapped = code ? DB_CODE_MESSAGES.get(code) : undefined;
   return new Error(mapped ?? fallback);
 }
 
@@ -68,7 +93,8 @@ export function toUserMessage(error: unknown, fallback: string): string {
   }
   if (error && typeof error === "object") {
     const code = readCode(error as PgLikeError);
-    if (code && DB_CODE_MESSAGES[code]) return DB_CODE_MESSAGES[code];
+    const mapped = code ? DB_CODE_MESSAGES.get(code) : undefined;
+    if (mapped) return mapped;
     const message = (error as { message?: unknown }).message;
     if (typeof message === "string" && message.trim()) {
       return RAW_DB_TEXT.test(message) ? fallback : message;
