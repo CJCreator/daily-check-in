@@ -24,6 +24,8 @@ import postgres from "postgres";
 
 import {
   ALL_DATABASE_TABLES,
+  assertLoopbackHosts,
+  connectionHosts,
   primaryKeyColumns,
   quoteIdent,
   writeSnapshot,
@@ -31,22 +33,21 @@ import {
 } from "./backup-db";
 import { executeReplicaRestore, type RestoreResult } from "./restore-db";
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
-/** Throws unless the URL names a loopback host. The drill is for throwaway local databases only. */
+/**
+ * Throws unless the URL connects only to a loopback host. The hosts are taken from postgres.js's own
+ * parse of the URL, so a `host` query parameter or a host list cannot point the drill elsewhere.
+ * The drill is for throwaway local databases only.
+ */
 export function assertLoopbackUrl(url: string): void {
-  let host: string;
+  let probe: postgres.Sql<any>;
   try {
-    host = new URL(url).hostname;
+    probe = postgres(url, { max: 1, connect_timeout: 1 });
   } catch {
     throw new Error("The drill database URL is not a valid URL.");
   }
-  if (!LOOPBACK_HOSTS.has(host)) {
-    throw new Error(
-      "The drill runs only against a loopback database (localhost, 127.0.0.1 or ::1). " +
-        "It never runs against a hosted or production database.",
-    );
-  }
+  const hosts = connectionHosts(probe);
+  probe.end({ timeout: 0 }).catch(() => {});
+  assertLoopbackHosts(hosts);
 }
 
 /**
@@ -122,6 +123,7 @@ UPDATE public.fnf_settlements SET status = 'settled', settled_at = now()
 export async function seedDrillFixture(
   sql: postgres.Sql<any>,
 ): Promise<boolean> {
+  assertLoopbackHosts(connectionHosts(sql));
   const [{ n }] = await sql.unsafe(
     "SELECT count(*)::int AS n FROM public.employees WHERE id = 'd0000000-0000-4000-8000-000000000011'",
   );
@@ -238,6 +240,9 @@ export async function runDrill(options: {
   workRoot: string;
 }): Promise<DrillReport> {
   const { source, target, workRoot } = options;
+  // Before any query or directory is created: the drill writes to both databases.
+  assertLoopbackHosts(connectionHosts(source));
+  assertLoopbackHosts(connectionHosts(target));
 
   const [srcId] = await source.unsafe(
     "SELECT current_database() AS db, inet_server_port() AS port",

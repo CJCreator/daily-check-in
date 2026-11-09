@@ -5,17 +5,14 @@
  * manifest. Files are created readable by the owner only: they hold PII and salary data.
  * Usage: BACKUP_DATABASE_URL=postgresql://... bun scripts/backup-db.ts
  *
- * executeBackup (PostgREST, one request per table) is kept for its unit tests only. It is not a
- * consistent snapshot and the CLI does not use it (REM-010, DB-16).
+ * The PostgREST backup (one request per table, not a consistent snapshot) was removed (REM-010,
+ * DB-16); the only backup path is writeSnapshot.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import postgres from "postgres";
-
-import { fetchAll } from "../src/lib/fetch-all";
 
 /** Any query handle: a connection or a transaction. */
 export type Db = postgres.ISql<any>;
@@ -23,6 +20,43 @@ export type Db = postgres.ISql<any>;
 /** Quote a SQL identifier. Table and column names here come from the code, never from users. */
 export function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
+}
+
+const LOCAL_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+]);
+
+/**
+ * The hosts a connection would use, as postgres.js resolves them. This includes a `host` query
+ * parameter and comma-separated lists, so it is the host the connection really goes to.
+ */
+export function connectionHosts(sql: postgres.Sql<any>): string[] {
+  return [...sql.options.host];
+}
+
+/**
+ * The hosts that are not this machine. A unix socket path (leading "/") is local. Returns each
+ * remote host once, in its own spelling, for messages.
+ */
+export function remoteHosts(hosts: readonly string[]): string[] {
+  const remote = hosts.filter(
+    (h) => !h.startsWith("/") && !LOCAL_HOSTS.has(h.toLowerCase()),
+  );
+  return [...new Set(remote)];
+}
+
+/** Throws unless every host is this machine. For the drill, which never targets a remote database. */
+export function assertLoopbackHosts(hosts: readonly string[]): void {
+  const remote = remoteHosts(hosts);
+  if (remote.length > 0) {
+    throw new Error(
+      `The drill runs only against a loopback database (localhost, 127.0.0.1 or ::1); ` +
+        `refusing host ${remote.join(", ")}. It never runs against a hosted or production database.`,
+    );
+  }
 }
 
 export const ALL_DATABASE_TABLES = [
@@ -103,87 +137,6 @@ export interface BackupManifest {
   timestamp: string;
   totalTables: number;
   tables: Record<string, TableManifestEntry>;
-}
-
-export interface BackupOptions {
-  client: SupabaseClient<any, any, any>;
-  outputDir: string;
-  tables?: readonly string[];
-}
-
-/**
- * LEGACY, unit-tested only. One PostgREST request per table, so the tables are not a consistent
- * snapshot (DB-16). The CLI uses executeSnapshotBackup instead.
- */
-export async function executeBackup(
-  options: BackupOptions,
-): Promise<BackupManifest> {
-  const { client, outputDir, tables = ALL_DATABASE_TABLES } = options;
-
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
-
-  const manifestTables: Record<string, TableManifestEntry> = {};
-
-  for (const table of tables) {
-    // 1. Exact count verification
-    const countRes = await client
-      .from(table)
-      .select("*", { count: "exact", head: true });
-
-    if (countRes.error) {
-      throw new Error(
-        `Failed to obtain exact row count for table ${table}: ${countRes.error.message}`,
-      );
-    }
-
-    const expectedCount = countRes.count ?? 0;
-
-    // 2. Paginated fetch to prevent silent 1000-row truncation (F35/F19)
-    const rows = await fetchAll<Record<string, unknown>>((rangeFrom, rangeTo) =>
-      client.from(table).select("*").range(rangeFrom, rangeTo),
-    );
-
-    if (rows.length !== expectedCount) {
-      throw new Error(
-        `Row count mismatch for table ${table}: exact count reported ${expectedCount}, but fetchAll retrieved ${rows.length}`,
-      );
-    }
-
-    // 3. Serialize and calculate sha256 checksum
-    const jsonContent = JSON.stringify(rows, null, 2);
-    const hash = crypto
-      .createHash("sha256")
-      .update(jsonContent, "utf-8")
-      .digest("hex");
-    const fileName = `${table}.json`;
-    const filePath = path.join(outputDir, fileName);
-
-    fs.writeFileSync(filePath, jsonContent, "utf-8");
-
-    manifestTables[table] = {
-      count: rows.length,
-      sha256: hash,
-      bytes: Buffer.byteLength(jsonContent, "utf-8"),
-      file: fileName,
-    };
-  }
-
-  const manifest: BackupManifest = {
-    version: "1.0",
-    timestamp: new Date().toISOString(),
-    totalTables: Object.keys(manifestTables).length,
-    tables: manifestTables,
-  };
-
-  fs.writeFileSync(
-    path.join(outputDir, "manifest.json"),
-    JSON.stringify(manifest, null, 2),
-    "utf-8",
-  );
-
-  return manifest;
 }
 
 /** Primary-key columns of a public table, in key order. */
