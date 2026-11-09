@@ -6,6 +6,7 @@ import {
   buildDailyHoursDashboard,
   getDepartmentForEmployee,
 } from "../../src/lib/departments";
+import type { ShiftSettings } from "../../src/lib/worktime";
 
 describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", () => {
   it("'Chrome Team' is not Human Resources (no substring matching)", () => {
@@ -79,7 +80,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
         end_time: "18:00",
         max_daily_hours: 12,
         updated_at: "2026-01-01",
-      },
+      } as unknown as ShiftSettings,
       leaveRequests: [
         {
           employee_id: "e-leave",
@@ -128,7 +129,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
         end_time: "18:00",
         max_daily_hours: 12,
         updated_at: "2026-01-01",
-      },
+      } as unknown as ShiftSettings,
     });
 
     expect(dashboard.allEmployees).toHaveLength(0);
@@ -159,7 +160,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
         end_time: "18:00",
         max_daily_hours: 12,
         updated_at: "2026-01-01",
-      },
+      } as unknown as ShiftSettings,
       companyHolidays: [{ date: holidayDate }],
     });
 

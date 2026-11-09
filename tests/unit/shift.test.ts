@@ -15,7 +15,10 @@ import {
   validateShiftTimes,
 } from "@/lib/shift.functions";
 
-const ROOT = path.resolve(import.meta.dir, "../..");
+const ROOT = path.resolve(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "../..",
+);
 
 type Row = {
   start_time: string;

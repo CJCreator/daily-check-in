@@ -390,7 +390,7 @@ describe.skipIf(!testDbUrl)(
 
     test("browser roles cannot call the function", async () => {
       for (const role of ["anon", "authenticated"] as const) {
-        const [{ allowed }] = await asRole(
+        const [{ allowed }] = await asRole<Array<{ allowed: boolean }>>(
           "service_role",
           (tx) => tx`
           SELECT has_function_privilege(${role}, p.oid, 'EXECUTE') AS allowed

@@ -130,7 +130,7 @@ describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
     }
 
     test("the service role (the server function) can change a period", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ retention_days: number }>>(
         "service_role",
         (tx) => tx`UPDATE public.retention_policies SET retention_days = 500
                    WHERE record_type = 'notifications' RETURNING retention_days`,
@@ -141,7 +141,13 @@ describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
 
   describe("the statutory floor is enforced by the database", () => {
     test("seeded floors: 8 years for payroll and tax, 3 years for attendance and leave", async () => {
-      const rows = await asRole(
+      const rows = await asRole<
+        Array<{
+          record_type: string;
+          statutory_minimum_days: number;
+          retention_days: number;
+        }>
+      >(
         "service_role",
         (tx) =>
           tx`SELECT record_type, statutory_minimum_days, retention_days FROM public.retention_policies`,
@@ -183,7 +189,7 @@ describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
     });
 
     test("exactly the minimum is allowed", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ retention_days: number }>>(
         "service_role",
         (tx) => tx`UPDATE public.retention_policies SET retention_days = 1095
                    WHERE record_type = 'attendance_entries' RETURNING retention_days`,
@@ -221,7 +227,7 @@ describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
     });
 
     test("a migration (the owner) can change the minimum", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ statutory_minimum_days: number }>>(
         "owner",
         (
           tx,
@@ -498,7 +504,7 @@ describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
 
   describe("the weekly job", () => {
     test("is scheduled and has a token", async () => {
-      const [secret] = await asRole(
+      const [secret] = await asRole<Array<{ n: number }>>(
         "service_role",
         (tx) =>
           tx`SELECT count(*)::int AS n FROM public.cron_secrets WHERE name = 'retention'`,

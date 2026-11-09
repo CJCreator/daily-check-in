@@ -137,12 +137,19 @@ describe("evaluateReadiness", () => {
       ["people.salary", "missingBaseSalary", "warn"],
       ["people.tax_regime", "missingTaxRegime", "warn"],
       ["people.approver", "missingApprover", "warn"],
-    ] as const)("%s is %s when someone is listed", (id, field, status) => {
-      const s = healthy();
-      s.people[field] = ["Kavi"];
-      expect(find(s, id).status).toBe(status);
-      expect(find(healthy(), id).status).toBe("pass");
-    });
+    ] as const)(
+      "%s is %s when someone is listed",
+      (
+        id,
+        field: Exclude<keyof ReadinessSnapshot["people"], "activeCount">,
+        status,
+      ) => {
+        const s = healthy();
+        s.people[field] = ["Kavi"];
+        expect(find(s, id).status).toBe(status);
+        expect(find(healthy(), id).status).toBe("pass");
+      },
+    );
     it("lists at most 10 examples but counts them all", () => {
       const s = healthy();
       s.people.missingJoinDate = Array.from({ length: 14 }, (_, i) => `E${i}`);
