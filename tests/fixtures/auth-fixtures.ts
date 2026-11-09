@@ -11,6 +11,13 @@
  *
  * Sessions contain valid JWT payload claims, mock headers, and user contexts
  * reusable across tests without executing the UI login flow each time.
+ *
+ * Password sign-in (asUser, Supabase branch) requires the environment variable
+ * E2E_DEMO_PASSWORD. Set it to the demo password printed by
+ * scripts/seed-company.ts ("Demo Password (shown once)") for the run that
+ * created the accounts. The password is generated per seed run and is never
+ * stored in the repository, so no password default exists here. Accounts that
+ * already existed before a re-seed keep their earlier password.
  */
 
 import { TEST_IDS } from "./seed";
@@ -133,6 +140,22 @@ export function getAuthHeaders(session: TestUserSession): HeadersInit {
   };
 }
 
+export const E2E_DEMO_PASSWORD_ENV = "E2E_DEMO_PASSWORD";
+
+/**
+ * Reads the e2e demo password from E2E_DEMO_PASSWORD. Throws when the variable
+ * is unset or blank. The value is never included in the error message.
+ */
+export function getE2EDemoPassword(): string {
+  const value = process.env[E2E_DEMO_PASSWORD_ENV]?.trim();
+  if (!value) {
+    throw new Error(
+      `${E2E_DEMO_PASSWORD_ENV} is not set. Export it with the "Demo Password (shown once)" value printed by scripts/seed-company.ts before running password sign-in helpers (asUser).`,
+    );
+  }
+  return value;
+}
+
 /**
  * Returns an authenticated Supabase client (or InMemoryTestDatabase client)
  * scoped to the specified user by email (F70).
@@ -172,13 +195,14 @@ export async function asUser(
     process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (supabaseUrl && anonKey) {
+    const password = getE2EDemoPassword();
     const { createClient } = await import("@supabase/supabase-js");
     const client = createClient(supabaseUrl, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { error } = await client.auth.signInWithPassword({
       email,
-      password: "KiroDemo@2026!",
+      password,
     });
     if (error) {
       throw new Error(

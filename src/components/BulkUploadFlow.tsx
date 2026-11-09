@@ -4,13 +4,15 @@ import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
+  assertUploadSize,
   downloadCsvTemplate,
   downloadTemplate,
   dropExampleRow,
-  parseWorkbook,
+  fileToBase64,
   type BulkRowResult,
   type BulkSpec,
 } from "@/lib/bulk-upload";
+import { parseBulkUploadFile } from "@/lib/bulk-upload.functions";
 import { cn } from "@/lib/utils";
 import { StatusChip } from "@/components/StatusChip";
 
@@ -95,7 +97,13 @@ export function BulkUploadFlow({
 
   async function onFile(file: File) {
     try {
-      const parsed = dropExampleRow(spec, await parseWorkbook(file, spec));
+      assertUploadSize(file);
+      const parsed = dropExampleRow(
+        spec,
+        await parseBulkUploadFile({
+          data: { contentBase64: await fileToBase64(file), specKey: spec.key },
+        }),
+      );
       setFilename(file.name);
       setCommitted(new Set());
       await runValidate(parsed, file.name, null);
@@ -157,7 +165,7 @@ export function BulkUploadFlow({
         <input
           ref={fileRef}
           type="file"
-          accept=".xlsx,.xls,.csv"
+          accept=".xlsx,.csv"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];

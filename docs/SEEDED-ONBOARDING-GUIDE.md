@@ -126,8 +126,7 @@ $$\text{Net Pay} = \text{Gross Pay} - (\text{PF} + \text{ESI} + \text{PT} + \tex
 
 ## 4. Complete Seed Persona Directory & Credentials
 
-All seeded accounts are initialized with the enterprise-compliant demonstration password:
-$$\mathbf{KiroDemo@2026!}$$
+Each seed run generates a new random demonstration password for all seeded accounts. The password is printed once in the seed output (`Demo Password (shown once)`) and is not stored anywhere. Copy it from that output. Accounts that already existed before a re-seed keep their previous password. Use the password from the run that created them, or re-create the accounts with a fresh rollback and seed.
 
 ### Management & Leadership
 | Name | Role | Email | Employee Code | Department | Reports To |
@@ -238,6 +237,7 @@ sequenceDiagram
 ```powershell
 # 1. Execute Seed Process
 # Automatically detects available database mode (Supabase Client, PostgreSQL Direct, or SQL Export)
+# Non-local targets (anything other than localhost) are refused unless ALLOW_SEED=1 is set.
 bun run seed
 
 # 2. Run Comprehensive Verification Suite
@@ -260,7 +260,7 @@ bun run seed:sql
 Follow this 5-step script to showcase the onboarding and daily operational workflow:
 
 ### Step 1: Company Creation & System Settings
-1. Log in as **HR Admin**: `kavita.rao@kirotech.in` / `KiroDemo@2026!`.
+1. Log in as **HR Admin**: `kavita.rao@kirotech.in` / seed password.
 2. Navigate to **Settings** (`/company-profile`).
 3. Verify the typography letterhead: Legal Name (*Kiro Technologies India Private Limited*), CIN, GSTIN, PAN, and Bangalore address.
 4. Navigate to **Policies** (`/attendance-codes` & `/leave-rules`). Review the statutory 50% Basic Wage rule, 12% PF ceiling, ₹21,000 ESI threshold, and multi-stage approval chains.
@@ -273,13 +273,13 @@ Follow this 5-step script to showcase the onboarding and daily operational workf
 
 ### Step 3: Employee 1-Tap Check-In & Leave Request
 1. Open an incognito browser window or log out.
-2. Log in as **Ananya Sharma** (`ananya.sharma@kirotech.in` / `KiroDemo@2026!`).
+2. Log in as **Ananya Sharma** (`ananya.sharma@kirotech.in` / seed password).
 3. Notice the **1-Tap Home Hero Masthead**: tap **Mark Present (Office)**. Instant visual seal confirms attendance for today.
 4. Tap **+ Apply for Leave**. Submit a 1-day Casual Leave for next week.
 5. Notice the glanceable request badge: `Applied • Awaiting Team Lead review`.
 
 ### Step 4: Team Lead Daily Operations Cockpit
-1. Log in as **Arjun Mehta** (`arjun.mehta@kirotech.in` / `KiroDemo@2026!`).
+1. Log in as **Arjun Mehta** (`arjun.mehta@kirotech.in` / seed password).
 2. Notice the zero-exit **Daily Operations Home Cockpit**:
    - **Self Check-In**: Top masthead allows immediate personal check-in.
    - **Actionable Approvals Inbox**: Surfaces Ananya's pending leave request with zero navigation.
@@ -304,5 +304,7 @@ Follow this 5-step script to showcase the onboarding and daily operational workf
 The seed process includes multi-layered safeguards:
 - **Idempotency**: All records are keyed by deterministic UUIDs and utilize `ON CONFLICT (...) DO UPDATE / DO NOTHING` clauses. Re-running the seed command will not duplicate rows or corrupt hierarchy links.
 - **Rollback Safety**: `bun run seed:rollback` strictly filters by the `@kirotech.in` domain and deterministic UUID sets, guaranteeing that pre-existing users or production records are never touched.
+- **Target Guard**: `bun run seed`, `seed:rollback` and dry runs refuse any non-local `DATABASE_URL` or `SUPABASE_URL` unless `ALLOW_SEED=1` is set exactly. Set it only for a throwaway database. The production migration URL is never read.
+- **Random Demo Password**: a new password is generated per run and printed once. It is never committed to the repository or written to `drizzle/seed.sql`.
 - **Automated Test Coverage**: Run `bun test tests/unit/seed-company.test.ts` to execute 158 automated assertions validating schema constraints, Indian statutory rates, and hierarchy integrity.
 $$

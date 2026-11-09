@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
+import * as seedModule from "../../scripts/seed-company";
 import {
   runSeed,
   verifyCompanyData,
@@ -7,7 +10,144 @@ import {
   SEED_IDS,
   getEmployeesSeedSpecs,
   getSalaryRulesData,
+  assertSeedTargetAllowed,
+  getSeedTargetUrls,
+  generateDemoPassword,
 } from "../../scripts/seed-company";
+
+const SEED_ENV_KEYS = [
+  "ALLOW_SEED",
+  "DATABASE_URL",
+  "LOVABLE_DB_MIGRATION_URL",
+  "SUPABASE_URL",
+  "VITE_SUPABASE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY",
+] as const;
+
+describe("Seed safety guards", () => {
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const key of SEED_ENV_KEYS) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of SEED_ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  });
+
+  it("allows local targets without ALLOW_SEED", () => {
+    const local = {
+      DATABASE_URL: "postgres://postgres:pw@localhost:5432/app",
+      SUPABASE_URL: "http://127.0.0.1:54321",
+    };
+    expect(() => assertSeedTargetAllowed(local)).not.toThrow();
+    expect(() =>
+      assertSeedTargetAllowed({
+        DATABASE_URL: "postgresql://u:p@[::1]:5432/db",
+      }),
+    ).not.toThrow();
+  });
+
+  it("refuses a non-local URL without ALLOW_SEED=1", () => {
+    expect(() =>
+      assertSeedTargetAllowed({
+        SUPABASE_URL: "https://abcdefgh.supabase.co",
+      }),
+    ).toThrow(/ALLOW_SEED/);
+    expect(() =>
+      assertSeedTargetAllowed({
+        DATABASE_URL: "postgres://u:p@db.example.com:5432/app",
+      }),
+    ).toThrow(/ALLOW_SEED/);
+  });
+
+  it("accepts only the exact value ALLOW_SEED=1 as an override", () => {
+    const remote = { SUPABASE_URL: "https://abcdefgh.supabase.co" };
+    expect(() =>
+      assertSeedTargetAllowed({ ...remote, ALLOW_SEED: "1" }),
+    ).not.toThrow();
+    expect(() =>
+      assertSeedTargetAllowed({ ...remote, ALLOW_SEED: "true" }),
+    ).toThrow(/ALLOW_SEED/);
+    expect(() =>
+      assertSeedTargetAllowed({ ...remote, ALLOW_SEED: "yes" }),
+    ).toThrow(/ALLOW_SEED/);
+  });
+
+  it("refuses an unparseable URL and does not echo it", () => {
+    let message = "";
+    try {
+      assertSeedTargetAllowed({ DATABASE_URL: "not a url s3cret-token" });
+    } catch (err: any) {
+      message = err.message;
+    }
+    expect(message).toMatch(/ALLOW_SEED/);
+    expect(message).not.toContain("s3cret-token");
+  });
+
+  it("never reads LOVABLE_DB_MIGRATION_URL as a seed target", () => {
+    const env = {
+      LOVABLE_DB_MIGRATION_URL: "postgres://u:p@prod.example.com:5432/app",
+    };
+    expect(getSeedTargetUrls(env)).toEqual([]);
+    expect(() => assertSeedTargetAllowed(env)).not.toThrow();
+  });
+
+  it("guards the Postgres and Supabase targets used by the seed", () => {
+    expect(
+      getSeedTargetUrls({
+        DATABASE_URL: "postgres://u:p@localhost/app",
+        SUPABASE_URL: "https://abcdefgh.supabase.co",
+      }),
+    ).toEqual(["postgres://u:p@localhost/app", "https://abcdefgh.supabase.co"]);
+    expect(
+      getSeedTargetUrls({ VITE_SUPABASE_URL: "https://abcdefgh.supabase.co" }),
+    ).toEqual(["https://abcdefgh.supabase.co"]);
+  });
+
+  it("runSeed refuses a non-local target before connecting", async () => {
+    process.env.DATABASE_URL = "postgres://u:p@db.example.com:5432/app";
+    await expect(runSeed({})).rejects.toThrow(/ALLOW_SEED/);
+    await expect(runSeed({ dryRun: true })).rejects.toThrow(/ALLOW_SEED/);
+  });
+
+  it("rollback refuses a non-local Supabase target without ALLOW_SEED", async () => {
+    process.env.SUPABASE_URL = "https://abcdefgh.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "dummy-key";
+    await expect(rollbackCompanyData()).rejects.toThrow(/ALLOW_SEED/);
+  });
+
+  it("generates a random password that meets the complexity rules", () => {
+    const pw = generateDemoPassword();
+    expect(pw.length).toBeGreaterThanOrEqual(20);
+    expect(pw).toMatch(/[A-Z]/);
+    expect(pw).toMatch(/[a-z]/);
+    expect(pw).toMatch(/[0-9]/);
+    expect(pw).toMatch(/[^A-Za-z0-9]/);
+    expect(generateDemoPassword()).not.toBe(pw);
+  });
+
+  it("exports no hard-coded password constant", () => {
+    expect(
+      (seedModule as Record<string, unknown>).DEMO_PASSWORD,
+    ).toBeUndefined();
+    const source = fs.readFileSync(
+      path.resolve(import.meta.dir, "../../scripts/seed-company.ts"),
+      "utf-8",
+    );
+    // Pattern guard: fails if any quoted string is assigned to or keyed as a
+    // demo/DEMO password in the seed script (no literal value is stored here).
+    expect(source).not.toMatch(/DEMO_PASSWORD\s*=\s*["'`][^"'`]+["'`]/);
+    expect(source).not.toMatch(/password:\s*["'`][^"'`]{6,}["'`]/i);
+    expect(source).not.toContain("LOVABLE_DB_MIGRATION_URL");
+  });
+});
 
 describe("Enterprise Company Onboarding & Seed Engine", () => {
   let db: InMemoryTestDatabase;
