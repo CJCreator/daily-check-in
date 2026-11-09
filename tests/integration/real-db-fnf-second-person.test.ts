@@ -12,6 +12,8 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 
 const SETTLEMENT_ID = "00000000-0000-4000-8000-00000000f0c1";
@@ -264,6 +266,132 @@ describe.skipIf(!testDbUrl)(
           ),
         ).rejects.toThrow(/permanently locked/);
       });
+
+      // Restored from the pre-REM-041 suite. On the server contract the confirmer's id comes from
+      // context.userId, so a draft with no recorded preparer is refused by the 0084 no-uid branch.
+      test("settling a draft that has no recorded preparer is refused", async () => {
+        await expect(
+          asServer(
+            async (tx) => {
+              await settleAs(tx, SECOND_HR);
+            },
+            { persona: "hr_admin", extraSeed: draftSettlementAndSecondHr },
+          ),
+        ).rejects.toThrow(/needs a different signed-in HR or Admin user/);
+      });
     });
   },
 );
+
+/**
+ * REM-041 (DB-08 / finding a): fnf.settle is company-wide. finalizeAndSettleFnf gates on
+ * requireOrgPermission (has_org_permission), not requirePermission (can with no employee), because
+ * the write that follows runs as the service role, where the database cannot re-check the scope.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: fnf.settle is checked at org scope on the server path",
+  () => {
+    test("an employee without fnf.settle cannot prepare a settlement", async () => {
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const [{ ok }] =
+            await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
+          // The server gate refuses before any write. The browser role also has no UPDATE.
+          expect(ok).toBe(false);
+          await tx`SAVEPOINT refused_prepare`;
+          await expect(prepareAs(tx, f.userId)).rejects.toThrow(
+            /permission denied/i,
+          );
+          await tx`ROLLBACK TO SAVEPOINT refused_prepare`;
+          return asOwner(tx, "authenticated", () => readRow(tx));
+        },
+        { persona: "employee", extraSeed: draftSettlementAndSecondHr },
+      );
+      expect(out.prepared_by_user_id).toBeNull();
+      expect(out.status).toBe("draft");
+    });
+
+    test("an org-scope HR admin passes the org check that finalize uses", async () => {
+      const ok = await asRole(
+        "authenticated",
+        async (tx) => {
+          const [row] =
+            await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
+          return row.ok;
+        },
+        { persona: "hr_admin" },
+      );
+      expect(ok).toBe(true);
+    });
+
+    test("a team-scope fnf.settle holder passes the any-scope check but is refused by the org check", async () => {
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const [any] = await tx`SELECT public.can('fnf.settle') AS ok`;
+          const [org] =
+            await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
+          return { any: any.ok, org: org.ok };
+        },
+        {
+          persona: "team_lead",
+          extraSeed: async (tx) => {
+            await tx`
+              INSERT INTO public.role_permissions (role_key, permission_key, scope)
+              VALUES ('team_lead', 'fnf.settle', 'team')
+              ON CONFLICT (role_key, permission_key) DO UPDATE SET scope = 'team'`;
+          },
+        },
+      );
+      expect(out.any).toBe(true);
+      expect(out.org).toBe(false);
+    });
+  },
+);
+
+// These read the source, so they run without a database (like role-grants.test.ts does).
+describe("finalize server contract (source checks, no database)", () => {
+  test("finalizeAndSettleFnf gates on requireOrgPermission for fnf.settle", () => {
+    const src = readFileSync(
+      join(import.meta.dir, "..", "..", "src", "lib", "fnf.functions.ts"),
+      "utf8",
+    );
+    const start = src.indexOf("export const finalizeAndSettleFnf =");
+    expect(start).toBeGreaterThan(-1);
+    const handler = src.slice(start, src.indexOf("// ---", start));
+    expect(handler).toMatch(
+      /requireOrgPermission\(\s*context\.supabase,\s*"fnf\.settle"/,
+    );
+    expect(handler).not.toMatch(/requirePermission\(/);
+    // The actor id is the authenticated user, never a field of the client input.
+    expect(handler).toMatch(
+      /finalizeAndSettleFnfCore\(db, data\.settlement_id, context\.userId\)/,
+    );
+  });
+
+  test("finalizeAndSettleFnfCore is called only by the finalize handler in src", () => {
+    const srcRoot = join(import.meta.dir, "..", "..", "src");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(name)) files.push(full);
+      }
+    };
+    walk(srcRoot);
+    // A call or an import list entry, not a word in a comment.
+    const codeRef = /\bfinalizeAndSettleFnfCore\b\s*[(,}]/;
+    const callers = files
+      .filter((f) => codeRef.test(readFileSync(f, "utf8")))
+      .map((f) => relative(srcRoot, f))
+      .sort();
+    // The definition and the one handler in fnf.functions.ts are the only src references.
+    expect(callers).toEqual(["lib/fnf.functions.ts"]);
+    const src = readFileSync(join(srcRoot, "lib", "fnf.functions.ts"), "utf8");
+    const refs = src.match(/finalizeAndSettleFnfCore\(/g) ?? [];
+    // One definition plus one call from the handler.
+    expect(refs.length).toBe(2);
+  });
+});
