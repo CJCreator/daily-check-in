@@ -237,11 +237,17 @@ describe.skipIf(!testDbUrl)(
           // The direct path takes the row lock first in a statement, then the guard's lock. The RPC
           // takes the guard's lock first. With the lock taken before any row lock on both paths, the
           // two queue up. Before the fix this interleaving could deadlock.
-          const direct = pool
-            .begin(async (tx: any) => {
-              await tx`DELETE FROM public.user_roles
-              WHERE user_id = ${users[0]!}::uuid AND role = 'admin'`;
-            })
+          // Alternate the start order so both interleavings occur in every run: on odd rounds the
+          // direct DELETE is held back 10 ms, so the RPC (at most 6 ms of jitter) takes the guard first.
+          const direct = new Promise((r) =>
+            setTimeout(r, round % 2 === 1 ? 10 : 0),
+          )
+            .then(() =>
+              pool.begin(async (tx: any) => {
+                await tx`DELETE FROM public.user_roles
+                WHERE user_id = ${users[0]!}::uuid AND role = 'admin'`;
+              }),
+            )
             .then(
               () => "deleted",
               (e: Error) => e.message,
