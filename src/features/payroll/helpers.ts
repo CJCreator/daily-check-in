@@ -1,3 +1,4 @@
+import { downloadWorkbook } from "@/lib/bulk-upload";
 import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
 
 export const PAGE_SIZE = 50;
@@ -83,7 +84,7 @@ export async function exportPayrollRegister(
   payslips: Payslip[],
   period: string,
 ) {
-  const XLSX = await import("xlsx");
+  const { default: ExcelJS } = await import("exceljs");
   const header = [
     "Employee",
     "PAN",
@@ -144,10 +145,9 @@ export async function exportPayrollRegister(
       .join("; "),
     p.net_pay,
   ]);
-  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Payroll Register");
-  XLSX.writeFile(wb, `payroll_register_${period}.xlsx`);
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet("Payroll Register").addRows([header, ...dataRows]);
+  await downloadWorkbook(book, `payroll_register_${period}.xlsx`);
 }
 
 /** Download the bank payout batch for a run as an .xlsx workbook. */
@@ -156,7 +156,7 @@ export async function exportBankPayoutBatch(
   statById: Map<string, any>,
   period: string,
 ) {
-  const XLSX = await import("xlsx");
+  const { default: ExcelJS } = await import("exceljs");
   const header = [
     "Employee Name",
     "Beneficiary Account Holder",
@@ -178,10 +178,9 @@ export async function exportBankPayoutBatch(
       `Salary for ${period}`,
     ];
   });
-  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Bank Payout Batch");
-  XLSX.writeFile(wb, `bank_payout_${period}.xlsx`);
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet("Bank Payout Batch").addRows([header, ...dataRows]);
+  await downloadWorkbook(book, `bank_payout_${period}.xlsx`);
 }
 
 /** Optimistic update of a payslip's deductions in the cached run payslips. */

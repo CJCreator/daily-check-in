@@ -49,32 +49,44 @@ function normalise(label: string) {
   return label.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+const XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Saves an exceljs workbook through a temporary object URL (browser only). */
+export async function downloadWorkbook(
+  book: import("exceljs").Workbook,
+  fileName: string,
+) {
+  const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+  const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Builds and downloads the .xlsx template for a spec, with one example row. */
 export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
-  const XLSX = await import("xlsx");
+  const { default: ExcelJS } = await import("exceljs");
   const header = spec.columns.map((c) =>
     c.required ? `${c.label} *` : c.label,
   );
   const example = spec.columns.map((c) => c.example);
   const hints = spec.columns.map((c) => c.hint ?? "");
 
-  const sheet = XLSX.utils.aoa_to_sheet([header, example, hints]);
-  sheet["!cols"] = spec.columns.map((c) => ({
-    wch: Math.max(16, c.label.length + 4),
-  }));
-
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, spec.sheetName);
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet(spec.sheetName);
+  sheet.addRows([header, example, hints]);
+  spec.columns.forEach((c, i) => {
+    sheet.getColumn(i + 1).width = Math.max(16, c.label.length + 4);
+  });
 
   if (notes.length) {
-    XLSX.utils.book_append_sheet(
-      book,
-      XLSX.utils.aoa_to_sheet([["Notes"], ...notes.map((n) => [n])]),
-      "Notes",
-    );
+    book.addWorksheet("Notes").addRows([["Notes"], ...notes.map((n) => [n])]);
   }
 
-  XLSX.writeFile(book, spec.fileName);
+  await downloadWorkbook(book, spec.fileName);
 }
 
 /** Same columns as the .xlsx template, as a plain CSV file. */
@@ -104,29 +116,17 @@ export function downloadCsvTemplate(spec: BulkSpec) {
 }
 
 /**
- * Reads a filled template. Header labels are matched loosely (case, spacing and
- * a trailing "*" are ignored); the example/hint rows from the template are
- * skipped automatically.
+ * Encodes a picked file as base64 for the server reader, which validates the
+ * size again before parsing. Chunked so a 5 MB file does not overflow the stack.
  */
-export async function parseWorkbook(
-  file: File,
-  spec: BulkSpec,
-): Promise<Record<string, string>[]> {
-  assertUploadSize(file);
-  const XLSX = await import("xlsx");
-  const buffer = await file.arrayBuffer();
-  const book = XLSX.read(buffer, { type: "array", cellDates: true });
-  const sheetName =
-    book.SheetNames.find((n) => n !== "Notes") ?? book.SheetNames[0];
-  if (!sheetName) throw new Error("That file has no sheets.");
-
-  const grid = XLSX.utils.sheet_to_json<any[]>(book.Sheets[sheetName]!, {
-    header: 1,
-    blankrows: false,
-    raw: false,
-    dateNF: "yyyy-mm-dd",
-  });
-  return gridToRows(grid, spec);
+export async function fileToBase64(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 /**
