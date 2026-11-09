@@ -64,5 +64,33 @@ export default tseslint.config(
       "react-refresh/only-export-components": "off",
     },
   },
+  {
+    // REM-035 (SRV-33): server code must not expose raw database text.
+    // Warning level on purpose: existing call sites are swept in REM-046..050
+    // and REM-080. Fix by throwing dbError(error, "<fixed message>") instead.
+    files: ["src/lib/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "warn",
+        {
+          selector:
+            "ThrowStatement > NewExpression[callee.name='Error'] > MemberExpression[property.name='message']",
+          message:
+            "Do not throw new Error(error.message): it can expose raw database text. Use dbError(error, '<fixed message>') from @/lib/server-utils.server.",
+        },
+        {
+          selector:
+            "ThrowStatement > NewExpression[callee.name='Error'] > ChainExpression > MemberExpression[property.name='message']",
+          message:
+            "Do not throw new Error(error?.message): it can expose raw database text. Use dbError(error, '<fixed message>') from @/lib/server-utils.server.",
+        },
+        {
+          selector: "ThrowStatement > Identifier[name=/^(error|\\w+Err)$/]",
+          message:
+            "Do not rethrow a PostgREST error object: it is not an Error and may carry raw database text. Throw dbError(error, '<fixed message>') instead.",
+        },
+      ],
+    },
+  },
   eslintPluginPrettier,
 );
