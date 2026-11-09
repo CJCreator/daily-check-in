@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { fetchAll } from "@/lib/fetch-all";
+import { dbError } from "@/lib/server-utils.server";
 import {
   hasOrgPermission,
   requireOrgPermission,
@@ -416,7 +417,7 @@ export const getPermissionGrants = createServerFn({ method: "GET" })
     const { data: grants, error } = await db
       .from("role_permissions")
       .select("role_key, permission_key, scope");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load the permission grants.");
     const all = (grants ?? []) as PermissionGrant[];
     if (permissions.includes("roles.assign")) return all;
 
@@ -424,7 +425,7 @@ export const getPermissionGrants = createServerFn({ method: "GET" })
       .from("user_roles")
       .select("role")
       .eq("user_id", context.userId);
-    if (roleErr) throw new Error(roleErr.message);
+    if (roleErr) throw dbError(roleErr, "Could not load your roles.");
     const own = new Set(
       ((roleRows ?? []) as { role: string }[]).map((r) => r.role),
     );
