@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { dbError, toUserMessage } from "../../src/lib/user-message";
 import * as serverUtils from "../../src/lib/server-utils.server";
 import { fetchAll } from "../../src/lib/fetch-all";
+import { Linter } from "eslint";
+import eslintConfig from "../../eslint.config.js";
 
 const RAW_UNIQUE =
   'duplicate key value violates unique constraint "employees_code_key"';
@@ -72,6 +74,18 @@ describe("dbError (REM-035, SRV-33)", () => {
     expect(logged).toContain("employees_code_key");
   });
 
+  it("falls back for codes that name inherited object properties", () => {
+    for (const code of [
+      "constructor",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+    ]) {
+      const err = dbError({ code }, "Could not save.");
+      expect(err.message).toBe("Could not save.");
+    }
+  });
+
   it("attaches no enumerable properties that could cross the server-function boundary", () => {
     const err = dbError({ code: "23505", message: RAW_UNIQUE }, "Fallback.");
     expect(Object.keys(err)).toEqual([]);
@@ -128,6 +142,82 @@ describe("toUserMessage (REM-035, FE-47)", () => {
     expect(toUserMessage(RAW_UNIQUE, "Fallback.")).toBe("Fallback.");
   });
 
+  it("keeps application messages that only share a word with database text", () => {
+    expect(
+      toUserMessage(
+        new Error("Leave request violates the company policy."),
+        "Fallback.",
+      ),
+    ).toBe("Leave request violates the company policy.");
+    expect(
+      toUserMessage(
+        new Error("Duplicate key achievements cannot be added twice."),
+        "Fallback.",
+      ),
+    ).toBe("Duplicate key achievements cannot be added twice.");
+    expect(
+      toUserMessage(
+        new Error("Permission denied: only managers can approve."),
+        "Fallback.",
+      ),
+    ).toBe("Permission denied: only managers can approve.");
+  });
+
+  it("replaces Postgres wording that the broad matcher used to miss", () => {
+    expect(
+      toUserMessage(
+        new Error("could not serialize access due to concurrent update"),
+        "Fallback.",
+      ),
+    ).toBe("Fallback.");
+    expect(
+      toUserMessage(
+        new Error("value too long for type character varying(10)"),
+        "Fallback.",
+      ),
+    ).toBe("Fallback.");
+    expect(toUserMessage(new Error("deadlock detected"), "Fallback.")).toBe(
+      "Fallback.",
+    );
+    expect(
+      toUserMessage(
+        new Error('invalid input value for enum status: "archived"'),
+        "Fallback.",
+      ),
+    ).toBe("Fallback.");
+  });
+
+  it("replaces other Postgres and PostgREST phrasings", () => {
+    const raw = [
+      'insert or update on table "payslips" violates foreign key constraint "payslips_run_fkey"',
+      'new row for relation "leave" violates check constraint "leave_days_check"',
+      'new row violates row-level security policy for table "payslips"',
+      'relation "payslips" does not exist',
+      'column "legacy_code" of relation "employees" does not exist',
+      "Could not find the 'x' column of 'employees' in the schema cache",
+    ];
+    for (const message of raw) {
+      expect(toUserMessage(new Error(message), "Fallback.")).toBe("Fallback.");
+    }
+  });
+
+  it("looks up codes with own properties only", () => {
+    for (const code of [
+      "constructor",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+    ]) {
+      expect(toUserMessage({ code }, "Fallback.")).toBe("Fallback.");
+      expect(
+        toUserMessage(
+          { code, message: "Leave balance is insufficient." },
+          "Fallback.",
+        ),
+      ).toBe("Leave balance is insufficient.");
+    }
+  });
+
   it("uses the fallback for empty or unknown input", () => {
     expect(toUserMessage(undefined, "Fallback.")).toBe("Fallback.");
     expect(toUserMessage(null, "Fallback.")).toBe("Fallback.");
@@ -174,5 +264,44 @@ describe("server-utils.server (REM-035, SRV-36)", () => {
   it("re-exports the shared fetchAll and dbError helpers", () => {
     expect(serverUtils.fetchAll).toBe(fetchAll);
     expect(serverUtils.dbError).toBe(dbError);
+  });
+});
+
+describe("eslint REM-035 rule (SRV-33)", () => {
+  const lint = (code: string) =>
+    new Linter({ configType: "flat" }).verify(
+      code,
+      eslintConfig as never,
+      "src/lib/rem035-probe.ts",
+    );
+
+  it("warns on throw new Error(error.message) in src/lib", () => {
+    const messages = lint(
+      "export function f(error: any) {\n  throw new Error(error.message);\n}\n",
+    );
+    const hit = messages.find((m) => m.ruleId === "no-restricted-syntax");
+    expect(hit).toBeDefined();
+    expect(hit?.severity).toBe(1);
+    expect(hit?.message).toContain("dbError");
+  });
+
+  it("warns on rethrowing a PostgREST error object in src/lib", () => {
+    const messages = lint(
+      "export function f(error: any) {\n  if (error) throw error;\n}\n",
+    );
+    expect(
+      messages.some(
+        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 1,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not warn on throw dbError(...)", () => {
+    const messages = lint(
+      'import { dbError } from "@/lib/server-utils.server";\nexport function f(error: any) {\n  throw dbError(error, "Could not save.");\n}\n',
+    );
+    expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toEqual(
+      [],
+    );
   });
 });
