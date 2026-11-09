@@ -29,7 +29,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("the table has exactly one unique key on (employee_id, date) and no multi-punch key", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ conname: string }[]>(
         "owner",
         (tx) =>
           tx`SELECT conname FROM pg_constraint
@@ -38,7 +38,7 @@ describe.skipIf(!testDbUrl)(
       const names = rows.map((r: any) => r.conname as string);
       expect(names).not.toContain("work_sessions_employee_date_punch_unique");
 
-      const [{ n }] = await asRole(
+      const [{ n }] = await asRole<{ n: number }[]>(
         "owner",
         (tx) =>
           tx`SELECT count(*)::int AS n

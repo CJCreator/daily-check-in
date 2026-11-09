@@ -74,7 +74,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("control: an employee can read their own non-sensitive columns", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ id: string; name: string }[]>(
         "authenticated",
         (tx, f) =>
           tx`SELECT id, name FROM public.employees WHERE id = ${f.employeeId}`,
@@ -84,7 +84,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("control: an employee on another team is not visible to them", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ id: string }[]>(
         "authenticated",
         (tx, f) =>
           tx`SELECT id FROM public.employees WHERE id = ${f.colleagueEmployeeId}`,

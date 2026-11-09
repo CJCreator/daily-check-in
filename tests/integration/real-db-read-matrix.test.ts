@@ -84,9 +84,13 @@ describe.skipIf(!testDbUrl)("real Postgres: who can see what", () => {
   for (const row of MATRIX) {
     for (const persona of PERSONAS) {
       test(`${persona} sees ${row[persona]} row(s) of ${row.table}`, async () => {
-        const rows = await asRole("authenticated", (tx) => tx.unsafe(row.sql), {
-          persona,
-        });
+        const rows = await asRole<unknown[]>(
+          "authenticated",
+          (tx) => tx.unsafe(row.sql),
+          {
+            persona,
+          },
+        );
         expect(rows.length).toBe(row[persona]);
       });
     }

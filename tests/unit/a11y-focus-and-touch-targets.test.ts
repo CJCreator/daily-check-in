@@ -66,11 +66,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
   describe("1. Visible Skip Link & Main Content Target", () => {
     it("renders a visible skip link pointing to #main-content in AppShell", async () => {
       const html = await renderWithRouter(
-        React.createElement(
-          AppShell,
-          { title: "Test Page" },
-          React.createElement("div", null, "Page Body"),
-        ),
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Page Body"),
+        }),
       );
 
       // Check skip link presence and attributes
@@ -89,11 +88,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
   describe("2. Header 44px+ Touch Targets", () => {
     it("renders mobile menu toggle button with at least 44px min-dimensions", async () => {
       const html = await renderWithRouter(
-        React.createElement(
-          AppShell,
-          { title: "Test Page" },
-          React.createElement("div", null, "Content"),
-        ),
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Content"),
+        }),
       );
 
       expect(html).toContain('aria-label="Toggle navigation menu"');
@@ -105,11 +103,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
     it("renders sign out button with at least 44px min-dimensions", async () => {
       const html = await renderWithRouter(
-        React.createElement(
-          AppShell,
-          { title: "Test Page" },
-          React.createElement("div", null, "Content"),
-        ),
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Content"),
+        }),
       );
 
       expect(html).toContain('aria-label="Sign out"');
@@ -184,11 +181,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
   describe("5. F71/F77: Header nav collapses to a drawer below 1400px with proper drawer semantics", () => {
     it("hides the desktop nav and shows the toggle below the 1400px breakpoint measured for the HR role", async () => {
       const html = await renderWithRouter(
-        React.createElement(
-          AppShell,
-          { title: "Test Page" },
-          React.createElement("div", null, "Content"),
-        ),
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Content"),
+        }),
       );
 
       // F71: the old `lg:hidden`/`hidden lg:flex` pair overflowed HR's header
@@ -202,11 +198,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
     it("exposes aria-expanded/aria-controls on the nav toggle and a labelled drawer (F77)", async () => {
       const html = await renderWithRouter(
-        React.createElement(
-          AppShell,
-          { title: "Test Page" },
-          React.createElement("div", null, "Content"),
-        ),
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Content"),
+        }),
       );
 
       expect(html).toContain('aria-expanded="false"');
