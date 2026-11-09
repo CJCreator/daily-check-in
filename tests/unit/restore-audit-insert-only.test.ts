@@ -5,7 +5,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { INSERT_ONLY_TABLES, executeRestore } from "../../scripts/restore-db";
+import {
+  executeReplicaRestore,
+  INSERT_ONLY_TABLES,
+} from "../../scripts/restore-db";
 
 describe("restore: audit_logs is insert-only", () => {
   it("lists audit_logs as insert-only", () => {
@@ -13,7 +16,7 @@ describe("restore: audit_logs is insert-only", () => {
     expect(INSERT_ONLY_TABLES.has("employees")).toBe(false);
   });
 
-  it("upserts audit rows with ignoreDuplicates and never updates them", async () => {
+  it("inserts audit rows with ON CONFLICT DO NOTHING and never updates or deletes them", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-audit-"));
     const rows = [{ id: "a1", action: "x", entity_type: "y" }];
     const content = JSON.stringify(rows);
@@ -21,7 +24,7 @@ describe("restore: audit_logs is insert-only", () => {
     fs.writeFileSync(
       path.join(dir, "manifest.json"),
       JSON.stringify({
-        version: "1.0",
+        version: "2.0",
         timestamp: "t",
         totalTables: 1,
         tables: {
@@ -35,24 +38,47 @@ describe("restore: audit_logs is insert-only", () => {
       }),
       "utf-8",
     );
-    const seen: { opts: unknown; updated: boolean }[] = [];
-    let count = 0;
-    const client = {
-      from: () => ({
-        select: () => Promise.resolve({ count, error: null }),
-        upsert: (_b: unknown[], opts?: unknown) => {
-          seen.push({ opts, updated: false });
-          count = 1;
-          return Promise.resolve({ error: null });
-        },
-        update: () => {
-          throw new Error("audit_logs must never be updated");
-        },
-      }),
-    } as any;
-    await executeRestore({ client, backupDir: dir });
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.opts).toEqual({ onConflict: "id", ignoreDuplicates: true });
+
+    const statements: string[] = [];
+    let role = "origin";
+    let inserted = 0;
+    const tx: any = {
+      json: (value: unknown) => JSON.stringify(value),
+      unsafe: async (text: string) => {
+        statements.push(text);
+        if (text.includes("session_replication_role = replica"))
+          role = "replica";
+        if (text.includes("session_replication_role = origin")) role = "origin";
+        if (text.includes("SET LOCAL")) return [];
+        if (text.includes("current_setting")) return [{ role }];
+        if (text.includes("pg_constraint")) return [];
+        if (text.includes("pg_index")) return [{ col: "id" }];
+        if (text.includes("count(*)")) return [{ n: inserted }];
+        if (text.startsWith("INSERT INTO")) {
+          inserted = 1;
+          return [];
+        }
+        return [];
+      },
+    };
+    const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+
+    await executeReplicaRestore({ sql, backupDir: dir });
+
+    const auditWrites = statements.filter(
+      (s) =>
+        /^(INSERT INTO|UPDATE|DELETE FROM)/.test(s) && s.includes("audit_logs"),
+    );
+    expect(auditWrites).toHaveLength(1);
+    expect(auditWrites[0]!.startsWith("INSERT INTO")).toBe(true);
+    expect(auditWrites[0]!).toContain('ON CONFLICT ("id") DO NOTHING');
+    expect(auditWrites[0]!).not.toContain("DO UPDATE");
+    expect(
+      statements.some((s) => s.startsWith('UPDATE public."audit_logs"')),
+    ).toBe(false);
+    expect(
+      statements.some((s) => s.startsWith('DELETE FROM public."audit_logs"')),
+    ).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

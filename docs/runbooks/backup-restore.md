@@ -43,6 +43,8 @@ Restore only into an **empty, migrated** database, on a direct connection:
 RESTORE_DATABASE_URL='postgresql://<restore role>@<host>:5432/postgres' bun scripts/restore-db.ts ./backups/backup-<timestamp>
 ```
 
+**Target guard.** The tool prints the target host before it writes anything. A loopback target (`localhost`, `127.0.0.1`, `::1`) needs no flag. Any other host is refused unless `RESTORE_ALLOW_REMOTE_HOST` is set to exactly that host, which is an owner decision. The host is taken from the connection as the driver resolves it, including any `host` query parameter, and no credential is printed.
+
 ### What Happens:
 
 1. **Checksum verification first**: every file's SHA-256 is checked against the manifest before any write. A tampered or truncated file aborts the restore with nothing written.
@@ -97,7 +99,7 @@ bun scripts/dr-drill.ts
 
 **Local rehearsal (no cloud project needed).** Two throwaway Postgres 16 databases on a loopback port, each migrated with the same migrations. The Supabase-only pieces (the `auth` schema, the `authenticated`, `anon` and `service_role` roles, and the pg_cron and pg_net functions the migrations call) must be provided by a local shim, because a bare Postgres image lacks them. `tests/fixtures/storage-schema-shim.sql` supplies the storage tables. Nothing in the rehearsal reaches a hosted project.
 
-**Last recorded local rehearsal (2026-11-08, migrations 0000 to 0098, Postgres 16 with a local shim, not the Supabase image):** 63 tables and 184 rows restored, every table matched by content digest, post-restore checks passed, and the working directory was removed. The Supabase image and the hosted G0 check have not been run.
+**Rehearsal result:** to be attached by owner. No rehearsal result is recorded in this repository yet; a result is valid only with its command output, migration range and Postgres version attached. The Supabase image and the hosted G0 check have not been run.
 
 **Earlier drill (2026-09-29, migrations 0000 to 0059):** 45 tables and 63 rows restored, and counts matched. That drill compared row counts only, and it predates the asset, reimbursement and F&F guards. It is not current evidence. The first attempt in that drill failed at `salary_rules` and left eighteen tables empty; that failure is audit finding N10.
 
