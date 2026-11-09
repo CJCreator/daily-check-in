@@ -255,10 +255,12 @@ describe.skipIf(!testDbUrl)(
           if (round % 2 === 1) {
             guarded = store.revokeGuarded(users[1]!, "admin");
             for (let i = 0; i < 40; i += 1) {
-              const [{ held }] = await pool`
+              const probe = (await pool`
               SELECT count(*)::int AS held FROM pg_locks
-              WHERE locktype = 'advisory' AND granted`;
-              if (held > 0) break;
+              WHERE locktype = 'advisory' AND granted`) as unknown as {
+                held: number;
+              }[];
+              if (probe[0]!.held > 0) break;
               await new Promise((r) => setTimeout(r, 5));
             }
             direct = runDirect();
