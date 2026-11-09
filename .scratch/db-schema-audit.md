@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-This audit assesses the current Supabase database schema against the comprehensive requirements in [`.scratch/Oppurtunities`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.scratch/Oppurtunities) and the architectural constraints in [`.scratch/Roles and architrcture`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.scratch/Roles%20and%20architrcture).
+This audit assesses the current Supabase database schema against the comprehensive requirements in [`.scratch/opportunities.md`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.scratch/opportunities.md) and the architectural constraints in [`.scratch/roles-and-architecture.md`](file:///C:/Users/HP/OneDrive/Desktop/Projects/KIRO/checkindaily/daily-check-in/.scratch/roles-and-architecture.md).
 
 The application currently has **32 active tables** and **47 historical migration steps**. While foundational schemas exist for basic employee records, workclock punches, and monthly payroll runs, significant gaps exist in demographic depth, multi-punch handling, dynamic income tax accumulation, banking payout structures, and granular auditability.
 

@@ -56,16 +56,30 @@ describe("audit helpers", () => {
 
 const SRC = path.resolve(__dirname, "../../src/lib");
 
-/** The text of one exported server function or core function. */
+/**
+ * The text of one exported server function or core function. Payroll handler bodies live
+ * in payroll.server.ts as `<name>Core` (REM-046), so payroll.functions.ts entries also read
+ * that module.
+ */
 function handlerSource(file: string, name: string): string {
-  const text = fs.readFileSync(path.join(SRC, file), "utf8");
-  const start = text.search(
-    new RegExp(`export (?:const|async function|function) ${name}\\b`),
+  const candidates =
+    file === "payroll.functions.ts" ? ["payroll.server.ts", file] : [file];
+  for (const candidate of candidates) {
+    const text = fs.readFileSync(path.join(SRC, candidate), "utf8");
+    const start = text.search(
+      new RegExp(
+        `export (?:const|async function|function) ${name}(?:Core)?\\b`,
+      ),
+    );
+    if (start < 0) continue;
+    const rest = text.slice(start + 10);
+    const next = rest.search(/\nexport (?:const|async function|function) /);
+    return next < 0 ? rest : rest.slice(0, next);
+  }
+  expect(false, `export ${name} not found in ${candidates.join(", ")}`).toBe(
+    true,
   );
-  expect(start).toBeGreaterThanOrEqual(0);
-  const rest = text.slice(start + 10);
-  const next = rest.search(/\nexport (?:const|async function|function) /);
-  return next < 0 ? rest : rest.slice(0, next);
+  return "";
 }
 
 type Path = {
