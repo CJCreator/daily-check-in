@@ -108,3 +108,28 @@ Recorded on `rem/integration-0` at 6d5f2a2, 2026-11-09.
 - Owner: G0 probe, D4 approval, FY 2026-27 tax figures (D6), CI token (D12), infra inputs (D14, alert channel only), CODEOWNERS handle, hosted duplicate-email check before 0100 deploys, Auth confirmation setting.
 - Worker follow-ups: NEW-REM-011-1/2 (timeout sweep and plain reject under a locked run), NEW-REM-013-1 (bootstrap sign-up can claim any unlinked row), NEW-REM-016-1/2/3 (TypeScript and DB disagree on alumni; TS error mapping; stale doc name), NEW-REM-017S-1 (peak memory), NEW-REM-022C-1/2 (sign-out flush ordering; legacy unscoped records).
 - Batch 2 was not started at this checkpoint.
+
+## Batch 2 interim status (2026-11-09, time-boxed run)
+
+Recorded on `rem/integration-0` at the head after the last merge. Gates on that head: typecheck exit 0, lint 0 errors (2 pre-existing warnings), unit 1372 pass / 0 fail.
+
+### Merged this round
+- Batch 2: REM-027 (browser health mock, landing a11y on /auth), REM-028 (coverage tests for chain-flow, approval, leave-balance), REM-030 (hygiene; `.env` untracked), REM-032 (cron bearer check first, heartbeat on nine routes; production steps are owner actions), REM-033 (month param and punch pending states), REM-036 (Zoho Cliq timeout), REM-038 (migration 0102; real-DB replay NOT run), REM-042 (audited shift-standards server function), REM-069 (invite redirect sanitised).
+- Review fixes: REM-010 (no; see below), REM-011 wording and test, REM-012 casual-leave LOP and no-rule refusal, REM-013 bootstrap `user_id IS NULL`, REM-015 audit ordering and alumni, REM-016 lock order and alumni alignment (real-DB NOT run), REM-019 F&F fixes, REM-017 zip-layout security fix, REM-007 memo corrections.
+
+### Not merged (blocked or not started)
+- REM-029 (budgets): test:budgets red: initial entry 311 KB against 250 KB; total JS 2558 KB against 2200 KB (NEW-REM-029-1). Needs owner decision.
+- REM-059 (FY tax): typecheck red until payroll and declarations pass FY; needs owner FY 2026-27 figures (D6) and the deduction caps keyed by FY.
+- REM-010 review fixes (target guard, legacy restore removal, row counts): NOT merged; the fix branch was not reported. The unsafe legacy restore path is still on the integration branch. Do not run `scripts/restore-db.ts` against anything but a throwaway database until fixed.
+- REM-026, 031, 034, 035, 037: not started or waiting on the CI token (REM-026) or on earlier tasks.
+- REM-022 review fix and REM-020: merged earlier; REM-022 per-user keys merged.
+
+### Real-database gates NOT run this round
+REM-038, REM-016 fix, REM-013 fix, REM-010 fix. Run the real-DB suite against a local Postgres 16 (non-root) before any release.
+
+### Owner actions (see earlier decisions)
+- G0 hosted-role probe; D4 confirmation; FY 2026-27 tax figures (D6); CI token (D12); alert channel and heartbeat URL (D14); hosted duplicate-email check before 0100; Auth confirmation settings.
+- Confirm `.env` removal does not break Lovable preview settings (REM-030).
+- Decide SL and PL loss-of-pay treatment (REM-012): only CL is treated as LOP.
+- Decide the timeout sweep and plain-reject payroll-lock behaviour (REM-011).
+- Decide per-job heartbeat URLs (REM-032).
