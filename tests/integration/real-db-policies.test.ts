@@ -202,7 +202,9 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
     expect(row).toMatch(/'payslips'/);
     expect(row).toMatch(/public\s*=\s*false/);
     expect(row).toMatch(/file_size_limit\s*=\s*10485760/);
-    expect(row).toMatch(/allowed_mime_types\s*=\s*array\['application\/pdf'\]::text\[\]/);
+    expect(row).toMatch(
+      /allowed_mime_types\s*=\s*array\['application\/pdf'\]::text\[\]/,
+    );
     expect(row).toMatch(/'true'/);
   });
 });
@@ -322,7 +324,8 @@ describe.skipIf(!testDbUrl)(
             extraSeed: async (tx, f) => {
               await holidaySeed(tx);
               await finalizeFixtureRun(tx, f);
-              const [loc] = await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
+              const [loc] =
+                await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
               locationId = loc.id as string;
             },
           },
@@ -363,7 +366,8 @@ describe.skipIf(!testDbUrl)(
           persona: "hr_admin",
           extraSeed: async (tx) => {
             await holidaySeed(tx);
-            const [loc] = await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
+            const [loc] =
+              await tx`SELECT id::text AS id FROM public.locations WHERE code = 'HO'`;
             locationId = loc.id as string;
           },
         },
