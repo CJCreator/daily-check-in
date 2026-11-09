@@ -96,3 +96,92 @@ describe.skipIf(!testDbUrl)("real Postgres: who can see what", () => {
     }
   }
 });
+
+/**
+ * REM-041 (DB-23): role_permissions shows the grant matrix only to roles.assign holders and to the roles the
+ * caller holds. The permissions catalogue stays readable by every signed-in user.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: the role grant matrix is scoped",
+  () => {
+    test("an employee with no role sees no role_permissions rows, but still sees the permission catalogue", async () => {
+      const grants = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT role_key FROM public.role_permissions`,
+        { persona: "employee" },
+      );
+      expect(grants.length).toBe(0);
+      const catalogue = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT 1 FROM public.permissions`,
+        { persona: "employee" },
+      );
+      expect(catalogue.length).toBeGreaterThan(0);
+    });
+
+    test("a team lead sees only the team_lead rows", async () => {
+      const roleKeys = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT DISTINCT role_key FROM public.role_permissions`,
+        { persona: "team_lead" },
+      );
+      expect(roleKeys.map((r: any) => r.role_key)).toEqual(["team_lead"]);
+    });
+
+    // getPermissionGrants (access.functions.ts) lets a teams.manage holder in, and without roles.assign
+    // it returns only the grant rows for the roles the caller holds. The policy the browser role runs
+    // under gives the same rows, so this checks the database facts that result is built from.
+    test("a teams.manage-only caller gets only their own role's grants, as getPermissionGrants returns", async () => {
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const [tm] =
+            await tx`SELECT public.has_org_permission('teams.manage') AS ok`;
+          const [ra] =
+            await tx`SELECT public.has_org_permission('roles.assign') AS ok`;
+          expect(tm.ok).toBe(true);
+          expect(ra.ok).toBe(false);
+
+          const visible =
+            await tx`SELECT role_key FROM public.role_permissions`;
+          await tx`RESET ROLE`;
+          const [{ n }] = await tx`
+            SELECT count(*)::int AS n FROM public.role_permissions WHERE role_key = 'manager'`;
+          const [{ total }] = await tx`
+            SELECT count(*)::int AS total FROM public.role_permissions`;
+          await tx.unsafe("SET LOCAL ROLE authenticated");
+
+          expect(new Set(visible.map((r: any) => r.role_key))).toEqual(
+            new Set(["manager"]),
+          );
+          expect(visible.length).toBe(n);
+          expect(n).toBeGreaterThan(0);
+          expect(n).toBeLessThan(total);
+        },
+        {
+          persona: "manager",
+          extraSeed: async (tx) => {
+            await tx`
+              INSERT INTO public.role_permissions (role_key, permission_key, scope)
+              VALUES ('manager', 'teams.manage', 'org')
+              ON CONFLICT (role_key, permission_key) DO UPDATE SET scope = 'org'`;
+          },
+        },
+      );
+    });
+
+    test("an HR admin (roles.assign) sees every row", async () => {
+      const [{ total }] = await asRole(
+        "owner",
+        (tx) => tx`SELECT count(*)::int AS total FROM public.role_permissions`,
+      );
+      const seen = await asRole(
+        "authenticated",
+        (tx) => tx`SELECT 1 FROM public.role_permissions`,
+        { persona: "hr_admin" },
+      );
+      expect(seen.length).toBe(total);
+      expect(total).toBeGreaterThan(0);
+    });
+  },
+);
