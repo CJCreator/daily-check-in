@@ -384,7 +384,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
       async (tx, f) => {
         const r = await transition(tx, id, "approve");
         const state = await stateOf(tx, "authenticated", id);
-        const attendance = await asOwner(
+        const attendance = await asOwner<Array<{ approval_state: string }>>(
           tx,
           "authenticated",
           () => tx`
@@ -437,7 +437,9 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
       "authenticated",
       async (tx, f) => {
         const r = await transition(tx, id, "approve");
-        const attendance = await asOwner(
+        const attendance = await asOwner<
+          Array<{ approval_state: string; leave_request_id: string | null }>
+        >(
           tx,
           "authenticated",
           () => tx`
@@ -480,7 +482,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
       "authenticated",
       async (tx) => {
         const r = await transition(tx, id, "approve");
-        const attendance = await asOwner(
+        const attendance = await asOwner<Array<{ approval_state: string }>>(
           tx,
           "authenticated",
           () => tx`
@@ -743,7 +745,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
           error,
           state: await stateOf(tx, "authenticated", id),
           events: await eventActions(tx, "authenticated", id),
-          attendance: await asOwner(
+          attendance: await asOwner<Array<{ approval_state: string }>>(
             tx,
             "authenticated",
             () => tx`
@@ -874,7 +876,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
           r,
           state: await stateOf(tx, "service_role", id),
           used: await balanceUsed(tx, "service_role", teammate, codeId),
-          attendance: await asOwner(
+          attendance: await asOwner<Array<{ approval_state: string }>>(
             tx,
             "service_role",
             () => tx`
@@ -947,7 +949,9 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
       ),
     ).rejects.toThrow(/permission denied/i);
 
-    const [{ anon, authenticated }] = await asRole(
+    const [{ anon, authenticated }] = await asRole<
+      Array<{ anon: boolean; authenticated: boolean }>
+    >(
       "service_role",
       (tx) => tx`
       SELECT has_function_privilege('anon', 'public.transition_request(uuid,text,text)', 'EXECUTE') AS anon,
@@ -958,7 +962,9 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
   });
 
   test("signed-in users cannot run the internal balance and authority helpers directly", async () => {
-    const [{ lock_balance, stage_has_approver }] = await asRole(
+    const [{ lock_balance, stage_has_approver }] = await asRole<
+      Array<{ lock_balance: boolean; stage_has_approver: boolean }>
+    >(
       "service_role",
       (tx) => tx`
       SELECT has_function_privilege('authenticated', 'public.lock_leave_balance(uuid,uuid,integer)', 'EXECUTE') AS lock_balance,
@@ -1060,7 +1066,9 @@ describe.skipIf(!testDbUrl)(
         );
         expect(out.error).toMatch(REFUSAL);
         expect(out.state.status).toBe("pending");
-        expect(out.events.map((e) => e.action)).not.toContain("approved");
+        expect(
+          out.events.map((e: { action: string }) => e.action),
+        ).not.toContain("approved");
         expect(out.attendance).toBe(0);
         expect(out.used).toBe(0);
       });
@@ -1116,7 +1124,9 @@ describe.skipIf(!testDbUrl)(
       expect(out.error).toMatch(REFUSAL);
       expect(out.after).toEqual(out.before);
       expect(out.after.state.status).toBe("pending");
-      expect(out.after.events.map((e) => e.action)).not.toContain("approved");
+      expect(
+        out.after.events.map((e: { action: string }) => e.action),
+      ).not.toContain("approved");
       expect(out.attendance).toBe(0);
       expect(out.used).toBe(0);
     });

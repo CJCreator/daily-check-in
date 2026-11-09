@@ -2957,7 +2957,9 @@ export async function runSeed(
       if (!locked) {
         assertOk(
           "upsert fnf_settlement",
-          await supabase.from("fnf_settlements").upsert(settlement),
+          await supabase
+            .from("fnf_settlements")
+            .upsert(settlement as Record<string, unknown>),
         );
       }
     }

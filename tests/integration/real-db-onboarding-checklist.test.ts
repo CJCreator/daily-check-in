@@ -39,7 +39,7 @@ const withSeed = (keep: (ids: Ids) => void) => async (tx: any, f: Fixture) => {
 describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
   describe("seed and defaults", () => {
     test("the default checklist has seven active templates with valid owners", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ key: string; owner: string }>>(
         "owner",
         (tx) =>
           tx`SELECT key, owner, category, due_offset_days FROM public.onboarding_task_templates
@@ -60,7 +60,9 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     });
 
     test("settings default to 6 months and a 7 day reminder", async () => {
-      const [row] = await asRole(
+      const [row] = await asRole<
+        Array<{ probation_months: number; review_reminder_days: number }>
+      >(
         "owner",
         (tx) =>
           tx`SELECT probation_months, review_reminder_days FROM public.onboarding_settings`,
@@ -82,7 +84,13 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     });
 
     test("existing people default to confirmed with no probation end date", async () => {
-      const [row] = await asRole(
+      const [row] = await asRole<
+        Array<{
+          probation_status: string;
+          probation_end_date: string | null;
+          probation_confirmed_on: string | null;
+        }>
+      >(
         "owner",
         (tx, f) =>
           tx`SELECT probation_status, probation_end_date, probation_confirmed_on
@@ -106,7 +114,7 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     });
 
     test("the probation-review cron secret is registered", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ name: string }>>(
         "owner",
         (tx) =>
           tx`SELECT name FROM public.cron_secrets WHERE name = 'probation_review'`,
@@ -118,7 +126,7 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
   describe("task reads", () => {
     test("an employee sees only their own tasks", async () => {
       let ids!: Ids;
-      const rows = await asRole(
+      const rows = await asRole<Array<{ id: string }>>(
         "authenticated",
         (tx) => tx`SELECT id FROM public.onboarding_tasks`,
         { extraSeed: withSeed((i) => (ids = i)) },
@@ -140,7 +148,7 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     for (const persona of ["manager", "team_lead"] as const) {
       test(`a ${persona} sees their own and their team's tasks, not another team's`, async () => {
         let ids!: Ids;
-        const rows = await asRole(
+        const rows = await asRole<Array<{ id: string }>>(
           "authenticated",
           (tx) => tx`SELECT id FROM public.onboarding_tasks`,
           { persona, extraSeed: withSeed((i) => (ids = i)) },
@@ -153,7 +161,7 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
 
     test("HR sees every task", async () => {
       let ids!: Ids;
-      const rows = await asRole(
+      const rows = await asRole<Array<{ id: string }>>(
         "authenticated",
         (tx) =>
           tx`SELECT id FROM public.onboarding_tasks WHERE id IN (${ids.own}, ${ids.teammate}, ${ids.colleague})`,
@@ -400,7 +408,9 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     });
 
     test("HR can read a colleague's probation status", async () => {
-      const [row] = await asRole(
+      const [row] = await asRole<
+        Array<{ probation_status: string; probation_end_date: string | null }>
+      >(
         "authenticated",
         (tx, f) =>
           tx`SELECT probation_status, probation_end_date FROM public.employees WHERE id = ${f.colleagueEmployeeId}`,
@@ -410,7 +420,7 @@ describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
     });
 
     test("a person can read their own probation status", async () => {
-      const [row] = await asRole(
+      const [row] = await asRole<Array<{ probation_status: string }>>(
         "authenticated",
         (tx, f) =>
           tx`SELECT probation_status FROM public.employees WHERE id = ${f.employeeId}`,

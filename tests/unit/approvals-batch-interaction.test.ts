@@ -345,7 +345,10 @@ describe("Deferred approval and withdrawal commits survive a page close (FE-11 /
 
   const KEY = "checkindaily.test.pending";
   const readSource = (rel: string) =>
-    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+    readFileSync(
+      join((import.meta as ImportMeta & { dir: string }).dir, "../..", rel),
+      "utf8",
+    );
 
   it("keeps a deferred approval in storage so a reloaded page can find it", () => {
     const storage = new MemoryStorage();
@@ -479,7 +482,10 @@ describe("Pending records are scoped to the signed-in user (REM-022 r2)", () => 
   const KEY = "checkindaily.test.scoped";
   const rec = (id: string): Rec => ({ id, comment: "ok" });
   const readSource = (rel: string) =>
-    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+    readFileSync(
+      join((import.meta as ImportMeta & { dir: string }).dir, "../..", rel),
+      "utf8",
+    );
 
   it("does not replay a record stored for user A to user B on a shared browser", () => {
     const storage = new Mem();
