@@ -354,7 +354,14 @@ describe.skipIf(!testDbUrl)(
 describe("finalize server contract (source checks, no database)", () => {
   test("finalizeAndSettleFnf gates on requireOrgPermission for fnf.settle", () => {
     const src = readFileSync(
-      join(import.meta.dir, "..", "..", "src", "lib", "fnf.functions.ts"),
+      join(
+        (import.meta as ImportMeta & { dir: string }).dir,
+        "..",
+        "..",
+        "src",
+        "lib",
+        "fnf.functions.ts",
+      ),
       "utf8",
     );
     const start = src.indexOf("export const finalizeAndSettleFnf =");
@@ -371,7 +378,12 @@ describe("finalize server contract (source checks, no database)", () => {
   });
 
   test("finalizeAndSettleFnfCore is called only by the finalize handler in src", () => {
-    const srcRoot = join(import.meta.dir, "..", "..", "src");
+    const srcRoot = join(
+      (import.meta as ImportMeta & { dir: string }).dir,
+      "..",
+      "..",
+      "src",
+    );
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {

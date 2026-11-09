@@ -16,6 +16,8 @@ import {
   type Persona,
 } from "../fixtures/real-db";
 
+type Row = Record<string, unknown>;
+
 type Outcome = "blocked" | "applied";
 type Attack = {
   name: string;
@@ -131,7 +133,7 @@ const ATTACKS: Attack[] = [
 
 async function attempt(persona: Persona, attack: Attack): Promise<Outcome> {
   try {
-    const count = await asRole(
+    const count = await asRole<number>(
       "authenticated",
       async (tx, f) => (await attack.run(tx, f)).count,
       { persona },
@@ -171,7 +173,7 @@ describe.skipIf(!testDbUrl)(
   "real Postgres: the write grant matrix is pinned",
   () => {
     test("anon and authenticated hold no INSERT/UPDATE/DELETE except notifications.read_at", async () => {
-      const grants = await asRole("owner", async (tx) => {
+      const grants = await asRole<string[]>("owner", async (tx) => {
         const tables = await tx`
         SELECT r.rolname AS role, c.relname AS tbl, p.priv AS priv, '' AS col
         FROM pg_class c
@@ -200,7 +202,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("the only non-SELECT policy left is the owner's own-notifications update", async () => {
-      const policies = await asRole(
+      const policies = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT tablename, policyname FROM pg_policies
@@ -232,7 +234,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("an employee with no history can still be deleted", async () => {
-      const deleted = await asRole("service_role", async (tx) => {
+      const deleted = await asRole<Row[]>("service_role", async (tx) => {
         const [{ id }] = await tx`
         INSERT INTO public.employees (name, email) VALUES ('Guard Probe', 'guard-probe@example.test')
         RETURNING id`;
