@@ -209,6 +209,14 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
   });
 });
 
+/**
+ * REM-041: holiday writes reach company_holidays only through the server (saveCompanyHoliday and
+ * deleteCompanyHoliday in holidays.functions.ts, which use the service role). The browser role has
+ * no INSERT, UPDATE or DELETE on the table (0103), so those writes are refused. The guard tests
+ * below run the same write the server makes, as the connection owner, which bypasses the grant
+ * matrix the way the service role does. The 0102 triggers still run on that path, and they are
+ * what these tests check.
+ */
 describe.skipIf(!testDbUrl)(
   "live database: holiday payroll guard (0102)",
   () => {
@@ -222,12 +230,47 @@ describe.skipIf(!testDbUrl)(
       await tx`UPDATE public.payroll_runs SET status = 'finalized' WHERE id = ${f.payrollRunId}::uuid`;
     }
 
-    test("HR can move a holiday while only a draft run covers the date", async () => {
+    test("the browser role cannot move a holiday (REM-041: writes go through saveCompanyHoliday)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
+          },
+          { persona: "hr_admin", extraSeed: holidaySeed },
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("the browser role cannot delete a holiday (REM-041: writes go through deleteCompanyHoliday)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`DELETE FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
+          },
+          { persona: "hr_admin", extraSeed: holidaySeed },
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("the browser role cannot insert a holiday (REM-041: writes go through saveCompanyHoliday)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`INSERT INTO public.company_holidays (date, name, year) VALUES ('2031-03-01', ${HOLIDAY_NAME}, 2031)`;
+          },
+          { persona: "hr_admin" },
+        ),
+      ).rejects.toThrow(/permission denied/i);
+    });
+
+    test("HR's holiday move while only a draft run covers the date is stored (server path)", async () => {
       const moved = await asRole(
-        "authenticated",
+        "owner",
         async (tx) => {
           await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
-          await tx.unsafe("RESET ROLE");
           const [row] =
             await tx`SELECT date::text AS d FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
           return row.d as string;
@@ -237,10 +280,10 @@ describe.skipIf(!testDbUrl)(
       expect(moved).toBe("2031-01-16");
     });
 
-    test("a holiday covered by a finalized run cannot be moved", async () => {
+    test("a holiday covered by a finalized run cannot be moved (server path)", async () => {
       await expect(
         asRole(
-          "authenticated",
+          "owner",
           async (tx) => {
             await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
           },
@@ -255,12 +298,11 @@ describe.skipIf(!testDbUrl)(
       ).rejects.toThrow(/Cannot delete or alter holiday/);
     });
 
-    test("HR can delete a holiday while only a draft run covers the date", async () => {
+    test("HR's holiday delete while only a draft run covers the date is stored (server path)", async () => {
       const remaining = await asRole(
-        "authenticated",
+        "owner",
         async (tx) => {
           await tx`DELETE FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
-          await tx.unsafe("RESET ROLE");
           const [row] =
             await tx`SELECT count(*)::int AS n FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
           return row.n as number;
@@ -278,7 +320,7 @@ describe.skipIf(!testDbUrl)(
     test("a holiday moved from an unlocked date into a finalized run's period is refused (REM-038 F1b)", async () => {
       await expect(
         asRole(
-          "authenticated",
+          "owner",
           async (tx) => {
             await tx`UPDATE public.company_holidays SET date = '2031-01-16' WHERE name = ${HOLIDAY_NAME}`;
           },
@@ -296,7 +338,7 @@ describe.skipIf(!testDbUrl)(
     test("a holiday inside a finalized run cannot be moved out to an unlocked date (REM-038 F1b)", async () => {
       await expect(
         asRole(
-          "authenticated",
+          "owner",
           async (tx) => {
             await tx`UPDATE public.company_holidays SET date = '2031-02-20' WHERE name = ${HOLIDAY_NAME}`;
           },
@@ -315,7 +357,7 @@ describe.skipIf(!testDbUrl)(
       let locationId = "";
       await expect(
         asRole(
-          "authenticated",
+          "owner",
           async (tx) => {
             await tx`UPDATE public.company_holidays SET location_id = ${locationId}::uuid WHERE name = ${HOLIDAY_NAME}`;
           },
@@ -336,7 +378,7 @@ describe.skipIf(!testDbUrl)(
     test("a holiday covered by a finalized run cannot be deleted (REM-038 regression)", async () => {
       await expect(
         asRole(
-          "authenticated",
+          "owner",
           async (tx) => {
             await tx`DELETE FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
           },
@@ -354,10 +396,9 @@ describe.skipIf(!testDbUrl)(
     test("a location-only edit with no finalized run is stored (REM-038 F1a)", async () => {
       let locationId = "";
       const stored = await asRole(
-        "authenticated",
+        "owner",
         async (tx) => {
           await tx`UPDATE public.company_holidays SET location_id = ${locationId}::uuid WHERE name = ${HOLIDAY_NAME}`;
-          await tx.unsafe("RESET ROLE");
           const [row] =
             await tx`SELECT location_id::text AS loc FROM public.company_holidays WHERE name = ${HOLIDAY_NAME}`;
           return row.loc as string;
