@@ -968,3 +968,187 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
     expect(stage_has_approver).toBe(false);
   });
 });
+
+/**
+ * REM-011 (DB-04, ADR-0013, migration 0099): an approval or force-resolve of a request dated inside
+ * a finalized or published payroll run is refused. The leave is recorded as a payroll adjustment in
+ * the next period. A draft run does not lock the date.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: transition_request payroll lock",
+  () => {
+    const REFUSAL =
+      /Payroll for 2026-09-01 is finalized, so this request can't be approved here/;
+
+    /** A payroll run with the given status over the period. */
+    async function payrollRunOver(
+      tx: any,
+      status: string,
+      periodStart = "2026-09-01",
+      periodEnd = "2026-09-30",
+    ) {
+      await tx`INSERT INTO public.payroll_runs (period_start, period_end, status)
+      VALUES (${periodStart}, ${periodEnd}, ${status})`;
+    }
+
+    /** Attendance entries for the employee on the date, read as the connection owner. */
+    async function attendanceCount(
+      tx: any,
+      role: "authenticated" | "service_role",
+      employeeId: string,
+      date: string,
+    ): Promise<number> {
+      return asOwner(tx, role, async () => {
+        const [row] = await tx`
+        SELECT count(*)::int AS n FROM public.attendance_entries
+        WHERE employee_id = ${employeeId} AND date = ${date}`;
+        return row.n as number;
+      });
+    }
+
+    /** Run a call that is expected to fail, inside a savepoint. Returns the message, or null on success. */
+    async function refusalOf(
+      tx: any,
+      run: () => Promise<unknown>,
+    ): Promise<string | null> {
+      await tx.unsafe("SAVEPOINT payroll_lock_check");
+      try {
+        await run();
+        await tx.unsafe("RELEASE SAVEPOINT payroll_lock_check");
+        return null;
+      } catch (err) {
+        await tx.unsafe("ROLLBACK TO SAVEPOINT payroll_lock_check");
+        return (err as Error).message;
+      }
+    }
+
+    for (const status of ["finalized", "published"] as const) {
+      test(`approve is refused when a ${status} run covers the request date, and nothing moves`, async () => {
+        let id = "";
+        const out = await asRole(
+          "authenticated",
+          async (tx, f) => ({
+            error: await refusalOf(tx, () => transition(tx, id, "approve")),
+            state: await stateOf(tx, "authenticated", id),
+            events: await eventActions(tx, "authenticated", id),
+            attendance: await attendanceCount(
+              tx,
+              "authenticated",
+              f.teammateEmployeeId,
+              "2026-09-01",
+            ),
+            used: await balanceUsed(
+              tx,
+              "authenticated",
+              f.teammateEmployeeId,
+              f.attendanceCodeId,
+            ),
+          }),
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
+              await attach(
+                tx,
+                f.leaveRequestId,
+                await chainWith(tx, HR_STAGE_CHAIN),
+              );
+              await payrollRunOver(tx, status);
+              id = f.leaveRequestId;
+            },
+          },
+        );
+        expect(out.error).toMatch(REFUSAL);
+        expect(out.state.status).toBe("pending");
+        expect(out.events.map((e) => e.action)).not.toContain("approved");
+        expect(out.attendance).toBe(0);
+        expect(out.used).toBe(0);
+      });
+    }
+
+    test("force approve and force reject are refused when a finalized run covers the request date", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => {
+          const approve = await refusalOf(tx, () =>
+            transition(tx, id, "force_approve", "Forced"),
+          );
+          const reject = await refusalOf(tx, () =>
+            transition(tx, id, "force_reject", "Forced"),
+          );
+          return {
+            approve,
+            reject,
+            state: await stateOf(tx, "authenticated", id),
+          };
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            // No chain: the request has no current stage, so only a force can resolve it.
+            await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
+            await payrollRunOver(tx, "finalized");
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.approve).toMatch(REFUSAL);
+      expect(out.reject).toMatch(REFUSAL);
+      expect(out.state.status).toBe("pending");
+    });
+
+    test("approve still works when the only locked run covers a different month", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx, f) => ({
+          r: await transition(tx, id, "approve"),
+          attendance: await attendanceCount(
+            tx,
+            "authenticated",
+            f.teammateEmployeeId,
+            "2026-09-01",
+          ),
+        }),
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, HR_STAGE_CHAIN),
+            );
+            await payrollRunOver(tx, "finalized", "2026-10-01", "2026-10-31");
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.r.status).toBe("approved");
+      expect(out.attendance).toBe(1);
+    });
+
+    test("approve still works when the run covering the date is only a draft", async () => {
+      let id = "";
+      const out = await asRole(
+        "authenticated",
+        async (tx) => transition(tx, id, "approve"),
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
+            await attach(
+              tx,
+              f.leaveRequestId,
+              await chainWith(tx, HR_STAGE_CHAIN),
+            );
+            await payrollRunOver(tx, "draft");
+            id = f.leaveRequestId;
+          },
+        },
+      );
+      expect(out.status).toBe("approved");
+    });
+  },
+);
