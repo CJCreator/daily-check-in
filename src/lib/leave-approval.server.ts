@@ -88,19 +88,59 @@ export async function restoreApprovedLeaveBalance(
   );
 }
 
-async function consumeBalance(
+/**
+ * Short codes whose overdraw converts to loss of pay (D8, REM-003 memo), so an approval that takes
+ * their balance below zero is allowed. There is no leave_rules flag for this today, so the list
+ * lives here. CL is the only code the memo confirms: SL and PL also reach the casual-leave payroll
+ * bucket, but the memo does not confirm their LOP treatment, so they stay under the balance refusal.
+ */
+export const LOP_CONVERTED_SHORT_CODES: ReadonlySet<string> = new Set(["CL"]);
+
+/** Attempts for the balance check-and-debit before giving up under contention. */
+const BALANCE_DEBIT_ATTEMPTS = 10;
+
+/**
+ * Check and debit a leave balance for an approved request, in one loop. The debit is a
+ * compare-and-swap on `used_days` (the same guard recordLeaveConsumption uses): if another
+ * decision changed the row after this read, the loop reads it again and re-runs the check. So two
+ * approvals that both read the last day cannot both spend it. The check runs only when `enforce`
+ * is set. The debit always runs, so a CL overdraw still counts toward loss of pay.
+ */
+async function debitBalanceChecked(
   db: Db,
   request: { employee_id: string; date: string; code_id: string },
+  weight: number,
+  enforce: boolean,
 ): Promise<void> {
   const year = parseInt(request.date.slice(0, 4), 10);
-  const weight = await resolveCodeWeight(db, request.code_id);
-  const { recordLeaveConsumption } = await import("@/lib/leave-balance.server");
-  await recordLeaveConsumption(
-    db,
-    request.employee_id,
-    year,
-    weight,
-    request.code_id,
+  const { getOrInitializeLeaveBalance } =
+    await import("@/lib/leave-balance.server");
+  for (let attempt = 0; attempt < BALANCE_DEBIT_ATTEMPTS; attempt++) {
+    const balance = await getOrInitializeLeaveBalance(
+      db,
+      request.employee_id,
+      year,
+      request.code_id,
+    );
+    if (enforce && balance.closing_balance - weight < 0) {
+      throw new Error(
+        `Insufficient leave balance. This leave needs ${weight} day(s), but only ${Math.max(0, balance.closing_balance)} day(s) are available.`,
+      );
+    }
+    const { data, error } = await db
+      .from("leave_balances")
+      .update({
+        used_days: balance.used_days + weight,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", balance.id)
+      .eq("used_days", balance.used_days)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (data && data.length > 0) return;
+  }
+  throw new Error(
+    "Concurrent modification: failed to record leave consumption after retries",
   );
 }
 
@@ -392,37 +432,45 @@ async function assertPayrollOpenForApproval(
 }
 
 /**
- * Refuse an approval that would take the leave balance below zero. Only a code whose leave rule
- * requires a balance check is held to this (D8: LOP-style codes are not). Other pending requests
- * are not deducted: approving this one consumes only its own weight.
+ * Decide how an approval touches the leave balance, before anything is written. Returns the weight
+ * to debit and whether the balance must cover it (`enforce`). A code whose leave rule requires a
+ * balance check is enforced, except the LOP-converted codes (D8). A leave deduction with no leave
+ * rule is refused: the check cannot run, so the override fails closed (NEW-REM-012-2). Any other
+ * code with no rule is debited without a check, as before. Other pending requests are not
+ * deducted: approving this one consumes only its own weight.
  */
-async function assertBalanceCovers(
+async function balanceGateForApproval(
   db: Db,
   request: { employee_id: string; date: string; code_id: string },
   teamId: string | null,
-): Promise<void> {
+): Promise<{ weight: number; enforce: boolean }> {
   const { data: leaveRules } = await db
     .from("leave_rules")
     .select("*")
     .eq("code_id", request.code_id);
-  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
-    await import("@/lib/leave-balance.server");
+  const { resolveLeaveRule } = await import("@/lib/leave-balance.server");
   const rule = resolveLeaveRule(leaveRules ?? [], request.code_id, teamId);
-  if (!rule?.requires_balance_check) return;
-
-  const year = parseInt(request.date.slice(0, 4), 10);
+  const { data: codeRow } = await db
+    .from("attendance_codes")
+    .select("short_code, payroll_treatment")
+    .eq("id", request.code_id)
+    .maybeSingle();
   const weight = await resolveCodeWeight(db, request.code_id);
-  const balance = await getOrInitializeLeaveBalance(
-    db,
-    request.employee_id,
-    year,
-    request.code_id,
-  );
-  if (balance.closing_balance - weight < 0) {
-    throw new Error(
-      `Insufficient leave balance. This leave needs ${weight} day(s), but only ${Math.max(0, balance.closing_balance)} day(s) are available.`,
-    );
+  const shortCode = String(codeRow?.short_code ?? "");
+
+  if (!rule) {
+    if (codeRow?.payroll_treatment === "leave_deduction") {
+      throw new Error(
+        `No leave rule is set for ${shortCode}, so this leave can't be approved by skip-level override. HR must configure a leave rule for this code first.`,
+      );
+    }
+    return { weight, enforce: false };
   }
+  return {
+    weight,
+    enforce:
+      rule.requires_balance_check && !LOP_CONVERTED_SHORT_CODES.has(shortCode),
+  };
 }
 
 export async function override(
@@ -482,9 +530,13 @@ export async function override(
   // The override writes status, attendance and balance itself, so it applies the rules that
   // transition_request and cancellation apply: no approval inside a locked payroll month (SRV-12, D2)
   // and no approval that takes the balance below zero (D8).
+  // The balance is checked and debited before the status changes, so a refusal writes nothing. If
+  // the status change then loses a race, the debit is put back.
+  let debit: { weight: number; enforce: boolean } | null = null;
   if (approving) {
     await assertPayrollOpenForApproval(db, request);
-    await assertBalanceCovers(db, request, target.team_id ?? null);
+    debit = await balanceGateForApproval(db, request, target.team_id ?? null);
+    await debitBalanceChecked(db, request, debit.weight, debit.enforce);
   }
 
   const { data: casUpdate, error: casErr } = await db
@@ -493,8 +545,19 @@ export async function override(
     .eq("id", request.id)
     .eq("status", "pending")
     .select("id");
-  if (casErr) throw casErr;
-  if (!casUpdate || casUpdate.length === 0) {
+  if (casErr || !casUpdate || casUpdate.length === 0) {
+    if (debit) {
+      const { restoreLeaveConsumption } =
+        await import("@/lib/leave-balance.server");
+      await restoreLeaveConsumption(
+        db,
+        request.employee_id,
+        parseInt(request.date.slice(0, 4), 10),
+        debit.weight,
+        request.code_id,
+      );
+    }
+    if (casErr) throw casErr;
     throw new Error(
       "Concurrent modification: this request was already decided or advanced by another user.",
     );
@@ -510,9 +573,6 @@ export async function override(
   });
 
   await syncRequest(db, request.id, targetStatus);
-  if (approving) {
-    await consumeBalance(db, request);
-  }
 
   const { notify, notifyRunsReady, employeeUserId } =
     await import("@/lib/notify.server");

@@ -49,6 +49,12 @@ const CLIQ_EVENT_BY_TITLE: Record<string, CliqEvent> = {
   "Company Announcement": "announcement",
 };
 
+/**
+ * Upper bound on how long a Cliq webhook call may hold up its caller. A timeout
+ * is reported as a failed delivery (returns false and logs), never as success.
+ */
+export const CLIQ_WEBHOOK_TIMEOUT_MS = 3000;
+
 export async function sendZohoCliqEvent(
   event: CliqEvent,
   title?: string,
@@ -65,12 +71,35 @@ export async function sendZohoCliqEvent(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(CLIQ_WEBHOOK_TIMEOUT_MS),
     });
-    return res.ok;
+    if (!res.ok) {
+      // Status code only: never the response body or the webhook URL.
+      console.error(
+        "Zoho Cliq notification rejected with HTTP status:",
+        res.status,
+      );
+      return false;
+    }
+    return true;
   } catch (err) {
-    console.error("Failed to deliver Zoho Cliq notification:", err);
+    // Log name and message only. The webhook URL is redacted in case the
+    // runtime's error message echoes it (e.g. a malformed-URL error).
+    const { name, message } = describeError(err);
+    console.error(
+      "Failed to deliver Zoho Cliq notification:",
+      name,
+      message.split(webhookUrl).join("[webhook-url]"),
+    );
     return false;
   }
+}
+
+function describeError(err: unknown): { name: string; message: string } {
+  if (err instanceof Error) {
+    return { name: err.name, message: err.message };
+  }
+  return { name: "UnknownError", message: String(typeof err) };
 }
 
 /**
@@ -128,16 +157,21 @@ export async function notify(db: Db, rows: NotifyRow[]) {
   const cliqAlerts = rows.filter(
     (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
   );
-  for (const alert of cliqAlerts) {
-    const event: CliqEvent =
-      alert.type === "payroll_ready" ? "payroll_ready" : "approval_waiting";
-    const title =
-      alert.type === "payroll_ready"
-        ? "Payroll Ready"
-        : "Leave Approval Needed";
-    // F51: await delivery so Workers runtime does not abort the background fetch
-    await sendZohoCliqEvent(event, title);
-  }
+  // Dispatch concurrently so N hanging webhooks cost about one timeout, not N.
+  // F51: still awaited (not fire-and-forget) so Workers runtime does not abort
+  // the fetches. allSettled keeps a failed alert from rejecting notify().
+  // sendZohoCliqEvent logs its own failures.
+  await Promise.allSettled(
+    cliqAlerts.map((alert) => {
+      const event: CliqEvent =
+        alert.type === "payroll_ready" ? "payroll_ready" : "approval_waiting";
+      const title =
+        alert.type === "payroll_ready"
+          ? "Payroll Ready"
+          : "Leave Approval Needed";
+      return sendZohoCliqEvent(event, title);
+    }),
+  );
 }
 
 /** Only accounts that have actually signed in can act — pending ones can't. */

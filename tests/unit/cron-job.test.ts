@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { runCronJob } from "../../src/lib/cron-job.server";
 
@@ -179,4 +180,263 @@ test("Cron Job: the database secret authorizes when the platform secret does not
 
   assert.equal(response.status, 200);
   assert.equal(fake.runs.length, 1);
+});
+
+const HEARTBEAT_URL = "https://heartbeat.example.test/ping/fixture";
+
+test("Cron Job: a request without a bearer header is refused before any database read", async () => {
+  const touched: string[] = [];
+  const client = {
+    from(table: string) {
+      touched.push(table);
+      throw new Error(
+        "the database must not be read for an unauthenticated probe",
+      );
+    },
+  };
+  let handled = false;
+
+  const response = await runCronJob(
+    {
+      name: "work_sessions",
+      handler: async () => {
+        handled = true;
+        return { itemsProcessed: 1 };
+      },
+    },
+    new Request("https://example.test/api/public/cron/work-sessions", {
+      method: "POST",
+    }),
+    {
+      client,
+      authenticate: async () => null,
+      notifyHrOfFailure: async () => {},
+      now: fixedNow,
+    },
+  );
+
+  assert.equal(response.status, 401);
+  assert.equal(handled, false);
+  assert.deepEqual(touched, []);
+});
+
+test("Cron Job: the heartbeat is awaited before the response is returned", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+  let pinged: string | null = null;
+  let pingFinished = false;
+
+  try {
+    const response = await runCronJob(
+      {
+        name: "leave_accrual",
+        heartbeat: true,
+        handler: async () => ({ itemsProcessed: 1 }),
+      },
+      request(),
+      {
+        client: fake.client,
+        authenticate: async () => null,
+        notifyHrOfFailure: async () => {},
+        now: fixedNow,
+        fetch: async (url) => {
+          pinged = url;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          pingFinished = true;
+          return new Response("OK", { status: 200 });
+        },
+      },
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(pinged, HEARTBEAT_URL);
+    assert.equal(pingFinished, true);
+  } finally {
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+});
+
+test("Cron Job: a hung heartbeat is abandoned at the timeout and never fails the job", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+  let signalSeen: AbortSignal | undefined;
+
+  try {
+    const response = await runCronJob(
+      {
+        name: "retention",
+        heartbeat: true,
+        handler: async () => ({ itemsProcessed: 0 }),
+      },
+      request(),
+      {
+        client: fake.client,
+        authenticate: async () => null,
+        notifyHrOfFailure: async () => {},
+        now: fixedNow,
+        heartbeatTimeoutMs: 20,
+        fetch: (_url, init) => {
+          signalSeen = init?.signal ?? undefined;
+          return new Promise<Response>((_resolve, reject) => {
+            signalSeen?.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          });
+        },
+      },
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(signalSeen?.aborted, true);
+  } finally {
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+});
+
+test("Cron Job: a heartbeat that ignores the abort signal cannot hold the response", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+  const timeoutMs = 20;
+  const guardMs = 2_000;
+  let guard: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const started = Date.now();
+    const response = await Promise.race([
+      runCronJob(
+        {
+          name: "document_expiry",
+          heartbeat: true,
+          handler: async () => ({ itemsProcessed: 0 }),
+        },
+        request(),
+        {
+          client: fake.client,
+          authenticate: async () => null,
+          notifyHrOfFailure: async () => {},
+          now: fixedNow,
+          heartbeatTimeoutMs: timeoutMs,
+          // Ignores init.signal and never settles, as a fetch that does not honour abort would.
+          fetch: () => new Promise<Response>(() => {}),
+        },
+      ),
+      new Promise<"hung">((resolve) => {
+        guard = setTimeout(() => resolve("hung"), guardMs);
+      }),
+    ]);
+    const elapsed = Date.now() - started;
+
+    assert.notEqual(response, "hung", "the response was held by the heartbeat");
+    assert.ok(response instanceof Response);
+    assert.equal(response.status, 200);
+    assert.ok(
+      elapsed < guardMs,
+      `the response took ${elapsed}ms; expected it to return at the ${timeoutMs}ms heartbeat timeout`,
+    );
+    assert.equal(fake.runs[0]?.status, "success");
+  } finally {
+    clearTimeout(guard);
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+});
+
+test("Cron Job: a rejected heartbeat is logged and the job still succeeds", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+
+  try {
+    const response = await runCronJob(
+      {
+        name: "document_expiry",
+        heartbeat: true,
+        handler: async () => ({ itemsProcessed: 2 }),
+      },
+      request(),
+      {
+        client: fake.client,
+        authenticate: async () => null,
+        notifyHrOfFailure: async () => {},
+        now: fixedNow,
+        fetch: async () => {
+          throw new TypeError("network down");
+        },
+      },
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(fake.runs[0]?.status, "success");
+  } finally {
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+});
+
+test("Cron Job: no heartbeat is sent when the job does not opt in or no URL is configured", async () => {
+  const fake = fakeClient();
+  const previous = process.env["CRON_HEARTBEAT_URL"];
+  let calls = 0;
+  const fetchSpy = async () => {
+    calls += 1;
+    return new Response("OK");
+  };
+
+  try {
+    process.env["CRON_HEARTBEAT_URL"] = HEARTBEAT_URL;
+    await runCronJob(
+      {
+        name: "probation_review",
+        handler: async () => ({ itemsProcessed: 0 }),
+      },
+      request(),
+      {
+        client: fake.client,
+        authenticate: async () => null,
+        now: fixedNow,
+        fetch: fetchSpy,
+      },
+    );
+
+    delete process.env["CRON_HEARTBEAT_URL"];
+    await runCronJob(
+      {
+        name: "probation_review",
+        heartbeat: true,
+        handler: async () => ({ itemsProcessed: 0 }),
+      },
+      request(),
+      {
+        client: fake.client,
+        authenticate: async () => null,
+        now: fixedNow,
+        fetch: fetchSpy,
+      },
+    );
+  } finally {
+    if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = previous;
+  }
+
+  assert.equal(calls, 0);
+});
+
+test("Cron Job: all nine cron routes opt into the heartbeat", () => {
+  const dir = new URL("../../src/routes/api/public/cron/", import.meta.url);
+  const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
+
+  assert.equal(files.length, 9);
+  for (const file of files) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    assert.match(
+      source,
+      /heartbeat: true,/,
+      `${file} must set heartbeat: true`,
+    );
+  }
 });

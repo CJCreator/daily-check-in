@@ -43,6 +43,42 @@ export type CompanyHoliday = {
 
 /* ------------------------------------------------------------- list holidays */
 
+// SRV-17: intentionally NOT permission-gated. It reads company_holidays
+// (public calendar data: date, name, optional flag, location). It is
+// authenticated but not role-gated. Do not point this read at sensitive
+// tables. The query reads all columns (select "*") server-side, but the
+// response is an explicit field map (toCompanyHolidayRow): only the eight
+// fields in CompanyHoliday are returned to the client. A new
+// company_holidays column is NOT sent to signed-in users unless it is added
+// to that map, so review the map before adding a field to the response.
+export async function fetchCompanyHolidays(
+  db: AdminClient,
+  year: number,
+): Promise<CompanyHoliday[]> {
+  const { data: rows, error } = await db
+    .from("company_holidays")
+    .select("*")
+    .eq("year", year)
+    .order("date", { ascending: true });
+
+  if (error) throw new Error(error.message);
+  return (rows ?? []).map(toCompanyHolidayRow);
+}
+
+/** SRV-17: the explicit response field map. Exported for unit tests. */
+export function toCompanyHolidayRow(r: any): CompanyHoliday {
+  return {
+    id: r.id,
+    date: r.date,
+    holiday_date: r.date,
+    name: r.name,
+    is_optional: r.is_optional,
+    year: r.year,
+    location_id: r.location_id ?? null,
+    created_at: r.created_at,
+  };
+}
+
 export const listCompanyHolidays = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input?: { year?: number }) => {
@@ -53,23 +89,7 @@ export const listCompanyHolidays = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }) => {
     const db = await admin();
-    const { data: rows, error } = await db
-      .from("company_holidays")
-      .select("*")
-      .eq("year", data.year)
-      .order("date", { ascending: true });
-
-    if (error) throw new Error(error.message);
-    return (rows ?? []).map((r) => ({
-      id: r.id,
-      date: r.date,
-      holiday_date: r.date,
-      name: r.name,
-      is_optional: r.is_optional,
-      year: r.year,
-      location_id: (r as any).location_id ?? null,
-      created_at: r.created_at,
-    })) as CompanyHoliday[];
+    return fetchCompanyHolidays(db, data.year);
   });
 
 export async function assertHolidayNotInLockedPayroll(
@@ -333,7 +353,10 @@ function isOptionalHolidayClaimNote(note: unknown): boolean {
   );
 }
 
-async function resolveOptionalHolidayQuota(db: AdminClient): Promise<number> {
+/** Exported for unit tests. SRV-17: reads only the quota column. */
+export async function resolveOptionalHolidayQuota(
+  db: AdminClient,
+): Promise<number> {
   const { data } = await db
     .from("company_profile")
     .select("optional_holiday_quota")
@@ -345,7 +368,10 @@ async function resolveOptionalHolidayQuota(db: AdminClient): Promise<number> {
 }
 
 /** Any signed-in user may read the configured quota (Settings/company_profile
- * itself is HR-only per F3, so this exposes just the one number). */
+ * itself is HR-only per F3, so this exposes just the one number).
+ * SRV-17: intentionally NOT permission-gated. The only value returned is the
+ * optional-holiday quota number. Keep it that way: do not return other
+ * company_profile columns from this ungated read. */
 export const getOptionalHolidayQuota = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {

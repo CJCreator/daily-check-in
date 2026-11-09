@@ -194,6 +194,108 @@ describe.skipIf(!testDbUrl)(
       }
     }, 120000);
 
+    test("a direct DELETE of an Admin row and a guarded revoke of the other Admin never deadlock (REM-016 lock order)", async () => {
+      const { default: postgres } = await import("postgres");
+      const setup = postgres(testDbUrl!, { max: 1, onnotice: () => {} });
+      // A pool, so the direct statement and the RPC really run on two connections.
+      const pool = postgres(testDbUrl!, { max: 4, onnotice: () => {} });
+      const store = supabaseRoleStore(rpcClient(pool));
+      const tag = suffix();
+      const users: string[] = [];
+      const employees: string[] = [];
+
+      try {
+        await setup.begin(async (tx: any) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          for (const label of ["direct", "rpc"]) {
+            const [{ id: userId }] = await tx`
+            INSERT INTO auth.users (id, email)
+            VALUES (gen_random_uuid(), ${`lock-order-${label}-${tag}@example.test`})
+            RETURNING id`;
+            const [{ id: employeeId }] = await tx`
+            INSERT INTO public.employees (user_id, name, email)
+            VALUES (${userId}, ${`Lock order ${label}`}, ${`lock-order-emp-${label}-${tag}@example.test`})
+            RETURNING id`;
+            users.push(userId);
+            employees.push(employeeId);
+          }
+        });
+        if ((await otherActiveAdmins(pool, users)) > 0) {
+          console.warn(
+            "skipped: the database already holds other active Admins",
+          );
+          return;
+        }
+
+        const outcomes: string[] = [];
+        for (let round = 0; round < 40; round += 1) {
+          await pool`
+          INSERT INTO public.user_roles (user_id, role)
+          SELECT u, 'admin'::public.app_role FROM unnest(${users}::uuid[]) AS u
+          ON CONFLICT (user_id, role) DO NOTHING`;
+
+          // The direct path takes the row lock first in a statement, then the guard's lock. The RPC
+          // takes the guard's lock first. With the lock taken before any row lock on both paths, the
+          // two queue up. Before the fix this interleaving could deadlock.
+          const direct = pool
+            .begin(async (tx: any) => {
+              await tx`DELETE FROM public.user_roles
+              WHERE user_id = ${users[0]!}::uuid AND role = 'admin'`;
+            })
+            .then(
+              () => "deleted",
+              (e: Error) => e.message,
+            );
+          const guarded = store.revokeGuarded(users[1]!, "admin");
+          const [directOutcome, guardedOutcome] = await Promise.all([
+            direct,
+            guarded,
+          ]);
+          outcomes.push(`${directOutcome}/${guardedOutcome}`);
+
+          // Exactly one Admin is removed. The other removal is refused with the last-Admin error,
+          // never a deadlock, and one Admin always remains.
+          expect(directOutcome).not.toMatch(/deadlock/i);
+          const removed = [
+            directOutcome === "deleted",
+            guardedOutcome === "deleted",
+          ].filter(Boolean);
+          expect(removed).toHaveLength(1);
+          expect(
+            directOutcome === "deleted" ? guardedOutcome : directOutcome,
+          ).toMatch(/blocked|last active/i);
+          const [{ remaining }] = await pool`
+          SELECT count(*)::int AS remaining FROM public.user_roles
+          WHERE role = 'admin' AND user_id = ANY(${users}::uuid[])`;
+          expect(remaining).toBe(1);
+
+          // Cleanup, replica mode, so the guard does not refuse the test's own last row.
+          await pool.begin(async (tx: any) => {
+            await tx`SET LOCAL session_replication_role = replica`;
+            await tx`DELETE FROM public.user_roles
+            WHERE user_id = ANY(${users}::uuid[]) AND role = 'admin'`;
+          });
+        }
+        expect(outcomes.some((o) => o.startsWith("deleted/"))).toBe(true);
+        expect(outcomes.some((o) => o.endsWith("/deleted"))).toBe(true);
+      } finally {
+        await pool.end();
+        await setup.begin(async (tx: any) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          if (users.length) {
+            await tx`DELETE FROM public.user_roles WHERE user_id = ANY(${users}::uuid[])`;
+          }
+          if (employees.length) {
+            await tx`DELETE FROM public.employees WHERE id = ANY(${employees}::uuid[])`;
+          }
+          if (users.length) {
+            await tx`DELETE FROM auth.users WHERE id = ANY(${users}::uuid[])`;
+          }
+        });
+        await setup.end();
+      }
+    }, 120000);
+
     test("the sole active Admin is refused and the row stays; other roles and absent rows behave", async () => {
       const { default: postgres } = await import("postgres");
       const setup = postgres(testDbUrl!, { max: 1, onnotice: () => {} });
@@ -548,7 +650,7 @@ describe.skipIf(!testDbUrl)(
         );
         expect((await revoke(nobody!.userId, "admin"))[0].result).toBe(false);
         expect(await attempt(tx, () => revoke(hr!.userId, "hr_admin"))).toMatch(
-          /last_active/,
+          /last_active_hr_admin/,
         );
       });
     });

@@ -11,6 +11,7 @@ export const Route = createFileRoute("/api/public/cron/alumni-expiry")({
     handlers: {
       POST: cronRoute({
         name: "alumni_expiry",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { expireAlumniAccess } =
             await import("@/lib/offboarding.server");

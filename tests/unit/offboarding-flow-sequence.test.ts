@@ -128,6 +128,8 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       // Compute and sync draft net
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
+      db.tables.fnf_settlements[0].gross_settlement = calc.gross_settlement;
+      db.tables.fnf_settlements[0].gratuity_amount = calc.gratuity_amount;
       db.tables.fnf_settlements[0].prorated_salary_amount =
         calc.prorated_salary_amount;
       db.tables.fnf_settlements[0].leave_encashment_amount =
@@ -170,6 +172,8 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
+      db.tables.fnf_settlements[0].gross_settlement = calc.gross_settlement;
+      db.tables.fnf_settlements[0].gratuity_amount = calc.gratuity_amount;
       db.tables.fnf_settlements[0].prorated_salary_amount =
         calc.prorated_salary_amount;
 
@@ -200,6 +204,8 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       const calc = await calculateFnfDraftCore(client, "settlement-1");
       db.tables.fnf_settlements[0].net_settlement = calc.net_settlement;
+      db.tables.fnf_settlements[0].gross_settlement = calc.gross_settlement;
+      db.tables.fnf_settlements[0].gratuity_amount = calc.gratuity_amount;
       db.tables.fnf_settlements[0].prorated_salary_amount =
         calc.prorated_salary_amount;
 

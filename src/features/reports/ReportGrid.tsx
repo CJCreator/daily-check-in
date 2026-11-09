@@ -86,11 +86,45 @@ export function ReportGrid({
     if (!el) return;
     setViewportHeight(el.clientHeight || 600);
 
+    // Coalesce scroll events to at most one state update per animation frame.
+    let frameId: number | null = null;
     const onScroll = () => {
-      setScrollTop(el.scrollTop);
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        setScrollTop(el.scrollTop);
+      });
     };
+
+    // Track the viewport height as the grid resizes, not only at mount.
+    const onResize = () => {
+      setViewportHeight(el.clientHeight || 600);
+    };
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(onResize)
+        : null;
+    if (observer) {
+      observer.observe(el);
+    } else {
+      window.addEventListener("resize", onResize);
+    }
+
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (observer) {
+        observer.disconnect();
+      } else {
+        window.removeEventListener("resize", onResize);
+      }
+      if (frameId !== null) cancelAnimationFrame(frameId);
+    };
+  }, []);
+
+  // Stable across renders so memoised ReportCell instances skip re-rendering on scroll.
+  const handleFocusCell = useCallback((row: number, col: number) => {
+    setFocusedCell({ row, col });
   }, []);
 
   // Virtualization windowing calculations
@@ -333,9 +367,7 @@ export function ReportGrid({
                             focusedCell.row === actualRowIndex &&
                             focusedCell.col === colIdx
                           }
-                          onFocusCell={(r, c) =>
-                            setFocusedCell({ row: r, col: c })
-                          }
+                          onFocusCell={handleFocusCell}
                           onToggleKey={handleToggleKey}
                           onOpenCell={handleOpenCell}
                         />

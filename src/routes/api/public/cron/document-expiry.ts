@@ -12,6 +12,7 @@ export const Route = createFileRoute("/api/public/cron/document-expiry")({
     handlers: {
       POST: cronRoute({
         name: "document_expiry",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { sendDocumentExpiryReminders } =
             await import("@/lib/documents-expiry.server");
