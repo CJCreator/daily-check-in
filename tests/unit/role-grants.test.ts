@@ -78,12 +78,13 @@ describe("canGrantRole: grants", () => {
     }
   }
 
-  test("a deactivated, archived, settled or deleted employee cannot be granted a role", () => {
+  test("a deactivated, archived, alumni, settled or deleted employee cannot be granted a role", () => {
     for (const standing of [
       { active: false },
       { active: true, is_archived: true },
       { active: true, deleted_at: "2030-01-01T00:00:00Z" },
       { active: true, offboarding_status: "settled_and_archived" },
+      { active: true, offboarding_status: "alumni" },
     ]) {
       const verdict = canGrantRole({
         ...base,
@@ -226,7 +227,7 @@ describe("canGrantRole: revokes", () => {
     ).toBe(true);
   });
 
-  test("revoking the last HR holder is allowed with a warning", () => {
+  test("the last active HR holder cannot be revoked, as the database refuses it (REM-016)", () => {
     expect(
       canGrantRole({
         ...base,
@@ -235,7 +236,7 @@ describe("canGrantRole: revokes", () => {
         targetRole: "hr_admin",
         activeHolderCount: 1,
       }),
-    ).toEqual({ ok: true, warnings: ["last_hr_admin"] });
+    ).toMatchObject({ ok: false, code: "last_hr_admin" });
     expect(
       canGrantRole({
         ...base,
@@ -245,6 +246,24 @@ describe("canGrantRole: revokes", () => {
         activeHolderCount: 2,
       }),
     ).toEqual({ ok: true, warnings: [] });
+  });
+
+  test("the last HR holder may be revoked when they are not an active employee (alumni do not count)", () => {
+    for (const standing of [
+      { active: true, offboarding_status: "alumni" },
+      { active: false },
+    ]) {
+      expect(
+        canGrantRole({
+          ...base,
+          action: "revoke",
+          actorPermissions: ["roles.assign"],
+          targetRole: "hr_admin",
+          targetEmployee: standing,
+          activeHolderCount: 0,
+        }),
+      ).toEqual({ ok: true, warnings: [] });
+    }
   });
 
   test("a reason is required to revoke HR or Admin", () => {
@@ -329,8 +348,26 @@ describe("helpers", () => {
   });
   test("isEmployeeActive", () => {
     expect(isEmployeeActive(ACTIVE)).toBe(true);
+    expect(isEmployeeActive({ active: true, offboarding_status: "none" })).toBe(
+      true,
+    );
     expect(isEmployeeActive(null)).toBe(false);
     expect(isEmployeeActive({ active: null })).toBe(false);
+  });
+  test("isEmployeeActive leaves out alumni, so it matches the database guard (REM-016)", () => {
+    expect(
+      isEmployeeActive({ active: true, offboarding_status: "alumni" }),
+    ).toBe(false);
+    expect(
+      isEmployeeActive({
+        active: true,
+        offboarding_status: "settled_and_archived",
+      }),
+    ).toBe(false);
+    expect(isEmployeeActive({ active: true, is_archived: true })).toBe(false);
+    expect(
+      isEmployeeActive({ active: true, deleted_at: "2030-01-01T00:00:00Z" }),
+    ).toBe(false);
   });
 });
 

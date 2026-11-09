@@ -9,8 +9,8 @@
  * - Granting or revoking Team Lead or Manager needs `roles.assign` OR `teams.manage` at org scope.
  * - Employee is held by everyone and cannot be revoked.
  * - Nobody can revoke their own Admin role, and the last active Admin cannot be revoked.
- * - Revoking the last active HR role is allowed, with a warning.
- * - Deactivated or archived employees cannot be granted roles.
+ * - The last active HR Admin cannot be revoked either. public.revoke_role_guarded refuses both (REM-016).
+ * - Deactivated, archived, settled and alumni employees cannot be granted roles.
  */
 import type { PermissionKey } from "@/lib/permissions";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
@@ -26,8 +26,13 @@ export type RoleChangeCode =
   | "reason_required"
   | "self_revoke_admin"
   | "last_admin"
+  | "last_hr_admin"
   | "target_inactive";
 
+/**
+ * Kept for the screen and the history reader. No rule emits a warning now: the last active HR Admin
+ * is refused (code last_hr_admin), as the database refuses it.
+ */
 export type RoleChangeWarning = "last_hr_admin";
 
 export type RoleChangeVerdict =
@@ -55,7 +60,10 @@ export type EmployeeStanding = {
   offboarding_status?: string | null;
 };
 
-/** True for an employee who can hold a role today: active, not archived, not settled. */
+/**
+ * True for an employee who can hold a role today: active, not archived, not deleted, not settled and
+ * not alumni. Matches public.is_active_employee_standing in migration 0101, which the guard uses.
+ */
 export function isEmployeeActive(
   employee: EmployeeStanding | null | undefined,
 ): boolean {
@@ -64,7 +72,8 @@ export function isEmployeeActive(
     employee.active === true &&
     !employee.is_archived &&
     !employee.deleted_at &&
-    employee.offboarding_status !== "settled_and_archived"
+    employee.offboarding_status !== "settled_and_archived" &&
+    employee.offboarding_status !== "alumni"
   );
 }
 
@@ -158,7 +167,10 @@ export function canGrantRole(input: RoleChangeInput): RoleChangeVerdict {
       }
     }
     if (targetRole === "hr_admin" && lastActiveHolder(input)) {
-      warnings.push("last_hr_admin");
+      return deny(
+        "last_hr_admin",
+        "This is the last active HR Admin. Grant HR Admin to someone else first.",
+      );
     }
   }
   return { ok: true, warnings };
@@ -173,7 +185,7 @@ function lastActiveHolder(input: RoleChangeInput): boolean {
 
 export const WARNING_TEXT: Record<RoleChangeWarning, string> = {
   last_hr_admin:
-    "This is the last active HR holder. Nobody will be able to run HR work until another person is granted HR.",
+    "This is the last active HR Admin. Grant HR Admin to someone else first.",
 };
 
 /** Normalised reason for storage: trimmed and capped, or null when empty. */
