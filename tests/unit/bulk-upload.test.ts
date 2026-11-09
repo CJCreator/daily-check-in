@@ -405,3 +405,154 @@ test("REM-017: gridToRows maps loosely matched headings and drops blank and hint
     { name: "Nia", email: "nia@example.com", team: "42" },
   ]);
 });
+
+/** One zip entry as raw bytes: its local record, and a builder for its central record. */
+function zipPart(name: string, data: Uint8Array) {
+  const nameBuf = Buffer.from(name, "utf8");
+  const packed = Buffer.from(deflateRawSync(data));
+  const usize = data.byteLength;
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(8, 8);
+  header.writeUInt32LE(packed.byteLength, 18);
+  header.writeUInt32LE(usize, 22);
+  header.writeUInt16LE(nameBuf.byteLength, 26);
+  const local = Buffer.concat([header, nameBuf, packed]);
+  const central = (localOffset: number): Buffer => {
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(packed.byteLength, 20);
+    c.writeUInt32LE(usize, 24);
+    c.writeUInt16LE(nameBuf.byteLength, 28);
+    c.writeUInt32LE(localOffset, 42);
+    return Buffer.concat([c, nameBuf]);
+  };
+  return { local, central, centralSize: 46 + nameBuf.byteLength };
+}
+
+function endRecord(count: number, cdSize: number, cdOffset: number): Buffer {
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0);
+  e.writeUInt16LE(count, 8);
+  e.writeUInt16LE(count, 10);
+  e.writeUInt32LE(cdSize, 12);
+  e.writeUInt32LE(cdOffset, 16);
+  return e;
+}
+
+const NOT_CANONICAL = /not laid out like a standard/i;
+
+test("REM-017Z: a prefixed archive whose count=1 central record hides a second, large entry is refused", async () => {
+  // Bytes ahead of the archive: the gate reads its entry at raw offsets, while
+  // the zip reader shifts every read by the gap after the central directory.
+  // The gate sees only the small entry; the zip reader sees the large one.
+  const prefix = Buffer.alloc(64);
+  prefix.writeUInt32LE(0x04034b50, 0); // "PK\3\4" so the upload is treated as a zip
+  const small = zipPart("xl/ok.xml", Buffer.from("<x/>"));
+  const big = zipPart("xl/worksheets/sheet1.xml", new Uint8Array(25 * MB));
+  const aRaw = prefix.byteLength;
+  const bRaw = aRaw + small.local.byteLength;
+  const cdStart = bRaw + big.local.byteLength;
+  const cdA = small.central(aRaw);
+  // Shifted by the size of cdA, which is where the zip reader looks.
+  const cdB = big.central(bRaw - small.centralSize);
+  const bytes = new Uint8Array(
+    Buffer.concat([
+      prefix,
+      small.local,
+      big.local,
+      cdA,
+      cdB,
+      endRecord(1, big.centralSize, cdStart),
+    ]),
+  );
+  await assert.rejects(
+    () => parseBulkWorkbook(bytes, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
+
+test("REM-017Z: two central-directory records under a count of 1 are refused", async () => {
+  const small = zipPart("xl/ok.xml", Buffer.from("<x/>"));
+  const big = zipPart("xl/worksheets/sheet1.xml", new Uint8Array(25 * MB));
+  const bRaw = small.local.byteLength;
+  const cdStart = bRaw + big.local.byteLength;
+  const bytes = new Uint8Array(
+    Buffer.concat([
+      small.local,
+      big.local,
+      small.central(0),
+      big.central(bRaw),
+      endRecord(1, small.centralSize + big.centralSize, cdStart),
+    ]),
+  );
+  await assert.rejects(
+    () => parseBulkWorkbook(bytes, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
+
+test("REM-017Z: a zip64 locator before the end record is refused", async () => {
+  const entry = zipPart("xl/ok.xml", Buffer.from("<x/>"));
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50, 0);
+  const cdStart = entry.local.byteLength;
+  const bytes = new Uint8Array(
+    Buffer.concat([
+      entry.local,
+      entry.central(0),
+      locator,
+      endRecord(1, entry.centralSize, cdStart),
+    ]),
+  );
+  await assert.rejects(
+    () => parseBulkWorkbook(bytes, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
+
+test("REM-017Z: a zip64 count marker in the end record is refused", async () => {
+  const entry = zipPart("xl/ok.xml", Buffer.from("<x/>"));
+  const cdStart = entry.local.byteLength;
+  const eocd = endRecord(1, entry.centralSize, cdStart);
+  eocd.writeUInt16LE(0xffff, 8);
+  eocd.writeUInt16LE(0xffff, 10);
+  const bytes = new Uint8Array(
+    Buffer.concat([entry.local, entry.central(0), eocd]),
+  );
+  await assert.rejects(
+    () => parseBulkWorkbook(bytes, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
+
+test("REM-017Z: bytes before the first local header are refused even when every offset agrees", async () => {
+  // Offsets are written from the start of the file, so the gate and the zip
+  // reader agree. The archive still does not start at offset 0.
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(0x04034b50, 0);
+  const entry = zipPart("xl/ok.xml", Buffer.from("<x/>"));
+  const localRaw = prefix.byteLength;
+  const cdStart = localRaw + entry.local.byteLength;
+  const bytes = new Uint8Array(
+    Buffer.concat([
+      prefix,
+      entry.local,
+      entry.central(localRaw),
+      endRecord(1, entry.centralSize, cdStart),
+    ]),
+  );
+  await assert.rejects(
+    () => parseBulkWorkbook(bytes, SPEC),
+    (err: unknown) =>
+      err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
