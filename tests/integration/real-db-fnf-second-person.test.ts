@@ -48,6 +48,21 @@ async function draftSettlementAndSecondHr(tx: any, f: Fixture) {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${SECOND_HR}::uuid, 'hr_admin'::public.app_role)`;
 }
 
+/** Same as the draft seed, but the settlement is already settled (seeded with triggers off). */
+async function settledSettlementAndSecondHr(tx: any, f: Fixture) {
+  await draftSettlementAndSecondHr(tx, f);
+  await tx`
+    UPDATE public.fnf_settlements
+       SET status = 'settled', settled_at = now(), confirmed_by_user_id = ${SECOND_HR}::uuid
+     WHERE id = ${SETTLEMENT_ID}::uuid`;
+}
+
+async function countSettlements(tx: any): Promise<number> {
+  const [row] = await tx`
+    SELECT count(*)::int AS n FROM public.fnf_settlements WHERE id = ${SETTLEMENT_ID}::uuid`;
+  return row.n as number;
+}
+
 /** The step the server takes on the first call: record the signed-in user as preparer. */
 async function prepareAs(tx: any, userId: string) {
   await tx`
@@ -207,6 +222,31 @@ describe.skipIf(!testDbUrl)(
           { persona: "hr_admin" },
         ),
       ).rejects.toThrow(/must be prepared first/);
+    });
+
+    // 0102: the 0019 DELETE trigger returned NEW (NULL on DELETE), so every delete was a silent no-op.
+    test("HR can delete a draft settlement and the row is removed (0102)", async () => {
+      const remaining = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx`DELETE FROM public.fnf_settlements WHERE id = ${SETTLEMENT_ID}::uuid`;
+          return asOwner(tx, "authenticated", () => countSettlements(tx));
+        },
+        { persona: "hr_admin", extraSeed: draftSettlementAndSecondHr },
+      );
+      expect(remaining).toBe(0);
+    });
+
+    test("a settled settlement is still refused on delete (0102)", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx`DELETE FROM public.fnf_settlements WHERE id = ${SETTLEMENT_ID}::uuid`;
+          },
+          { persona: "hr_admin", extraSeed: settledSettlementAndSecondHr },
+        ),
+      ).rejects.toThrow(/permanently locked/);
     });
   },
 );
