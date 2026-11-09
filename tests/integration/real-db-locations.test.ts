@@ -117,7 +117,7 @@ describe.skipIf(!testDbUrl)("real Postgres: locations (0095)", () => {
   describe("permission matrix", () => {
     test("every signed-in employee can read locations", async () => {
       for (const persona of ["employee", "manager", "hr_admin"] as const) {
-        const rows = await asRole(
+        const rows = await asRole<Array<{ code: string }>>(
           "authenticated",
           (tx) => tx`SELECT code FROM public.locations WHERE code = 'HO'`,
           { persona },
@@ -194,7 +194,7 @@ describe.skipIf(!testDbUrl)("real Postgres: locations (0095)", () => {
     });
 
     test("signed-in users can read the location on a holiday row", async () => {
-      const rows = await asRole(
+      const rows = await asRole<Array<{ location_id: string | null }>>(
         "authenticated",
         (tx) =>
           tx`SELECT location_id FROM public.company_holidays WHERE date = ${HOLIDAY_DATE}`,

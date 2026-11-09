@@ -24,10 +24,10 @@ type Seeded = { employeeId: string; codeId: string };
  * connection owner with triggers off, then the connection is switched to
  * `role` (or left as the owner) for the call under test.
  */
-async function inTx(
+async function inTx<S extends Seeded = Seeded>(
   role: "owner" | "service_role" | "authenticated" | "anon",
-  seed: (tx: any) => Promise<Seeded>,
-  fn: (tx: any, s: Seeded) => Promise<void>,
+  seed: (tx: any) => Promise<S>,
+  fn: (tx: any, s: S) => Promise<void>,
 ): Promise<void> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(testDbUrl!, { max: 1, onnotice: () => {} });

@@ -12,7 +12,11 @@ import { describe, it, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const root = join(import.meta.dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const migrationsDir = join(root, "drizzle", "migrations");
 
 const migrationFiles = readdirSync(migrationsDir)

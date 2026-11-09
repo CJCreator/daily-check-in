@@ -17,7 +17,11 @@ import {
   build,
 } from "../../scripts/build-prod-catch-up";
 
-const root = join(import.meta.dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const kit = build(root);
 const committedCatchUp = readFileSync(join(root, CATCH_UP_FILE), "utf8");
 const committedPreflight = readFileSync(join(root, PREFLIGHT_FILE), "utf8");
