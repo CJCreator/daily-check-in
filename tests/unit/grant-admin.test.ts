@@ -23,6 +23,7 @@ type FakeState = {
   employeeUpdates: Array<{ id: string; values: Record<string, unknown> }>;
   failAudit?: boolean;
   failUpsert?: boolean;
+  failReactivate?: boolean;
 };
 
 function newState(overrides: Partial<FakeState> = {}): FakeState {
@@ -126,6 +127,9 @@ function fakeClient(state: FakeState): SupabaseClient {
           update: (values: Record<string, unknown>) => ({
             eq: async (_column: string, id: string) => {
               state.employeeUpdates.push({ id, values });
+              if (state.failReactivate) {
+                return { error: { message: "reactivate refused" } };
+              }
               const row = state.employees.find((e) => e.id === id);
               if (row) Object.assign(row, values);
               return { error: null };
@@ -275,6 +279,56 @@ describe("grant-admin break-glass: audit row", () => {
       "team_lead",
     ]);
   });
+
+  it("writes an audit row before exiting when reactivation fails, so granted roles are never unaudited", async () => {
+    const state = newState({
+      users: [TARGET],
+      userRoles: [{ user_id: TARGET.id, role: "employee" }],
+      employees: [employee({ active: false, exit_date: "2026-01-31" })],
+      failReactivate: true,
+    });
+    const log = io();
+
+    const result = await runGrantAdmin(fakeClient(state), TARGET.email, log);
+
+    expect(result.exitCode).toBe(1);
+    expect(rolesOf(state, TARGET.id)).toEqual([
+      "admin",
+      "employee",
+      "hr_admin",
+    ]);
+    expect(state.auditLogs).toHaveLength(1);
+    expect(state.auditLogs[0]).toMatchObject({
+      action: BREAK_GLASS_ACTION,
+      entity_id: TARGET.id,
+    });
+    expect(state.auditLogs[0]?.metadata).toMatchObject({
+      rolesGranted: ["admin", "hr_admin"],
+      reactivatedEmployeeId: null,
+      reactivationFailed: true,
+    });
+    expect(log.lines.join("\n")).toContain("could not be reactivated");
+  });
+
+  it("says the employee record was reactivated when the audit write fails afterwards", async () => {
+    const state = newState({
+      users: [TARGET],
+      employees: [employee({ active: false, exit_date: "2026-01-31" })],
+      failAudit: true,
+    });
+    const log = io();
+
+    const result = await runGrantAdmin(fakeClient(state), TARGET.email, log);
+
+    expect(result.exitCode).toBe(1);
+    expect(state.employees[0]?.active).toBe(true);
+    const auditLine = log.lines.find((l) =>
+      l.includes("audit row could not be written"),
+    );
+    expect(auditLine).toBeDefined();
+    expect(auditLine).toContain("employee record was reactivated");
+    expect(state.auditLogs).toHaveLength(0);
+  });
 });
 
 describe("grant-admin break-glass: pagination", () => {
@@ -318,6 +372,7 @@ describe("grant-admin break-glass: offboarding lifecycle", () => {
     "notice_period",
     "clearance_pending",
     "settlement_drafted",
+    "alumni",
     "settled_and_archived",
   ])(
     "refuses a user in offboarding state %s without reactivating or granting",

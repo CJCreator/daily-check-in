@@ -174,22 +174,26 @@ export async function runGrantAdmin(
       : `[Admin Recovery] "${email}" already holds ${plan.rolesToGrant.map((r) => `"${r}"`).join(" and ")}. Nothing new granted.`,
   );
 
+  // Roles are already granted at this point, so the audit row is written on every path below,
+  // including a failed reactivation. The exit code is decided after the audit row.
   let reactivatedEmployeeId: string | null = null;
+  let reactivationFailed = false;
   if (plan.reactivate && employee) {
     const { error: reactivateError } = await client
       .from("employees")
       .update({ active: true, exit_date: null })
       .eq("id", employee.id);
     if (reactivateError) {
+      reactivationFailed = true;
       io.error(
         `Roles were granted, but the employee record could not be reactivated: ${reactivateError.message}. Reactivate it in the app.`,
       );
-      return { exitCode: 1 };
+    } else {
+      reactivatedEmployeeId = employee.id;
+      io.info(
+        `[Admin Recovery] Reactivated employee record for ${employee.name}.`,
+      );
     }
-    reactivatedEmployeeId = employee.id;
-    io.info(
-      `[Admin Recovery] Reactivated employee record for ${employee.name}.`,
-    );
   }
 
   const { error: auditError } = await client.from("audit_logs").insert({
@@ -206,14 +210,19 @@ export async function runGrantAdmin(
       previousRoles: heldRoles,
       rolesGranted: plan.rolesNew,
       reactivatedEmployeeId,
+      reactivationFailed,
     },
   });
   if (auditError) {
+    const reactivatedNote = reactivatedEmployeeId
+      ? " and the employee record was reactivated"
+      : "";
     io.error(
-      `Roles were granted, but the audit row could not be written: ${auditError.message}. Nothing was removed. Record this break-glass grant for ${email} in the audit log by hand before closing the incident.`,
+      `Roles were granted${reactivatedNote}, but the audit row could not be written: ${auditError.message}. Nothing was removed. Record this break-glass grant for ${email} in the audit log by hand before closing the incident.`,
     );
     return { exitCode: 1 };
   }
+  if (reactivationFailed) return { exitCode: 1 };
 
   io.info("\n SUCCESS: Admin access restored successfully.");
   io.info(`Log in as "${email}" to access HR Admin capabilities.`);
@@ -281,7 +290,10 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((err) => {
-    console.error("Unexpected error:", err);
+    console.error(
+      "Unexpected error:",
+      err instanceof Error ? err.message : String(err),
+    );
     process.exitCode = 1;
   });
 }
