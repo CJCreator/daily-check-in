@@ -69,3 +69,10 @@ Batch 0 design memos are accepted as design input for Batch 1 where a task does 
 | CI workflow token (D12) | Owner will provide a token with workflow scope | REM-026, REM-031 |
 | REM-030 deletions | Approved | .env deleted only after confirming no secret |
 | REM-017 XLSX | Require streaming with entry-size limits | Needed before merge |
+
+### Further owner decisions, 2026-11-09
+
+| Item | Decision | Effect |
+|---|---|---|
+| `.xls` uploads | Accepted: `.xlsx` and CSV only | REM-017 behaviour change; accept attribute narrowed |
+| exceljs client chunk (~930 kB raw, lazy-loaded) | Accepted | Budget entry to be added in the Batch 2 budget harness task (REM-029), since `scripts/check-budgets.ts` is outside REM-017 scope |
