@@ -46,7 +46,9 @@ The script performs the following operations:
 
 Exit codes: `0` success; `1` a technical error (no auth user, a failed query, or a failed write); `2` refused because the employee is in an offboarding state other than `active`, or is archived or deleted. Exit `2` makes no changes.
 
-If step 4 fails, the script exits `1` and says the roles were granted. Nothing is removed. Record the grant in the audit log by hand before closing the incident.
+If step 3 (reactivation) fails, the script still writes the audit row, then exits `1`. The roles are granted and the output says the employee record must be reactivated in the app.
+
+If step 4 fails, the script exits `1` and says the roles were granted. If the employee record was reactivated, the message says so. Nothing is removed. Record the grant in the audit log by hand before closing the incident.
 
 Expected output:
 
@@ -59,7 +61,7 @@ Expected output:
 Log in as "alice@example.com" to access HR Admin capabilities.
 ```
 
-If the employee is in notice period, clearance, settlement or archived, the script prints the offboarding state and exits `2`. Do not work around this by editing `employees` by hand. Resolve the offboarding case through HR, then rerun the script.
+If the employee is in notice period, clearance, settlement, alumni or archived, the script prints the offboarding state and exits `2`. Do not work around this by editing `employees` by hand. Resolve the offboarding case through HR, then rerun the script.
 
 ### 4. Verification & Audit Check
 
