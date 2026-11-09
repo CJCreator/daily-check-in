@@ -237,22 +237,35 @@ describe.skipIf(!testDbUrl)(
           // The direct path takes the row lock first in a statement, then the guard's lock. The RPC
           // takes the guard's lock first. With the lock taken before any row lock on both paths, the
           // two queue up. Before the fix this interleaving could deadlock.
-          // Alternate the start order so both interleavings occur in every run: on odd rounds the
-          // direct DELETE is held back 10 ms, so the RPC (at most 6 ms of jitter) takes the guard first.
-          const direct = new Promise((r) =>
-            setTimeout(r, round % 2 === 1 ? 10 : 0),
-          )
-            .then(() =>
-              pool.begin(async (tx: any) => {
+          // Alternate the start order so both interleavings occur in every run. On odd rounds the
+          // guarded RPC starts first, and the direct DELETE waits until an advisory lock is visible
+          // in pg_locks (bounded at 200 ms), so the guard is taken first without depending on timing.
+          const runDirect = (): Promise<string> =>
+            pool
+              .begin(async (tx: any) => {
                 await tx`DELETE FROM public.user_roles
                 WHERE user_id = ${users[0]!}::uuid AND role = 'admin'`;
-              }),
-            )
-            .then(
-              () => "deleted",
-              (e: Error) => e.message,
-            );
-          const guarded = store.revokeGuarded(users[1]!, "admin");
+              })
+              .then(
+                () => "deleted",
+                (e: Error) => e.message,
+              );
+          let direct: Promise<string>;
+          let guarded: Promise<any>;
+          if (round % 2 === 1) {
+            guarded = store.revokeGuarded(users[1]!, "admin");
+            for (let i = 0; i < 40; i += 1) {
+              const [{ held }] = await pool`
+              SELECT count(*)::int AS held FROM pg_locks
+              WHERE locktype = 'advisory' AND granted`;
+              if (held > 0) break;
+              await new Promise((r) => setTimeout(r, 5));
+            }
+            direct = runDirect();
+          } else {
+            direct = runDirect();
+            guarded = store.revokeGuarded(users[1]!, "admin");
+          }
           const [directOutcome, guardedOutcome] = await Promise.all([
             direct,
             guarded,
