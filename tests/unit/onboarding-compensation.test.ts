@@ -10,6 +10,7 @@ import { EMPLOYEE_BULK_SPEC } from "../../src/lib/bulk-employees";
 test("Ticket 23: Onboarding compensation fields validation and scope enforcement", () => {
   const hrScope: OnboardScope = {
     isHr: true,
+    canAssignRoles: false,
     isManager: false,
     employeeId: "emp-hr-1",
     managedTeamIds: [],
@@ -17,6 +18,7 @@ test("Ticket 23: Onboarding compensation fields validation and scope enforcement
 
   const managerScope: OnboardScope = {
     isHr: false,
+    canAssignRoles: false,
     isManager: true,
     employeeId: "emp-mgr-1",
     managedTeamIds: ["team-eng"],

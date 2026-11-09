@@ -53,7 +53,7 @@ const seedWithRole =
 
 describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
   test("the seed has the ten document types (nine plus receipt from 0096) and contract requires an expiry", async () => {
-    const rows = await asRole(
+    const rows = await asRole<{ key: string; requires_expiry: boolean }[]>(
       "owner",
       (tx) =>
         tx`SELECT key, requires_expiry FROM public.document_types ORDER BY sort_order`,
@@ -155,7 +155,7 @@ describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
     });
 
     test("document types are readable by a signed-in employee", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ key: string }[]>(
         "authenticated",
         (tx) => tx`SELECT key FROM public.document_types`,
       );
@@ -338,22 +338,30 @@ describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
 
     test("an employee sees only the file of their own current document", async () => {
       let ids: any;
-      const rows = await asRole("authenticated", visibleObjects, {
-        extraSeed: async (tx, f) => {
-          ids = await seedDocs(tx, f);
+      const rows = await asRole<{ name: string }[]>(
+        "authenticated",
+        visibleObjects,
+        {
+          extraSeed: async (tx, f) => {
+            ids = await seedDocs(tx, f);
+          },
         },
-      });
+      );
       expect(rows.map((r: any) => r.name)).toEqual([ids.own.path]);
     });
 
     test("HR sees every file in the bucket", async () => {
       let ids: any;
-      const rows = await asRole("authenticated", visibleObjects, {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          ids = await seedDocs(tx, f);
+      const rows = await asRole<{ name: string }[]>(
+        "authenticated",
+        visibleObjects,
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            ids = await seedDocs(tx, f);
+          },
         },
-      });
+      );
       expect(rows.map((r: any) => r.name).sort()).toEqual(
         [ids.own.path, ids.ownArchived.path, ids.colleague.path].sort(),
       );
@@ -412,7 +420,13 @@ describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
     }
 
     test("the bucket is private with a size and type limit", async () => {
-      const [b] = await asRole(
+      const [b] = await asRole<
+        {
+          public: boolean;
+          file_size_limit: number | string;
+          allowed_mime_types: string[];
+        }[]
+      >(
         "owner",
         (tx) =>
           tx`SELECT public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = ${BUCKET}`,

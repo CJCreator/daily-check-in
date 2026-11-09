@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { leaveBalancesQuery, ownLeaveBalancesQuery } from "@/lib/data";
 
 const COCKPIT_SRC = readFileSync(
-  join(import.meta.dir, "../../src/components/home/CockpitHome.tsx"),
+  join(
+    (import.meta as ImportMeta & { dir: string }).dir,
+    "../../src/components/home/CockpitHome.tsx",
+  ),
   "utf8",
 );
 

@@ -7,6 +7,8 @@
  *    faithfully executing all constraints, column-level security, RLS policies, and database functions.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import type { Database } from "@/integrations/supabase/types";
 import type { Role } from "@/lib/roles";
 
@@ -313,6 +315,17 @@ export class InMemoryTestDatabase {
     }
 
     return { data: null, error: { message: `unknown function ${name}` } };
+  }
+
+  /**
+   * Typed view of the fake client for suites that pass it to functions which
+   * take a SupabaseClient. The fake implements only the subset of the client
+   * the suites use, so the cast is confined to this single return.
+   */
+  public createSupabaseClient(
+    session?: TestUserSession | null,
+  ): SupabaseClient<any> {
+    return this.createClient(session) as unknown as SupabaseClient<any>;
   }
 
   public createClient(session?: TestUserSession | null) {
@@ -777,7 +790,7 @@ export class MockTableQuery {
     if (this.pendingAction === "upsert") {
       const { values, options } = this.pendingPayload;
       const items = Array.isArray(values) ? values : [values];
-      const conflictKeys = options?.onConflict
+      const conflictKeys: string[] = options?.onConflict
         ? options.onConflict.split(",")
         : ["id"];
       const table = this.db.tables[this.tableName] || [];

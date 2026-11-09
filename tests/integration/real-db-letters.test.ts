@@ -50,7 +50,9 @@ async function seedLetters(tx: any, f: Fixture) {
 
 describe.skipIf(!testDbUrl)("real Postgres: HR letters (0093)", () => {
   test("the four default templates are seeded", async () => {
-    const rows = await asRole(
+    const rows = await asRole<
+      { key: string; enabled: boolean; body: string }[]
+    >(
       "service_role",
       (tx) =>
         tx`SELECT key, enabled, body FROM public.letter_templates ORDER BY key`,
@@ -123,7 +125,7 @@ describe.skipIf(!testDbUrl)("real Postgres: HR letters (0093)", () => {
     for (const persona of ["team_lead", "manager"] as const) {
       test(`a ${persona} reads only their own letter, not their team's`, async () => {
         let ids: any;
-        const rows = await asRole(
+        const rows = await asRole<{ id: string }[]>(
           "authenticated",
           (tx) => tx`SELECT id FROM public.issued_letters`,
           {
