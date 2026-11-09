@@ -31,6 +31,20 @@ export type BulkRowResult = {
 
 export type ValidationResult = { batchId: string; rows: BulkRowResult[] };
 
+/** Caps shared by the browser pre-check and the server reader (REM-017, FE-54). */
+export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+export const BULK_UPLOAD_MAX_ROWS = 1000;
+
+/** Rejects oversized files before any spreadsheet parser touches them. */
+export function assertUploadSize(file: { size: number; name?: string }) {
+  if (file.size > BULK_UPLOAD_MAX_BYTES) {
+    const mb = Math.round(BULK_UPLOAD_MAX_BYTES / (1024 * 1024));
+    throw new Error(
+      `That file is too large (limit ${mb} MB). Remove unused rows or split it into smaller files.`,
+    );
+  }
+}
+
 function normalise(label: string) {
   return label.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -98,6 +112,7 @@ export async function parseWorkbook(
   file: File,
   spec: BulkSpec,
 ): Promise<Record<string, string>[]> {
+  assertUploadSize(file);
   const XLSX = await import("xlsx");
   const buffer = await file.arrayBuffer();
   const book = XLSX.read(buffer, { type: "array", cellDates: true });
@@ -111,6 +126,17 @@ export async function parseWorkbook(
     raw: false,
     dateNF: "yyyy-mm-dd",
   });
+  return gridToRows(grid, spec);
+}
+
+/**
+ * Maps a header-first grid (first row = column headings) onto the spec's keys.
+ * Pure and parser-agnostic so the browser and server readers share one rule set.
+ */
+export function gridToRows(
+  grid: unknown[][],
+  spec: BulkSpec,
+): Record<string, string>[] {
   if (!grid.length) throw new Error("That file is empty.");
 
   const header = (grid[0] ?? []).map((cell) => normalise(String(cell ?? "")));

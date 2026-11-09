@@ -10,6 +10,7 @@ import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import { assertUploadSize } from "@/lib/bulk-upload";
 import { holdsAtLeast } from "@/lib/permissions";
 import {
   Select,
@@ -168,6 +169,13 @@ function HolidaysPage() {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try {
+      assertUploadSize(file);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "File rejected");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (evt) => {
