@@ -45,3 +45,6 @@ backups
 backups/
 
 
+
+# Agent worktrees (git worktree checkouts, not part of this repository)
+.claude/worktrees/
