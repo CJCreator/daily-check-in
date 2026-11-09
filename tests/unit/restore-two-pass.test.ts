@@ -11,7 +11,7 @@ import * as path from "node:path";
 import {
   DEFERRED_RESTORE_COLUMNS,
   SEEDED_CONFIG_TABLES,
-  executeRestore,
+  executeReplicaRestore,
   firstPassRow,
   needsSecondPass,
 } from "../../scripts/restore-db";
@@ -75,13 +75,74 @@ describe("restore: two-pass rows", () => {
   });
 });
 
-describe("executeRestore against a recording client", () => {
-  type Call = { table: string; op: string; arg?: unknown; filter?: unknown };
+type Row = Record<string, unknown>;
+type Write = {
+  table: string;
+  op: "insert" | "update" | "delete";
+  sql: string;
+  rows: Row[];
+};
 
-  function backupOf(tables: Record<string, Record<string, unknown>[]>) {
+/**
+ * A transaction fake for executeReplicaRestore. It answers the catalog and count queries the restore
+ * makes, and records every write with its SQL text and the backup rows it carries. The row counts
+ * model an upsert on the primary key: after a write a table holds at least the rows written to it.
+ */
+function replicaRecorder(
+  existing: Record<string, number> = {},
+  opts: { updateCount?: number } = {},
+) {
+  const writes: Write[] = [];
+  const counts: Record<string, number> = { ...existing };
+  let role = "origin";
+  const tableOf = (text: string) => /public\."([^"]+)"/.exec(text)?.[1] ?? "";
+  const unsafe = async (text: string, params: unknown[] = []): Promise<any> => {
+    const rowsOf = () => JSON.parse(String(params[0])) as Row[];
+    if (text.includes("session_replication_role = replica")) role = "replica";
+    if (text.includes("session_replication_role = origin")) role = "origin";
+    if (text.includes("SET LOCAL")) return [];
+    if (text.includes("current_setting")) return [{ role }];
+    if (text.includes("pg_constraint")) return [];
+    if (text.includes("pg_index")) return [{ col: "id" }];
+    if (text.includes("information_schema.columns")) {
+      return [{ column_name: "id" }, { column_name: "code" }];
+    }
+    if (text.includes("count(*)")) return [{ n: counts[tableOf(text)] ?? 0 }];
+    if (text.startsWith("INSERT INTO")) {
+      const table = tableOf(text);
+      const rows = rowsOf();
+      writes.push({ table, op: "insert", sql: text, rows });
+      counts[table] = Math.max(counts[table] ?? 0, rows.length);
+      return [];
+    }
+    if (text.startsWith("DELETE FROM")) {
+      const reconciles = text.includes("NOT EXISTS");
+      writes.push({
+        table: tableOf(text) || "app_config",
+        op: "delete",
+        sql: text,
+        rows: reconciles ? rowsOf() : [],
+      });
+      return [];
+    }
+    if (text.startsWith('UPDATE public."')) {
+      const rows = rowsOf();
+      writes.push({ table: tableOf(text), op: "update", sql: text, rows });
+      return Object.assign([], { count: opts.updateCount ?? rows.length });
+    }
+    if (text.startsWith("UPDATE public.cron_secrets")) return [];
+    throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
+  };
+  const tx: any = { unsafe, json: (value: unknown) => JSON.stringify(value) };
+  const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+  return { sql, writes };
+}
+
+describe("executeReplicaRestore against a recording transaction", () => {
+  function backupOf(tables: Record<string, Row[]>) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-rec-"));
     const manifest: any = {
-      version: "1.0",
+      version: "2.0",
       timestamp: "t",
       totalTables: 0,
       tables: {},
@@ -108,66 +169,28 @@ describe("executeRestore against a recording client", () => {
     return dir;
   }
 
-  function recorder(
-    existing: Record<string, unknown[]> = {},
-    counts: Record<string, number> = {},
-  ) {
-    const calls: Call[] = [];
-    const client = {
-      from: (table: string) => ({
-        select: (_columns: string, opts?: { head?: boolean }) => {
-          if (opts?.head) {
-            // Both the empty-target guard and the post-restore verification ask for a head count.
-            return Promise.resolve({ count: counts[table] ?? 0, error: null });
-          }
-          return Promise.resolve({ data: existing[table] ?? [], error: null });
-        },
-        upsert: (batch: unknown[]) => {
-          calls.push({ table, op: "upsert", arg: batch });
-          counts[table] = Math.max(counts[table] ?? 0, batch.length);
-          return Promise.resolve({ error: null });
-        },
-        update: (patch: unknown) => ({
-          eq: (col: string, val: unknown) => {
-            calls.push({
-              table,
-              op: "update",
-              arg: patch,
-              filter: { [col]: val },
-            });
-            return Promise.resolve({ error: null });
-          },
-        }),
-        delete: () => ({
-          in: (col: string, vals: unknown[]) => {
-            calls.push({ table, op: "delete", filter: { [col]: vals } });
-            return Promise.resolve({ error: null });
-          },
-        }),
-      }),
-    } as any;
-    return { client, calls };
-  }
-
   const cleanup = (dir: string) =>
     fs.rmSync(dir, { recursive: true, force: true });
 
   it("refuses to restore over a database that already holds business data", async () => {
     const dir = backupOf({ employees: [{ id: "e1" }] });
-    const { client, calls } = recorder({}, { employees: 3 });
-    await expect(executeRestore({ client, backupDir: dir })).rejects.toThrow(
+    const { sql, writes } = replicaRecorder({ employees: 3 });
+    await expect(
+      executeReplicaRestore({ sql, backupDir: dir }),
+    ).rejects.toThrow(
       /Refusing to restore over existing data in: employees \(3\)/,
     );
-    expect(calls).toEqual([]); // nothing was written
+    expect(writes).toEqual([]); // nothing was written
     cleanup(dir);
   });
 
   it("restores over existing data only when explicitly allowed", async () => {
+    // The target already holds one employee row, which the backup's row replaces (same id).
     const dir = backupOf({ employees: [{ id: "e1" }] });
-    const { client, calls } = recorder({}, { employees: 3 });
-    await executeRestore({ client, backupDir: dir, allowNonEmpty: true });
+    const { sql, writes } = replicaRecorder({ employees: 1 });
+    await executeReplicaRestore({ sql, backupDir: dir, allowNonEmpty: true });
     expect(
-      calls.some((c) => c.op === "upsert" && c.table === "employees"),
+      writes.some((w) => w.op === "insert" && w.table === "employees"),
     ).toBe(true);
     cleanup(dir);
   });
@@ -176,24 +199,25 @@ describe("executeRestore against a recording client", () => {
     const dir = backupOf({
       attendance_codes: [{ id: "keep", short_code: "P" }],
     });
-    const { client, calls } = recorder({
-      attendance_codes: [{ id: "seeded-other" }, { id: "keep" }],
-    });
-    await executeRestore({ client, backupDir: dir });
-    const del = calls.find((c) => c.op === "delete");
-    expect(del).toEqual({
-      table: "attendance_codes",
-      op: "delete",
-      filter: { id: ["seeded-other"] },
-    });
+    const { sql, writes } = replicaRecorder();
+    await executeReplicaRestore({ sql, backupDir: dir });
+    // The reconcile deletes seeded rows NOT EXISTS in the backup, so its input is the backup's rows.
+    const del = writes.find(
+      (w) => w.op === "delete" && w.table === "attendance_codes",
+    );
+    expect(del).toBeDefined();
+    expect(del!.sql).toContain("NOT EXISTS");
+    expect(del!.rows).toEqual([{ id: "keep", short_code: "P" }]);
     cleanup(dir);
   });
 
   it("leaves seeded rows alone when the backup has none for that table", async () => {
     const dir = backupOf({ salary_rules: [] });
-    const { client, calls } = recorder({ salary_rules: [{ id: "seeded" }] });
-    await executeRestore({ client, backupDir: dir });
-    expect(calls.some((c) => c.op === "delete")).toBe(false);
+    const { sql, writes } = replicaRecorder({ salary_rules: 1 });
+    await executeReplicaRestore({ sql, backupDir: dir });
+    expect(
+      writes.some((w) => w.op === "delete" && w.table === "salary_rules"),
+    ).toBe(false);
     cleanup(dir);
   });
 
@@ -205,33 +229,51 @@ describe("executeRestore against a recording client", () => {
         { id: "e2", team_id: "t1", reporting_manager_id: null, name: "Y" },
       ],
     });
-    const { client, calls } = recorder({ teams: [] });
-    await executeRestore({ client, backupDir: dir });
+    const { sql, writes } = replicaRecorder();
+    await executeReplicaRestore({ sql, backupDir: dir });
 
-    const firstUpdate = calls.findIndex((c) => c.op === "update");
-    const lastUpsert = calls.map((c) => c.op).lastIndexOf("upsert");
-    expect(firstUpdate).toBeGreaterThan(lastUpsert); // all inserts happen before any completion
+    const firstUpdate = writes.findIndex((w) => w.op === "update");
+    const lastInsert = writes.map((w) => w.op).lastIndexOf("insert");
+    expect(firstUpdate).toBeGreaterThan(lastInsert); // all inserts happen before any completion
 
-    const teamInsert = calls.find(
-      (c) => c.op === "upsert" && c.table === "teams",
+    const teamInsert = writes.find(
+      (w) => w.op === "insert" && w.table === "teams",
     )!;
-    expect((teamInsert.arg as any[])[0].lead_employee_id).toBeNull();
+    expect(teamInsert.rows[0]!.lead_employee_id).toBeNull();
 
-    const updates = calls.filter((c) => c.op === "update");
-    expect(updates).toContainEqual({
-      table: "teams",
-      op: "update",
-      arg: { lead_employee_id: "e1" },
-      filter: { id: "t1" },
-    });
-    expect(updates).toContainEqual({
-      table: "employees",
-      op: "update",
-      arg: { reporting_manager_id: "e2" },
-      filter: { id: "e1" },
-    });
+    const teamUpdate = writes.find(
+      (w) => w.op === "update" && w.table === "teams",
+    )!;
+    expect(teamUpdate.sql).toContain(
+      '"lead_employee_id" = r."lead_employee_id"',
+    );
+    expect(teamUpdate.sql).not.toContain('"name" = r."name"');
+    expect(teamUpdate.rows).toEqual([
+      { id: "t1", name: "A", lead_employee_id: "e1" },
+    ]);
+
+    const employeeUpdate = writes.find(
+      (w) => w.op === "update" && w.table === "employees",
+    )!;
+    expect(employeeUpdate.sql).toContain(
+      '"reporting_manager_id" = r."reporting_manager_id"',
+    );
+    expect(employeeUpdate.sql).not.toContain('"name" = r."name"');
     // The employee with no manager needs no completion.
-    expect(updates.some((u) => (u.filter as any).id === "e2")).toBe(false);
+    expect(employeeUpdate.rows.map((r) => r.id)).toEqual(["e1"]);
+    expect(employeeUpdate.rows[0]!.reporting_manager_id).toBe("e2");
+    cleanup(dir);
+  });
+
+  it("fails the restore when a deferred-column UPDATE completes fewer rows than it should", async () => {
+    const dir = backupOf({
+      teams: [{ id: "t1", name: "A", lead_employee_id: "e1" }],
+    });
+    // The UPDATE reports zero affected rows although one row needs completing.
+    const { sql } = replicaRecorder({}, { updateCount: 0 });
+    await expect(
+      executeReplicaRestore({ sql, backupDir: dir }),
+    ).rejects.toThrow(/Could not complete the deferred columns of teams/);
     cleanup(dir);
   });
 });

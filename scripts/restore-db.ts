@@ -8,18 +8,27 @@
  *
  * Usage: RESTORE_DATABASE_URL=postgresql://... bun scripts/restore-db.ts <path-to-backup-dir>
  *
+ * The target must be this machine. A remote host is refused unless RESTORE_ALLOW_REMOTE_HOST names
+ * that exact host (owner approval; docs/runbooks/backup-restore.md). The host is printed before any
+ * write. Credentials are never printed.
+ *
  * The restore role must be allowed to SET session_replication_role. On a hosted project this is
  * an owner dependency (REM-008 G0); the restore refuses to write if the setting does not take.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import postgres from "postgres";
 
 import type { BackupManifest } from "./backup-db";
-import { primaryKeyColumns, quoteIdent, type Db } from "./backup-db";
+import {
+  connectionHosts,
+  primaryKeyColumns,
+  quoteIdent,
+  remoteHosts,
+  type Db,
+} from "./backup-db";
 
 /**
  * Dependency-ordered tables for foreign key integrity: every table comes after the tables it
@@ -192,16 +201,6 @@ export function replicaRestoreRows(table: string, rows: Row[]): Row[] {
   return rows.filter((row) => !blanked.includes(String(row["key"])));
 }
 
-export interface RestoreOptions {
-  client: SupabaseClient<any, any, any>;
-  backupDir: string;
-  /**
-   * A restore is for an empty database. By default it refuses to run when any business table
-   * already holds rows, because upserting a backup over live data can silently overwrite it.
-   */
-  allowNonEmpty?: boolean;
-}
-
 export interface RestoreResult {
   tablesRestored: number;
   totalRowsRestored: number;
@@ -255,158 +254,6 @@ export function verifyBackup(backupDir: string): {
   };
 
   return { manifest, readRows };
-}
-
-export async function executeRestore(
-  options: RestoreOptions,
-): Promise<RestoreResult> {
-  const { client, backupDir, allowNonEmpty = false } = options;
-
-  // Phase 1: Verify checksums of all tables before any mutations
-  const { manifest, readRows } = verifyBackup(backupDir);
-
-  const summary: Record<string, number> = {};
-  let totalRowsRestored = 0;
-
-  const manifestTables = Object.keys(manifest.tables);
-
-  // Phase 1b: refuse to write over live data. Seeded configuration tables are expected to hold
-  // rows (the migrations put them there); everything else must be empty.
-  if (!allowNonEmpty) {
-    const occupied: string[] = [];
-    for (const table of manifestTables) {
-      if (table in SEEDED_CONFIG_TABLES) continue;
-      const res = await client
-        .from(table)
-        .select("*", { count: "exact", head: true });
-      if (res.error) {
-        throw new Error(
-          `Could not inspect ${table} before restoring: ${res.error.message}`,
-        );
-      }
-      if ((res.count ?? 0) > 0) occupied.push(`${table} (${res.count})`);
-    }
-    if (occupied.length > 0) {
-      throw new Error(
-        `Refusing to restore over existing data in: ${occupied.join(", ")}. ` +
-          `A restore is for an empty database; pass allowNonEmpty to override.`,
-      );
-    }
-  }
-
-  // Phase 1c: reconcile migration-seeded configuration with the backup's.
-  for (const [table, key] of Object.entries(SEEDED_CONFIG_TABLES)) {
-    if (!(table in manifest.tables)) continue;
-    const backedUp = readRows(table);
-    if (backedUp.length === 0) continue;
-    const keep = new Set(backedUp.map((r) => String(r[key])));
-    const existing = await client.from(table).select(key);
-    if (existing.error) {
-      throw new Error(
-        `Could not read seeded rows of ${table}: ${existing.error.message}`,
-      );
-    }
-    const stale = ((existing.data ?? []) as Row[])
-      .map((r) => r[key] as string | number)
-      .filter((value) => !keep.has(String(value)));
-    for (let i = 0; i < stale.length; i += 100) {
-      const res = await client
-        .from(table)
-        .delete()
-        .in(key, stale.slice(i, i + 100));
-      if (res.error) {
-        throw new Error(
-          `Could not replace seeded rows of ${table}: ${res.error.message}`,
-        );
-      }
-    }
-  }
-
-  // Phase 2: Insert data in dependency order
-  // Collect any remaining tables in manifest not explicitly in RESTORE_TABLE_ORDER
-  const orderedTables = [
-    ...RESTORE_TABLE_ORDER.filter((t) => t in manifest.tables),
-    ...Object.keys(manifest.tables).filter(
-      (t) => !(RESTORE_TABLE_ORDER as readonly string[]).includes(t),
-    ),
-  ];
-
-  for (const table of orderedTables) {
-    const rows: Row[] = readRows(table);
-
-    if (rows.length === 0) {
-      summary[table] = 0;
-      continue;
-    }
-
-    // Insert or upsert in batches of 500
-    const BATCH_SIZE = 500;
-    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-      const batch = rows
-        .slice(i, i + BATCH_SIZE)
-        .map((row) => firstPassRow(table, row));
-      // audit_logs is append-only (migration 0097): insert missing rows, never update.
-      const res = INSERT_ONLY_TABLES.has(table)
-        ? await client
-            .from(table)
-            .upsert(batch, { onConflict: "id", ignoreDuplicates: true })
-        : await client.from(table).upsert(batch);
-      if (res.error) {
-        throw new Error(
-          `Failed to restore batch into table ${table} at offset ${i}: ${res.error.message}`,
-        );
-      }
-    }
-
-    // Verify post-restore count
-    const verifyCountRes = await client
-      .from(table)
-      .select("*", { count: "exact", head: true });
-
-    if (verifyCountRes.error) {
-      throw new Error(
-        `Failed to verify restored count for ${table}: ${verifyCountRes.error.message}`,
-      );
-    }
-
-    const currentCount = verifyCountRes.count ?? 0;
-    if (currentCount < rows.length) {
-      throw new Error(
-        `Restored row count discrepancy for ${table}: expected at least ${rows.length}, found ${currentCount}`,
-      );
-    }
-
-    summary[table] = rows.length;
-    totalRowsRestored += rows.length;
-  }
-
-  // Phase 3: complete the deferred foreign-key columns. An UPDATE of just those columns, not an
-  // upsert, so the insert half does not run again for rows that already exist.
-  for (const table of orderedTables) {
-    for (const row of readRows(table)) {
-      if (!needsSecondPass(table, row)) continue;
-      const first = firstPassRow(table, row);
-      const patch: Row = {};
-      for (const key of Object.keys(row)) {
-        if (first[key] !== row[key]) patch[key] = row[key];
-      }
-      const res = await client
-        .from(table)
-        .update(patch)
-        .eq("id", row["id"] as string);
-      if (res.error) {
-        throw new Error(
-          `Failed to complete row ${String(row["id"])} of ${table}: ${res.error.message}`,
-        );
-      }
-    }
-  }
-
-  return {
-    tablesRestored: orderedTables.length,
-    totalRowsRestored,
-    summary,
-  };
 }
 
 /** Column names of a public table, in table order. */
@@ -464,11 +311,40 @@ export async function orphanedForeignKeys(db: Db): Promise<string[]> {
   return orphans;
 }
 
+/**
+ * The target guard. A restore writes every table, so it goes only to this machine. A remote host is
+ * allowed only when the operator names that exact host in RESTORE_ALLOW_REMOTE_HOST. Throws before
+ * anything is written; the messages name hosts only, never credentials.
+ */
+export function assertRestoreTargetHosts(
+  hosts: readonly string[],
+  allowRemoteHost: string | undefined,
+): void {
+  const remote = remoteHosts(hosts);
+  if (remote.length === 0) return;
+  const allowed = (allowRemoteHost ?? "").trim().toLowerCase();
+  if (allowed === "") {
+    throw new Error(
+      `Refusing to restore into non-loopback host ${remote.join(", ")}. ` +
+        `To restore there on purpose, set RESTORE_ALLOW_REMOTE_HOST to exactly that host ` +
+        `(docs/runbooks/backup-restore.md).`,
+    );
+  }
+  if (remote.some((h) => h.toLowerCase() !== allowed)) {
+    throw new Error(
+      `RESTORE_ALLOW_REMOTE_HOST names ${allowed}, but the target is ${remote.join(", ")}. Nothing was written.`,
+    );
+  }
+}
+
 export interface ReplicaRestoreOptions {
   /** A direct connection. The restore is one transaction on it. */
   sql: postgres.Sql<any>;
   backupDir: string;
-  /** See RestoreOptions.allowNonEmpty. */
+  /**
+   * A restore is for an empty database. By default it refuses to run when any business table
+   * already holds rows, because upserting a backup over live data can silently overwrite it.
+   */
   allowNonEmpty?: boolean;
 }
 
@@ -607,12 +483,20 @@ export async function executeReplicaRestore(
         .map((c) => `t.${quoteIdent(c)} = r.${quoteIdent(c)}`)
         .join(" AND ");
       for (let i = 0; i < rows.length; i += 500) {
-        await tx.unsafe(
+        const batch = rows.slice(i, i + 500);
+        const updated = await tx.unsafe(
           `UPDATE ${t} AS t SET ${set}
              FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) AS r
             WHERE ${join}`,
-          [tx.json(rows.slice(i, i + 500) as any)],
+          [tx.json(batch as any)],
         );
+        // A silent no-op would leave the deferred columns NULL. Every row must be completed.
+        if (updated.count !== batch.length) {
+          throw new Error(
+            `Could not complete the deferred columns of ${table}: ${batch.length} rows needed completing, ` +
+              `${updated.count} were updated. Nothing was committed.`,
+          );
+        }
       }
     }
 
@@ -677,9 +561,13 @@ async function main() {
 
   const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
 
-  console.log(`[Restore] Starting restore from: ${backupDir}`);
-
   try {
+    // Refuse a remote target before anything is written, and say which host is written to.
+    const hosts = connectionHosts(sql);
+    assertRestoreTargetHosts(hosts, process.env["RESTORE_ALLOW_REMOTE_HOST"]);
+    console.log(`[Restore] Target host: ${hosts.join(", ")}`);
+    console.log(`[Restore] Starting restore from: ${backupDir}`);
+
     const result = await executeReplicaRestore({ sql, backupDir });
 
     console.log("\n SUCCESS: Restore completed successfully.");
