@@ -153,7 +153,17 @@ async function requestRow(tx: any, id: string) {
   });
 }
 
-async function attendanceRows(tx: any, employeeId: string) {
+type AttendanceRow = {
+  date: string;
+  code_id: string;
+  approval_state: string;
+  leave_request_id: string | null;
+};
+
+async function attendanceRows(
+  tx: any,
+  employeeId: string,
+): Promise<AttendanceRow[]> {
   return asOwner(tx, async () => {
     const rows = await tx`
       SELECT date::text AS date, code_id, approval_state, leave_request_id

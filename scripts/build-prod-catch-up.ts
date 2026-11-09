@@ -180,7 +180,7 @@ export function build(root: string): BuiltKit {
 }
 
 if (import.meta.main) {
-  const root = join(import.meta.dir, "..");
+  const root = join((import.meta as ImportMeta & { dir: string }).dir, "..");
   const kit = build(root);
   writeFileSync(join(root, CATCH_UP_FILE), kit.catchUp);
   writeFileSync(join(root, PREFLIGHT_FILE), kit.preflight);

@@ -23,7 +23,7 @@ describe.skipIf(!testDbUrl)(
     // database they are owned by a superuser, so the migration role cannot change them, and they are not
     // the application's own surface. Every function the application defines is still covered.
     test("anonymous users can execute only the allow-listed public functions", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ proname: string }[]>(
         "service_role",
         (tx) => tx`
         SELECT p.proname
@@ -40,7 +40,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("anon really can call signup_open (the allow-list is not vacuous)", async () => {
-      const rows = await asRole(
+      const rows = await asRole<{ open: boolean }[]>(
         "anon",
         (tx) => tx`SELECT public.signup_open() AS open`,
       );
@@ -50,7 +50,7 @@ describe.skipIf(!testDbUrl)(
     for (const fn of ["trigger_scheduled_route", "purge_stale_bulk_uploads"]) {
       for (const role of ["anon", "authenticated"] as const) {
         test(`${role} cannot execute ${fn}`, async () => {
-          const [{ allowed }] = await asRole(
+          const [{ allowed }] = await asRole<{ allowed: boolean }[]>(
             "service_role",
             (tx) => tx`
             SELECT has_function_privilege(${role}, p.oid, 'EXECUTE') AS allowed
@@ -117,7 +117,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("service_role can still run the scheduled-route helper (the cron path keeps working)", async () => {
-      const rows = await asRole(
+      const rows = await asRole<unknown[]>(
         "service_role",
         (tx) =>
           tx`SELECT public.trigger_scheduled_route('leave_accrual', '/api/public/cron/leave-accrual')`,
@@ -127,7 +127,7 @@ describe.skipIf(!testDbUrl)(
 
     test("signed-in users can still execute the RLS helpers their policies depend on", async () => {
       // If this fails, hardening the grants broke row-level security for everyone.
-      const rows = await asRole(
+      const rows = await asRole<unknown[]>(
         "authenticated",
         (tx) =>
           tx`SELECT public.has_role(auth.uid(), 'hr_admin') AS a, public.current_employee_id() AS e, public.can('payroll.run', null) AS i, public.can_view_employee(null) AS v`,
