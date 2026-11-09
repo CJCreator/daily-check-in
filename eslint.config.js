@@ -65,6 +65,38 @@ export default tseslint.config(
     },
   },
   {
+    // REM-051 (SRV-45): a *.functions.ts wrapper must not statically import a
+    // *.server.ts module, except authz.server. A static import is hoisted into
+    // the client bundle unless the Start compiler strips it. Dynamic
+    // import("...server") inside the handler is allowed.
+    // Warning level on purpose: src/lib/approvals.functions.ts (approval-authority.server)
+    // and src/lib/fnf.functions.ts (pdf.server) violate it today. Move those imports to
+    // dynamic import in the handler, then raise this to "error". The paths list
+    // below repeats the server-only check because this block replaces the base rule.
+    files: ["src/**/*.functions.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "warn",
+        {
+          paths: [
+            {
+              name: "server-only",
+              message:
+                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["*.server", "**/*.server", "!**/authz.server"],
+              message:
+                "Do not statically import a *.server module from a *.functions.ts file (REM-051). Import it with await import() inside the handler. authz.server is the only static exception.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // REM-035 (SRV-33): server code must not expose raw database text.
     // Warning level on purpose: existing call sites are swept in REM-046..050
     // and REM-080. Fix by throwing dbError(error, "<fixed message>") instead.
