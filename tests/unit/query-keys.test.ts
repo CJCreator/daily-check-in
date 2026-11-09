@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   queryKeys,
   REFERENCE_DATA_TTL_MS,
@@ -123,5 +125,65 @@ describe("Shared Data Access & Query Keys (Ticket 10)", () => {
         "run-1,run-2",
       ]);
     });
+  });
+});
+
+/** Source text of one top-level export in data.ts (up to the next top-level export). */
+function exportBlock(source: string, name: string): string {
+  const start = source.search(new RegExp(`export (const|function) ${name}\\b`));
+  expect(start).toBeGreaterThanOrEqual(0);
+  const rest = source.slice(start + 1);
+  const next = rest.search(/\nexport /);
+  return next === -1
+    ? source.slice(start)
+    : source.slice(start, start + 1 + next);
+}
+
+function readSource(rel: string): string {
+  return readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+}
+
+describe("REM-034 client data layer (FE-13, FE-15, FE-16)", () => {
+  it("FE-13: company profile query uses the canonical queryKeys factory key", () => {
+    expect(companyProfileQuery.queryKey).toEqual(queryKeys.companyProfile());
+  });
+
+  it("FE-13: organisation save and logo upload invalidate the header's company profile key", () => {
+    const orgRoute = readSource(
+      "src/routes/_authenticated/settings_.organization.tsx",
+    );
+    const logoHook = readSource("src/features/settings/useCompanyLogo.ts");
+    expect(orgRoute).toContain("queryKeys.companyProfile()");
+    expect(logoHook).toContain("queryKeys.companyProfile()");
+    expect(logoHook).not.toContain('["company_profile"]');
+  });
+
+  it("FE-15: meQuery throws on a failed employee or role lookup instead of returning an unlinked account", () => {
+    const block = exportBlock(readSource("src/lib/data.ts"), "meQuery");
+    expect(block).toMatch(/employeeError[\s\S]*throw/);
+    expect(block).toMatch(/roleError[\s\S]*throw/);
+  });
+
+  it("FE-15: payslip run employee keys do not swallow errors into an empty list", () => {
+    const block = exportBlock(
+      readSource("src/lib/data.ts"),
+      "payslipRunEmployeeKeysQuery",
+    );
+    expect(block).not.toMatch(/catch\s*(\([^)]*\))?\s*\{\s*return \[\]/);
+  });
+
+  it("FE-16: the seven capped queries page through fetchAll", () => {
+    const source = readSource("src/lib/data.ts");
+    for (const name of [
+      "employeesQuery",
+      "rolesQuery",
+      "leaveBalancesQuery",
+      "payrollRunsQuery",
+      "myRequestsQuery",
+      "runPayslipsQuery",
+      "myPayslipsQuery",
+    ]) {
+      expect(exportBlock(source, name)).toContain("fetchAll");
+    }
   });
 });
