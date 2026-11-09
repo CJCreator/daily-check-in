@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   changeEmployeeRole,
   getAccessContext,
+  getPermissionGrants,
   listAccessPeople,
   listGrantHistory,
   listManagerTeams,
@@ -27,15 +28,13 @@ export const accessContextQuery = queryOptions({
 export const permissionMatrixQuery = queryOptions({
   queryKey: ["access", "matrix"],
   queryFn: async (): Promise<MatrixRow[]> => {
+    // REM-041: the grant rows come from the server, which scopes them to the caller's roles.
     const [catalogue, grants] = await Promise.all([
       supabase.from("permissions").select("key, description"),
-      supabase
-        .from("role_permissions")
-        .select("role_key, permission_key, scope"),
+      getPermissionGrants(),
     ]);
     if (catalogue.error) throw new Error(catalogue.error.message);
-    if (grants.error) throw new Error(grants.error.message);
-    return buildMatrix(catalogue.data ?? [], grants.data ?? []);
+    return buildMatrix(catalogue.data ?? [], grants);
   },
 });
 
