@@ -29,7 +29,12 @@ export type CronJobDependencies = {
     errorMessage: string,
   ) => Promise<void>;
   now?: () => Date;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  heartbeatTimeoutMs?: number;
 };
+
+/** A heartbeat that takes longer than this is abandoned; it never delays the job's response. */
+const DEFAULT_HEARTBEAT_TIMEOUT_MS = 5_000;
 
 function bearer(request: Request): string | null {
   const match = /^Bearer ([^\s,]+)$/.exec(
@@ -106,6 +111,27 @@ async function notifyHrOfFailure(
   );
 }
 
+/**
+ * Ping the dead-man switch (ADR-0006). Awaited so the Workers runtime cannot cancel it
+ * mid-flight, and bounded by a timeout. Never throws: a failed ping is logged only.
+ */
+async function pingHeartbeat(
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+  url: string,
+  timeoutMs: number,
+): Promise<void> {
+  try {
+    const response = await fetchImpl(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      console.error(`Heartbeat ping returned HTTP ${response.status}`);
+    }
+  } catch (error) {
+    console.error("Heartbeat ping failed:", error);
+  }
+}
+
 function errorMessage(error: unknown): string {
   if (
     error &&
@@ -123,6 +149,12 @@ export async function runCronJob(
   request: Request,
   dependencies: CronJobDependencies = {},
 ): Promise<Response> {
+  // Unauthenticated probes stop here: no client, no platform check and no database read.
+  const token = bearer(request);
+  if (!token) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
   const client =
     dependencies.client ??
     (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -132,11 +164,7 @@ export async function runCronJob(
 
   const platformDenied = await authenticate(request);
   if (platformDenied) {
-    const authorized = await databaseSecretMatches(
-      client,
-      job.name,
-      bearer(request),
-    );
+    const authorized = await databaseSecretMatches(client, job.name, token);
     if (!authorized) {
       return new Response("Unauthorized", { status: 401 });
     }
@@ -159,8 +187,10 @@ export async function runCronJob(
     if (job.heartbeat) {
       const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
       if (heartbeatUrl) {
-        fetch(heartbeatUrl).catch((error) =>
-          console.error("Heartbeat ping failed:", error),
+        await pingHeartbeat(
+          dependencies.fetch ?? fetch,
+          heartbeatUrl,
+          dependencies.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
         );
       }
     }

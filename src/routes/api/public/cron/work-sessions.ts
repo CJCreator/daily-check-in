@@ -8,6 +8,7 @@ export const Route = createFileRoute("/api/public/cron/work-sessions")({
     handlers: {
       POST: cronRoute({
         name: "work_sessions",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { sweepWorkSessions } = await import("@/lib/worktime.server");
           const summary = await sweepWorkSessions(supabaseAdmin);

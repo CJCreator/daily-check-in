@@ -13,6 +13,7 @@ export const Route = createFileRoute("/api/public/cron/probation-review")({
     handlers: {
       POST: cronRoute({
         name: "probation_review",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { sendProbationReviewReminders, sendOverdueTaskReminders } =
             await import("@/lib/onboarding-checklist.server");
