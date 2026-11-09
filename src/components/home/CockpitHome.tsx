@@ -18,11 +18,12 @@ import {
   Utensils,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/ui/loading-state";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
   countUnmarkedPastWorkingDays,
@@ -211,6 +212,21 @@ export function CockpitHome() {
     "office" | "wfh" | null
   >(null);
 
+  // FE-17: one punch action at a time. The ref blocks a second click that lands before React
+  // re-renders with the disabled buttons; the state drives the disabled and busy UI.
+  const punchInFlight = useRef(false);
+  const [punchPending, setPunchPending] = useState(false);
+  function beginPunch(): boolean {
+    if (punchInFlight.current) return false;
+    punchInFlight.current = true;
+    setPunchPending(true);
+    return true;
+  }
+  function endPunch() {
+    punchInFlight.current = false;
+    setPunchPending(false);
+  }
+
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ["entries"] });
     queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -249,6 +265,7 @@ export function CockpitHome() {
       return;
     }
 
+    if (!beginPunch()) return;
     try {
       await punch({
         data: {
@@ -272,6 +289,8 @@ export function CockpitHome() {
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to start day");
+    } finally {
+      endPunch();
     }
   };
 
@@ -285,6 +304,7 @@ export function CockpitHome() {
 
   const toggleBreak = async (kind: BreakKind) => {
     if (!activeSession || !employeeId) return;
+    if (!beginPunch()) return;
     try {
       if (openBreak) {
         await endBreak();
@@ -296,18 +316,23 @@ export function CockpitHome() {
       refresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to update break");
+    } finally {
+      endPunch();
     }
   };
 
   // End Day / Check Out active session
   const handleCheckOut = async () => {
     if (!activeSession || !isSessionOpen) return;
+    if (!beginPunch()) return;
     try {
       await checkOut();
       refresh();
       toast.success("Session concluded! Great job.");
     } catch (err: any) {
       toast.error(err.message || "Failed to check out");
+    } finally {
+      endPunch();
     }
   };
 
@@ -477,11 +502,32 @@ export function CockpitHome() {
             </div>
 
             {/* Canonical 1-Action Start Day Controls & Split Shifts */}
-            {!myTodayEntry || (!isSessionOpen && todaySessions.length === 0) ? (
+            {monthEntriesResult.isError ? (
+              // FE-12: after a failed load the day state is unknown, so do not offer Start Day.
+              <div
+                role="alert"
+                className="flex flex-col items-center gap-2 py-4 text-center"
+              >
+                <p className="text-xs text-muted-foreground">
+                  Couldn't load today's attendance.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void monthEntriesResult.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : entriesQuery.isPending ? (
+              <LoadingState message="Loading today's attendance…" />
+            ) : !myTodayEntry ||
+              (!isSessionOpen && todaySessions.length === 0) ? (
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     onClick={() => handleStartDay("office")}
+                    disabled={punchPending}
                     className="gap-1.5 font-semibold text-xs min-h-[44px] sm:min-h-0 sm:h-9"
                   >
                     <Building2 className="size-3.5" /> Start Day (Office)
@@ -489,6 +535,7 @@ export function CockpitHome() {
                   <Button
                     variant="outline"
                     onClick={() => handleStartDay("wfh")}
+                    disabled={punchPending}
                     className="gap-1.5 font-medium text-xs min-h-[44px] sm:min-h-0 sm:h-9"
                   >
                     <Briefcase className="size-3.5" /> Start Day (WFH)
@@ -506,6 +553,7 @@ export function CockpitHome() {
                   <Button
                     variant={openBreak ? "default" : "outline"}
                     size="sm"
+                    disabled={punchPending}
                     onClick={() => toggleBreak(openBreak?.kind || "break")}
                     className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
                   >
@@ -522,7 +570,7 @@ export function CockpitHome() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!!openBreak}
+                    disabled={!!openBreak || punchPending}
                     onClick={() => toggleBreak("lunch")}
                     className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
                   >
@@ -531,6 +579,7 @@ export function CockpitHome() {
                   <Button
                     variant="destructive"
                     size="sm"
+                    disabled={punchPending}
                     onClick={handleCheckOut}
                     className="gap-1.5 text-xs min-h-[44px] sm:min-h-0"
                   >
@@ -549,6 +598,7 @@ export function CockpitHome() {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={punchPending}
                     onClick={() => handleStartDay("office")}
                     className="gap-1.5 text-xs font-medium"
                   >
@@ -557,6 +607,7 @@ export function CockpitHome() {
                   <Button
                     variant="outline"
                     size="sm"
+                    disabled={punchPending}
                     onClick={() => handleStartDay("wfh")}
                     className="gap-1.5 text-xs font-medium"
                   >
