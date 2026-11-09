@@ -627,7 +627,7 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
         new Date("2026-09-23T20:00:00+05:30"),
       );
       logged = spy.mock.calls
-        .map((call) => call.map(String).join(" "))
+        .map((call: unknown[]) => call.map(String).join(" "))
         .join("\n");
     } finally {
       spy.mockRestore();

@@ -8,7 +8,13 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = join(import.meta.dir, "..", "..", "drizzle", "migrations");
+const dir = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+  "drizzle",
+  "migrations",
+);
 const sql = readdirSync(dir)
   .filter((f) => f.endsWith(".sql"))
   .map((f) => readFileSync(join(dir, f), "utf8"))

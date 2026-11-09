@@ -32,7 +32,9 @@ describe("Report Write Path & Undo (Ticket 20)", () => {
         employee_id: "emp-1",
         date: "2026-10-05",
         code_id: "c-p",
+        note: null,
         approval_state: "approved",
+        leave_request_id: null,
       },
     ];
 

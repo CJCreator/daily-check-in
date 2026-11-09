@@ -18,7 +18,7 @@ const CCL_CODE = "code-ccl";
 test("Leave Balance: Initializing new year with no previous year starts at 0", async () => {
   const db = new InMemoryTestDatabase();
   const record = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CL_CODE,
@@ -54,7 +54,7 @@ test("Leave Balance: Rollover carries forward closing balance capped at max_cl_c
   });
 
   const record = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CL_CODE,
@@ -89,7 +89,7 @@ test("Leave Balance: Rollover carries forward full closing balance when below ca
   });
 
   const record = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-2",
     2026,
     CL_CODE,
@@ -113,7 +113,7 @@ test("Leave Balance: a second leave code (e.g. Comp-Off) gets its own independen
   });
 
   const cl = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CL_CODE,
@@ -122,7 +122,7 @@ test("Leave Balance: a second leave code (e.g. Comp-Off) gets its own independen
 
   // No CCL row exists yet: must initialize empty, never fall back to CL's row.
   const ccl = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CCL_CODE,
@@ -132,16 +132,22 @@ test("Leave Balance: a second leave code (e.g. Comp-Off) gets its own independen
   assert.equal(ccl.closing_balance, 0);
 
   // Consuming CCL must not touch CL's balance.
-  await recordLeaveConsumption(db.createClient(), "emp-1", 2026, 1, CCL_CODE);
+  await recordLeaveConsumption(
+    db.createSupabaseClient(),
+    "emp-1",
+    2026,
+    1,
+    CCL_CODE,
+  );
   const clAfter = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CL_CODE,
   );
   assert.equal(clAfter.used_days, 2, "CL balance must be untouched");
   const cclAfter = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CCL_CODE,
@@ -161,10 +167,16 @@ test("Leave Balance: Record consumption updates used_days and recalculates closi
     used_days: 1,
   });
 
-  await recordLeaveConsumption(db.createClient(), "emp-1", 2026, 3, CL_CODE);
+  await recordLeaveConsumption(
+    db.createSupabaseClient(),
+    "emp-1",
+    2026,
+    3,
+    CL_CODE,
+  );
 
   const updated = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CL_CODE,
@@ -216,11 +228,15 @@ test("Leave Balance: Bulk annual rollover across all active employees, per code"
     }, // inactive -> not processed
   ];
 
-  const result = await rolloverAnnualBalances(db.createClient(), 2025, 2026);
+  const result = await rolloverAnnualBalances(
+    db.createSupabaseClient(),
+    2025,
+    2026,
+  );
   assert.equal(result.processed, 2);
 
   const e1New = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "e1",
     2026,
     CL_CODE,
@@ -228,7 +244,7 @@ test("Leave Balance: Bulk annual rollover across all active employees, per code"
   assert.equal(e1New.carried_forward_days, 4);
 
   const e2New = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "e2",
     2026,
     CL_CODE,
@@ -250,7 +266,11 @@ test("Leave Balance: re-running rollover does not overwrite an already-rolled-ov
     },
   ];
 
-  const first = await rolloverAnnualBalances(db.createClient(), 2025, 2026);
+  const first = await rolloverAnnualBalances(
+    db.createSupabaseClient(),
+    2025,
+    2026,
+  );
   assert.equal(first.processed, 1);
 
   // Simulate January accrual having already posted to 2026 before a second
@@ -260,11 +280,15 @@ test("Leave Balance: re-running rollover does not overwrite an already-rolled-ov
   );
   row2026.accrued_days = 1;
 
-  const second = await rolloverAnnualBalances(db.createClient(), 2025, 2026);
+  const second = await rolloverAnnualBalances(
+    db.createSupabaseClient(),
+    2025,
+    2026,
+  );
   assert.equal(second.processed, 0, "already-rolled-over year is skipped");
 
   const after = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "e1",
     2026,
     CL_CODE,
@@ -360,7 +384,7 @@ test("Leave Balance: carry-forward falls back to the org salary rule cap when th
   });
 
   const record = await getOrInitializeLeaveBalance(
-    db.createClient(),
+    db.createSupabaseClient(),
     "emp-1",
     2026,
     CCL_CODE,
@@ -387,9 +411,12 @@ function balanceClient(
     auditError?: string;
   } = {},
 ) {
-  const client = db.createClient();
-  const baseRpc = client.rpc;
-  client.rpc = async (name: string, args: Record<string, any>) => {
+  const client = db.createSupabaseClient();
+  const baseRpc = client.rpc as unknown as (
+    name: string,
+    args: Record<string, any>,
+  ) => Promise<unknown>;
+  client.rpc = (async (name: string, args: Record<string, any>) => {
     if (name !== "lock_leave_balance") return baseRpc(name, args);
     if (options.lock) {
       const custom = options.lock(args);
@@ -414,10 +441,10 @@ function balanceClient(
       db.tables.leave_balances.push(row);
     }
     return { data: { ...row }, error: null };
-  };
+  }) as unknown as typeof client.rpc;
   if (options.auditError) {
-    const baseFrom = client.from;
-    client.from = (table: string) =>
+    const baseFrom = client.from as unknown as (table: string) => unknown;
+    client.from = ((table: string) =>
       table === "audit_logs"
         ? {
             insert: async () => ({
@@ -425,7 +452,7 @@ function balanceClient(
               error: { message: options.auditError },
             }),
           }
-        : baseFrom(table);
+        : baseFrom(table)) as unknown as typeof client.from;
   }
   return client;
 }

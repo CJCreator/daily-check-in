@@ -82,7 +82,11 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   }
 
   it("persists month, teamId, and search in URL query params via validateSearch", () => {
-    const validated = Route.options.validateSearch!({
+    const validated = (
+      Route.options.validateSearch as unknown as (
+        search: Record<string, unknown>,
+      ) => { month: string; teamId: string; search: string }
+    )({
       month: "2026-08",
       teamId: "t-eng",
       search: "Aarav",
