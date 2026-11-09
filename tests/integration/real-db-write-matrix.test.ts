@@ -161,3 +161,84 @@ describe.skipIf(!testDbUrl)("real Postgres: hostile writes are refused", () => {
     }
   }
 });
+
+/**
+ * REM-041 (DB-08, DB-22): the grant matrix is pinned as code. The browser writes one column of one table
+ * directly (notifications.read_at, src/lib/notifications.ts); every other write goes through a server function
+ * with the service role. If a later migration grants another write, this test names it.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: the write grant matrix is pinned",
+  () => {
+    test("anon and authenticated hold no INSERT/UPDATE/DELETE except notifications.read_at", async () => {
+      const grants = await asRole("owner", async (tx) => {
+        const tables = await tx`
+        SELECT r.rolname AS role, c.relname AS tbl, p.priv AS priv, '' AS col
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN (VALUES ('anon'), ('authenticated')) AS r(rolname)
+        CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE')) AS p(priv)
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND has_table_privilege(r.rolname, c.oid, p.priv)`;
+        const columns = await tx`
+        SELECT r.rolname AS role, c.relname AS tbl, acl.privilege_type AS priv, att.attname AS col
+        FROM pg_attribute att
+        JOIN pg_class c ON c.oid = att.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN LATERAL aclexplode(att.attacl) AS acl
+        JOIN pg_roles r ON r.oid = acl.grantee
+        WHERE n.nspname = 'public' AND r.rolname IN ('anon', 'authenticated')
+          AND acl.privilege_type IN ('INSERT', 'UPDATE')`;
+        return [...tables, ...columns].map(
+          (g: any) =>
+            `${g.role} ${g.tbl}${g.col ? `(${g.col})` : ""} ${g.priv}`,
+        );
+      });
+      expect([...new Set(grants)].sort()).toEqual([
+        "authenticated notifications(read_at) UPDATE",
+      ]);
+    });
+
+    test("the only non-SELECT policy left is the owner's own-notifications update", async () => {
+      const policies = await asRole(
+        "owner",
+        (tx) => tx`
+        SELECT tablename, policyname FROM pg_policies
+        WHERE schemaname = 'public' AND cmd <> 'SELECT'
+        ORDER BY 1, 2`,
+      );
+      expect(
+        policies.map((p: any) => `${p.tablename}: ${p.policyname}`),
+      ).toEqual(["notifications: own notifications updatable"]);
+    });
+  },
+);
+
+/**
+ * REM-041 (DB-18): the employees DELETE guard. A hard delete is refused while a history row still points at the
+ * employee, and allowed when nothing does.
+ */
+describe.skipIf(!testDbUrl)(
+  "real Postgres: deleting an employee keeps history",
+  () => {
+    test("an employee with payroll history cannot be hard-deleted, even by the service role", async () => {
+      await expect(
+        asRole(
+          "service_role",
+          (tx, f) =>
+            tx`DELETE FROM public.employees WHERE id = ${f.teammateEmployeeId}`,
+        ),
+      ).rejects.toThrow(/still referenced by .* offboard the employee instead/);
+    });
+
+    test("an employee with no history can still be deleted", async () => {
+      const deleted = await asRole("service_role", async (tx) => {
+        const [{ id }] = await tx`
+        INSERT INTO public.employees (name, email) VALUES ('Guard Probe', 'guard-probe@example.test')
+        RETURNING id`;
+        return tx`DELETE FROM public.employees WHERE id = ${id} RETURNING id`;
+      });
+      expect(deleted.length).toBe(1);
+    });
+  },
+);

@@ -12,7 +12,7 @@ import {
   type FnfSettings,
 } from "@/lib/fnf";
 import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
-import { requirePermission } from "@/lib/authz.server";
+import { requireOrgPermission, requirePermission } from "@/lib/authz.server";
 import {
   calculateFnfDraftCore,
   previewFnfDraftCore,
@@ -767,21 +767,34 @@ const DRAFT_FIGURES = [
 
 /**
  * Two steps (D11, 0084). The first call prepares: it records the preparer and locks nothing.
- * A different HR or Admin user's call confirms and settles. `userDb` is the signed-in client,
- * so the 0084 trigger checks auth.uid(); the admin client is the default for tests.
+ * A different HR or Admin user's call confirms and settles.
+ *
+ * REM-041 (DB-08): the browser role no longer holds UPDATE on fnf_settlements, so both writes
+ * below go through the service-role client. The caller's permission (fnf.settle) is checked by
+ * the server function before this runs, and the 0084 trigger still refuses a settlement with no
+ * recorded preparer or with the same person as preparer and confirmer, because the actor id is
+ * passed explicitly here.
+ *
+ * Only finalizeAndSettleFnf calls this, and it passes context.userId (the authenticated user),
+ * never a value from client input. Both the prepare step and the confirm step run under that one
+ * handler gate, which requires fnf.settle at company-wide (org) scope. Do not add another caller
+ * that passes an actor id it did not get from the authenticated context. The unit tests import
+ * this function directly, so it stays exported.
  */
 export async function finalizeAndSettleFnfCore(
   db: AdminClient,
   settlementId: string,
   actorUserId?: string,
-  userDb: Pick<AdminClient, "from"> = db,
 ) {
   const { data: settlement, error: setErr } = await db
     .from("fnf_settlements")
     .select("*")
     .eq("id", settlementId)
     .single();
-  if (setErr) throw new Error(setErr.message);
+  if (setErr) {
+    const { dbError } = await import("@/lib/server-utils.server");
+    throw dbError(setErr, "Could not load this F&F settlement.");
+  }
 
   if (settlement.status === "settled") {
     throw new Error("This F&F settlement is already finalized and locked.");
@@ -902,7 +915,7 @@ export async function finalizeAndSettleFnfCore(
 
   // First step: record the preparer. Nothing else changes until a different user confirms.
   if (settlement.prepared_by_user_id == null) {
-    const { error: prepErr } = await userDb
+    const { error: prepErr } = await db
       .from("fnf_settlements")
       .update({
         prepared_by_user_id: actorUserId,
@@ -936,8 +949,8 @@ export async function finalizeAndSettleFnfCore(
 
   const settledAt = new Date().toISOString();
 
-  // 1. Lock settlement (second person: the 0084 trigger checks auth.uid() on this path)
-  const { error: lockErr } = await userDb
+  // 1. Lock settlement (second person: the 0084 trigger refuses a confirmer equal to the preparer)
+  const { error: lockErr } = await db
     .from("fnf_settlements")
     .update({
       status: "settled",
@@ -1021,18 +1034,15 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
     return { settlement_id: String(input.settlement_id) };
   })
   .handler(async ({ data, context }) => {
-    await requirePermission(
+    // REM-041 (finding a): org scope, not "any scope". The service-role write below cannot have the
+    // database re-check the scope (auth.uid() is NULL there), so a team-scope grant must not pass.
+    await requireOrgPermission(
       context.supabase,
       "fnf.settle",
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
-    return finalizeAndSettleFnfCore(
-      db,
-      data.settlement_id,
-      context.userId,
-      context.supabase,
-    );
+    return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
   });
 
 // ---------------------- PDF RENDERERS ----------------------

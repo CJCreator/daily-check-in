@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { fetchAll } from "@/lib/fetch-all";
+import { dbError } from "@/lib/server-utils.server";
 import {
   hasOrgPermission,
   requireOrgPermission,
@@ -392,4 +393,41 @@ export const listGrantHistory = createServerFn({ method: "GET" })
         };
       }),
     };
+  });
+
+/* ---------------------------------------------------------- permission grants */
+
+export type PermissionGrant = {
+  role_key: string;
+  permission_key: string;
+  scope: string;
+};
+
+/**
+ * REM-041 (DB-23): the browser role reads only the role_permissions rows for the roles it holds.
+ * The matrix tab needs more than that only for a caller who holds roles.assign, so this function
+ * returns every grant to that caller and otherwise the rows for the caller's own roles, the same
+ * rows the narrowed policy allowed. The read uses the service role after the access check.
+ */
+export const getPermissionGrants = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<PermissionGrant[]> => {
+    const permissions = await requireAccess(context.supabase);
+    const db = await admin();
+    const { data: grants, error } = await db
+      .from("role_permissions")
+      .select("role_key, permission_key, scope");
+    if (error) throw dbError(error, "Could not load the permission grants.");
+    const all = (grants ?? []) as PermissionGrant[];
+    if (permissions.includes("roles.assign")) return all;
+
+    const { data: roleRows, error: roleErr } = await db
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId);
+    if (roleErr) throw dbError(roleErr, "Could not load your roles.");
+    const own = new Set(
+      ((roleRows ?? []) as { role: string }[]).map((r) => r.role),
+    );
+    return all.filter((g) => own.has(g.role_key));
   });
