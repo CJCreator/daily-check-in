@@ -8,10 +8,12 @@
  * Accepted formats: .xlsx (zip container) and CSV. Legacy .xls is refused with a
  * save-as message because exceljs does not read it.
  *
- * Residual risk: exceljs inflates the whole workbook into memory before any row
- * or column cap can be counted. The byte cap bounds the compressed input only, so
- * a high-ratio archive can still expand far beyond 5 MB during load. See the
- * REM-017 report for the streaming reader decision.
+ * Zip bombs: before exceljs loads a .xlsx, the zip central directory is read and
+ * every entry's declared size is checked against a per-entry cap and a total cap.
+ * Each entry is then inflated through a counting stream that stops at the cap, so
+ * a header that understates the real size cannot get past the gate. Only a
+ * workbook inside both caps is handed to exceljs, which still materialises the
+ * sheets it reads; the caps bound that materialisation.
  */
 import { Readable } from "node:stream";
 
@@ -28,7 +30,19 @@ import {
 
 export { BULK_UPLOAD_MAX_BYTES, BULK_UPLOAD_MAX_ROWS };
 
-export type BulkUploadLimits = { maxBytes: number; maxRows: number };
+/** Largest decompressed size allowed for one zip entry (sheet XML, shared strings, styles). */
+export const BULK_UPLOAD_MAX_ENTRY_BYTES = 20 * 1024 * 1024;
+/** Largest decompressed size allowed across all zip entries of one workbook. */
+export const BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+/** A workbook has a handful of parts; more than this is not a workbook we will unpack. */
+const MAX_ZIP_ENTRIES = 500;
+
+export type BulkUploadLimits = {
+  maxBytes: number;
+  maxRows: number;
+  maxEntryBytes?: number;
+  maxUncompressedBytes?: number;
+};
 
 export class BulkUploadError extends Error {
   constructor(message: string) {
@@ -40,6 +54,8 @@ export class BulkUploadError extends Error {
 const DEFAULT_LIMITS: BulkUploadLimits = {
   maxBytes: BULK_UPLOAD_MAX_BYTES,
   maxRows: BULK_UPLOAD_MAX_ROWS,
+  maxEntryBytes: BULK_UPLOAD_MAX_ENTRY_BYTES,
+  maxUncompressedBytes: BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES,
 };
 
 /** A sheet wider than this is refused before its cells are read. Templates use ~10 columns. */
@@ -78,6 +94,22 @@ function tooLargeError(limits: BulkUploadLimits): BulkUploadError {
   const mb = Math.round(limits.maxBytes / (1024 * 1024));
   return new BulkUploadError(
     `That file is too large (limit ${mb} MB). Remove unused rows or split it into smaller files.`,
+  );
+}
+
+function unpackedTooLargeError(): BulkUploadError {
+  const entryMb = Math.round(BULK_UPLOAD_MAX_ENTRY_BYTES / (1024 * 1024));
+  const totalMb = Math.round(
+    BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES / (1024 * 1024),
+  );
+  return new BulkUploadError(
+    `That file is too large once unpacked (limit ${entryMb} MB per sheet, ${totalMb} MB in total). Remove unused rows or split it into smaller files.`,
+  );
+}
+
+function unreadableError(): BulkUploadError {
+  return new BulkUploadError(
+    "We could not read that file. Save it as .xlsx or .csv and try again.",
   );
 }
 
@@ -155,6 +187,152 @@ function startsWith(bytes: Uint8Array, magic: number[]): boolean {
   return magic.every((byte, i) => bytes[i] === byte);
 }
 
+type ZipEntry = {
+  name: string;
+  method: number;
+  packedSize: number;
+  declaredSize: number;
+  localOffset: number;
+};
+
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP_CENTRAL_SIG = 0x02014b50;
+const ZIP_LOCAL_SIG = 0x04034b50;
+const ZIP_METHOD_STORED = 0;
+const ZIP_METHOD_DEFLATE = 8;
+
+/** Reads the zip central directory. Zip64 archives are refused: spreadsheets do not use them. */
+function readZipDirectory(bytes: Uint8Array): ZipEntry[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The end-of-central-directory record sits at the end, after at most a 64 KB comment.
+  const lowest = Math.max(0, bytes.byteLength - 22 - 0xffff);
+  let eocd = -1;
+  for (let i = bytes.byteLength - 22; i >= lowest; i--) {
+    if (view.getUint32(i, true) === ZIP_EOCD_SIG) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw unreadableError();
+
+  const count = view.getUint16(eocd + 10, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw unreadableError();
+  }
+  if (count > MAX_ZIP_ENTRIES) {
+    throw new BulkUploadError(
+      "That file has too many internal parts to be a workbook. Save it again as .xlsx or .csv.",
+    );
+  }
+  if (cdOffset + cdSize > eocd) throw unreadableError();
+
+  const decoder = new TextDecoder();
+  const entries: ZipEntry[] = [];
+  let pos = cdOffset;
+  for (let i = 0; i < count; i++) {
+    if (pos + 46 > eocd || view.getUint32(pos, true) !== ZIP_CENTRAL_SIG) {
+      throw unreadableError();
+    }
+    const nameLength = view.getUint16(pos + 28, true);
+    const extraLength = view.getUint16(pos + 30, true);
+    const commentLength = view.getUint16(pos + 32, true);
+    const nameStart = pos + 46;
+    if (nameStart + nameLength > eocd) throw unreadableError();
+    entries.push({
+      name: decoder.decode(bytes.subarray(nameStart, nameStart + nameLength)),
+      method: view.getUint16(pos + 10, true),
+      packedSize: view.getUint32(pos + 20, true),
+      declaredSize: view.getUint32(pos + 24, true),
+      localOffset: view.getUint32(pos + 42, true),
+    });
+    pos = nameStart + nameLength + extraLength + commentLength;
+  }
+  return entries;
+}
+
+/**
+ * Counts the bytes an entry inflates to, stopping as soon as the count passes
+ * the cap. The output is discarded, so memory stays at one chunk.
+ */
+async function inflatedSizeUpTo(
+  bytes: Uint8Array,
+  entry: ZipEntry,
+  cap: number,
+): Promise<number> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const local = entry.localOffset;
+  if (local + 30 > bytes.byteLength) throw unreadableError();
+  if (view.getUint32(local, true) !== ZIP_LOCAL_SIG) throw unreadableError();
+  const dataStart =
+    local +
+    30 +
+    view.getUint16(local + 26, true) +
+    view.getUint16(local + 28, true);
+  // A copy of at most one entry's packed bytes, typed for the decompression stream.
+  const packed = bytes.slice(dataStart, dataStart + entry.packedSize);
+  if (packed.byteLength !== entry.packedSize) throw unreadableError();
+
+  if (entry.method === ZIP_METHOD_STORED) return packed.byteLength;
+  if (entry.method !== ZIP_METHOD_DEFLATE) throw unreadableError();
+
+  const source = new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(packed);
+      controller.close();
+    },
+  });
+  const reader = source
+    .pipeThrough(new DecompressionStream("deflate-raw"))
+    .getReader();
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return total;
+      total += value.byteLength;
+      if (total > cap) return total;
+    }
+  } catch {
+    throw unreadableError();
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * Refuses a zip-format workbook whose entries, declared or actual, exceed the
+ * per-entry or total uncompressed cap. Runs before exceljs sees any byte.
+ */
+async function assertUnpackedWithinLimits(
+  bytes: Uint8Array,
+  limits: BulkUploadLimits,
+): Promise<void> {
+  const maxEntry = limits.maxEntryBytes ?? BULK_UPLOAD_MAX_ENTRY_BYTES;
+  const maxTotal =
+    limits.maxUncompressedBytes ?? BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES;
+  const entries = readZipDirectory(bytes);
+
+  // Declared sizes come from the headers and are checked first, so an honest
+  // oversized archive is refused without inflating anything.
+  let declaredTotal = 0;
+  for (const entry of entries) {
+    if (entry.declaredSize > maxEntry) throw unpackedTooLargeError();
+    declaredTotal += entry.declaredSize;
+    if (declaredTotal > maxTotal) throw unpackedTooLargeError();
+  }
+
+  // Headers can lie, so the real output is counted, stopping at the cap.
+  let actualTotal = 0;
+  for (const entry of entries) {
+    const size = await inflatedSizeUpTo(bytes, entry, maxEntry);
+    if (size > maxEntry) throw unpackedTooLargeError();
+    actualTotal += size;
+    if (actualTotal > maxTotal) throw unpackedTooLargeError();
+  }
+}
+
 /** Reads the first non-Notes sheet of an upload into a grid of cell text. */
 async function readGrid(
   bytes: Uint8Array,
@@ -170,9 +348,13 @@ async function readGrid(
     );
   }
 
+  const isZip = startsWith(data, ZIP_MAGIC);
+  // The unpacked-size gate runs before exceljs is given any byte of the workbook.
+  if (isZip) await assertUnpackedWithinLimits(data, limits);
+
   const book = new ExcelJS.Workbook();
   try {
-    if (startsWith(data, ZIP_MAGIC)) {
+    if (isZip) {
       // exceljs types its loader against a different Buffer declaration; the runtime value is the same.
       const xlsx = Buffer.from(data) as unknown as Parameters<
         ExcelJS.Xlsx["load"]
@@ -185,9 +367,7 @@ async function readGrid(
       });
     }
   } catch {
-    throw new BulkUploadError(
-      "We could not read that file. Save it as .xlsx or .csv and try again.",
-    );
+    throw unreadableError();
   }
 
   const sheet =
