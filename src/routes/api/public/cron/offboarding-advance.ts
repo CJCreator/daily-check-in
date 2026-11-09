@@ -11,6 +11,7 @@ export const Route = createFileRoute("/api/public/cron/offboarding-advance")({
     handlers: {
       POST: cronRoute({
         name: "offboarding_advance",
+        heartbeat: true,
         handler: async (supabaseAdmin) => {
           const { advanceNoticePeriodEmployees } =
             await import("@/lib/offboarding.server");
