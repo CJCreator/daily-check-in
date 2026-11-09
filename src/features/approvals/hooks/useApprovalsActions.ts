@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
 import {
@@ -10,70 +10,13 @@ import {
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
 import { approveCompOffCredit } from "@/lib/leave-balance.functions";
+import { meQuery } from "@/lib/data";
+import { createPendingStore } from "@/lib/pending-store";
 
 import type { DeferredCommit, Setter, WaitingItem } from "../helpers";
 
-type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-export interface PendingStore<T extends { id: string }> {
-  list(): T[];
-  put(item: T): void;
-  remove(id: string): void;
-}
-
-/**
- * Durable record of a commit that the screen already shows as done but the
- * server has not yet confirmed. Written when the commit is deferred, removed
- * only once the server has answered, so a page close inside the undo window
- * leaves a record to replay on the next load. Storage failures are non-fatal:
- * the page still works, it just cannot survive a close.
- *
- * `storage` defaults to `window.localStorage`; pass `null` to disable it.
- */
-export function createPendingStore<T extends { id: string }>(
-  key: string,
-  storage?: KeyValueStorage | null,
-): PendingStore<T> {
-  const resolve = (): KeyValueStorage | null => {
-    if (storage !== undefined) return storage;
-    try {
-      return typeof window === "undefined" ? null : window.localStorage;
-    } catch {
-      return null;
-    }
-  };
-
-  const list = (): T[] => {
-    try {
-      const raw = resolve()?.getItem(key);
-      if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (entry): entry is T => !!entry && typeof (entry as T).id === "string",
-      );
-    } catch {
-      return [];
-    }
-  };
-
-  const write = (items: T[]) => {
-    try {
-      const target = resolve();
-      if (!target) return;
-      if (items.length === 0) target.removeItem(key);
-      else target.setItem(key, JSON.stringify(items));
-    } catch {
-      /* storage unavailable (private mode, quota): best effort only */
-    }
-  };
-
-  return {
-    list,
-    put: (item) => write([...list().filter((e) => e.id !== item.id), item]),
-    remove: (id) => write(list().filter((e) => e.id !== id)),
-  };
-}
+export { createPendingStore } from "@/lib/pending-store";
+export type { PendingStore } from "@/lib/pending-store";
 
 export interface PendingApproval {
   /** The leave request id; the record is keyed by it. */
@@ -82,7 +25,8 @@ export interface PendingApproval {
   comment: string | null;
 }
 
-export const pendingApprovals = createPendingStore<PendingApproval>(
+/** Root store; the hook uses `forUser(userId)` so records never cross users. */
+const pendingApprovalStores = createPendingStore<PendingApproval>(
   "checkindaily.pendingApprovals.v1",
 );
 
@@ -112,6 +56,13 @@ export function useApprovalsActions({
   setBatchApproveComment,
 }: UseApprovalsActionsInput) {
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const userId = me?.userId ?? null;
+  // Records are read and written for the signed-in user only; no user, no persistence.
+  const pendingApprovals = useMemo(
+    () => pendingApprovalStores.forUser(userId),
+    [userId],
+  );
   const deferredCommitsRef = useRef<Map<string, DeferredCommit>>(new Map());
   // Request ids whose commit is on the wire; replay skips these.
   const inFlightRef = useRef<Set<string>>(new Set());
@@ -143,7 +94,7 @@ export function useApprovalsActions({
         pendingApprovals.remove(record.id);
       }
     },
-    [decide, override],
+    [decide, override, pendingApprovals],
   );
 
   const toRecord = (item: DeferredCommit): PendingApproval => ({
@@ -256,7 +207,13 @@ export function useApprovalsActions({
           invalidateAfterCommit();
         });
     }
-  }, [commitRecord, invalidateAfterCommit, rollbackHidden, setHiddenIds]);
+  }, [
+    commitRecord,
+    invalidateAfterCommit,
+    pendingApprovals,
+    rollbackHidden,
+    setHiddenIds,
+  ]);
 
   // 1-action approve with 5-second deferred Undo
   const handleApproveWithDeferredUndo = useCallback(
@@ -317,6 +274,7 @@ export function useApprovalsActions({
     [
       flushAllPendingCommits,
       nameById,
+      pendingApprovals,
       setHiddenIds,
       setFocusedIndex,
       visibleWaiting.length,

@@ -14,6 +14,7 @@ import {
 import { Route } from "@/routes/_authenticated/approvals";
 import * as approvalsKeyboard from "@/features/approvals/hooks/useApprovalsKeyboard";
 import * as approvalsActions from "@/features/approvals/hooks/useApprovalsActions";
+import { clearPendingRecords, createPendingStore } from "@/lib/pending-store";
 
 describe("Approvals Batch-First Interaction (Ticket 16)", () => {
   let queryClient: QueryClient;
@@ -454,5 +455,111 @@ describe("Deferred approval and withdrawal commits survive a page close (FE-11 /
       "src/features/approvals/hooks/useApprovalsActions.ts",
     );
     expect(source).not.toContain("eslint-disable");
+  });
+});
+
+describe("Pending records are scoped to the signed-in user (REM-022 r2)", () => {
+  class Mem {
+    private data = new Map<string, string>();
+    getItem(key: string) {
+      return this.data.has(key) ? this.data.get(key)! : null;
+    }
+    setItem(key: string, value: string) {
+      this.data.set(key, String(value));
+    }
+    removeItem(key: string) {
+      this.data.delete(key);
+    }
+    keys() {
+      return Array.from(this.data.keys());
+    }
+  }
+
+  type Rec = { id: string; comment: string | null };
+  const KEY = "checkindaily.test.scoped";
+  const rec = (id: string): Rec => ({ id, comment: "ok" });
+  const readSource = (rel: string) =>
+    readFileSync(join(import.meta.dir, "../..", rel), "utf8");
+
+  it("does not replay a record stored for user A to user B on a shared browser", () => {
+    const storage = new Mem();
+    createPendingStore<Rec>(KEY, storage).forUser("user-a").put(rec("req-1"));
+
+    // A fresh store over the same storage stands in for a reload by user B.
+    const reloaded = createPendingStore<Rec>(KEY, storage);
+    expect(reloaded.forUser("user-b").list()).toEqual([]);
+    expect(reloaded.forUser("user-a").list()).toEqual([rec("req-1")]);
+  });
+
+  it("neither persists nor replays anything when there is no user id", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    for (const nobody of [null, undefined, ""]) {
+      root.forUser(nobody).put(rec("req-1"));
+      expect(root.forUser(nobody).list()).toEqual([]);
+    }
+    expect(storage.keys()).toEqual([]);
+  });
+
+  it("clear(userId) removes only that user's records", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    root.forUser("user-a").put(rec("a-1"));
+    root.forUser("user-b").put(rec("b-1"));
+
+    root.clear("user-a");
+    expect(root.forUser("user-a").list()).toEqual([]);
+    expect(root.forUser("user-b").list()).toEqual([rec("b-1")]);
+  });
+
+  it("sign-out clears the signed-out user's records from every pending store", () => {
+    const storage = new Mem();
+    const approvals = createPendingStore<Rec>(`${KEY}.approvals`, storage);
+    const withdrawals = createPendingStore<Rec>(`${KEY}.withdrawals`, storage);
+    approvals.forUser("user-a").put(rec("a-1"));
+    withdrawals.forUser("user-a").put(rec("a-2"));
+    approvals.forUser("user-b").put(rec("b-1"));
+
+    clearPendingRecords("user-a");
+    expect(approvals.forUser("user-a").list()).toEqual([]);
+    expect(withdrawals.forUser("user-a").list()).toEqual([]);
+    expect(approvals.forUser("user-b").list()).toEqual([rec("b-1")]);
+  });
+
+  it("sign-out without a known user id clears nothing", () => {
+    const storage = new Mem();
+    const root = createPendingStore<Rec>(KEY, storage);
+    root.forUser("user-a").put(rec("a-1"));
+
+    clearPendingRecords(null);
+    clearPendingRecords(undefined);
+    expect(root.forUser("user-a").list()).toEqual([rec("a-1")]);
+  });
+
+  it("the hook and the route import the store from the lib module, not from the hook", () => {
+    const route = readSource("src/routes/_authenticated/requests.tsx");
+    expect(route).toContain('from "@/lib/pending-store"');
+    expect(route).not.toContain("features/approvals/hooks");
+
+    const hook = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(hook).toContain('from "@/lib/pending-store"');
+  });
+
+  it("the hook and the withdrawal flow key stored records by the signed-in user id", () => {
+    const hook = readSource(
+      "src/features/approvals/hooks/useApprovalsActions.ts",
+    );
+    expect(hook).toContain("meQuery");
+    expect(hook).toContain("forUser(userId)");
+
+    const route = readSource("src/routes/_authenticated/requests.tsx");
+    expect(route).toContain("forUser(userId)");
+  });
+
+  it("sign-out calls clearPendingRecords for the signed-out user", () => {
+    const appShell = readSource("src/components/AppShell.tsx");
+    expect(appShell).toContain("clearPendingRecords(");
   });
 });

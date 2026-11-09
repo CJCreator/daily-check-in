@@ -38,7 +38,7 @@ import {
   type RequestWithEvents,
 } from "@/lib/data";
 import { getStageSummary } from "@/lib/stage-view";
-import { createPendingStore } from "@/features/approvals/hooks/useApprovalsActions";
+import { createPendingStore } from "@/lib/pending-store";
 
 /** A withdrawal that is scheduled or running; `requestIds` shrinks as each one is withdrawn. */
 interface PendingWithdrawal {
@@ -47,7 +47,7 @@ interface PendingWithdrawal {
 }
 
 /** Durable record so a withdrawal inside its undo window survives a page close. */
-const pendingWithdrawalStore = createPendingStore<PendingWithdrawal>(
+const pendingWithdrawalStores = createPendingStore<PendingWithdrawal>(
   "checkindaily.pendingWithdrawals.v1",
 );
 
@@ -78,6 +78,12 @@ function RequestsPage() {
   const meResult = useQuery(meQuery);
   const { data: me } = meResult;
   const employeeId = me?.employee?.id;
+  const userId = me?.userId ?? null;
+  // Records are read and written for the signed-in user only; no user, no persistence.
+  const pendingWithdrawalStore = useMemo(
+    () => pendingWithdrawalStores.forUser(userId),
+    [userId],
+  );
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
@@ -227,12 +233,13 @@ function RequestsPage() {
     };
   });
 
+  // Re-runs when the user id becomes known so a record left by this user replays.
   useEffect(() => {
     lifecycleRef.current.replay();
     const onBeforeUnload = () => lifecycleRef.current.flush();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [pendingWithdrawalStore]);
 
   return (
     <AppShell
