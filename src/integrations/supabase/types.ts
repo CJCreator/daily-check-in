@@ -548,6 +548,45 @@ export type Database = {
         }
         Relationships: []
       }
+      demo_requests: {
+        Row: {
+          company: string
+          created_at: string
+          id: string
+          ip_hash: string | null
+          message: string | null
+          name: string
+          source: string
+          status: string
+          team_size: string | null
+          work_email: string
+        }
+        Insert: {
+          company: string
+          created_at?: string
+          id?: string
+          ip_hash?: string | null
+          message?: string | null
+          name: string
+          source?: string
+          status?: string
+          team_size?: string | null
+          work_email: string
+        }
+        Update: {
+          company?: string
+          created_at?: string
+          id?: string
+          ip_hash?: string | null
+          message?: string | null
+          name?: string
+          source?: string
+          status?: string
+          team_size?: string | null
+          work_email?: string
+        }
+        Relationships: []
+      }
       employee_salary_history: {
         Row: {
           base_salary: number
@@ -2427,6 +2466,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accessible_employee_ids: { Args: never; Returns: string[] }
       alumni_access_active: { Args: { _employee_id: string }; Returns: boolean }
       can_access_payslip_file: {
         Args: { _object_name: string; _user_id: string }
