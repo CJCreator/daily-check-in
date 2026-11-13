@@ -24,6 +24,7 @@ AS $$
 $$;
 
 DROP POLICY IF EXISTS "leave rules readable by all authenticated" ON public.leave_rules;
+DROP POLICY IF EXISTS "leave rules readable by scoped roles" ON public.leave_rules;
 CREATE POLICY "leave rules readable by scoped roles" ON public.leave_rules
   FOR SELECT TO authenticated
   USING (
@@ -35,6 +36,7 @@ CREATE POLICY "leave rules readable by scoped roles" ON public.leave_rules
   );
 
 DROP POLICY IF EXISTS "chains readable by authenticated" ON public.approval_chains;
+DROP POLICY IF EXISTS "chains readable by scoped roles" ON public.approval_chains;
 CREATE POLICY "chains readable by scoped roles" ON public.approval_chains
   FOR SELECT TO authenticated
   USING (
@@ -46,6 +48,7 @@ CREATE POLICY "chains readable by scoped roles" ON public.approval_chains
   );
 
 DROP POLICY IF EXISTS "chain stages readable by authenticated" ON public.approval_chain_stages;
+DROP POLICY IF EXISTS "chain stages readable by scoped roles" ON public.approval_chain_stages;
 CREATE POLICY "chain stages readable by scoped roles" ON public.approval_chain_stages
   FOR SELECT TO authenticated
   USING (
@@ -60,16 +63,19 @@ CREATE POLICY "chain stages readable by scoped roles" ON public.approval_chain_s
   );
 
 DROP POLICY IF EXISTS "fnf_settings_read_all" ON public.fnf_settings;
+DROP POLICY IF EXISTS "fnf settings readable by hr admin" ON public.fnf_settings;
 CREATE POLICY "fnf settings readable by hr admin" ON public.fnf_settings
   FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'hr_admin'));
 
 DROP POLICY IF EXISTS "checkpoints_catalog_read_all" ON public.clearance_checkpoints_catalog;
+DROP POLICY IF EXISTS "checkpoints catalog readable by hr admin" ON public.clearance_checkpoints_catalog;
 CREATE POLICY "checkpoints catalog readable by hr admin" ON public.clearance_checkpoints_catalog
   FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'hr_admin'));
 
 DROP POLICY IF EXISTS "notification templates readable by all authenticated" ON public.notification_templates;
+DROP POLICY IF EXISTS "notification templates readable by hr admin" ON public.notification_templates;
 CREATE POLICY "notification templates readable by hr admin" ON public.notification_templates
   FOR SELECT TO authenticated
   USING (public.has_role(auth.uid(), 'hr_admin'));
