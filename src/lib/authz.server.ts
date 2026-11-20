@@ -33,7 +33,8 @@ export async function requirePermission(
 ): Promise<void> {
   const { data, error } = await supabase.rpc("can", {
     _perm: perm,
-    _employee: employeeId,
+    // Omit the key when there is no employee: can() defaults _employee to NULL.
+    ...(employeeId ? { _employee: employeeId } : {}),
   });
   if (!grantedFrom(data, error)) throw new Error(message);
 }
@@ -46,7 +47,8 @@ export async function hasPermission(
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc("can", {
     _perm: perm,
-    _employee: employeeId,
+    // Omit the key when there is no employee: can() defaults _employee to NULL.
+    ...(employeeId ? { _employee: employeeId } : {}),
   });
   return grantedFrom(data, error);
 }

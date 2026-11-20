@@ -444,7 +444,9 @@ export async function accrueMonthlyLeaveBalances(
       p_year: year,
       p_month: month,
       p_amount: amount,
-      p_annual_quota: annualQuota,
+      // NULL means "no annual quota": accrue_leave_slot handles it (migration 0080).
+      // The generated type declares this arg non-null, so the cast is needed.
+      p_annual_quota: annualQuota as number,
     });
     if (error) throw new Error(error.message);
     return data === true;
