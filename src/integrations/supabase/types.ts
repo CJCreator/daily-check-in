@@ -352,25 +352,40 @@ export type Database = {
       }
       comp_off_credits: {
         Row: {
+          approved_at: string | null
+          approved_by: string | null
           code_id: string
           created_at: string
           date: string
           employee_id: string
+          expires_on: string | null
           id: string
+          status: string
+          worked_minutes: number | null
         }
         Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
           code_id: string
           created_at?: string
           date: string
           employee_id: string
+          expires_on?: string | null
           id?: string
+          status?: string
+          worked_minutes?: number | null
         }
         Update: {
+          approved_at?: string | null
+          approved_by?: string | null
           code_id?: string
           created_at?: string
           date?: string
           employee_id?: string
+          expires_on?: string | null
           id?: string
+          status?: string
+          worked_minutes?: number | null
         }
         Relationships: [
           {
@@ -722,6 +737,7 @@ export type Database = {
       employees: {
         Row: {
           active: boolean
+          alumni_access_until: string | null
           bank_account_holder_name: string | null
           bank_account_number: string | null
           bank_ifsc: string | null
@@ -771,6 +787,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          alumni_access_until?: string | null
           bank_account_holder_name?: string | null
           bank_account_number?: string | null
           bank_ifsc?: string | null
@@ -820,6 +837,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          alumni_access_until?: string | null
           bank_account_holder_name?: string | null
           bank_account_number?: string | null
           bank_ifsc?: string | null
@@ -2065,6 +2083,47 @@ export type Database = {
           },
         ]
       }
+      permissions: {
+        Row: {
+          description: string
+          key: string
+        }
+        Insert: {
+          description: string
+          key: string
+        }
+        Update: {
+          description?: string
+          key?: string
+        }
+        Relationships: []
+      }
+      role_permissions: {
+        Row: {
+          permission_key: string
+          role_key: string
+          scope: string
+        }
+        Insert: {
+          permission_key: string
+          role_key: string
+          scope: string
+        }
+        Update: {
+          permission_key?: string
+          role_key?: string
+          scope?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "role_permissions_permission_key_fkey"
+            columns: ["permission_key"]
+            isOneToOne: false
+            referencedRelation: "permissions"
+            referencedColumns: ["key"]
+          },
+        ]
+      }
       salary_rules: {
         Row: {
           basic_percentage: number | null
@@ -2466,8 +2525,23 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      accessible_employee_ids: { Args: never; Returns: string[] }
+      accrue_leave_slot: {
+        Args: {
+          p_amount: number
+          p_annual_quota: number
+          p_code_id: string
+          p_employee_id: string
+          p_month: number
+          p_year: number
+        }
+        Returns: boolean
+      }
       alumni_access_active: { Args: { _employee_id: string }; Returns: boolean }
+      approve_comp_off_credit: {
+        Args: { p_approver_user_id: string; p_credit_id: string }
+        Returns: boolean
+      }
+      can: { Args: { _employee?: string; _perm: string }; Returns: boolean }
       can_access_payslip_file: {
         Args: { _object_name: string; _user_id: string }
         Returns: boolean
@@ -2483,7 +2557,6 @@ export type Database = {
         Args: { _date: string; _employee_id: string }
         Returns: boolean
       }
-      can_manage_employee: { Args: { _employee_id: string }; Returns: boolean }
       can_manage_team: { Args: { _team_id: string }; Returns: boolean }
       can_override: { Args: { _employee_id: string }; Returns: boolean }
       can_view_employee: {
@@ -2493,6 +2566,7 @@ export type Database = {
       can_view_request: { Args: { _request_id: string }; Returns: boolean }
       current_employee_id: { Args: never; Returns: string }
       current_employee_team_id: { Args: never; Returns: string }
+      has_org_permission: { Args: { _perm: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -2500,9 +2574,30 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_admin: { Args: never; Returns: boolean }
       is_team_lead_of: { Args: { _team_id: string }; Returns: boolean }
+      leave_code_weight: { Args: { _code_id: string }; Returns: number }
+      lock_leave_balance: {
+        Args: { _code_id: string; _employee_id: string; _year: number }
+        Returns: {
+          accrued_days: number
+          carried_forward_days: number
+          code_id: string
+          created_at: string
+          employee_id: string
+          id: string
+          updated_at: string
+          used_days: number
+          year: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "leave_balances"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       mark_first_login: { Args: never; Returns: undefined }
+      people_view_ids: { Args: never; Returns: string[] }
       purge_stale_bulk_uploads: { Args: never; Returns: number }
       record_scheduled_route_failure: {
         Args: { _job_name: string; _reason: string }
@@ -2510,13 +2605,37 @@ export type Database = {
       }
       run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
+      skip_level_report_ids: { Args: never; Returns: string[] }
+      stage_has_approver: {
+        Args: {
+          _owner_employee_id: string
+          _role: Database["public"]["Enums"]["app_role"]
+        }
+        Returns: boolean
+      }
+      transition_request: {
+        Args: { _action: string; _comment: string; _request_id: string }
+        Returns: Json
+      }
+      transition_result: {
+        Args: {
+          _completed: number
+          _needs_review: boolean
+          _next_order: number
+          _next_role: string
+          _owner: string
+          _skipped: number[]
+          _status: string
+        }
+        Returns: Json
+      }
       trigger_scheduled_route: {
         Args: { _job_name: string; _path: string }
         Returns: undefined
       }
     }
     Enums: {
-      app_role: "employee" | "team_lead" | "manager" | "hr_admin"
+      app_role: "employee" | "team_lead" | "manager" | "hr_admin" | "admin"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2644,7 +2763,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["employee", "team_lead", "manager", "hr_admin"],
+      app_role: ["employee", "team_lead", "manager", "hr_admin", "admin"],
     },
   },
 } as const

@@ -463,6 +463,48 @@
       "when": 1794568853754,
       "tag": "0065_scope_company_profile_shift_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795154227863,
+      "tag": "0066_leave_requests_no_direct_insert_revoke_browser_writes_team_lead_role_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795154270367,
+      "tag": "0067_permissions_catalogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795154315627,
+      "tag": "0068_visibility_and_write_authority_on_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795154393062,
+      "tag": "0069_app_role_admin_and_hr_policies_on_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795154472120,
+      "tag": "0070_drop_unused_helpers_hr_only_employee_writes_transition_request",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795154564967,
+      "tag": "0071_one_session_atomic_accrual_alumni_state",
+      "breakpoints": true
     }
   ]
 }
