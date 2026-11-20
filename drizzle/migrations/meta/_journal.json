@@ -505,6 +505,41 @@
       "when": 1795154564967,
       "tag": "0071_one_session_atomic_accrual_alumni_state",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795154819715,
+      "tag": "0072_payroll_immutability_leave_cancellation_fnf_second_person",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795154916043,
+      "tag": "0073_regularization_payroll_lock_scope_tax_server_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795155005815,
+      "tag": "0074_employee_documents_asset_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795155102516,
+      "tag": "0075_data_retention_hr_letters",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795155165471,
+      "tag": "0076_onboarding_checklist_locations_holiday_calendars",
+      "breakpoints": true
     }
   ]
 }

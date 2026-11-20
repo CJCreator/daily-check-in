@@ -106,6 +106,102 @@ export type Database = {
           },
         ]
       }
+      asset_assignments: {
+        Row: {
+          asset_id: string
+          assigned_by: string | null
+          assigned_on: string
+          created_at: string
+          employee_id: string
+          id: string
+          notes: string | null
+          recovered_on: string | null
+          recovered_value: number | null
+          returned_condition: string | null
+          returned_on: string | null
+        }
+        Insert: {
+          asset_id: string
+          assigned_by?: string | null
+          assigned_on?: string
+          created_at?: string
+          employee_id: string
+          id?: string
+          notes?: string | null
+          recovered_on?: string | null
+          recovered_value?: number | null
+          returned_condition?: string | null
+          returned_on?: string | null
+        }
+        Update: {
+          asset_id?: string
+          assigned_by?: string | null
+          assigned_on?: string
+          created_at?: string
+          employee_id?: string
+          id?: string
+          notes?: string | null
+          recovered_on?: string | null
+          recovered_value?: number | null
+          returned_condition?: string | null
+          returned_on?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "asset_assignments_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "asset_assignments_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      assets: {
+        Row: {
+          category: string
+          created_at: string
+          id: string
+          name: string
+          notes: string | null
+          purchase_date: string | null
+          serial_number: string | null
+          status: string
+          tag: string
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          created_at?: string
+          id?: string
+          name: string
+          notes?: string | null
+          purchase_date?: string | null
+          serial_number?: string | null
+          status?: string
+          tag: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          id?: string
+          name?: string
+          notes?: string | null
+          purchase_date?: string | null
+          serial_number?: string | null
+          status?: string
+          tag?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       attendance_codes: {
         Row: {
           archived: boolean
@@ -410,6 +506,7 @@ export type Database = {
           date: string
           id: string
           is_optional: boolean
+          location_id: string | null
           name: string
           year: number
         }
@@ -418,6 +515,7 @@ export type Database = {
           date: string
           id?: string
           is_optional?: boolean
+          location_id?: string | null
           name: string
           year: number
         }
@@ -426,10 +524,19 @@ export type Database = {
           date?: string
           id?: string
           is_optional?: boolean
+          location_id?: string | null
           name?: string
           year?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "company_holidays_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       company_profile: {
         Row: {
@@ -602,6 +709,144 @@ export type Database = {
         }
         Relationships: []
       }
+      document_expiry_notices: {
+        Row: {
+          document_id: string
+          expires_on: string
+          sent_at: string
+          window_days: number
+        }
+        Insert: {
+          document_id: string
+          expires_on: string
+          sent_at?: string
+          window_days: number
+        }
+        Update: {
+          document_id?: string
+          expires_on?: string
+          sent_at?: string
+          window_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_expiry_notices_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "employee_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      document_types: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          key: string
+          label: string
+          requires_expiry: boolean
+          sort_order: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          key: string
+          label: string
+          requires_expiry?: boolean
+          sort_order?: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          key?: string
+          label?: string
+          requires_expiry?: boolean
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      employee_documents: {
+        Row: {
+          archive_reason: string | null
+          archived_at: string | null
+          archived_by: string | null
+          content_type: string
+          created_at: string
+          employee_id: string
+          expires_on: string | null
+          file_name: string
+          id: string
+          issued_on: string | null
+          replaces_document_id: string | null
+          size_bytes: number
+          storage_path: string
+          title: string
+          type_id: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          archive_reason?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
+          content_type: string
+          created_at?: string
+          employee_id: string
+          expires_on?: string | null
+          file_name: string
+          id?: string
+          issued_on?: string | null
+          replaces_document_id?: string | null
+          size_bytes: number
+          storage_path: string
+          title: string
+          type_id: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          archive_reason?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
+          content_type?: string
+          created_at?: string
+          employee_id?: string
+          expires_on?: string | null
+          file_name?: string
+          id?: string
+          issued_on?: string | null
+          replaces_document_id?: string | null
+          size_bytes?: number
+          storage_path?: string
+          title?: string
+          type_id?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employee_documents_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employee_documents_replaces_document_id_fkey"
+            columns: ["replaces_document_id"]
+            isOneToOne: false
+            referencedRelation: "employee_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employee_documents_type_id_fkey"
+            columns: ["type_id"]
+            isOneToOne: false
+            referencedRelation: "document_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       employee_salary_history: {
         Row: {
           base_salary: number
@@ -764,6 +1009,7 @@ export type Database = {
           is_pf_eligible: boolean
           join_date: string
           last_working_day: string | null
+          location_id: string
           monthly_tds: number
           name: string
           notice_period_days: number | null
@@ -773,6 +1019,9 @@ export type Database = {
           permanent_address: string | null
           pf_capped: boolean
           phone_number: string | null
+          probation_confirmed_on: string | null
+          probation_end_date: string | null
+          probation_status: string
           reporting_manager_id: string | null
           resignation_date: string | null
           shift_end_time: string | null
@@ -814,6 +1063,7 @@ export type Database = {
           is_pf_eligible?: boolean
           join_date?: string
           last_working_day?: string | null
+          location_id?: string
           monthly_tds?: number
           name: string
           notice_period_days?: number | null
@@ -823,6 +1073,9 @@ export type Database = {
           permanent_address?: string | null
           pf_capped?: boolean
           phone_number?: string | null
+          probation_confirmed_on?: string | null
+          probation_end_date?: string | null
+          probation_status?: string
           reporting_manager_id?: string | null
           resignation_date?: string | null
           shift_end_time?: string | null
@@ -864,6 +1117,7 @@ export type Database = {
           is_pf_eligible?: boolean
           join_date?: string
           last_working_day?: string | null
+          location_id?: string
           monthly_tds?: number
           name?: string
           notice_period_days?: number | null
@@ -873,6 +1127,9 @@ export type Database = {
           permanent_address?: string | null
           pf_capped?: boolean
           phone_number?: string | null
+          probation_confirmed_on?: string | null
+          probation_end_date?: string | null
+          probation_status?: string
           reporting_manager_id?: string | null
           resignation_date?: string | null
           shift_end_time?: string | null
@@ -891,6 +1148,13 @@ export type Database = {
             columns: ["hr_contact_id"]
             isOneToOne: false
             referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "employees_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
             referencedColumns: ["id"]
           },
           {
@@ -918,6 +1182,7 @@ export type Database = {
       }
       fnf_clearances: {
         Row: {
+          asset_assignment_id: string | null
           checkpoint_name: string
           cleared_by: string | null
           department: string
@@ -929,6 +1194,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          asset_assignment_id?: string | null
           checkpoint_name: string
           cleared_by?: string | null
           department: string
@@ -940,6 +1206,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          asset_assignment_id?: string | null
           checkpoint_name?: string
           cleared_by?: string | null
           department?: string
@@ -951,6 +1218,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "fnf_clearances_asset_assignment_id_fkey"
+            columns: ["asset_assignment_id"]
+            isOneToOne: false
+            referencedRelation: "asset_assignments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "fnf_clearances_cleared_by_fkey"
             columns: ["cleared_by"]
@@ -1010,6 +1284,7 @@ export type Database = {
         Row: {
           approved_by: string | null
           asset_recovery_amount: number
+          confirmed_by_user_id: string | null
           created_at: string
           employee_id: string
           encashed_days: number
@@ -1029,6 +1304,7 @@ export type Database = {
           notice_shortfall_days: number
           notice_waived: boolean
           notice_waiver_reason: string | null
+          prepared_by_user_id: string | null
           prorated_payable_days: number
           prorated_salary_amount: number
           recovery_demand_amount: number
@@ -1041,6 +1317,7 @@ export type Database = {
         Insert: {
           approved_by?: string | null
           asset_recovery_amount?: number
+          confirmed_by_user_id?: string | null
           created_at?: string
           employee_id: string
           encashed_days?: number
@@ -1060,6 +1337,7 @@ export type Database = {
           notice_shortfall_days?: number
           notice_waived?: boolean
           notice_waiver_reason?: string | null
+          prepared_by_user_id?: string | null
           prorated_payable_days?: number
           prorated_salary_amount?: number
           recovery_demand_amount?: number
@@ -1072,6 +1350,7 @@ export type Database = {
         Update: {
           approved_by?: string | null
           asset_recovery_amount?: number
+          confirmed_by_user_id?: string | null
           created_at?: string
           employee_id?: string
           encashed_days?: number
@@ -1091,6 +1370,7 @@ export type Database = {
           notice_shortfall_days?: number
           notice_waived?: boolean
           notice_waiver_reason?: string | null
+          prepared_by_user_id?: string | null
           prorated_payable_days?: number
           prorated_salary_amount?: number
           recovery_demand_amount?: number
@@ -1215,6 +1495,64 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "gl_journal_entries"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      issued_letters: {
+        Row: {
+          document_id: string | null
+          employee_id: string
+          id: string
+          issued_at: string
+          issued_by: string | null
+          letter_number: string
+          salary_included: boolean
+          template_key: string
+          variables: Json
+        }
+        Insert: {
+          document_id?: string | null
+          employee_id: string
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          letter_number: string
+          salary_included?: boolean
+          template_key: string
+          variables?: Json
+        }
+        Update: {
+          document_id?: string | null
+          employee_id?: string
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          letter_number?: string
+          salary_included?: boolean
+          template_key?: string
+          variables?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "issued_letters_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "employee_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "issued_letters_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "issued_letters_template_key_fkey"
+            columns: ["template_key"]
+            isOneToOne: false
+            referencedRelation: "letter_templates"
+            referencedColumns: ["key"]
           },
         ]
       }
@@ -1364,6 +1702,8 @@ export type Database = {
       }
       leave_requests: {
         Row: {
+          cancellation_requested_at: string | null
+          cancellation_requested_by: string | null
           chain_id: string | null
           code_id: string
           created_at: string
@@ -1372,12 +1712,15 @@ export type Database = {
           employee_id: string
           id: string
           note: string | null
+          request_kind: string
           stage_entered_at: string
           status: string
           updated_at: string
           visible_status: string
         }
         Insert: {
+          cancellation_requested_at?: string | null
+          cancellation_requested_by?: string | null
           chain_id?: string | null
           code_id: string
           created_at?: string
@@ -1386,12 +1729,15 @@ export type Database = {
           employee_id: string
           id?: string
           note?: string | null
+          request_kind?: string
           stage_entered_at?: string
           status?: string
           updated_at?: string
           visible_status?: string
         }
         Update: {
+          cancellation_requested_at?: string | null
+          cancellation_requested_by?: string | null
           chain_id?: string | null
           code_id?: string
           created_at?: string
@@ -1400,12 +1746,20 @@ export type Database = {
           employee_id?: string
           id?: string
           note?: string | null
+          request_kind?: string
           stage_entered_at?: string
           status?: string
           updated_at?: string
           visible_status?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "leave_requests_cancellation_requested_by_fkey"
+            columns: ["cancellation_requested_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "leave_requests_chain_id_fkey"
             columns: ["chain_id"]
@@ -1482,6 +1836,84 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      letter_counters: {
+        Row: {
+          last_number: number
+          letter_type: string
+          year: number
+        }
+        Insert: {
+          last_number?: number
+          letter_type: string
+          year: number
+        }
+        Update: {
+          last_number?: number
+          letter_type?: string
+          year?: number
+        }
+        Relationships: []
+      }
+      letter_templates: {
+        Row: {
+          body: string
+          enabled: boolean
+          key: string
+          label: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          body: string
+          enabled?: boolean
+          key: string
+          label: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          body?: string
+          enabled?: boolean
+          key?: string
+          label?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      locations: {
+        Row: {
+          active: boolean
+          city: string
+          code: string
+          created_at: string
+          id: string
+          name: string
+          state: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          city?: string
+          code: string
+          created_at?: string
+          id?: string
+          name: string
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          city?: string
+          code?: string
+          created_at?: string
+          id?: string
+          name?: string
+          state?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       manager_teams: {
         Row: {
@@ -1619,6 +2051,154 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      onboarding_settings: {
+        Row: {
+          id: boolean
+          probation_months: number
+          review_reminder_days: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: boolean
+          probation_months?: number
+          review_reminder_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          probation_months?: number
+          review_reminder_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      onboarding_task_reminders: {
+        Row: {
+          reminded_on: string
+          sent_at: string
+          task_id: string
+        }
+        Insert: {
+          reminded_on: string
+          sent_at?: string
+          task_id: string
+        }
+        Update: {
+          reminded_on?: string
+          sent_at?: string
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_task_reminders_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "onboarding_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      onboarding_task_templates: {
+        Row: {
+          active: boolean
+          category: string
+          created_at: string
+          description: string | null
+          due_offset_days: number
+          id: string
+          key: string
+          owner: string
+          required: boolean
+          sort_order: number
+          title: string
+        }
+        Insert: {
+          active?: boolean
+          category: string
+          created_at?: string
+          description?: string | null
+          due_offset_days?: number
+          id?: string
+          key: string
+          owner: string
+          required?: boolean
+          sort_order?: number
+          title: string
+        }
+        Update: {
+          active?: boolean
+          category?: string
+          created_at?: string
+          description?: string | null
+          due_offset_days?: number
+          id?: string
+          key?: string
+          owner?: string
+          required?: boolean
+          sort_order?: number
+          title?: string
+        }
+        Relationships: []
+      }
+      onboarding_tasks: {
+        Row: {
+          category: string
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          due_on: string
+          employee_id: string
+          id: string
+          note: string | null
+          owner: string
+          required: boolean
+          status: string
+          template_key: string
+          title: string
+        }
+        Insert: {
+          category?: string
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          due_on: string
+          employee_id: string
+          id?: string
+          note?: string | null
+          owner: string
+          required?: boolean
+          status?: string
+          template_key: string
+          title: string
+        }
+        Update: {
+          category?: string
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          due_on?: string
+          employee_id?: string
+          id?: string
+          note?: string | null
+          owner?: string
+          required?: boolean
+          status?: string
+          template_key?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_tasks_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       payout_batches: {
         Row: {
@@ -1828,6 +2408,7 @@ export type Database = {
       payroll_runs: {
         Row: {
           calculated_at: string | null
+          confirmed_by_user_id: string | null
           created_at: string
           created_by: string | null
           finalized_at: string | null
@@ -1836,6 +2417,7 @@ export type Database = {
           items_requiring_attention: Json
           period_end: string
           period_start: string
+          prepared_by_user_id: string | null
           published_at: string | null
           rule_snapshot: Json
           status: string
@@ -1843,6 +2425,7 @@ export type Database = {
         }
         Insert: {
           calculated_at?: string | null
+          confirmed_by_user_id?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
@@ -1851,6 +2434,7 @@ export type Database = {
           items_requiring_attention?: Json
           period_end: string
           period_start: string
+          prepared_by_user_id?: string | null
           published_at?: string | null
           rule_snapshot?: Json
           status?: string
@@ -1858,6 +2442,7 @@ export type Database = {
         }
         Update: {
           calculated_at?: string | null
+          confirmed_by_user_id?: string | null
           created_at?: string
           created_by?: string | null
           finalized_at?: string | null
@@ -1866,6 +2451,7 @@ export type Database = {
           items_requiring_attention?: Json
           period_end?: string
           period_start?: string
+          prepared_by_user_id?: string | null
           published_at?: string | null
           rule_snapshot?: Json
           status?: string
@@ -2095,6 +2681,133 @@ export type Database = {
         Update: {
           description?: string
           key?: string
+        }
+        Relationships: []
+      }
+      probation_review_notices: {
+        Row: {
+          employee_id: string
+          probation_end_date: string
+          sent_at: string
+          window_days: number
+        }
+        Insert: {
+          employee_id: string
+          probation_end_date: string
+          sent_at?: string
+          window_days: number
+        }
+        Update: {
+          employee_id?: string
+          probation_end_date?: string
+          sent_at?: string
+          window_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "probation_review_notices_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      retention_archive: {
+        Row: {
+          archived_at: string
+          id: string
+          payload: Json
+          record_type: string
+          run_id: string | null
+          source_id: string
+        }
+        Insert: {
+          archived_at?: string
+          id?: string
+          payload: Json
+          record_type: string
+          run_id?: string | null
+          source_id: string
+        }
+        Update: {
+          archived_at?: string
+          id?: string
+          payload?: Json
+          record_type?: string
+          run_id?: string | null
+          source_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retention_archive_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "retention_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      retention_policies: {
+        Row: {
+          action: string
+          description: string
+          enabled: boolean
+          implemented: boolean
+          label: string
+          record_type: string
+          retention_days: number
+          statutory_minimum_days: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          action?: string
+          description?: string
+          enabled?: boolean
+          implemented?: boolean
+          label: string
+          record_type: string
+          retention_days: number
+          statutory_minimum_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          action?: string
+          description?: string
+          enabled?: boolean
+          implemented?: boolean
+          label?: string
+          record_type?: string
+          retention_days?: number
+          statutory_minimum_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      retention_runs: {
+        Row: {
+          counts: Json
+          id: string
+          mode: string
+          started_at: string
+          started_by: string | null
+        }
+        Insert: {
+          counts?: Json
+          id?: string
+          mode: string
+          started_at?: string
+          started_by?: string | null
+        }
+        Update: {
+          counts?: Json
+          id?: string
+          mode?: string
+          started_at?: string
+          started_by?: string | null
         }
         Relationships: []
       }
@@ -2546,6 +3259,15 @@ export type Database = {
         Args: { _object_name: string; _user_id: string }
         Returns: boolean
       }
+      can_act_on_chain: {
+        Args: {
+          _actor_employee_id: string
+          _chain_id: string
+          _owner_employee_id: string
+          _uid: string
+        }
+        Returns: boolean
+      }
       can_edit_attendance:
         | { Args: { _employee_id: string }; Returns: boolean }
         | {
@@ -2559,6 +3281,10 @@ export type Database = {
       }
       can_manage_team: { Args: { _team_id: string }; Returns: boolean }
       can_override: { Args: { _employee_id: string }; Returns: boolean }
+      can_read_employee_document_file: {
+        Args: { _object_name: string }
+        Returns: boolean
+      }
       can_view_employee: {
         Args: { _target_employee_id: string }
         Returns: boolean
@@ -2566,6 +3292,8 @@ export type Database = {
       can_view_request: { Args: { _request_id: string }; Returns: boolean }
       current_employee_id: { Args: never; Returns: string }
       current_employee_team_id: { Args: never; Returns: string }
+      default_location_id: { Args: never; Returns: string }
+      finalize_payroll_run: { Args: { _run_id: string }; Returns: undefined }
       has_org_permission: { Args: { _perm: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -2597,11 +3325,55 @@ export type Database = {
         }
       }
       mark_first_login: { Args: never; Returns: undefined }
+      next_letter_number: {
+        Args: { _letter_type: string; _year: number }
+        Returns: number
+      }
+      payroll_locked_for: {
+        Args: { _date: string; _employee_id: string }
+        Returns: boolean
+      }
       people_view_ids: { Args: never; Returns: string[] }
+      publish_payroll_run: { Args: { _run_id: string }; Returns: undefined }
       purge_stale_bulk_uploads: { Args: never; Returns: number }
       record_scheduled_route_failure: {
         Args: { _job_name: string; _reason: string }
         Returns: undefined
+      }
+      regularization_date_allowed: {
+        Args: { _date: string; _employee: string }
+        Returns: boolean
+      }
+      request_regularization: {
+        Args: {
+          _code_id: string
+          _date: string
+          _employee: string
+          _reason: string
+        }
+        Returns: string
+      }
+      retention_archive_rows: {
+        Args: { _ids: string[]; _run: string; _type: string }
+        Returns: number
+      }
+      retention_candidates: {
+        Args: { _cutoff: string; _type: string }
+        Returns: string[]
+      }
+      retention_cutoff: { Args: { _days: number }; Returns: string }
+      retention_delete_rows: {
+        Args: { _ids: string[]; _type: string }
+        Returns: number
+      }
+      retention_employee_archived: {
+        Args: { _employee_id: string }
+        Returns: boolean
+      }
+      retention_in_open_run: { Args: { _date: string }; Returns: boolean }
+      retention_run: {
+        Args: { _mode: string; _started_by: string }
+        Returns: Json
       }
       run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
@@ -2612,6 +3384,11 @@ export type Database = {
           _role: Database["public"]["Enums"]["app_role"]
         }
         Returns: boolean
+      }
+      sync_asset_clearances: { Args: { _employee: string }; Returns: number }
+      transition_cancellation: {
+        Args: { _action: string; _comment: string; _request_id: string }
+        Returns: Json
       }
       transition_request: {
         Args: { _action: string; _comment: string; _request_id: string }
