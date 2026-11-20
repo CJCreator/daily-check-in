@@ -23,6 +23,15 @@ export type Draft = {
   bank_account_number: string;
   bank_ifsc: string;
   bank_account_holder_name: string;
+  /** Auth user id, or null when the person has not signed in yet. */
+  user_id: string | null;
+  /** Roles as stored when the dialog opened; `roles` is the edited set. */
+  initial_roles: Role[];
+  roles: Role[];
+  /** Team as stored when the dialog opened; a change is applied through assignTeam. */
+  initial_team_id: string;
+  /** False when the viewer may not move this person between teams. */
+  can_edit_team: boolean;
 };
 
 export const ASSIGNEE_ROLES: Role[] = [

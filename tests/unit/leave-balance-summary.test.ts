@@ -4,6 +4,7 @@
  * they had left. This is the arithmetic behind that message.
  */
 import { describe, expect, it } from "bun:test";
+import { scopeLeaveBalancesToEmployee } from "@/lib/data";
 import {
   ownLeaveBalanceDays,
   summarizeLeaveBalances,
@@ -155,5 +156,62 @@ describe("ownLeaveBalanceDays", () => {
   it("keeps a negative net balance so a projected request shows how far it goes over", () => {
     const over = [ownerRow("me", "cl", 0, 3, 5.5)];
     expect(ownLeaveBalanceDays(over, "me", "cl", 2026)).toBe(-2.5);
+  });
+});
+
+/**
+ * UIS-03: for an HR user the unscoped query returns every employee's rows, so "Your leave balance"
+ * listed 26 people's balances with duplicate keys per leave type. The summary must be built from
+ * the signed-in employee's rows only.
+ */
+describe("Your leave balance is the signed-in employee's own rows", () => {
+  const everyone = [
+    { ...bal("cl", 0, 12, 2), employee_id: "hr", id: "hr-cl" },
+    { ...bal("sl", 0, 6, 0), employee_id: "hr", id: "hr-sl" },
+    { ...bal("cl", 0, 12, 10), employee_id: "e1", id: "e1-cl" },
+    { ...bal("sl", 0, 6, 6), employee_id: "e1", id: "e1-sl" },
+    { ...bal("cl", 0, 12, 0), employee_id: "e2", id: "e2-cl" },
+  ];
+
+  it("the unscoped list produces duplicate lines per leave type (the pre-fix symptom)", () => {
+    const lines = summarizeLeaveBalances(everyone, codes, 2026);
+    const ids = lines.map((l) => l.codeId);
+    expect(new Set(ids).size).toBeLessThan(ids.length);
+  });
+
+  it("scoping to the HR user yields one line per leave type with HR's own numbers", () => {
+    const lines = summarizeLeaveBalances(
+      scopeLeaveBalancesToEmployee(everyone, "hr"),
+      codes,
+      2026,
+    );
+    expect(lines.map((l) => [l.codeId, l.daysLeft])).toEqual([
+      ["cl", 10],
+      ["sl", 6],
+    ]);
+    const ids = lines.map((l) => l.codeId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("another employee sees their own numbers, not HR's", () => {
+    const lines = summarizeLeaveBalances(
+      scopeLeaveBalancesToEmployee(everyone, "e1"),
+      codes,
+      2026,
+    );
+    expect(lines.map((l) => [l.codeId, l.state])).toEqual([
+      ["cl", "available"],
+      ["sl", "used_up"],
+    ]);
+  });
+
+  it("shows nothing until the employee is known", () => {
+    expect(
+      summarizeLeaveBalances(
+        scopeLeaveBalancesToEmployee(everyone, null),
+        codes,
+        2026,
+      ),
+    ).toEqual([]);
   });
 });

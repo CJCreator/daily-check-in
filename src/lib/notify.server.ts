@@ -273,6 +273,24 @@ export async function stageApproverUserIds(
 }
 
 /**
+ * Who hears about a stuck HR step (a timed-out HR stage, an HR stage nobody can act on, or a request
+ * with no route): every HR and Admin user except the requester (spec §5.1, ISS-15). When the
+ * requester is the only HR user, the Admin users still receive it, so the notice never goes only to
+ * the person who raised the request.
+ */
+export async function hrEscalationUserIds(
+  db: Db,
+  requesterEmployeeId: string,
+): Promise<string[]> {
+  const requesterUserId = await employeeUserId(db, requesterEmployeeId);
+  const hr = await usersWithRole(db, "hr_admin");
+  const admins = await usersWithRole(db, "admin");
+  return [...new Set([...hr, ...admins])].filter(
+    (id) => !!id && id !== requesterUserId,
+  );
+}
+
+/**
  * After a leave request resolves, tell HR about any draft payroll run whose
  * blocking "applied" leaves are now all cleared.
  * F51: Debounced to at most one runBlockers scan per run per 60 seconds.

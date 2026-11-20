@@ -2,7 +2,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import type { Employee } from "@/lib/data";
 import {
   saveEmployee as saveEmployeeFn,
   addEmployeeRole as addEmployeeRoleFn,
@@ -14,8 +13,9 @@ import {
 } from "@/lib/employee.functions";
 import { setBaseSalary } from "@/lib/payroll.functions";
 import { reasonRequired } from "@/lib/role-grants";
-import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { ROLE_LABEL } from "@/lib/roles";
 
+import { diffRoles, pendingTeamChange } from "./employee-table-format";
 import type { Draft } from "./types";
 
 export function useEmployeeMutations({
@@ -57,13 +57,58 @@ export function useEmployeeMutations({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  /**
+   * Role changes go through the guarded add/remove role functions (the same
+   * path Roles & access uses), one call per changed role. HR-level roles need
+   * a written reason. Returns any warnings the server raised.
+   */
+  const applyRoleChanges = async (d: Draft): Promise<string[]> => {
+    const { add, remove } = diffRoles(d.initial_roles, d.roles);
+    if (add.length === 0 && remove.length === 0) return [];
+    if (!d.user_id)
+      throw new Error(
+        "This person hasn't signed in yet, so no role can be set.",
+      );
+    const warnings: string[] = [];
+    const changes = [
+      ...add.map((role) => ({ role, checked: true })),
+      ...remove.map((role) => ({ role, checked: false })),
+    ];
+    for (const { role, checked } of changes) {
+      let reason: string | undefined;
+      if (reasonRequired(role)) {
+        const entered = window.prompt(
+          `Reason for ${checked ? "giving" : "removing"} the ${ROLE_LABEL[role]} role for ${d.name}`,
+        );
+        if (!entered?.trim()) {
+          throw new Error("A reason is required to change this role.");
+        }
+        reason = entered.trim();
+      }
+      const data = {
+        userId: d.user_id,
+        role,
+        ...(reason ? { reason } : {}),
+      };
+      const result = checked
+        ? await addEmployeeRoleServer({ data })
+        : await removeEmployeeRoleServer({ data });
+      warnings.push(...(result?.warnings ?? []));
+    }
+    return warnings;
+  };
+
   const saveEmployee = useMutation({
     mutationFn: async (d: Draft) => {
+      // UIS-11: a team move goes through the guarded assignTeam path (audited,
+      // and it clears the lead of a team the person leaves), so the profile
+      // write keeps the stored team and the move follows it.
+      const teamChange = pendingTeamChange(d);
       const payload = {
         ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
         email: d.email.trim(),
-        team_id: d.team_id || null,
+        team_id: (teamChange ? d.initial_team_id : d.team_id) || null,
         join_date: d.join_date,
         phone_number: d.phone_number.trim() || null,
         employee_code: d.employee_code.trim() || null,
@@ -83,65 +128,35 @@ export function useEmployeeMutations({
         bank_ifsc: d.bank_ifsc.trim().toUpperCase() || null,
         bank_account_holder_name: d.bank_account_holder_name.trim() || null,
       };
-      return saveEmployeeServer({ data: payload });
+      const saved = await saveEmployeeServer({ data: payload });
+      if (teamChange) await assignTeamServer({ data: teamChange });
+      // UIS-11: roles are edited in the same dialog and applied on explicit
+      // save, after the profile write succeeds.
+      const warnings = await applyRoleChanges(d);
+      return { saved, warnings };
     },
-    onSuccess: () => {
+    onSuccess: ({ warnings }) => {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
       queryClient.invalidateQueries({ queryKey: ["statutory-details"] });
-      setDraft(null);
-      toast.success("Employee saved");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  // D6: checkbox-style multi-role assignment — checking a role adds it
-  // (additively, alongside any roles already held) and unchecking removes
-  // it, instead of the old single-select that replaced the whole role set.
-  const toggleRole = useMutation({
-    mutationFn: async ({
-      employee,
-      role,
-      checked,
-    }: {
-      employee: Employee;
-      role: Role;
-      checked: boolean;
-    }) => {
-      if (!employee.user_id)
-        throw new Error(
-          "This person hasn't signed in yet, so no role can be set.",
-        );
-      // Changing the HR role needs a written reason (the Roles & access rules).
-      let reason: string | undefined;
-      if (reasonRequired(role)) {
-        const entered = window.prompt(
-          `Reason for ${checked ? "giving" : "removing"} the ${ROLE_LABEL[role]} role for ${employee.name}`,
-        );
-        if (!entered?.trim()) {
-          throw new Error("A reason is required to change this role.");
-        }
-        reason = entered.trim();
-      }
-      const data = {
-        userId: employee.user_id,
-        role,
-        ...(reason ? { reason } : {}),
-      };
-      return checked
-        ? addEmployeeRoleServer({ data })
-        : removeEmployeeRoleServer({ data });
-    },
-    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["all-roles"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success("Role updated");
-      if (result?.warnings?.includes("last_hr_admin")) {
+      setDraft(null);
+      toast.success("Employee saved");
+      if (warnings.includes("last_hr_admin")) {
         toast.warning(
           "That was the last active HR user. Assign HR to someone.",
         );
       }
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      // A team or role step may have failed after the profile saved; refresh
+      // so the dialog reopens with what actually stuck.
+      queryClient.invalidateQueries({ queryKey: ["employees"] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: ["all-roles"] });
+      toast.error(e.message);
+    },
   });
 
   const addTeam = useMutation({
@@ -180,10 +195,11 @@ export function useEmployeeMutations({
     onError: (e: Error) => toast.error(e.message),
   });
 
-  // F93/F18: both go through HR-checked, audited server functions now —
-  // this used to be a raw `teams`/`employees` write straight from the
-  // browser with no validation at all (any employee could be named lead of
-  // any team; team reassignment had no server-side check).
+  // F93/F18: team lead (here) and team reassignment (in saveEmployee) go
+  // through HR-checked, audited server functions — this used to be a raw
+  // `teams`/`employees` write straight from the browser with no validation at
+  // all (any employee could be named lead of any team; team reassignment had
+  // no server-side check).
   const setTeamLead = useMutation({
     mutationFn: async ({
       teamId,
@@ -201,31 +217,11 @@ export function useEmployeeMutations({
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const assignTeam = useMutation({
-    mutationFn: async ({
-      employeeId,
-      teamId,
-    }: {
-      employeeId: string;
-      teamId: string | null;
-    }) => {
-      await assignTeamServer({ data: { employeeId, teamId } });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
-      toast.success("Team updated");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   return {
     saveSalary,
     saveEmployee,
-    toggleRole,
     addTeam,
     updateTeamDepartment,
     setTeamLead,
-    assignTeam,
   };
 }

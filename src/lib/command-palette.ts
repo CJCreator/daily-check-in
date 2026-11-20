@@ -1,20 +1,21 @@
 import {
-  canOpenAccess,
-  canViewAuditLog,
-  canViewGoLive,
-  canViewPilotReconciliation,
+  canReachPath,
+  getManageHubs,
+  getPrimaryNav,
+  NAV_ROUTES,
+  type HubId,
+  type NavOptions,
+  type NavPath,
 } from "@/lib/nav";
 import type { Role } from "@/lib/roles";
-import {
-  holdsAtLeast,
-  roleGrantsAtLeast,
-  type PermissionKey,
-} from "@/lib/permissions";
+import { holdsAtLeast, type PermissionKey } from "@/lib/permissions";
 
 export type PaletteRoute = {
   path: string;
   label: string;
   category: "Primary" | "Management" | "Administration";
+  /** Extra words the palette matches on (from the nav registry). */
+  keywords?: readonly string[];
 };
 
 export type PaletteAction = {
@@ -67,222 +68,95 @@ export function sanitizePersonForViewer(
   return sanitized;
 }
 
+const HUB_CATEGORY: Record<HubId, PaletteRoute["category"]> = {
+  me: "Primary",
+  team: "Management",
+  people: "Management",
+  payroll: "Administration",
+  policies: "Administration",
+  admin: "Administration",
+};
+
 /**
- * Derives navigation routes accessible to the current user's roles.
+ * The palette's navigation list: exactly the destinations the header and the Manage hubs list
+ * (both come from the nav registry), so the palette never offers a route the guard denies.
  */
-export function getAllowedRoutesForRoles(roles: Role[]): PaletteRoute[] {
-  const isHr = holdsAtLeast(roles, "people.edit", "org");
-  const isManager = roleGrantsAtLeast(
-    roles,
-    "manager",
-    "request.approve",
-    "managed",
+export function getAllowedRoutesForRoles(
+  roles: Role[],
+  opts?: NavOptions,
+): PaletteRoute[] {
+  const byPath = new Map(NAV_ROUTES.map((route) => [route.path, route]));
+  const toPaletteRoute = (
+    to: NavPath,
+    navLabel: string,
+    category: PaletteRoute["category"],
+  ): PaletteRoute => {
+    const route = byPath.get(to);
+    const label = opts?.isSettledAlumni
+      ? navLabel
+      : (route?.paletteLabel ?? navLabel);
+    return route?.keywords
+      ? { path: to, label, category, keywords: route.keywords }
+      : { path: to, label, category };
+  };
+
+  const routes = getPrimaryNav(roles, opts).map((item) =>
+    toPaletteRoute(item.to, item.label, "Primary"),
   );
-  const isTeamLead = roleGrantsAtLeast(
-    roles,
-    "team_lead",
-    "request.approve",
-    "team",
-  );
-  const isApprover = isHr || isManager || isTeamLead;
-
-  const routes: PaletteRoute[] = [
-    { path: "/home", label: "Home Cockpit", category: "Primary" },
-    { path: "/mark", label: "Attendance Calendar", category: "Primary" },
-    { path: "/requests", label: "My Leave Requests", category: "Primary" },
-    { path: "/my-payslips", label: "My Payslips", category: "Primary" },
-    {
-      path: "/tax-declaration",
-      label: "Tax Declaration",
-      category: "Primary",
-    },
-    { path: "/my-documents", label: "My Documents", category: "Primary" },
-    {
-      path: "/reimbursements",
-      label: "Reimbursement Claims",
-      category: "Primary",
-    },
-  ];
-
-  if (isApprover) {
-    routes.push(
-      { path: "/approvals", label: "Approval Inbox", category: "Management" },
-      {
-        path: "/employees",
-        label: "Employee Directory",
-        category: "Management",
-      },
-      {
-        path: "/onboarding-checklist",
-        label: "Onboarding Checklist",
-        category: "Management",
-      },
-      {
-        path: "/report",
-        label: "Attendance Matrix Report",
-        category: "Management",
-      },
-      {
-        path: "/work-hours",
-        label: "Work Hours & Shift Records",
-        category: "Management",
-      },
-    );
+  for (const hub of getManageHubs(roles, opts)) {
+    for (const link of hub.links) {
+      routes.push(toPaletteRoute(link.to, link.label, HUB_CATEGORY[hub.id]));
+    }
   }
-
-  if (isHr) {
-    routes.push(
-      {
-        path: "/payroll-runs",
-        label: "Payroll Runs",
-        category: "Administration",
-      },
-      {
-        path: "/onboard",
-        label: "Onboard New Employee",
-        category: "Administration",
-      },
-      {
-        path: "/assets",
-        label: "Company Assets",
-        category: "Administration",
-      },
-      {
-        path: "/documents",
-        label: "Employee Documents",
-        category: "Administration",
-      },
-      {
-        path: "/letters",
-        label: "HR Letters",
-        category: "Administration",
-      },
-      {
-        path: "/holidays",
-        label: "Company Holidays",
-        category: "Administration",
-      },
-      {
-        path: "/locations",
-        label: "Locations",
-        category: "Administration",
-      },
-      ...(holdsAtLeast(roles, "leave.balance.adjust", "org")
-        ? [
-            {
-              path: "/balances-import",
-              label: "Opening Leave Balances",
-              category: "Administration" as const,
-            },
-          ]
-        : []),
-      {
-        path: "/hr-reports",
-        label: "HR Reports",
-        category: "Administration",
-      },
-      {
-        path: "/policies",
-        label: "Policies (Shifts, Leave, Exit)",
-        category: "Administration",
-      },
-      { path: "/codes", label: "Attendance Codes", category: "Administration" },
-      { path: "/chains", label: "Approval Chains", category: "Administration" },
-      {
-        path: "/salary-rules",
-        label: "Salary Rules & Tax",
-        category: "Administration",
-      },
-      {
-        path: "/data-retention",
-        label: "Data Retention",
-        category: "Administration",
-      },
-      {
-        path: "/system-health",
-        label: "System Health",
-        category: "Administration",
-      },
-    );
-  }
-
-  if (canViewPilotReconciliation(roles)) {
-    routes.push({
-      path: "/pilot-reconciliation",
-      label: "Pilot Reconciliation",
-      category: "Administration",
-    });
-  }
-
-  if (canOpenAccess(roles)) {
-    routes.push({
-      path: "/access",
-      label: "Roles & access",
-      category: "Administration",
-    });
-  }
-
-  if (canViewAuditLog(roles)) {
-    routes.push({
-      path: "/audit-log",
-      label: "Audit log",
-      category: "Administration",
-    });
-  }
-
-  if (canViewGoLive(roles)) {
-    routes.push({
-      path: "/go-live",
-      label: "Go-live readiness",
-      category: "Administration",
-    });
-  }
-
   return routes;
 }
 
 /**
- * Derives safe, role-guarded actions. Guaranteed never to contain destructive operations.
+ * Derives safe actions. Each action is offered only when the screen it opens is reachable, so the
+ * palette and the guard agree; settled alumni get none (no check-in, no leave). Guaranteed never to
+ * contain destructive operations.
  */
 export function getAllowedActionsForRoles(
   roles: Role[],
-  options?: { isClockedIn?: boolean; waitingApprovals?: number },
+  options?: {
+    isClockedIn?: boolean;
+    waitingApprovals?: number;
+    skipLevelOverride?: boolean;
+    isSettledAlumni?: boolean;
+  },
 ): PaletteAction[] {
-  const isHr = holdsAtLeast(roles, "people.edit", "org");
-  const isManager = roleGrantsAtLeast(
-    roles,
-    "manager",
-    "request.approve",
-    "managed",
-  );
-  const isTeamLead = roleGrantsAtLeast(
-    roles,
-    "team_lead",
-    "request.approve",
-    "team",
-  );
-  const isApprover = isHr || isManager || isTeamLead;
+  if (options?.isSettledAlumni) return [];
+  const navOpts: NavOptions = {
+    skipLevelOverride: Boolean(options?.skipLevelOverride),
+  };
+  const reaches = (path: NavPath) => canReachPath(roles, path, navOpts);
 
   const actions: PaletteAction[] = [];
 
   // Safe daily actions
-  actions.push({
-    id: "start-day",
-    label: options?.isClockedIn ? "View Work Cockpit" : "Start Day",
-    description: options?.isClockedIn
-      ? "View shift progress on Home"
-      : "1-action check-in and start work clock",
-    category: "Daily Actions",
-  });
+  if (holdsAtLeast(roles, "attendance.mark", "self")) {
+    actions.push({
+      id: "start-day",
+      label: options?.isClockedIn ? "View Work Cockpit" : "Start Day",
+      description: options?.isClockedIn
+        ? "View shift progress on Home"
+        : "1-action check-in and start work clock",
+      category: "Daily Actions",
+      requiredPermission: "attendance.mark",
+    });
+  }
 
-  actions.push({
-    id: "apply-leave",
-    label: "Apply for Leave",
-    description: "Submit a planned leave or attendance exception",
-    category: "Daily Actions",
-  });
+  if (holdsAtLeast(roles, "leave.apply", "self")) {
+    actions.push({
+      id: "apply-leave",
+      label: "Apply for Leave",
+      description: "Submit a planned leave or attendance exception",
+      category: "Daily Actions",
+      requiredPermission: "leave.apply",
+    });
+  }
 
-  if (isApprover) {
+  if (reaches("/approvals")) {
     actions.push({
       id: "approve-next",
       label: "Approve Next Request",
@@ -292,7 +166,9 @@ export function getAllowedActionsForRoles(
       category: "Approvals",
       requiredPermission: "request.approve",
     });
+  }
 
+  if (reaches("/employees")) {
     actions.push({
       id: "find-employee",
       label: "Find Employee",
@@ -302,7 +178,7 @@ export function getAllowedActionsForRoles(
     });
   }
 
-  if (isHr) {
+  if (reaches("/payroll-runs")) {
     actions.push({
       id: "create-payroll-draft",
       label: "Create Payroll Draft",
@@ -310,13 +186,15 @@ export function getAllowedActionsForRoles(
       category: "Payroll",
       requiredPermission: "payroll.run",
     });
+  }
 
+  if (reaches("/onboard")) {
     actions.push({
       id: "onboard-employee",
       label: "Onboard Employee",
-      description: "Set up profile, compensation, and statutory IDs",
+      description: "Set up a new employee's profile and invite them",
       category: "Management",
-      requiredPermission: "people.edit",
+      requiredPermission: "people.onboard",
     });
   }
 

@@ -25,7 +25,12 @@
     "seed": "bun scripts/seed-company.ts",
     "seed:verify": "bun scripts/seed-company.ts --verify",
     "seed:rollback": "bun scripts/seed-company.ts --rollback",
-    "seed:sql": "bun scripts/seed-company.ts --sql"
+    "seed:sql": "bun scripts/seed-company.ts --sql",
+    "e2e:rebuild": "bun --no-env-file scripts/e2e/rebuild-db.ts",
+    "e2e:migrate": "bun --no-env-file scripts/e2e/migrate.ts",
+    "e2e:seed": "bun --no-env-file scripts/e2e/seed.ts",
+    "e2e:preflight": "bun --no-env-file scripts/e2e/preflight.ts",
+    "e2e:with-local-env": "bun --no-env-file scripts/e2e/with-local-env.ts"
   },
   "overrides": {
     "rolldown": "1.2.1",

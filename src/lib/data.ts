@@ -138,13 +138,16 @@ export const companyProfileQuery = queryOptions({
   queryFn: async () => {
     // Statutory identifiers (GSTIN, PAN, CIN) are not readable from the browser role, so a
     // `select("*")` would fail — HR reads the full row through the company server function.
-    const { data } = await supabase
+    // UIS-01: a failed read must surface as a query error (so screens can show it), never as a
+    // silent `null` that blanks the brand name, logo and display aliases app-wide.
+    const { data, error } = await supabase
       .from("company_profile")
       .select(
         "id, legal_name, brand_name, address_line1, address_line2, city, state, pincode, signatory_name, signatory_designation, logo_url, logo_pdf_url, payslip_title, other_deductions_label, payslip_disclaimer, show_late_arrivals, show_comp_off, display_aliases, updated_at",
       )
       .eq("id", 1)
       .maybeSingle();
+    if (error) throw error;
     return data ?? null;
   },
   staleTime: 5 * 60 * 1000,
@@ -729,6 +732,7 @@ export type LeaveBalance = {
   updated_at?: string | null;
 };
 
+/** Every employee's balances. HR-only screens (Policies > Leave balances) use this; it relies on RLS. */
 export const leaveBalancesQuery = queryOptions({
   queryKey: ["leave-balances"],
   queryFn: async (): Promise<LeaveBalance[]> => {
@@ -765,6 +769,51 @@ export function ownLeaveBalancesQuery(employeeId?: string | null) {
         .order("year", { ascending: false });
       if (error) throw error;
       return (data ?? []) as LeaveBalance[];
+    },
+  });
+}
+
+/**
+ * Keep only `employeeId`'s rows, one per leave type and year (the most recently updated wins).
+ *
+ * UIS-03: HR can read every employee's balances, so an unscoped list rendered under "Your leave
+ * balance" showed all 26 employees' rows as HR's own, with duplicate React keys per leave type.
+ * Pure, so the scoping can be unit-tested without a database.
+ */
+export function scopeLeaveBalancesToEmployee<
+  T extends Pick<LeaveBalance, "employee_id" | "code_id" | "year"> & {
+    updated_at?: string | null;
+  },
+>(rows: readonly T[], employeeId: string | null | undefined): T[] {
+  if (!employeeId) return [];
+  const byTypeAndYear = new Map<string, T>();
+  for (const row of rows) {
+    if (row.employee_id !== employeeId) continue;
+    const key = `${row.code_id ?? ""}:${row.year}`;
+    const existing = byTypeAndYear.get(key);
+    if (!existing || (row.updated_at ?? "") > (existing.updated_at ?? "")) {
+      byTypeAndYear.set(key, row);
+    }
+  }
+  return [...byTypeAndYear.values()];
+}
+
+/** The signed-in user's own balances; `[]` until the employee is known (same shape as `myRequestsQuery`). */
+export function myLeaveBalancesQuery(employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["leave-balances", "mine", employeeId ?? "none"],
+    queryFn: async (): Promise<LeaveBalance[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("leave_balances")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .order("year", { ascending: false });
+      if (error) throw error;
+      return scopeLeaveBalancesToEmployee(
+        (data ?? []) as LeaveBalance[],
+        employeeId,
+      );
     },
   });
 }

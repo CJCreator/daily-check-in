@@ -1,20 +1,15 @@
 import logoMark from "@/assets/logo-mark-cropped.png";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
-import { companyProfileQuery, signupOpenQuery } from "@/lib/data";
+import { companyProfileQuery } from "@/lib/data";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-
-import {
-  MIN_PASSWORD_LENGTH,
-  validatePasswordComplexity,
-} from "@/lib/security";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -38,21 +33,18 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
+// ISS-17 / REQ-008 AC-7: there is no self-service sign-up. Accounts are created by HR
+// (onboarding), and the first admin of a fresh environment by scripts/grant-admin.ts; the
+// auth.users trigger refuses anyone without an employee record (migration 0106).
 function AuthPage() {
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
-  const [name, setName] = useState("");
+  const [mode, setMode] = useState<"signin" | "forgot">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const navigate = useNavigate();
-  const { data: signupOpen = false } = useQuery(signupOpenQuery);
   const { data: profile } = useQuery(companyProfileQuery);
   const hasCustomBrand = Boolean(profile?.logo_url) && !logoFailed;
-
-  useEffect(() => {
-    if (!signupOpen && mode === "signup") setMode("signin");
-  }, [signupOpen, mode]);
 
   // F27: there was no self-service recovery for a locked-out account —
   // resetPasswordForEmail is a public Supabase Auth call (it never reveals
@@ -82,37 +74,12 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-        navigate({ to: "/home", replace: true });
-      } else {
-        const validation = validatePasswordComplexity(password);
-        if (!validation.valid) {
-          throw new Error(validation.error);
-        }
-
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: window.location.origin,
-            data: { name: name || email.split("@")[0] },
-          },
-        });
-        if (error) throw error;
-        if (data.session) {
-          navigate({ to: "/home", replace: true });
-        } else {
-          toast.success(
-            "Check your email to confirm your account, then sign in.",
-          );
-          setMode("signin");
-        }
-      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) throw error;
+      navigate({ to: "/home", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -149,9 +116,7 @@ function AuthPage() {
         <p className="mt-1.5 text-xs text-muted-foreground">
           {mode === "signin"
             ? "Sign in to record attendance or review payroll."
-            : mode === "signup"
-              ? "Set up the administrative owner account."
-              : "Enter your email and we'll send a reset link."}
+            : "Enter your email and we'll send a reset link."}
         </p>
 
         {mode === "forgot" ? (
@@ -173,17 +138,6 @@ function AuthPage() {
           </form>
         ) : (
           <form onSubmit={onSubmit} className="mt-5 space-y-3">
-            {mode === "signup" && (
-              <div className="space-y-1.5">
-                <Label htmlFor="name">Full name</Label>
-                <Input
-                  id="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={100}
-                />
-              </div>
-            )}
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -198,34 +152,25 @@ function AuthPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password">Password</Label>
-                {mode === "signin" && (
-                  <button
-                    type="button"
-                    onClick={() => setMode("forgot")}
-                    className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setMode("forgot")}
+                  className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                >
+                  Forgot password?
+                </button>
               </div>
               <Input
                 id="password"
                 type="password"
                 required
-                minLength={mode === "signin" ? undefined : MIN_PASSWORD_LENGTH}
-                autoComplete={
-                  mode === "signin" ? "current-password" : "new-password"
-                }
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy
-                ? "Please wait…"
-                : mode === "signin"
-                  ? "Sign in"
-                  : "Create account"}
+              {busy ? "Please wait…" : "Sign in"}
             </Button>
           </form>
         )}
@@ -237,16 +182,6 @@ function AuthPage() {
             className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
           >
             Back to sign in
-          </button>
-        ) : signupOpen ? (
-          <button
-            type="button"
-            onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
-          >
-            {mode === "signin"
-              ? "First time here? Create the admin account"
-              : "Already have an account? Sign in"}
           </button>
         ) : (
           <p className="mt-4 text-center text-xs text-muted-foreground">

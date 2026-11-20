@@ -193,7 +193,7 @@ export async function notifyAfterTransition(
   result: TransitionResult,
   options: { forced: boolean; comment: string | null },
 ): Promise<void> {
-  const { notify, notifyRunsReady, employeeUserId, usersWithRole } =
+  const { notify, notifyRunsReady, employeeUserId, hrEscalationUserIds } =
     await import("@/lib/notify.server");
   const ownerUserId = await employeeUserId(db, request.employee_id);
   const entity = { entityType: "leave_request", entityId: request.id };
@@ -245,11 +245,12 @@ export async function notifyAfterTransition(
     (s) => s.stage_order === result.stage_order_completed,
   );
   if (action === "timeout" && completed) {
-    const skippedApprovers = await activeApproverUserIds(
-      db,
-      completed,
-      request.employee_id,
-    );
+    // A timed-out HR stage goes to every HR and Admin user except the requester
+    // (spec §5.1, ISS-15). Other stages tell the people who could have acted.
+    const skippedApprovers =
+      completed.approver_role === "hr_admin"
+        ? await hrEscalationUserIds(db, request.employee_id)
+        : await activeApproverUserIds(db, completed, request.employee_id);
     await notify(
       db,
       skippedApprovers.map((uid) => ({
@@ -271,11 +272,13 @@ export async function notifyAfterTransition(
   ]);
 
   if (result.needs_review) {
-    // The HR stage has nobody to act on it. HR / Admin must look at it (L5).
-    const hrUserIds = await usersWithRole(db, "hr_admin");
+    // The HR stage has nobody to act on it. HR / Admin must look at it (L5),
+    // never the requester; Admin users receive it even when the requester is
+    // the only HR user (spec §5.1, ISS-15).
+    const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
     await notify(
       db,
-      hrUserIds.map((uid) => ({
+      reviewerIds.map((uid) => ({
         userId: uid,
         type: "approval_waiting",
         ...entity,
@@ -305,12 +308,73 @@ export async function notifyAfterTransition(
 }
 
 /**
+ * A pending request sitting on an HR stage that nobody but the requester could
+ * act on cannot move: transition_request leaves it where it is (0077, F92), even
+ * after the stage times out. Record a needs_review event and tell every HR and
+ * Admin user except the requester, once per stage (spec §5.1, ISS-15). Returns
+ * true when it escalated.
+ */
+export async function escalateStuckHrStage(
+  db: Db,
+  request: {
+    id: string;
+    employee_id: string;
+    date: string;
+    current_stage: number | null;
+    request_kind?: string | null;
+  },
+  stages: ChainStage[],
+): Promise<boolean> {
+  const stage = stages.find((s) => s.stage_order === request.current_stage);
+  if (!stage || stage.approver_role !== "hr_admin") return false;
+  const approvers = await activeApproverUserIds(db, stage, request.employee_id);
+  if (approvers.length > 0) return false;
+
+  const { data: existing } = await db
+    .from("leave_request_events")
+    .select("id")
+    .eq("request_id", request.id)
+    .eq("action", "needs_review")
+    .eq("stage_order", stage.stage_order)
+    .limit(1);
+  if (existing && existing.length > 0) return false;
+
+  await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: stage.stage_order,
+    action: "needs_review",
+    actor_role: "hr_admin",
+    comment: "No eligible HR / Admin approver is available for this step.",
+  });
+
+  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
+  const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
+  await notify(
+    db,
+    reviewerIds.map((uid) => ({
+      userId: uid,
+      type: "approval_waiting",
+      entityType: "leave_request",
+      entityId: request.id,
+      message: `A ${noun} for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
+    })),
+  );
+  return true;
+}
+
+/**
  * Auto-advance stages past their timeout. Each step is one call to
  * transition_request, which only moves a stage that is overdue, has a timeout
- * and is not the final stage (L6). Returns how many steps were taken.
+ * and is not the final stage (L6). A request stuck on an HR stage with no
+ * eligible approver is escalated once instead of being passed over silently.
+ * Returns how many steps and escalations were taken.
  */
 export async function sweepApprovalTimeouts(db: Db): Promise<number> {
-  const { notify } = await import("@/lib/notify.server");
+  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
 
   const { data: pending } = await db
     .from("leave_requests")
@@ -339,13 +403,11 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
             "Request has no approval route configured; escalated to HR / Admin for decision.",
         });
 
-        const { data: hrAdmins } = await db
-          .from("user_roles")
-          .select("user_id")
-          .eq("role", "hr_admin");
-        const hrUserIds = (hrAdmins ?? [])
-          .map((r: any) => r.user_id as string)
-          .filter(Boolean);
+        // HR and Admin users, never the requester (spec §5.1, ISS-15).
+        const hrUserIds = await hrEscalationUserIds(
+          db,
+          request.employee_id as string,
+        );
         if (hrUserIds.length > 0) {
           await notify(
             db,
@@ -366,7 +428,27 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
       const stages = await loadStages(db, request.chain_id);
       for (let guard = 0; guard < 20; guard++) {
         const result = await callTransition(db, request.id, "timeout", null);
-        if (result.stage_order_completed === null) break;
+        if (result.stage_order_completed === null) {
+          // Nothing moved. An HR stage only the requester could act on would
+          // otherwise sit here unseen (spec §5.1, ISS-15).
+          if (
+            guard === 0 &&
+            result.status === "pending" &&
+            (await escalateStuckHrStage(
+              db,
+              request as {
+                id: string;
+                employee_id: string;
+                date: string;
+                current_stage: number | null;
+              },
+              stages,
+            ))
+          ) {
+            advanced += 1;
+          }
+          break;
+        }
         advanced += 1;
         await notifyAfterTransition(
           db,

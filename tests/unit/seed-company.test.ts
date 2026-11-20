@@ -9,11 +9,29 @@ import {
   rollbackCompanyData,
   SEED_IDS,
   getEmployeesSeedSpecs,
+  getTestPersonaSeedSpecs,
   getSalaryRulesData,
   assertSeedTargetAllowed,
   getSeedTargetUrls,
   generateDemoPassword,
+  getFnfSettingsData,
+  getDemoPayrollData,
+  getDemoPayrollTransitions,
+  getDemoPayrollTargetStatus,
+  generateSqlScript,
+  generateRollbackSql,
+  seedWithSupabaseClient,
+  UPSERT_CONFLICT_TARGETS,
+  isAlreadyRegisteredError,
+  targetHostOf,
+  isLocalHost,
+  assertLocalTarget,
+  expectedRoleCounts,
+  parseCliArgs,
 } from "../../scripts/seed-company";
+
+// The demo password is random per run (REM-014), so leak checks look for any quoted password value.
+const PASSWORD_VALUE = /password["']?\s*[:=]\s*["'`][^"'`]{6,}["'`]/i;
 
 const SEED_ENV_KEYS = [
   "ALLOW_SEED",
@@ -151,6 +169,126 @@ describe("Seed safety guards", () => {
     expect(source).not.toContain("LOVABLE_DB_MIGRATION_URL");
   });
 });
+
+// -----------------------------------------------------------------------------
+// Recording Supabase client: captures every upsert/rpc/auth call the seed makes.
+// -----------------------------------------------------------------------------
+
+type Call = {
+  table: string;
+  action: string;
+  rows: any[];
+  options?: { onConflict?: string; ignoreDuplicates?: boolean };
+};
+
+function makeRecordingClient(opts: { gotrueMessage?: string } = {}) {
+  const calls: Call[] = [];
+  const rpcCalls: { fn: string; args: any; asEmail: string }[] = [];
+  const createUserEmails: string[] = [];
+  const runStatus = new Map<string, string>();
+
+  const builder = (table: string) => {
+    const state: any = { action: "select", rows: [], filters: [] as any[] };
+    const result = () => {
+      if (state.action === "upsert") {
+        if (table === "payroll_runs") {
+          for (const r of state.rows) runStatus.set(r.id, r.status);
+        }
+        return { data: state.rows, error: null };
+      }
+      if (state.action === "select") {
+        if (table === "payroll_runs") {
+          const id = state.filters.find((f: any) => f.field === "id")?.val;
+          const status = id ? runStatus.get(id) : undefined;
+          return {
+            data: status ? { id, status } : null,
+            error: null,
+          };
+        }
+        return { data: state.single ? null : [], error: null };
+      }
+      return { data: null, error: null };
+    };
+    const b: any = {
+      select() {
+        state.action = "select";
+        return b;
+      },
+      insert(rows: any) {
+        state.action = "insert";
+        state.rows = Array.isArray(rows) ? rows : [rows];
+        calls.push({ table, action: "insert", rows: state.rows });
+        return b;
+      },
+      update(rows: any) {
+        state.action = "update";
+        state.rows = [rows];
+        return b;
+      },
+      delete() {
+        state.action = "delete";
+        return b;
+      },
+      upsert(rows: any, options?: any) {
+        state.action = "upsert";
+        state.rows = Array.isArray(rows) ? rows : [rows];
+        calls.push({ table, action: "upsert", rows: state.rows, options });
+        return b;
+      },
+      eq(field: string, val: any) {
+        state.filters.push({ field, val });
+        return b;
+      },
+      is() {
+        return b;
+      },
+      in() {
+        return b;
+      },
+      async maybeSingle() {
+        state.single = true;
+        return result();
+      },
+      then(resolve: (v: any) => void, reject?: (e: any) => void) {
+        try {
+          resolve(result());
+        } catch (e) {
+          reject?.(e);
+        }
+      },
+    };
+    return b;
+  };
+
+  const client = {
+    from: builder,
+    auth: {
+      admin: {
+        async createUser(attrs: { email: string }) {
+          createUserEmails.push(attrs.email);
+          return opts.gotrueMessage
+            ? { data: null, error: { message: opts.gotrueMessage } }
+            : { data: { user: { id: "x" } }, error: null };
+        },
+      },
+    },
+  };
+
+  const signIn = async (email: string) => ({
+    client: {
+      async rpc(fn: string, args: any) {
+        rpcCalls.push({ fn, args, asEmail: email });
+        if (fn === "finalize_payroll_run")
+          runStatus.set(args._run_id, "finalized");
+        if (fn === "publish_payroll_run")
+          runStatus.set(args._run_id, "published");
+        return { data: null, error: null };
+      },
+    },
+  });
+
+  return { client, calls, rpcCalls, createUserEmails, runStatus, signIn };
+}
 
 describe("Enterprise Company Onboarding & Seed Engine", () => {
   let db: InMemoryTestDatabase;
@@ -318,7 +456,7 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     const verification = await verifyCompanyData(db);
 
     expect(verification.passed).toBe(true);
-    expect(verification.checks.length).toBe(18);
+    expect(verification.checks.length).toBe(20);
     for (const check of verification.checks) {
       expect(check.passed).toBe(true);
     }
@@ -340,5 +478,423 @@ describe("Enterprise Company Onboarding & Seed Engine", () => {
     expect(db.tables.fnf_clearances.length).toBe(0);
     expect(db.tables.payroll_runs.length).toBe(0);
     expect(db.tables.payslips.length).toBe(0);
+  });
+});
+
+// =============================================================================
+// BE-001: idempotent, clean-stack safe, locally guarded, with test personas
+// =============================================================================
+
+describe("BE-001 upsert conflict targets (REQ-029 AC-2, ISS-01, ISS-03)", () => {
+  it("every client-mode upsert carries the onConflict target of its table's unique key", async () => {
+    const rec = makeRecordingClient();
+    const result = await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: false,
+      signIn: rec.signIn,
+    });
+    expect(result.success).toBe(true);
+
+    const upserts = rec.calls.filter((c) => c.action === "upsert");
+    expect(upserts.length).toBeGreaterThan(10);
+    for (const call of upserts) {
+      expect(call.options?.onConflict).toBe(
+        UPSERT_CONFLICT_TARGETS[call.table],
+      );
+      expect(call.options?.onConflict).toBeTruthy();
+    }
+
+    const byTable = (t: string) => upserts.filter((c) => c.table === t);
+    expect(byTable("user_roles")[0]?.options?.onConflict).toBe("user_id,role");
+    expect(byTable("manager_teams")[0]?.options?.onConflict).toBe(
+      "manager_employee_id,team_id",
+    );
+    expect(byTable("payslips")[0]?.options?.onConflict).toBe(
+      "payroll_run_id,employee_id",
+    );
+    expect(byTable("leave_balances")[0]?.options?.onConflict).toBe(
+      "employee_id,code_id,year",
+    );
+    expect(byTable("attendance_entries")[0]?.options?.onConflict).toBe(
+      "employee_id,date",
+    );
+    // company_holidays: the date key is only a partial index since 0095, so the PK is the target
+    expect(byTable("company_holidays")[0]?.options?.onConflict).toBe("id");
+    // Every table that the seed upserts is registered
+    const upsertedTables = new Set(upserts.map((c) => c.table));
+    for (const table of upsertedTables) {
+      expect(Object.keys(UPSERT_CONFLICT_TARGETS)).toContain(table);
+    }
+  });
+
+  it("treats GoTrue's 'already been registered' as already-exists and continues", async () => {
+    expect(
+      isAlreadyRegisteredError(
+        "A user with this email address has already been registered",
+      ),
+    ).toBe(true);
+    expect(isAlreadyRegisteredError("User already registered")).toBe(true);
+    expect(isAlreadyRegisteredError("duplicate key value")).toBe(true);
+    expect(isAlreadyRegisteredError("Database error creating new user")).toBe(
+      false,
+    );
+    expect(isAlreadyRegisteredError(undefined)).toBe(false);
+
+    const rec = makeRecordingClient({
+      gotrueMessage:
+        "A user with this email address has already been registered",
+    });
+    const result = await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: false,
+      signIn: rec.signIn,
+    });
+    expect(result.success).toBe(true);
+    expect(rec.createUserEmails.length).toBe(26);
+  });
+
+  it("the SQL script uses the real unique keys and keeps user_roles on (user_id, role)", () => {
+    const sql = generateSqlScript();
+    expect(sql).toContain("ON CONFLICT (user_id, role) DO NOTHING");
+    expect(sql).toContain(
+      "ON CONFLICT (manager_employee_id, team_id) DO NOTHING",
+    );
+    expect(sql).toContain("ON CONFLICT (employee_id, code_id, year) DO UPDATE");
+    expect(sql).toContain(
+      "ON CONFLICT (payroll_run_id, employee_id) DO NOTHING",
+    );
+    expect(sql).not.toContain("ON CONFLICT (date)");
+  });
+});
+
+describe("BE-001 payroll lifecycle (ISS-02)", () => {
+  it("run data is a draft and every payslip row carries deductions whose components add up", () => {
+    const { payrollRuns, payslips } = getDemoPayrollData();
+    expect(payrollRuns.length).toBeGreaterThan(0);
+    for (const run of payrollRuns) {
+      expect(run.status).toBe("draft");
+      expect((run as any).published_at).toBeUndefined();
+    }
+    expect(payslips.length).toBeGreaterThan(0);
+    for (const p of payslips) {
+      expect(typeof p.deductions).toBe("number");
+      expect(p.deductions).toBeGreaterThan(0);
+      expect(p.deductions).toBe(p.total_deductions);
+      const components =
+        p.deduction_pf +
+        p.deduction_esi +
+        p.deduction_pt +
+        p.deduction_tds +
+        p.deduction_other;
+      expect(components).toBe(p.deductions);
+      expect(p.gross_pay - p.deductions).toBe(p.net_pay);
+      expect(p.basic_wage + p.hra + p.special_allowance).toBe(p.gross_pay);
+    }
+  });
+
+  it("client mode inserts the draft run before its payslips, then finalizes as HR and publishes as the second HR", async () => {
+    const rec = makeRecordingClient();
+    await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: true,
+      signIn: rec.signIn,
+    });
+    const upserts = rec.calls.filter((c) => c.action === "upsert");
+    const runIdx = upserts.findIndex((c) => c.table === "payroll_runs");
+    const slipIdx = upserts.findIndex((c) => c.table === "payslips");
+    expect(runIdx).toBeGreaterThanOrEqual(0);
+    expect(slipIdx).toBeGreaterThan(runIdx);
+    expect(upserts[runIdx].rows[0].status).toBe("draft");
+    for (const row of upserts[slipIdx].rows) {
+      expect(row.deductions).toBeGreaterThan(0);
+    }
+
+    expect(rec.rpcCalls.map((c) => c.fn)).toEqual([
+      "finalize_payroll_run",
+      "publish_payroll_run",
+    ]);
+    expect(rec.rpcCalls[0].asEmail).toBe("kavita.rao@kirotech.in");
+    expect(rec.rpcCalls[1].asEmail).toBe("priya.natarajan@kirotech.in");
+    expect(rec.rpcCalls[0].asEmail).not.toBe(rec.rpcCalls[1].asEmail);
+    expect(rec.runStatus.get(SEED_IDS.payroll.juneRun)).toBe("published");
+  });
+
+  it("without a second HR the run stops at finalized (two-person publish rule, 0082)", async () => {
+    expect(getDemoPayrollTargetStatus({ withTestPersonas: false })).toBe(
+      "finalized",
+    );
+    expect(getDemoPayrollTargetStatus({ withTestPersonas: true })).toBe(
+      "published",
+    );
+    const transitions = getDemoPayrollTransitions({ withTestPersonas: true });
+    expect(transitions[0].actorUserId).not.toBe(transitions[1].actorUserId);
+
+    const rec = makeRecordingClient();
+    await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: false,
+      signIn: rec.signIn,
+    });
+    expect(rec.rpcCalls.map((c) => c.fn)).toEqual(["finalize_payroll_run"]);
+    expect(rec.runStatus.get(SEED_IDS.payroll.juneRun)).toBe("finalized");
+  });
+
+  it("a re-run never re-upserts a run that already left draft nor its payslips", async () => {
+    const rec = makeRecordingClient();
+    await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: true,
+      signIn: rec.signIn,
+    });
+    const before = rec.calls.length;
+    await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: true,
+      signIn: rec.signIn,
+    });
+    const secondRun = rec.calls.slice(before);
+    expect(secondRun.some((c) => c.table === "payroll_runs")).toBe(false);
+    expect(secondRun.some((c) => c.table === "payslips")).toBe(false);
+    expect(rec.rpcCalls.length).toBe(2);
+  });
+
+  it("the SQL script inserts the draft run, then payslips with deductions, then the allowed transitions", () => {
+    const sql = generateSqlScript({ withTestPersonas: true });
+    const runPos = sql.indexOf("INSERT INTO public.payroll_runs");
+    const slipPos = sql.indexOf("INSERT INTO public.payslips");
+    const finalizePos = sql.indexOf("SET status = 'finalized'");
+    const publishPos = sql.indexOf("SET status = 'published'");
+    expect(runPos).toBeGreaterThan(0);
+    expect(slipPos).toBeGreaterThan(runPos);
+    expect(finalizePos).toBeGreaterThan(slipPos);
+    expect(publishPos).toBeGreaterThan(finalizePos);
+    expect(sql).toContain("'draft'");
+    expect(sql).toContain("total_deductions, deductions, net_pay");
+    expect(sql).toContain(`"sub":"${SEED_IDS.users.hrAdmin}"`);
+    expect(sql).toContain(`"sub":"${SEED_IDS.testPersonas.users.hrSecond}"`);
+    expect(generateSqlScript()).not.toContain("SET status = 'published'");
+  });
+});
+
+describe("BE-001 postgres_direct / SQL modes refuse without logins (ISS-04)", () => {
+  it("the SQL script starts with a guard that aborts when seeded auth.users rows are missing", () => {
+    const sql = generateSqlScript();
+    const guardPos = sql.indexOf("FROM auth.users u WHERE u.id = want.id");
+    const firstInsert = sql.indexOf("INSERT INTO");
+    expect(guardPos).toBeGreaterThan(0);
+    expect(guardPos).toBeLessThan(firstInsert);
+    expect(sql).toContain("RAISE EXCEPTION 'Seed refused");
+    expect(sql).toContain(`'${SEED_IDS.users.hrAdmin}'::uuid`);
+    const withPersonas = generateSqlScript({ withTestPersonas: true });
+    expect(withPersonas).toContain(
+      `'${SEED_IDS.testPersonas.users.adminOnly}'::uuid`,
+    );
+  });
+});
+
+describe("BE-001 local target guard (ISS-09)", () => {
+  it("recognises local hosts and extracts the host without credentials", () => {
+    expect(targetHostOf("http://127.0.0.1:54321")).toBe("127.0.0.1");
+    expect(targetHostOf("http://localhost:54321")).toBe("localhost");
+    expect(
+      targetHostOf("postgresql://postgres:secret@127.0.0.1:54322/postgres"),
+    ).toBe("127.0.0.1");
+    expect(
+      targetHostOf(
+        "postgresql://postgres:secret@db.abc123.supabase.co:5432/postgres",
+      ),
+    ).toBe("db.abc123.supabase.co");
+    expect(targetHostOf("https://abc123.supabase.co")).toBe(
+      "abc123.supabase.co",
+    );
+    expect(targetHostOf(undefined)).toBeNull();
+
+    expect(isLocalHost("localhost")).toBe(true);
+    expect(isLocalHost("127.0.0.1")).toBe(true);
+    expect(isLocalHost("::1")).toBe(true);
+    expect(isLocalHost("host.docker.internal")).toBe(true);
+    expect(isLocalHost("abc123.supabase.co")).toBe(false);
+    expect(isLocalHost("db.abc123.supabase.co")).toBe(false);
+    expect(isLocalHost(null)).toBe(false);
+  });
+
+  it("prints the target host and refuses a remote host unless --allow-remote is passed", () => {
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: any[]) => {
+      logs.push(args.join(" "));
+    };
+    try {
+      expect(assertLocalTarget("SUPABASE_URL", "http://127.0.0.1:54321")).toBe(
+        "127.0.0.1",
+      );
+      expect(logs.some((l) => l.includes("host=127.0.0.1"))).toBe(true);
+
+      expect(() =>
+        assertLocalTarget(
+          "DATABASE_URL",
+          "postgresql://postgres:secret@db.abc123.supabase.co:5432/postgres",
+        ),
+      ).toThrow(/Refusing to touch non-local host "db.abc123.supabase.co"/);
+      // the credentials never reach the output
+      expect(logs.join("\n")).not.toContain("secret");
+
+      expect(
+        assertLocalTarget("DATABASE_URL", "https://abc123.supabase.co", {
+          allowRemote: true,
+        }),
+      ).toBe("abc123.supabase.co");
+      expect(logs.some((l) => l.includes("host=abc123.supabase.co"))).toBe(
+        true,
+      );
+    } finally {
+      console.log = original;
+    }
+  });
+
+  it("parses the new CLI flags", () => {
+    const flags = parseCliArgs(["--with-test-personas", "--allow-remote"]);
+    expect(flags.withTestPersonas).toBe(true);
+    expect(flags.allowRemote).toBe(true);
+    const none = parseCliArgs(["--verify"]);
+    expect(none.withTestPersonas).toBe(false);
+    expect(none.allowRemote).toBe(false);
+    expect(none.isVerify).toBe(true);
+  });
+});
+
+describe("BE-001 test personas (ISS-05, Q-01)", () => {
+  it("defines one admin-only user and one second HR user in the kirotech.in domain", () => {
+    const personas = getTestPersonaSeedSpecs();
+    expect(personas.length).toBe(2);
+    const admin = personas.filter((p) => p.role === "admin");
+    const hr = personas.filter((p) => p.role === "hr_admin");
+    expect(admin.length).toBe(1);
+    expect(hr.length).toBe(1);
+    for (const p of personas) {
+      expect(p.email.endsWith("@kirotech.in")).toBe(true);
+      expect(p.userId).not.toBe(SEED_IDS.users.hrAdmin);
+    }
+    // ids never collide with the base personas
+    const baseIds = new Set(getEmployeesSeedSpecs().map((e) => e.id));
+    const baseUserIds = new Set(getEmployeesSeedSpecs().map((e) => e.userId));
+    for (const p of personas) {
+      expect(baseIds.has(p.id)).toBe(false);
+      expect(baseUserIds.has(p.userId)).toBe(false);
+    }
+  });
+
+  it("--with-test-personas seeds them idempotently and --verify counts them; --rollback removes them", async () => {
+    const db = new InMemoryTestDatabase();
+    const first = await runSeed({ dbInstance: db, withTestPersonas: true });
+    expect(first.employeesCreated).toBe(28);
+    const second = await runSeed({ dbInstance: db, withTestPersonas: true });
+    expect(second.employeesCreated).toBe(28);
+    expect(db.tables.employees.length).toBe(28);
+    expect(db.tables.user_roles.filter((r) => r.role === "admin").length).toBe(
+      1,
+    );
+    expect(
+      db.tables.user_roles.filter((r) => r.role === "hr_admin").length,
+    ).toBe(2);
+    expect(db.tables.payroll_runs[0].status).toBe("published");
+
+    expect(expectedRoleCounts(true)).toEqual({
+      employee: 20,
+      team_lead: 4,
+      manager: 1,
+      hr_admin: 2,
+      admin: 1,
+    });
+    expect(expectedRoleCounts(false)).toEqual({
+      employee: 20,
+      team_lead: 4,
+      manager: 1,
+      hr_admin: 1,
+      admin: 0,
+    });
+
+    const verification = await verifyCompanyData(db);
+    expect(verification.passed).toBe(true);
+    const roleCheck = verification.checks.find((c) =>
+      c.name.startsWith("Role Distribution"),
+    )!;
+    expect(roleCheck.name).toContain("hr_admin=2");
+    expect(roleCheck.name).toContain("admin=1");
+    const signIn = verification.checks.find((c) =>
+      c.name.startsWith("Sign-in Probe"),
+    )!;
+    expect(signIn.name).toContain("28 personas");
+
+    expect(await rollbackCompanyData(db)).toBe(true);
+    expect(db.tables.employees.length).toBe(0);
+    expect(db.tables.user_roles.length).toBe(0);
+    const rollbackSql = generateRollbackSql();
+    expect(rollbackSql).toContain(SEED_IDS.testPersonas.users.adminOnly);
+    expect(rollbackSql).toContain(SEED_IDS.testPersonas.employees.hrSecond);
+    expect(rollbackSql).toContain("DELETE FROM auth.users");
+  });
+
+  it("client mode provisions the test persona logins and roles", async () => {
+    const rec = makeRecordingClient();
+    await seedWithSupabaseClient(rec.client, {
+      withTestPersonas: true,
+      signIn: rec.signIn,
+    });
+    expect(rec.createUserEmails).toContain("imran.qureshi@kirotech.in");
+    expect(rec.createUserEmails).toContain("priya.natarajan@kirotech.in");
+    const roles = rec.calls.find(
+      (c) => c.table === "user_roles" && c.action === "upsert",
+    )!;
+    expect(roles.rows).toContainEqual({
+      user_id: SEED_IDS.testPersonas.users.adminOnly,
+      role: "admin",
+    });
+    expect(roles.rows).toContainEqual({
+      user_id: SEED_IDS.testPersonas.users.hrSecond,
+      role: "hr_admin",
+    });
+  });
+});
+
+describe("BE-001 alumni window and verification probes (ISS-06, REQ-004 AC-2)", () => {
+  it("alumni_portal_days is 90 and the SQL upsert keeps it in sync", async () => {
+    expect(getFnfSettingsData().alumni_portal_days).toBe(90);
+    const db = new InMemoryTestDatabase();
+    await runSeed({ dbInstance: db });
+    expect(db.tables.fnf_settings[0].alumni_portal_days).toBe(90);
+    expect(generateSqlScript()).toContain(
+      "alumni_portal_days = EXCLUDED.alumni_portal_days",
+    );
+  });
+
+  it("verify signs in as every persona, fails when one cannot, and never prints the password", async () => {
+    const db = new InMemoryTestDatabase();
+    await runSeed({ dbInstance: db });
+    const probed: string[] = [];
+    const ok = await verifyCompanyData(db, {
+      signInProbe: async (email) => {
+        probed.push(email);
+        return { ok: true };
+      },
+    });
+    expect(ok.passed).toBe(true);
+    expect(probed.length).toBe(26);
+    expect(new Set(probed).size).toBe(26);
+    for (const p of getEmployeesSeedSpecs()) expect(probed).toContain(p.email);
+
+    const failing = await verifyCompanyData(db, {
+      signInProbe: async (email) =>
+        email === "harish.pillai@kirotech.in"
+          ? { ok: false, error: "Invalid login credentials" }
+          : { ok: true },
+    });
+    expect(failing.passed).toBe(false);
+    const probe = failing.checks.find((c) =>
+      c.name.startsWith("Sign-in Probe"),
+    )!;
+    expect(probe.passed).toBe(false);
+    expect(probe.details).toContain("harish.pillai@kirotech.in");
+
+    const everything = [...ok.checks, ...failing.checks]
+      .map((c) => `${c.name} ${c.details ?? ""}`)
+      .join("\n");
+    expect(everything).not.toMatch(PASSWORD_VALUE);
+    expect(generateSqlScript({ withTestPersonas: true })).not.toMatch(PASSWORD_VALUE);
+    expect(generateRollbackSql()).not.toMatch(PASSWORD_VALUE);
   });
 });

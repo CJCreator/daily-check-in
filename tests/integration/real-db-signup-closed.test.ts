@@ -2,10 +2,12 @@
  * Audit finding N4 / ADR 0005 addendum: the `handle_new_user()` trigger on auth.users decides who
  * may have an account. These tests pin its behaviours against a real Postgres:
  *
- *  1. Once any role exists, a stranger's sign-up is refused ("Sign-ups are closed").
+ *  1. A stranger's sign-up is refused ("Sign-ups are closed") while roles exist.
  *  2. A person HR has already onboarded (a PENDING, UNLINKED employee row) is linked to their
  *     employee record and gets no role.
- *  3. Only while `user_roles` is empty does the first sign-up become HR admin (the bootstrap).
+ *  3. With `user_roles` empty a stranger is refused too, and nobody becomes HR admin. Migration
+ *     0106 (ISS-17) removed the first-user bootstrap; the first admin of a fresh environment is
+ *     created with scripts/grant-admin.ts (docs/runbooks/admin-recovery.md).
  *  4. (REM-013, DB-02 / DB-19) A sign-up never re-points an existing employee link, never links
  *     an active or already-linked row, and e-mail is unique case-insensitively.
  *
@@ -20,7 +22,7 @@ import { asRole, testDbUrl } from "../fixtures/real-db";
 const SIGN_UP_SAVEPOINT = "sign_up_attempt";
 
 describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
-  test("a stranger cannot create an account once roles exist", async () => {
+  test("a stranger cannot create an account while roles exist", async () => {
     await expect(
       asRole(
         "authenticated",
@@ -54,21 +56,38 @@ describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
     expect(roles.length).toBe(0);
   });
 
-  test("bootstrap: with no roles at all, the first sign-up becomes HR admin", async () => {
-    const roles = await asRole("authenticated", async (tx) => {
-      await tx.unsafe("RESET ROLE");
-      // Empty user_roles inside this (rolled-back) transaction, whatever the database holds.
-      await tx`SET LOCAL session_replication_role = replica`;
-      await tx`DELETE FROM public.user_roles`;
-      await tx`SET LOCAL session_replication_role = origin`;
-      const [{ n }] =
-        await tx`SELECT count(*)::int AS n FROM public.user_roles`;
-      expect(n).toBe(0);
-      const [{ id }] = await tx`INSERT INTO auth.users (id, email)
-               VALUES (gen_random_uuid(), 'first@example.test') RETURNING id`;
-      return tx`SELECT role FROM public.user_roles WHERE user_id = ${id}`;
-    });
-    expect(roles.map((r: any) => r.role)).toEqual(["hr_admin"]);
+  test("no bootstrap: with no roles at all, the first sign-up is refused and nobody becomes HR admin", async () => {
+    const { refusal, rolesAfter, usersCreated } = await asRole(
+      "authenticated",
+      async (tx) => {
+        await tx.unsafe("RESET ROLE");
+        // Empty user_roles inside this (rolled-back) transaction, whatever the database holds.
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM public.user_roles`;
+        await tx`SET LOCAL session_replication_role = origin`;
+        const [{ n }] =
+          await tx`SELECT count(*)::int AS n FROM public.user_roles`;
+        expect(n).toBe(0);
+        // In a savepoint, so the transaction stays usable to inspect what the refusal left behind.
+        const refusal: string | null = await tx
+          .savepoint(async (sp: any) => {
+            await sp`INSERT INTO auth.users (id, email)
+                     VALUES (gen_random_uuid(), 'first@example.test')`;
+          })
+          .then(
+            () => null,
+            (err: Error) => err.message,
+          );
+        const [{ rolesAfter }] =
+          await tx`SELECT count(*)::int AS "rolesAfter" FROM public.user_roles`;
+        const [{ usersCreated }] =
+          await tx`SELECT count(*)::int AS "usersCreated" FROM auth.users WHERE email = 'first@example.test'`;
+        return { refusal, rolesAfter, usersCreated };
+      },
+    );
+    expect(refusal).toMatch(/Sign-ups are closed/);
+    expect(rolesAfter).toBe(0);
+    expect(usersCreated).toBe(0);
   });
 
   test("DB-02: a sign-up with an already-linked employee's e-mail cannot re-point that link", async () => {

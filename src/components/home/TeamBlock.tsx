@@ -2,12 +2,21 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, ArrowRight, UserCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { QueryState, type QueryLike } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Panel } from "@/components/home/HomeBits";
+import {
+  buildBulkMarkSummary,
+  bulkSelectionState,
+  defaultBulkCodeId,
+  emptyBulkSelection,
+  pruneBulkSelection,
+  setAllBulkSelection,
+  toggleBulkSelection,
+} from "@/components/home/team-bulk-mark";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -191,40 +200,53 @@ export function TeamBlock() {
     ],
   );
 
-  const presentCode = useMemo(
-    () =>
-      codes.find((c) => !c.archived && c.short_code.toUpperCase() === "P") ??
-      codes.find((c) => !c.archived),
-    [codes],
-  );
   const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
 
-  // Everyone unmarked is selected by default, so a bulk mark takes few clicks.
-  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  // Nobody is selected on load (REQ-029): the approver opts people in, one by one or all at once.
+  const [selected, setSelected] =
+    useState<ReadonlySet<string>>(emptyBulkSelection);
   const [chosenCodeId, setChosenCodeId] = useState<string>("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState("");
 
-  const codeId = chosenCodeId || presentCode?.id || "";
+  const unmarkedIds = useMemo(() => unmarked.map((u) => u.id), [unmarked]);
+  // A tick for someone who got marked in the meantime must never survive into the plan.
   const selectedIds = useMemo(
-    () =>
-      new Set(unmarked.filter((u) => !deselected.has(u.id)).map((u) => u.id)),
-    [unmarked, deselected],
+    () => pruneBulkSelection(selected, unmarkedIds),
+    [selected, unmarkedIds],
   );
+  const selectionState = bulkSelectionState(selectedIds, unmarkedIds);
+  const codeId = chosenCodeId || defaultBulkCodeId(codes);
   const plan = useMemo(
     () => buildBulkMarkPlan(unmarked, selectedIds, today, codeId),
     [unmarked, selectedIds, today, codeId],
   );
-  const chosenCode = codeById.get(codeId);
-  const peopleWord = plan.people.length === 1 ? "person" : "people";
+  const summary = useMemo(
+    () =>
+      buildBulkMarkSummary({
+        unmarked,
+        selected: selectedIds,
+        codes,
+        codeId,
+        date: today,
+      }),
+    [unmarked, selectedIds, codes, codeId, today],
+  );
+  const chosenCode = summary.code;
+  const peopleWord = summary.count === 1 ? "person" : "people";
 
   const toggle = (id: string) =>
-    setDeselected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setSelected((prev) => toggleBulkSelection(prev, id));
+  const toggleAll = () =>
+    setSelected((prev) =>
+      setAllBulkSelection(prev, unmarkedIds, selectionState !== "all"),
+    );
+
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current)
+      selectAllRef.current.indeterminate = selectionState === "some";
+  }, [selectionState]);
 
   const markMutation = useMutation({
     mutationFn: async () => {
@@ -235,11 +257,11 @@ export function TeamBlock() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       toast.success(
-        `Marked ${plan.people.length} ${peopleWord} as ${chosenCode?.short_code ?? "present"}.`,
+        `Marked ${summary.count} ${peopleWord} as ${chosenCode?.short_code ?? "present"}.`,
       );
       setConfirmOpen(false);
       setReason("");
-      setDeselected(new Set());
+      setSelected(emptyBulkSelection());
     },
     onError: (err: Error) => toast.error(err.message || "Could not mark"),
   });
@@ -352,31 +374,27 @@ export function TeamBlock() {
           </div>
 
           {canMarkForOthers && unmarked.length > 0 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="team-bulk-code" className="sr-only">
-                Mark selected as
+            <div className="flex items-center gap-3">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={selectionState === "all"}
+                  onChange={toggleAll}
+                  data-testid="chk-bulk-select-all"
+                  className="size-4 cursor-pointer accent-primary"
+                />
+                Select all unmarked
               </label>
-              <select
-                id="team-bulk-code"
-                value={codeId}
-                onChange={(e) => setChosenCodeId(e.target.value)}
-                className="h-8 rounded border border-border bg-background px-2 text-xs"
-              >
-                {activeCodes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.short_code} — {c.label}
-                  </option>
-                ))}
-              </select>
               <Button
                 size="sm"
                 data-testid="btn-bulk-mark"
-                disabled={plan.entries.length === 0}
+                disabled={summary.count === 0}
                 onClick={() => setConfirmOpen(true)}
                 className="h-8 gap-1 text-xs"
               >
                 <UserCheck className="size-3.5" />
-                Mark {plan.people.length} as {chosenCode?.short_code ?? "..."}
+                Mark {summary.count} selected…
               </Button>
             </div>
           )}
@@ -398,7 +416,7 @@ export function TeamBlock() {
                         {canMarkForOthers && kind === "unmarked" && (
                           <input
                             type="checkbox"
-                            checked={!deselected.has(person.id)}
+                            checked={selectedIds.has(person.id)}
                             onChange={() => toggle(person.id)}
                             aria-label={`Select ${person.name}`}
                             className="size-4 cursor-pointer accent-primary"
@@ -448,23 +466,41 @@ export function TeamBlock() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="size-4 text-amber-800 dark:text-amber-200" />
-              Mark {plan.people.length} {peopleWord} as {chosenCode?.short_code}
-              ?
+              {summary.title}
             </DialogTitle>
             <DialogDescription>
-              This records {chosenCode?.label ?? chosenCode?.short_code} for{" "}
-              {today} for the people below. The change is audited with your
-              reason.
+              {summary.description} The change is audited with your reason.
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-1">
+            <label
+              htmlFor="team-bulk-code"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Mark as
+            </label>
+            <select
+              id="team-bulk-code"
+              value={codeId}
+              onChange={(e) => setChosenCodeId(e.target.value)}
+              className="h-8 w-full rounded border border-border bg-background px-2 text-xs"
+            >
+              {activeCodes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.short_code} — {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <ul
             className="max-h-48 space-y-1 overflow-auto rounded border p-2 text-xs"
             data-testid="bulk-mark-people"
+            aria-label="People to be marked"
           >
-            {plan.people.map((p) => (
+            {summary.rows.map((p) => (
               <li key={p.id} className="flex justify-between">
                 <span>{p.name}</span>
-                <span className="font-medium">{chosenCode?.short_code}</span>
+                <span className="font-medium">{p.code}</span>
               </li>
             ))}
           </ul>
@@ -496,6 +532,7 @@ export function TeamBlock() {
               data-testid="btn-confirm-bulk-mark"
               disabled={
                 !reason.trim() ||
+                !summary.ready ||
                 plan.entries.length === 0 ||
                 markMutation.isPending
               }
