@@ -1,4 +1,6 @@
 import type * as React from "react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import {
   contrastText,
@@ -12,6 +14,11 @@ import {
 } from "@/lib/approval";
 import { isoDate, monthLabel } from "@/lib/month";
 import { cn } from "@/lib/utils";
+import { meQuery } from "@/lib/data";
+import {
+  employeeWorkSessionsQuery,
+  type WorkSession,
+} from "@/lib/worktime";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -26,6 +33,10 @@ export function AttendanceCalendar({
   codeById,
   onKeyDown: handleCalendarKeyDown,
   onCellClick: handleCellClick,
+  sessionsByDate,
+  sessionCountByDate,
+  sessionLabelsByDate,
+  onOpenTimeline,
 }: {
   month: string;
   days: Date[];
@@ -37,7 +48,74 @@ export function AttendanceCalendar({
   codeById: Map<string, AttendanceCode>;
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   onCellClick: (date: string) => void;
+  sessionsByDate?: Map<string, WorkSession[]> | Record<string, WorkSession[]>;
+  sessionCountByDate?: Map<string, number> | Record<string, number>;
+  sessionLabelsByDate?: Map<string, string> | Record<string, string>;
+  onOpenTimeline?: (date: string) => void;
 }) {
+  const { data: me } = useQuery({
+    ...meQuery,
+    enabled: !sessionsByDate && !sessionCountByDate,
+  });
+  const employeeId = me?.employee?.id;
+
+  const fromDate = `${month}-01`;
+  const toDate =
+    days.length > 0 ? isoDate(days[days.length - 1]!) : `${month}-31`;
+
+  const { data: queriedSessions = [] } = useQuery({
+    ...employeeWorkSessionsQuery(employeeId, fromDate, toDate),
+    enabled: !sessionsByDate && !sessionCountByDate && !!employeeId,
+  });
+
+  const sessionCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (sessionCountByDate) {
+      if (sessionCountByDate instanceof Map) {
+        for (const [d, count] of sessionCountByDate.entries()) {
+          map.set(d, count);
+        }
+      } else {
+        for (const [d, count] of Object.entries(sessionCountByDate)) {
+          map.set(d, count);
+        }
+      }
+      return map;
+    }
+    if (sessionsByDate) {
+      if (sessionsByDate instanceof Map) {
+        for (const [d, sessions] of sessionsByDate.entries()) {
+          map.set(d, Array.isArray(sessions) ? sessions.length : 1);
+        }
+      } else {
+        for (const [d, sessions] of Object.entries(sessionsByDate)) {
+          map.set(d, Array.isArray(sessions) ? sessions.length : 1);
+        }
+      }
+      return map;
+    }
+    for (const s of queriedSessions) {
+      map.set(s.date, (map.get(s.date) ?? 0) + 1);
+    }
+    return map;
+  }, [sessionCountByDate, sessionsByDate, queriedSessions]);
+
+  const customLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (sessionLabelsByDate) {
+      if (sessionLabelsByDate instanceof Map) {
+        for (const [d, label] of sessionLabelsByDate.entries()) {
+          map.set(d, label);
+        }
+      } else {
+        for (const [d, label] of Object.entries(sessionLabelsByDate)) {
+          map.set(d, label);
+        }
+      }
+    }
+    return map;
+  }, [sessionLabelsByDate]);
+
   return (
     <div
       role="grid"
@@ -74,7 +152,10 @@ export function AttendanceCalendar({
           });
           const yearStr = day.getFullYear();
 
-          const statusDescription = code
+          const hasMultipleSessions = (sessionCountMap.get(date) ?? 0) > 1;
+          const customGlyphLabel = customLabelMap.get(date);
+
+          let statusDescription = code
             ? `${code.label}, ${state === "approved" ? "approved" : "waiting for approval"}`
             : isToday
               ? "Today, not marked"
@@ -82,7 +163,18 @@ export function AttendanceCalendar({
                 ? "Future date"
                 : "Not marked";
 
+          if (hasMultipleSessions) {
+            statusDescription += ", split shift with multiple sessions";
+          }
+
           const accessibleLabel = `${weekdayName} ${day.getDate()} ${monthName} ${yearStr}, ${statusDescription}`;
+
+          const handleCellClickInternal = () => {
+            if (hasMultipleSessions && onOpenTimeline) {
+              onOpenTimeline(date);
+            }
+            handleCellClick(date);
+          };
 
           return (
             <div key={date} role="gridcell" className="p-0">
@@ -96,7 +188,7 @@ export function AttendanceCalendar({
                 data-attendance-cell={
                   code && (!state || state === "approved") ? "true" : undefined
                 }
-                onClick={() => handleCellClick(date)}
+                onClick={handleCellClickInternal}
                 style={
                   code ? cellStyle(state, code.color, contrastText) : undefined
                 }
@@ -117,7 +209,15 @@ export function AttendanceCalendar({
                 <span className="text-[11px] font-medium tabular-nums">
                   {day.getDate()}
                 </span>
-                {code ? (
+                {customGlyphLabel ? (
+                  <span
+                    data-testid="split-shift-glyph"
+                    className="mt-0.5 text-[11px] font-semibold tracking-tight"
+                    title="Split shift: click to open Session Timeline"
+                  >
+                    {customGlyphLabel}
+                  </span>
+                ) : code ? (
                   <span className="mt-0.5 text-[11px] font-semibold">
                     {code.short_code}
                   </span>
@@ -126,6 +226,18 @@ export function AttendanceCalendar({
                     ·
                   </span>
                 ) : null}
+                {hasMultipleSessions && (
+                  <span
+                    data-testid="split-shift-glyph"
+                    data-split-shift="true"
+                    aria-label="Split shift: dual indicator dots"
+                    title="Split shift (multiple sessions) - click to open Session Timeline"
+                    className="mt-0.5 flex items-center justify-center gap-1"
+                  >
+                    <span className="size-1 rounded-full bg-current opacity-90" />
+                    <span className="size-1 rounded-full bg-current opacity-90" />
+                  </span>
+                )}
               </button>
             </div>
           );

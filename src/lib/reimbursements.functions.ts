@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from "@/lib/authz.server";
 import { MAX_DOCUMENT_BYTES } from "@/lib/documents";
+import { validateFileMagicBytes } from "@/lib/documents.functions";
 import { claimInputError } from "@/lib/reimbursements";
 import { getTodayInIst } from "@/lib/timezone";
 
@@ -78,13 +79,13 @@ const HR_VIEW_DENIED = "Only HR / Admin can see all reimbursement claims.";
 export const listReimbursementCategories = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ReimbursementCategoryRow[]> => {
-    const { data, error } = await context.supabase
+    const { data, error } = await (context.supabase as any)
       .from("reimbursement_categories")
       .select("id, key, label")
       .eq("active", true)
       .order("sort_order");
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []) as ReimbursementCategoryRow[];
   });
 
 /** The signed-in employee's own claims, newest first. */
@@ -92,7 +93,7 @@ export const listMyClaims = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ClaimRow[]> => {
     const me = await myEmployeeId(context.supabase as any, context.userId);
-    const { data, error } = await context.supabase
+    const { data, error } = await (context.supabase as any)
       .from("reimbursement_claims")
       .select(CLAIM_COLUMNS)
       .eq("employee_id", me)
@@ -110,7 +111,7 @@ export const listClaimsToApprove = createServerFn({ method: "GET" })
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
-    const { data, error } = await context.supabase
+    const { data, error } = await (context.supabase as any)
       .from("reimbursement_claims")
       .select(CLAIM_COLUMNS_WITH_EMPLOYEE)
       .eq("status", "pending")
@@ -143,7 +144,7 @@ export const listAllClaims = createServerFn({ method: "GET" })
       (await hasOrgPermission(context.supabase, "payroll.run")) ||
       (await hasOrgPermission(context.supabase, "reports.hr"));
     if (!allowed) throw new Error(HR_VIEW_DENIED);
-    let query = context.supabase
+    let query = (context.supabase as any)
       .from("reimbursement_claims")
       .select(CLAIM_COLUMNS_WITH_EMPLOYEE)
       .order("created_at", { ascending: false })
@@ -205,7 +206,7 @@ export const submitClaim = createServerFn({ method: "POST" })
     if (problem) throw new Error(problem);
 
     const db = await admin();
-    const { data: category } = await db
+    const { data: category } = await (db as any)
       .from("reimbursement_categories")
       .select("id, label, active")
       .eq("id", data.categoryId)
@@ -213,7 +214,7 @@ export const submitClaim = createServerFn({ method: "POST" })
     if (!category || !category.active) throw new Error("Pick a category.");
 
     const bytes = Uint8Array.from(Buffer.from(data.base64, "base64"));
-    if (bytes.byteLength === 0) throw new Error("The file is empty.");
+    validateFileMagicBytes(bytes);
 
     const { storeEmployeeDocument } = await import("@/lib/documents.server");
     const receipt = await storeEmployeeDocument({
@@ -228,7 +229,7 @@ export const submitClaim = createServerFn({ method: "POST" })
       db,
     });
 
-    const { data: claim, error } = await db
+    const { data: claim, error } = await (db as any)
       .from("reimbursement_claims")
       .insert({
         employee_id: employeeId,
@@ -309,7 +310,7 @@ export const decideClaim = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    const { data: result, error } = await context.supabase.rpc(
+    const { data: result, error } = await (context.supabase as any).rpc(
       "transition_reimbursement",
       {
         _claim_id: data.claimId,
@@ -371,7 +372,7 @@ export const withdrawClaim = createServerFn({ method: "POST" })
     claimId: text(input?.claimId, "Claim", 60),
   }))
   .handler(async ({ data, context }) => {
-    const { data: result, error } = await context.supabase.rpc(
+    const { data: result, error } = await (context.supabase as any).rpc(
       "transition_reimbursement",
       { _claim_id: data.claimId, _action: "withdraw", _comment: null },
     );
@@ -403,7 +404,7 @@ export const claimReceiptUrl = createServerFn({ method: "POST" })
     claimId: text(input?.claimId, "Claim", 60),
   }))
   .handler(async ({ data, context }) => {
-    const { data: claim } = await context.supabase
+    const { data: claim } = await (context.supabase as any)
       .from("reimbursement_claims")
       .select("id, employee_id, receipt_document_id")
       .eq("id", data.claimId)

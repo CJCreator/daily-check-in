@@ -220,7 +220,7 @@ export function ReportGrid({
       tabIndex={0}
       role="region"
       aria-label="Monthly attendance report"
-      className="max-h-[72vh] overflow-auto rounded-md border border-border/80 bg-card text-card-foreground shadow-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className="max-h-[72vh] overflow-auto rounded-md border border-border/80 bg-card text-card-foreground shadow-none focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <QueryState query={query}>
         {() => (

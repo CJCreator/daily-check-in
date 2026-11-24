@@ -89,7 +89,7 @@ export function PayslipTable({
             onClick={() => setViewMode("summary")}
             className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
               viewMode === "summary"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-background text-foreground shadow-none"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -100,7 +100,7 @@ export function PayslipTable({
             onClick={() => setViewMode("detailed")}
             className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
               viewMode === "detailed"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-background text-foreground shadow-none"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -109,7 +109,8 @@ export function PayslipTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
+      {/* Desktop 14-column spreadsheet (lg:block) */}
+      <div className="hidden lg:block overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
         <table className="w-full border-collapse text-sm">
           <thead className="bg-muted text-xs">
             <tr>
@@ -331,6 +332,289 @@ export function PayslipTable({
             </tfoot>
           )}
         </table>
+      </div>
+
+      {/* Mobile & Tablet Compact Card List (< lg) */}
+      <div className="lg:hidden space-y-2.5">
+        {payslips.length === 0 ? (
+          <div className="rounded-md border border-border bg-card p-6 text-center text-xs text-muted-foreground shadow-none">
+            No payslips calculated yet — select "Recalculate wages" to compute
+            payable days and deductions.
+          </div>
+        ) : (
+          <>
+            {pagedPayslips.map((payslip) => (
+              <div
+                key={payslip.id}
+                className="rounded-md border border-border bg-card p-3 text-xs shadow-none space-y-2"
+              >
+                {/* Header: Employee Name & Net Pay / Form 16 */}
+                <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2">
+                  <div>
+                    <div className="font-medium text-sm text-foreground">
+                      {payslip.employee_name}
+                    </div>
+                    {Number(payslip.reimbursements ?? 0) > 0 && (
+                      <div className="text-[11px] text-muted-foreground">
+                        incl. {formatMoney(Number(payslip.reimbursements))}{" "}
+                        reimbursements
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <div className="text-right">
+                      <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                        Net Pay
+                      </div>
+                      <div className="font-semibold text-sm tabular-nums text-foreground">
+                        {formatMoney(payslip.net_pay)}
+                      </div>
+                    </div>
+                    {selected.status === "published" && (
+                      <Form16Button
+                        financialYear={financialYearOf(selected.period_end)}
+                        employeeId={payslip.employee_id}
+                        label="Form 16"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Core Figures: Base, Gross, Deductions */}
+                <div className="grid grid-cols-3 gap-2 py-1 text-xs">
+                  <div>
+                    <span className="text-[11px] text-muted-foreground block">
+                      Base
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {formatMoney(payslip.base_salary)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-muted-foreground block">
+                      Gross
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {formatMoney(payslip.gross_pay)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-muted-foreground block">
+                      Deductions
+                    </span>
+                    {selected.status === "draft" ? (
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          defaultValue={payslip.deductions}
+                          onBlur={(e) => {
+                            const value = Number(e.target.value);
+                            if (value !== payslip.deductions) {
+                              saveDeduction.mutate({
+                                payslipId: payslip.id,
+                                value,
+                              });
+                            }
+                          }}
+                          className="h-7 w-20 rounded-md border bg-background px-1.5 text-right text-xs tabular-nums"
+                        />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground shrink-0"
+                          title="Itemize deductions"
+                          onClick={() => openItemizedModal(payslip)}
+                        >
+                          <ListPlus className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 font-medium tabular-nums">
+                        <span>{formatMoney(payslip.deductions)}</span>
+                        {(((payslip.manual_deductions as any)
+                          ?.itemized_deductions?.length ?? 0) > 0 ||
+                          Number(payslip.deduction_other ?? 0) > 0) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground shrink-0"
+                            title="View itemized deductions"
+                            onClick={() => openItemizedModal(payslip)}
+                          >
+                            <ListPlus className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Attendance Days */}
+                <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-muted/40 p-2 text-[11px]">
+                  {PAYSLIP_DAY_COLUMNS.map((column) => (
+                    <div key={column.key} className="flex items-center gap-1">
+                      <span className="text-muted-foreground">
+                        {column.label}:
+                      </span>
+                      <span className="font-medium tabular-nums">
+                        {formatDays(Number(payslip[column.key]))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Detailed Breakdown (if detailed viewMode) */}
+                {viewMode === "detailed" && (
+                  <div className="border-t border-border/60 pt-2 space-y-1.5 text-[11px]">
+                    <div className="font-medium text-muted-foreground text-[11px] uppercase tracking-wider">
+                      Breakdown
+                    </div>
+                    <div className="grid grid-cols-3 gap-x-2 gap-y-1">
+                      <div>
+                        <span className="text-muted-foreground">Basic:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.basic_wage ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">HRA:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.hra ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Special:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.special_allowance ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">PF:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.deduction_pf ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">ESI:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.deduction_esi ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">PT:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.deduction_pt ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">TDS:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.deduction_tds ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Other:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(payslip.deduction_other ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {/* Run Totals for Mobile */}
+            <div className="rounded-md border border-border bg-muted/40 p-3 text-xs shadow-none space-y-2">
+              <div className="flex items-center justify-between font-medium text-foreground">
+                <span>Run Totals</span>
+                <span className="text-muted-foreground text-[11px]">
+                  {payslips.length} employee{payslips.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">
+                    Gross
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatMoney(totals.gross)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">
+                    Total Ded.
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatMoney(totals.gross - totals.net)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">
+                    Net Pay
+                  </span>
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {formatMoney(totals.net)}
+                  </span>
+                </div>
+              </div>
+              {viewMode === "detailed" && (
+                <div className="border-t border-border pt-2 grid grid-cols-4 gap-1.5 text-[11px]">
+                  <div>
+                    <span className="text-muted-foreground">Basic:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.basic)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">HRA:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.hra)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Special:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.special)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">PF:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.pf)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">ESI:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.esi)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">PT:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.pt)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">TDS:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.tds)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Other:</span>{" "}
+                    <span className="tabular-nums font-medium">
+                      {formatMoney(totals.other)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
       {totalPages > 1 && (
         <div className="mt-2 flex items-center justify-between px-2 text-xs text-muted-foreground">

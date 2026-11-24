@@ -362,10 +362,22 @@ export async function calculateFnfDraftCore(
     settlementTds,
   });
 
+  let preparerName: string | null = null;
+  if (settlement.prepared_by_user_id) {
+    const { data: prepEmp } = await db
+      .from("employees")
+      .select("name")
+      .eq("user_id", settlement.prepared_by_user_id)
+      .maybeSingle();
+    preparerName = prepEmp?.name ?? settlement.prepared_by_user_id;
+  }
+
   return {
     settlement_id: settlement.id,
     employee_id: employee.id,
     employee_name: employee.name,
+    prepared_by_user_id: settlement.prepared_by_user_id ?? null,
+    preparer_name: preparerName,
     resignation_date: settlement.resignation_date,
     last_working_day: settlement.last_working_day,
     served_days: servedDays,

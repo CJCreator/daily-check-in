@@ -87,9 +87,45 @@ function parseUpload(input: any): UploadInput {
   };
 }
 
+/**
+ * Validates file magic bytes (%PDF-, PNG, JPEG) and 10MB ceiling before uploading to Supabase Storage (F-10).
+ */
+export function validateFileMagicBytes(bytes: Uint8Array): void {
+  if (bytes.byteLength === 0) throw new Error("The file is empty.");
+  if (bytes.byteLength > MAX_DOCUMENT_BYTES)
+    throw new Error("The file is larger than 10 MB.");
+
+  const isPdf =
+    bytes.byteLength >= 5 &&
+    bytes[0] === 0x25 && // %
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x44 && // D
+    bytes[3] === 0x46 && // F
+    bytes[4] === 0x2d; // -
+
+  const isPng =
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 && // P
+    bytes[2] === 0x4e && // N
+    bytes[3] === 0x47; // G
+
+  const isJpeg =
+    bytes.byteLength >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff;
+
+  if (!isPdf && !isPng && !isJpeg) {
+    throw new Error(
+      "Invalid file format. Only PDF (%PDF-), PNG, and JPEG files are allowed.",
+    );
+  }
+}
+
 function decode(base64: string): Uint8Array {
   const bytes = Uint8Array.from(Buffer.from(base64, "base64"));
-  if (bytes.byteLength === 0) throw new Error("The file is empty.");
+  validateFileMagicBytes(bytes);
   return bytes;
 }
 

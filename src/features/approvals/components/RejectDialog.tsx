@@ -7,8 +7,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 import {
   REJECTION_PRESET_REASONS,
@@ -32,7 +32,7 @@ interface RejectDialogProps {
   cancelAct: ApprovalsActions["cancelAct"];
 }
 
-/** Reasoned rejection dialog shared by regular, skip-level and cancellation rejections. */
+/** Reasoned rejection dialog shared by regular, skip-level and cancellation rejections with accessible form binding (F-13). */
 export function RejectDialog({
   rejectDialogTarget,
   setRejectDialogTarget,
@@ -46,6 +46,8 @@ export function RejectDialog({
   actOverride,
   cancelAct,
 }: RejectDialogProps) {
+  const isReasonMandatory = selectedPresetReason === "Other";
+
   return (
     <Dialog
       open={Boolean(rejectDialogTarget)}
@@ -63,7 +65,7 @@ export function RejectDialog({
               ? "Reject Cancellation Request"
               : "Reject Leave Request"}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription id="reject-dialog-description">
             Select a reason for rejecting the request for{" "}
             <span className="font-semibold text-foreground">
               {rejectDialogTarget?.employeeName}
@@ -103,22 +105,33 @@ export function RejectDialog({
 
           <div className="space-y-1">
             <Label htmlFor="single-reject-reason" className="text-xs">
-              {selectedPresetReason === "Other"
+              {isReasonMandatory
                 ? "Specific Reason (required)"
                 : "Additional Note (optional)"}
             </Label>
-            <Input
+            <Textarea
               id="single-reject-reason"
+              aria-describedby="single-reject-reason-helper"
+              aria-required={isReasonMandatory}
+              required={isReasonMandatory}
               value={singleRejectReason}
               maxLength={250}
               onChange={(e) => setSingleRejectReason(e.target.value)}
               placeholder={
-                selectedPresetReason === "Other"
+                isReasonMandatory
                   ? "Enter specific reason..."
                   : "Add any optional details or context..."
               }
-              className="h-8 text-xs"
+              className="min-h-[60px] text-xs resize-none"
             />
+            <p
+              id="single-reject-reason-helper"
+              className="text-[11px] text-muted-foreground"
+            >
+              {isReasonMandatory
+                ? "A specific reason is required to explain this rejection to the employee."
+                : "Add any optional details or context explaining this rejection."}
+            </p>
           </div>
         </div>
 
@@ -137,8 +150,7 @@ export function RejectDialog({
             variant="destructive"
             size="sm"
             disabled={
-              (selectedPresetReason === "Other" &&
-                !singleRejectReason.trim()) ||
+              (isReasonMandatory && !singleRejectReason.trim()) ||
               act.isPending ||
               actOverride.isPending ||
               cancelAct.isPending

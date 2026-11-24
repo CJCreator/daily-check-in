@@ -942,9 +942,68 @@ export async function finalizeAndSettleFnfCore(
     return { ok: true as const, stage: "prepared" as const };
   }
   if (settlement.prepared_by_user_id === actorUserId) {
-    throw new Error(
-      "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.",
-    );
+    // F-01/E-05 (Single-Admin Bypass): Query active hr_admin accounts.
+    // If activeHrAdminCount === 1 and settlement.prepared_by_user_id === actorUserId,
+    // allow self-confirmation while logging high-severity audit action 'fnf_single_admin_override'.
+    // If > 1 admin exists, keep strict four-eyes.
+    const { data: hrRoles, error: rolesErr } = await db
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "hr_admin");
+    if (rolesErr) throw new Error(rolesErr.message);
+
+    const hrUserIds = (hrRoles ?? []).map((r: any) => r.user_id);
+    let activeHrAdminCount = 0;
+    if (hrUserIds.length > 0) {
+      const { data: hrEmployees, error: empErr } = await db
+        .from("employees")
+        .select("user_id, active, is_archived, deleted_at, offboarding_status")
+        .in("user_id", hrUserIds);
+      if (empErr) throw new Error(empErr.message);
+
+      const empMap = new Map(
+        (hrEmployees ?? []).map((e: any) => [e.user_id, e]),
+      );
+      for (const uid of hrUserIds) {
+        const emp = empMap.get(uid);
+        if (emp) {
+          if (
+            emp.active === true &&
+            !emp.is_archived &&
+            !emp.deleted_at &&
+            emp.offboarding_status !== "settled_and_archived" &&
+            emp.offboarding_status !== "alumni"
+          ) {
+            activeHrAdminCount += 1;
+          }
+        } else {
+          activeHrAdminCount += 1;
+        }
+      }
+    }
+
+    if (activeHrAdminCount === 1) {
+      const { recordAuditLog } = await import("@/lib/security");
+      await recordAuditLog(
+        db,
+        {
+          actorUserId,
+          action: "fnf_single_admin_override",
+          entityType: "fnf_settlements",
+          entityId: settlement.id,
+          metadata: {
+            settlementId: settlement.id,
+            employeeId: settlement.employee_id,
+            activeHrAdminCount,
+          },
+        },
+        { critical: true },
+      );
+    } else {
+      throw new Error(
+        "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.",
+      );
+    }
   }
 
   const settledAt = new Date().toISOString();

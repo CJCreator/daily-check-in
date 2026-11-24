@@ -149,8 +149,8 @@ export function computeCompletedYears(
 
   // completedYears: exact tenure (fractional, never rounded up) — for eligibility
   const completedYears = totalDays / 365.25;
-  // roundedYears: rounded per the Gratuity Act convention — for amount
-  const roundedYears = remainingDays > 180 ? fullYears + 1 : fullYears;
+  // roundedYears: rounded per the Gratuity Act convention (>= 182 days / 6 months rounds up) — for amount
+  const roundedYears = remainingDays >= 182 ? fullYears + 1 : fullYears;
 
   return { completedYears, roundedYears };
 }

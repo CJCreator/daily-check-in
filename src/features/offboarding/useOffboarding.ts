@@ -146,9 +146,7 @@ export function useOffboarding() {
     onSuccess: () => {
       refresh();
       setInitiateModalOpen(false);
-      toast.success(
-        "Offboarding initiated and clearance checkpoints scaffolded.",
-      );
+      toast.success("Offboarding initiated");
     },
     onError: (e: Error) => toast.error(e.message),
   });

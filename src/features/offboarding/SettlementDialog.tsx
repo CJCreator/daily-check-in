@@ -51,6 +51,19 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
             </div>
           ) : (
             <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1 text-xs">
+              {Boolean(activeCalculation.prepared_by_user_id) && (
+                <div
+                  data-testid="settlement-prepared-banner"
+                  className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs font-medium text-amber-800 dark:text-amber-300"
+                >
+                  Prepared by{" "}
+                  {activeCalculation.preparer_name ||
+                    activeCalculation.prepared_by_user_id ||
+                    "HR Admin"}
+                  . Pending second HR confirmation.
+                </div>
+              )}
+
               {/* Earnings Block */}
               <div className="rounded-md border p-4 bg-muted/20 space-y-2">
                 <h4 className="font-semibold text-foreground text-sm border-b pb-1">
@@ -242,7 +255,9 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
               disabled={finalizeMutation.isPending}
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
             >
-              Finalize &amp; Settle
+              {Boolean(activeCalculation.prepared_by_user_id)
+                ? "Confirm Final Settlement"
+                : "Prepare Settlement for Review"}
             </Button>
           </DialogFooter>
         </DialogContent>

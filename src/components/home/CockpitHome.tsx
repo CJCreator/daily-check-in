@@ -47,7 +47,7 @@ import {
   scopedRequestsQuery,
 } from "@/lib/data";
 import { currentMonthKey, isoDate } from "@/lib/month";
-import { getTodayInIst } from "@/lib/timezone";
+import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
   DEFAULT_SHIFT,
@@ -76,6 +76,8 @@ import {
 import { holdsAtLeast } from "@/lib/permissions";
 import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
+import { requestRegularization } from "@/lib/regularization.functions";
+import { CorrectionDialog } from "@/features/attendance/CorrectionDialog";
 import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
 import { ScheduleRail } from "@/features/home/ScheduleRail";
 
@@ -130,6 +132,31 @@ export function CockpitHome() {
   const { data: todaySessions = [] } = useQuery(
     myWorkSessionsQuery(today, employeeId),
   );
+  // Yesterday's sessions for auto-checkout anomaly detection (F-05 / E-03)
+  const yesterday = useMemo(() => addDaysIso(today, -1), [today]);
+  const { data: yesterdaySessions = [] } = useQuery({
+    ...myWorkSessionsQuery(yesterday, employeeId),
+    enabled: !!employeeId,
+  });
+
+  const yesterdayHasAutoCheckout = useMemo(
+    () => yesterdaySessions.some((s) => s.auto_checked_out),
+    [yesterdaySessions],
+  );
+
+  const yesterdayCorrectionPending = useMemo(() => {
+    return requests.some(
+      (r) =>
+        r.date === yesterday &&
+        (r.status === "pending" || r.status === "approved") &&
+        (r.request_kind === "regularization" ||
+          !r.request_kind ||
+          (r as any).request_kind === "correction"),
+    );
+  }, [requests, yesterday]);
+
+  const showYesterdayAnomalyBanner =
+    yesterdayHasAutoCheckout && !yesterdayCorrectionPending;
   const { data: settings = DEFAULT_SHIFT } = useQuery(shiftSettingsQuery);
 
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
@@ -211,6 +238,37 @@ export function CockpitHome() {
   const [pendingPunchMode, setPendingPunchMode] = useState<
     "office" | "wfh" | null
   >(null);
+
+  // Attendance regularization state for yesterday's auto-checkout anomaly (F-05 / E-03)
+  const [regularizationDay, setRegularizationDay] = useState<string | null>(null);
+  const [regularizationCode, setRegularizationCode] = useState("");
+  const [regularizationReason, setRegularizationReason] = useState("");
+
+  const requestRegularizationFn = useServerFn(requestRegularization);
+
+  const regularizationMutation = useMutation({
+    mutationFn: async (input: {
+      date: string;
+      codeId: string;
+      reason: string;
+    }) => requestRegularizationFn({ data: input }),
+    onSuccess: () => {
+      toast.success(
+        "Regularization requested. The day stays unmarked until your approver decides.",
+      );
+      setRegularizationDay(null);
+      refresh();
+    },
+    onError: (e: Error) => {
+      toast.error(e.message || "Failed to submit regularization request");
+    },
+  });
+
+  const handleOpenRegularization = () => {
+    setRegularizationDay(yesterday);
+    setRegularizationCode(officeCode?.id ?? codes[0]?.id ?? "");
+    setRegularizationReason("Missed punch-out: shift was auto-closed");
+  };
 
   // FE-17: one punch action at a time. The ref blocks a second click that lands before React
   // re-renders with the disabled buttons; the state drives the disabled and busy UI.
@@ -409,6 +467,36 @@ export function CockpitHome() {
           <ShiftStatusBadge active={isSessionOpen} />
         </div>
       </div>
+
+      {/* Yesterday Auto-checkout Urgent Anomaly Banner (F-05 / E-03) */}
+      {showYesterdayAnomalyBanner && (
+        <div
+          data-testid="yesterday-anomaly-banner"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive shadow-xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="size-4 shrink-0 text-destructive mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-semibold text-foreground">
+                Incomplete punch yesterday: Your shift was auto-closed.
+              </div>
+              <p className="text-foreground/90">
+                Incomplete punch yesterday: Your shift was auto-closed. Submit a regularization request before payroll cutoff to avoid Loss of Pay.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="destructive"
+            size="sm"
+            data-testid="btn-regularize-yesterday"
+            aria-label="Submit regularization request"
+            onClick={handleOpenRegularization}
+            className="shrink-0 font-medium text-xs min-h-[36px] sm:min-h-0"
+          >
+            Regularize Attendance
+          </Button>
+        </div>
+      )}
 
       {/* Auto-checkout Explanation Banner */}
       {hasAutoCheckedOut && (
@@ -642,6 +730,18 @@ export function CockpitHome() {
         open={leaveCollisionOpen}
         onOpenChange={setLeaveCollisionOpen}
         onConfirm={handleConfirmLeaveCancelAndStart}
+      />
+
+      {/* Attendance Regularization Dialog (F-05 / E-03) */}
+      <CorrectionDialog
+        correctionDay={regularizationDay}
+        setCorrectionDay={setRegularizationDay}
+        correctionCode={regularizationCode}
+        setCorrectionCode={setRegularizationCode}
+        correctionReason={regularizationReason}
+        setCorrectionReason={setRegularizationReason}
+        activeCodes={codes.filter((c) => !c.archived)}
+        correction={regularizationMutation}
       />
     </div>
   );

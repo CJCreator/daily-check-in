@@ -207,6 +207,7 @@ export function InitiateOffboardingDialog({ o }: { o: OffboardingState }) {
             >
               Cancel
             </Button>
+            {/* Standardize toast strictly to match action: 'Offboarding initiated' */}
             <Button
               onClick={() => initiateMutation.mutate()}
               disabled={initiateMutation.isPending}

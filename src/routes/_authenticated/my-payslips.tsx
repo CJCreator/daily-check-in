@@ -122,7 +122,7 @@ function MyPayslipsPage() {
           empty={{
             heading: "No published payslips available yet.",
             subtext:
-              "Your monthly vouchers will appear here after payroll is finalized and published by HR.",
+              "Your payslips will appear here once HR finalizes and publishes the monthly payroll run.",
           }}
         >
           {() => (
