@@ -87,6 +87,54 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
     }
   });
 
+  it("logs failing Zoho Cliq webhook calls to audit_logs with action zoho_cliq_webhook_failed and sanitized metadata", async () => {
+    const auditRows: any[] = [];
+    const mockDb = {
+      from: (table: string) => {
+        if (table === "audit_logs") {
+          return {
+            insert: (row: any) => {
+              auditRows.push(row);
+              return Promise.resolve({ error: null });
+            },
+          };
+        }
+        return {
+          insert: () => Promise.resolve({ error: null }),
+        };
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("Connection refused to cliq webhook");
+    }) as any;
+
+    try {
+      process.env["ZOHO_CLIQ_WEBHOOK_URL"] =
+        "https://cliq.zoho.com/api/v2/channelsbyname/alerts";
+
+      const res = await sendZohoCliqNotification(
+        "Private text for Jane Doe",
+        "Company Announcement",
+        mockDb,
+      );
+
+      expect(res).toBe(false);
+      expect(auditRows).toHaveLength(1);
+      expect(auditRows[0].action).toBe("zoho_cliq_webhook_failed");
+      expect(auditRows[0].actor_role).toBe("system");
+      expect(JSON.stringify(auditRows[0].metadata)).not.toContain("Jane Doe");
+      expect(JSON.stringify(auditRows[0].metadata)).not.toContain(
+        "Private text",
+      );
+      expect(auditRows[0].metadata.error).toContain("Connection refused");
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env["ZOHO_CLIQ_WEBHOOK_URL"];
+    }
+  });
+
   it("100 sequential punches/triggers invoke at most one blocker scan per run per 60s interval", async () => {
     const db = new InMemoryTestDatabase();
 

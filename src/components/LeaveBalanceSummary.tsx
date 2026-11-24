@@ -88,15 +88,15 @@ export function LeaveBalanceSummary({
                 </span>
                 <span className="flex items-center gap-1.5">
                   {token.status === "expired" ? (
-                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
                       Expired {token.expires_on ?? ""}
                     </span>
                   ) : token.status === "pending" ? (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                       Pending (expires {token.expires_on ?? "in 90 days"})
                     </span>
                   ) : (
-                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
                       Expires {token.expires_on ?? ""}
                     </span>
                   )}

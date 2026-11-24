@@ -430,19 +430,20 @@ describe("Deferred approval and withdrawal commits survive a page close (FE-11 /
     expect(store.list()).toEqual([]);
   });
 
-  it("the approval hook persists a commit when it is deferred and clears it once committed or undone", () => {
+  it("the approval hook standardizes on TanStack Query useMutation with scopedRequestsQuery optimistic updates (Ticket 30 / ARCH-04)", () => {
     const source = readSource(
       "src/features/approvals/hooks/useApprovalsActions.ts",
     );
-    expect(source).toContain("pendingApprovals.put(");
-    expect(source).toContain("pendingApprovals.remove(");
+    expect(source).toContain("scopedRequestsQuery.queryKey");
+    expect(source).toContain("queryClient.setQueryData(");
+    expect(source).not.toContain("pendingApprovalStores");
   });
 
-  it("the approval hook replays stored commits on load", () => {
+  it("the approval hook does not replay stored commits on load (Ticket 30 / ARCH-04)", () => {
     const source = readSource(
       "src/features/approvals/hooks/useApprovalsActions.ts",
     );
-    expect(source).toContain("pendingApprovals.list()");
+    expect(source).not.toContain("pendingApprovals.list()");
   });
 
   it("the withdrawal flow persists its pending commit, replays it on load and flushes on unload", () => {
@@ -542,24 +543,13 @@ describe("Pending records are scoped to the signed-in user (REM-022 r2)", () => 
     expect(root.forUser("user-a").list()).toEqual([rec("a-1")]);
   });
 
-  it("the hook and the route import the store from the lib module, not from the hook", () => {
+  it("the withdrawal route imports the store from the lib module, not from the hook", () => {
     const route = readSource("src/routes/_authenticated/requests.tsx");
     expect(route).toContain('from "@/lib/pending-store"');
     expect(route).not.toContain("features/approvals/hooks");
-
-    const hook = readSource(
-      "src/features/approvals/hooks/useApprovalsActions.ts",
-    );
-    expect(hook).toContain('from "@/lib/pending-store"');
   });
 
-  it("the hook and the withdrawal flow key stored records by the signed-in user id", () => {
-    const hook = readSource(
-      "src/features/approvals/hooks/useApprovalsActions.ts",
-    );
-    expect(hook).toContain("meQuery");
-    expect(hook).toContain("forUser(userId)");
-
+  it("the withdrawal flow keys stored records by the signed-in user id", () => {
     const route = readSource("src/routes/_authenticated/requests.tsx");
     expect(route).toContain("forUser(userId)");
   });
@@ -567,5 +557,196 @@ describe("Pending records are scoped to the signed-in user (REM-022 r2)", () => 
   it("sign-out calls clearPendingRecords for the signed-out user", () => {
     const appShell = readSource("src/components/AppShell.tsx");
     expect(appShell).toContain("clearPendingRecords(");
+  });
+});
+
+describe("Batch Attendance Override Mutations and Audit Writes (Ticket 21 / PERF-04)", () => {
+  const readSource = (rel: string) =>
+    readFileSync(
+      join((import.meta as ImportMeta & { dir: string }).dir, "../..", rel),
+      "utf8",
+    );
+
+  it("aggregates balance deltas in memory per employee, year, and leave code", async () => {
+    const { aggregateOverrideBalanceDeltas } =
+      await import("@/lib/approvals.functions");
+
+    const clCode = {
+      id: "code-cl",
+      shortCode: "CL",
+      isLeave: true,
+      requiresApproval: true,
+      halfDayWeight: 1,
+    };
+    const slCode = {
+      id: "code-sl",
+      shortCode: "SL",
+      isLeave: true,
+      requiresApproval: true,
+      halfDayWeight: 1,
+    };
+    const pCode = {
+      id: "code-p",
+      shortCode: "P",
+      isLeave: false,
+      requiresApproval: false,
+      halfDayWeight: 0,
+    };
+
+    // 5 entries for emp-1: 3 change from P to CL (+3 CL), 1 changes from CL to P (-1 CL), 1 changes from P to SL (+1 SL)
+    // 2 entries for emp-2: 2 change from P to CL (+2 CL)
+    const cells = [
+      {
+        employeeId: "emp-1",
+        date: "2026-10-01",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+      {
+        employeeId: "emp-1",
+        date: "2026-10-02",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+      {
+        employeeId: "emp-1",
+        date: "2026-10-03",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+      {
+        employeeId: "emp-1",
+        date: "2026-10-04",
+        oldCode: clCode,
+        newCode: pCode,
+      },
+      {
+        employeeId: "emp-1",
+        date: "2026-10-05",
+        oldCode: pCode,
+        newCode: slCode,
+      },
+      {
+        employeeId: "emp-2",
+        date: "2026-10-01",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+      {
+        employeeId: "emp-2",
+        date: "2026-10-02",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+    ];
+
+    const deltas = aggregateOverrideBalanceDeltas(cells);
+
+    // emp-1 net CL: +3 - 1 = +2 days
+    const emp1Cl = deltas.find(
+      (d) => d.employeeId === "emp-1" && d.codeId === "code-cl",
+    );
+    expect(emp1Cl?.netDays).toBe(2);
+
+    // emp-1 net SL: +1 day
+    const emp1Sl = deltas.find(
+      (d) => d.employeeId === "emp-1" && d.codeId === "code-sl",
+    );
+    expect(emp1Sl?.netDays).toBe(1);
+
+    // emp-2 net CL: +2 days
+    const emp2Cl = deltas.find(
+      (d) => d.employeeId === "emp-2" && d.codeId === "code-cl",
+    );
+    expect(emp2Cl?.netDays).toBe(2);
+
+    // Total deltas should be exactly 3 (aggregated across 7 cell edits)
+    expect(deltas.length).toBe(3);
+  });
+
+  it("excludes net-zero delta entries when restores and consumptions balance out", async () => {
+    const { aggregateOverrideBalanceDeltas } =
+      await import("@/lib/approvals.functions");
+
+    const clCode = {
+      id: "code-cl",
+      shortCode: "CL",
+      isLeave: true,
+      requiresApproval: true,
+      halfDayWeight: 1,
+    };
+    const pCode = {
+      id: "code-p",
+      shortCode: "P",
+      isLeave: false,
+      requiresApproval: false,
+      halfDayWeight: 0,
+    };
+
+    // 1 day P -> CL (+1), 1 day CL -> P (-1) => net 0
+    const cells = [
+      {
+        employeeId: "emp-1",
+        date: "2026-10-01",
+        oldCode: pCode,
+        newCode: clCode,
+      },
+      {
+        employeeId: "emp-1",
+        date: "2026-10-02",
+        oldCode: clCode,
+        newCode: pCode,
+      },
+    ];
+
+    const deltas = aggregateOverrideBalanceDeltas(cells);
+    expect(deltas.length).toBe(0);
+  });
+
+  it("processes 50 cell overrides in under 500ms", async () => {
+    const { aggregateOverrideBalanceDeltas } =
+      await import("@/lib/approvals.functions");
+
+    const clCode = {
+      id: "code-cl",
+      shortCode: "CL",
+      isLeave: true,
+      requiresApproval: true,
+      halfDayWeight: 1,
+    };
+    const pCode = {
+      id: "code-p",
+      shortCode: "P",
+      isLeave: false,
+      requiresApproval: false,
+      halfDayWeight: 0,
+    };
+
+    const cells = Array.from({ length: 50 }, (_, i) => ({
+      employeeId: `emp-${i % 5}`,
+      date: `2026-10-${String((i % 28) + 1).padStart(2, "0")}`,
+      oldCode: pCode,
+      newCode: clCode,
+    }));
+
+    const start = performance.now();
+    const deltas = aggregateOverrideBalanceDeltas(cells);
+    const duration = performance.now() - start;
+
+    expect(duration).toBeLessThan(500);
+    expect(deltas.length).toBe(5); // 5 employees
+    expect(deltas[0]?.netDays).toBe(10); // 10 days each
+  });
+
+  it("source asserts batch audit write via db.from('audit_logs').insert(auditRows)", () => {
+    const source = readSource("src/lib/approvals.functions.ts");
+    expect(source).toMatch(/\.from\("audit_logs"\)\s*\.insert\(auditRows\)/);
+    expect(source).toContain("balanceDeltas.values()");
+    expect(source).toContain("Promise.all(");
+    // Asserts sequential per-cell recordAuditLog was eliminated from batch override
+    const batchHandler = source
+      .split("export const batchOverrideAttendanceEntries")[1]!
+      .split("export const punchAttendance")[0]!;
+    expect(batchHandler).not.toContain("await recordAuditLog(db,");
   });
 });

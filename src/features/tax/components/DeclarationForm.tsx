@@ -24,10 +24,7 @@ import {
   type TaxDeclarations,
   type TaxProofDocument,
 } from "@/lib/tax";
-import {
-  uploadTaxProof,
-  verifyTaxDeclaration,
-} from "@/lib/tax.functions";
+import { uploadTaxProof, verifyTaxDeclaration } from "@/lib/tax.functions";
 
 type AmountKey =
   | "section_80c"
@@ -371,7 +368,7 @@ export function DeclarationForm({
               <CheckCircle2 className="h-3 w-3" /> Verified by HR
             </Badge>
           ) : initial.verification_status === "partially_verified" ? (
-            <Badge className="border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 gap-1 font-medium">
+            <Badge className="border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300 gap-1 font-medium">
               <Clock className="h-3 w-3" /> Partially Verified
             </Badge>
           ) : initial.verification_status === "rejected" ? (
@@ -436,7 +433,7 @@ export function DeclarationForm({
                 Section 115BAC (New Regime)
               </span>
               {recommendedRegime === "new" && (
-                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                   Recommended
                 </span>
               )}
@@ -501,7 +498,7 @@ export function DeclarationForm({
                 Old Regime
               </span>
               {recommendedRegime === "old" && (
-                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                   Recommended
                 </span>
               )}
@@ -633,8 +630,9 @@ export function DeclarationForm({
                   <div className="flex items-center justify-between">
                     <Label htmlFor={key}>{label}</Label>
                     {verifiedAmount > 0 && (
-                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        Verified by HR: ₹{verifiedAmount.toLocaleString("en-IN")}
+                      <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                        Verified by HR: ₹
+                        {verifiedAmount.toLocaleString("en-IN")}
                       </span>
                     )}
                   </div>
@@ -655,11 +653,11 @@ export function DeclarationForm({
               <div className="flex items-center justify-between">
                 <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
                 {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                     Verified by HR: ₹
-                    {Number(
-                      initial.annual_rent_paid_verified,
-                    ).toLocaleString("en-IN")}
+                    {Number(initial.annual_rent_paid_verified).toLocaleString(
+                      "en-IN",
+                    )}
                   </span>
                 )}
               </div>
@@ -712,7 +710,8 @@ export function DeclarationForm({
             Investment Proof Documents
           </h3>
           <p className="text-xs text-muted-foreground">
-            Attach documentary evidence (receipts, premium certificates, rent agreements) for HR audit.
+            Attach documentary evidence (receipts, premium certificates, rent
+            agreements) for HR audit.
           </p>
         </div>
 
@@ -731,7 +730,7 @@ export function DeclarationForm({
                 >
                   <div className="space-y-0.5">
                     <div className="font-medium text-foreground flex items-center gap-1.5">
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase">
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono font-semibold uppercase">
                         {doc.section}
                       </span>
                       <span>{doc.fileName}</span>
@@ -958,7 +957,7 @@ export function DeclarationForm({
               size="sm"
               disabled={isVerifying}
               onClick={() => submitHrVerification("partially_verified")}
-              className="border-amber-500 text-amber-700 hover:bg-amber-50 dark:text-amber-400 text-xs h-8"
+              className="border-amber-500 text-amber-800 hover:bg-amber-50 dark:text-amber-300 text-xs h-8"
             >
               Partially Verify
             </Button>

@@ -1,11 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Calendar as CalendarIcon,
-  CheckCircle2,
-  AlertTriangle,
-} from "lucide-react";
+import { Calendar as CalendarIcon, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -27,10 +23,9 @@ import {
 } from "@/lib/data";
 import { holidayDatesForEmployee } from "@/lib/holidays";
 import { ownLeaveBalanceDays } from "@/lib/leave-balance-summary";
-import { getTodayInIst, addDaysIso, getCurrentYearInIst } from "@/lib/timezone";
+import { getTodayInIst, getCurrentYearInIst } from "@/lib/timezone";
 import {
   getLeavePresetDates,
-  calculateLeaveWorkingDays,
   calculateProjectedBalance,
   validateLeaveApplication,
   type LeavePreset,

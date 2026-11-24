@@ -20,6 +20,7 @@ import {
 } from "@/lib/letters";
 import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
 import { getCurrentYearInIst, getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -86,7 +87,7 @@ export async function prepareLetter(
     .select("key, body, enabled")
     .eq("key", input.type)
     .maybeSingle();
-  if (tErr) throw new Error(tErr.message);
+  if (tErr) throw dbError(tErr, "Could not load letter templates.");
   if (!template) throw new Error("That letter type has no template.");
   if (!template.enabled) throw new Error("That letter type is switched off.");
 
@@ -105,7 +106,7 @@ export async function prepareLetter(
     )
     .eq("id", input.employeeId)
     .maybeSingle();
-  if (eErr) throw new Error(eErr.message);
+  if (eErr) throw dbError(eErr, "Could not load employee details.");
   if (!employee) throw new Error("Employee not found.");
 
   const ineligible = letterEligibilityError(

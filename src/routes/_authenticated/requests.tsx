@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, History, Plus, Undo2 } from "lucide-react";
+import { History, Plus, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -75,7 +75,6 @@ export const Route = createFileRoute("/_authenticated/requests")({
 
 function RequestsPage() {
   const queryClient = useQueryClient();
-  const today = getTodayInIst();
   const meResult = useQuery(meQuery);
   const { data: me } = meResult;
   const employeeId = me?.employee?.id;
@@ -121,6 +120,67 @@ function RequestsPage() {
     [employees],
   );
   const groups = useMemo(() => groupLeaveRequests(requests), [requests]);
+
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const [tableScrollTop, setTableScrollTop] = useState(0);
+  const [tableViewportHeight, setTableViewportHeight] = useState(600);
+
+  useEffect(() => {
+    const el = tableContainerRef.current;
+    if (!el) return;
+    setTableViewportHeight(el.clientHeight || 600);
+
+    let frameId: number | null = null;
+    const onScroll = () => {
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        setTableScrollTop(el.scrollTop);
+      });
+    };
+
+    const onResize = () => {
+      setTableViewportHeight(el.clientHeight || 600);
+    };
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(onResize)
+        : null;
+    if (observer) {
+      observer.observe(el);
+    } else {
+      window.addEventListener("resize", onResize);
+    }
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (observer) {
+        observer.disconnect();
+      } else {
+        window.removeEventListener("resize", onResize);
+      }
+      if (frameId !== null) cancelAnimationFrame(frameId);
+    };
+  }, []);
+
+  const ROW_HEIGHT = 56;
+  const OVERSCAN = 10;
+  const totalRows = groups.length;
+  const startIndex = Math.max(
+    0,
+    Math.floor(tableScrollTop / ROW_HEIGHT) - OVERSCAN,
+  );
+  const endIndex = Math.min(
+    totalRows,
+    Math.ceil((tableScrollTop + tableViewportHeight) / ROW_HEIGHT) + OVERSCAN,
+  );
+  const topSpacerHeight = startIndex * ROW_HEIGHT;
+  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+
+  const visibleRows = useMemo(() => {
+    return groups.slice(startIndex, endIndex);
+  }, [groups, startIndex, endIndex]);
 
   // Withdrawals inside their undo window (timeoutId set) or running (timeoutId null).
   const activeWithdrawalsRef = useRef<
@@ -269,146 +329,183 @@ function RequestsPage() {
       <QueryState query={requestsQueryState}>
         {() => (
           <DataTableFrame className="rounded-md border bg-card text-card-foreground">
-            <table className="w-full text-xs">
-              <thead className="bg-muted/60">
-                <tr>
-                  <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
-                    Date
-                  </th>
-                  <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
-                    Leave type
-                  </th>
-                  <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
-                    Status &amp; Stage
-                  </th>
-                  <th className="px-3.5 py-2.5 text-right font-medium text-foreground">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {groups.map((group) => {
-                  const request = group.requests[0]!;
-                  const range = formatDateRange(group.startDate, group.endDate);
-                  const code = codeById.get(request.code_id);
-                  const visible = resolveVisibleStatus(
-                    request.status,
-                    request.events,
-                  );
-                  const stageSummary = getStageSummary(
-                    request.events,
-                    request.status,
-                    {
-                      nameOf: (id) =>
-                        id ? (nameById.get(id) ?? "Someone") : "System",
-                    },
-                  );
-
-                  return (
+            <div ref={tableContainerRef} className="max-h-[70vh] overflow-auto">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 z-10 bg-muted text-xs">
+                  <tr>
+                    <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                      Date
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                      Leave type
+                    </th>
+                    <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
+                      Status &amp; Stage
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-medium text-foreground">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {topSpacerHeight > 0 && (
                     <tr
-                      key={group.key}
-                      className="hover:bg-muted/30 transition-colors"
+                      aria-hidden="true"
+                      style={{ height: `${topSpacerHeight}px` }}
+                      className="pointer-events-none"
                     >
-                      <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
-                        {range}
-                        {group.days > 1 && (
-                          <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                            {group.days} days
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <div className="flex items-center gap-2">
-                          {code && (
-                            <StatusChip
-                              code={code.short_code}
-                              status={code.short_code}
-                            />
+                      <td
+                        colSpan={4}
+                        style={{
+                          height: `${topSpacerHeight}px`,
+                          padding: 0,
+                          border: 0,
+                        }}
+                      />
+                    </tr>
+                  )}
+                  {visibleRows.map((group) => {
+                    const request = group.requests[0]!;
+                    const range = formatDateRange(
+                      group.startDate,
+                      group.endDate,
+                    );
+                    const code = codeById.get(request.code_id);
+                    const visible = resolveVisibleStatus(
+                      request.status,
+                      request.events,
+                    );
+                    const stageSummary = getStageSummary(
+                      request.events,
+                      request.status,
+                      {
+                        nameOf: (id) =>
+                          id ? (nameById.get(id) ?? "Someone") : "System",
+                      },
+                    );
+
+                    return (
+                      <tr
+                        key={group.key}
+                        className="hover:bg-muted/30 transition-colors"
+                      >
+                        <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
+                          {range}
+                          {group.days > 1 && (
+                            <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                              {group.days} days
+                            </span>
                           )}
-                          <span className="text-muted-foreground">
-                            {code?.label}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <StatusChip status={visible} />
-                            <span className="font-semibold text-foreground text-xs">
-                              {request.status === "pending"
-                                ? stageSummary
-                                  ? `Pending: ${stageSummary}`
-                                  : "Pending Review"
-                                : request.status === "approved"
-                                  ? "Approved"
-                                  : request.status === "rejected"
-                                    ? "Rejected"
-                                    : request.status}
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="flex items-center gap-2">
+                            {code && (
+                              <StatusChip
+                                code={code.short_code}
+                                status={code.short_code}
+                              />
+                            )}
+                            <span className="text-muted-foreground">
+                              {code?.label}
                             </span>
                           </div>
-                          {request.status === "pending" && stageSummary && (
-                            <div className="text-[11px] text-muted-foreground font-medium">
-                              Workflow Step: {stageSummary}
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <StatusChip status={visible} />
+                              <span className="font-semibold text-foreground text-xs">
+                                {request.status === "pending"
+                                  ? stageSummary
+                                    ? `Pending: ${stageSummary}`
+                                    : "Pending Review"
+                                  : request.status === "approved"
+                                    ? "Approved"
+                                    : request.status === "rejected"
+                                      ? "Rejected"
+                                      : request.status}
+                              </span>
                             </div>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-3 text-right">
-                        <div className="flex justify-end items-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs gap-1"
-                            onClick={() =>
-                              setActiveHistory({
-                                id: group.key,
-                                date: range,
-                                events: request.events,
-                              })
-                            }
-                          >
-                            <History className="size-3.5" />
-                            View history
-                          </Button>
-                          {pendingWithdrawals.has(group.key) ? (
+                            {request.status === "pending" && stageSummary && (
+                              <div className="text-[11px] text-muted-foreground font-medium">
+                                Workflow Step: {stageSummary}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 text-right">
+                          <div className="flex justify-end items-center gap-1.5">
                             <Button
-                              variant="outline"
+                              variant="ghost"
                               size="sm"
-                              className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
+                              className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs gap-1"
                               onClick={() =>
-                                pendingWithdrawals.get(group.key)?.cancelFn()
+                                setActiveHistory({
+                                  id: group.key,
+                                  date: range,
+                                  events: request.events,
+                                })
                               }
                             >
-                              <Undo2 className="size-3" /> Undo Withdrawal
+                              <History className="size-3.5" />
+                              View history
                             </Button>
-                          ) : request.status === "pending" ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
-                              onClick={() => handleWithdrawWithUndo(group)}
-                            >
-                              Withdraw request
-                            </Button>
-                          ) : null}
-                        </div>
+                            {pendingWithdrawals.has(group.key) ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
+                                onClick={() =>
+                                  pendingWithdrawals.get(group.key)?.cancelFn()
+                                }
+                              >
+                                <Undo2 className="size-3" /> Undo Withdrawal
+                              </Button>
+                            ) : request.status === "pending" ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
+                                onClick={() => handleWithdrawWithUndo(group)}
+                              >
+                                Withdraw request
+                              </Button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {bottomSpacerHeight > 0 && (
+                    <tr
+                      aria-hidden="true"
+                      style={{ height: `${bottomSpacerHeight}px` }}
+                      className="pointer-events-none"
+                    >
+                      <td
+                        colSpan={4}
+                        style={{
+                          height: `${bottomSpacerHeight}px`,
+                          padding: 0,
+                          border: 0,
+                        }}
+                      />
+                    </tr>
+                  )}
+                  {groups.length === 0 && (
+                    <tr>
+                      <td
+                        className="px-3.5 py-8 text-center text-xs text-muted-foreground"
+                        colSpan={4}
+                      >
+                        No leave requests submitted yet. Use the "Apply for
+                        Leave" button above to request planned time off.
                       </td>
                     </tr>
-                  );
-                })}
-                {requests.length === 0 && (
-                  <tr>
-                    <td
-                      className="px-3.5 py-8 text-center text-xs text-muted-foreground"
-                      colSpan={4}
-                    >
-                      No leave requests submitted yet. Use the "Apply for Leave"
-                      button above to request planned time off.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </DataTableFrame>
         )}
       </QueryState>

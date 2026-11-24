@@ -5,7 +5,7 @@ import {
   decideBatch,
   restoreApprovedLeaveBalance,
 } from "@/lib/leave-approval.server";
-import { computePayslip } from "@/lib/payroll";
+import { computePayslip, DEFAULT_RULE } from "@/lib/payroll";
 import type { CodeTreatmentMap } from "@/lib/attendance";
 
 const SL_CODE = {
@@ -69,11 +69,7 @@ function setupTestScenario(options: {
     },
   ];
 
-  db.tables.attendance_codes = [
-    { ...P_CODE },
-    { ...SL_CODE },
-    { ...LWP_CODE },
-  ];
+  db.tables.attendance_codes = [{ ...P_CODE }, { ...SL_CODE }, { ...LWP_CODE }];
 
   db.tables.leave_rules = [
     {
@@ -211,7 +207,9 @@ describe("Ticket 07: Leave Shortfall Discretionary Conversion & Explicit LWP Spl
         },
         actor,
       ),
-    ).rejects.toThrow(/Insufficient leave balance.*Enable 'Convert balance shortfall to Loss of Pay' to approve/i);
+    ).rejects.toThrow(
+      /Insufficient leave balance.*Enable 'Convert balance shortfall to Loss of Pay' to approve/i,
+    );
   });
 
   it("splits a multi-day request into paid leave (SL) for funded days and LWP for excess days with convertToLwp: true", async () => {
@@ -316,7 +314,9 @@ describe("Ticket 07: Leave Shortfall Discretionary Conversion & Explicit LWP Spl
 
     expect(entry2?.code_id).toBe(LWP_CODE.id);
     expect(entry2?.approval_state).toBe("approved");
-    expect(entry2?.note).toContain("[Converted to LWP due to balance shortfall]");
+    expect(entry2?.note).toContain(
+      "[Converted to LWP due to balance shortfall]",
+    );
 
     expect(entry3?.code_id).toBe(LWP_CODE.id);
     expect(entry3?.approval_state).toBe("approved");
@@ -347,6 +347,7 @@ describe("Ticket 07: Leave Shortfall Discretionary Conversion & Explicit LWP Spl
       approvedCodes,
       availableLeaveBalance: 1, // Covers the 1 SL
       codeTreatmentMap,
+      rule: DEFAULT_RULE,
     });
 
     expect(result.summary.present).toBe(26);

@@ -8,6 +8,7 @@
  */
 
 import { isArchivedStatus } from "@/lib/fnf";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -36,7 +37,7 @@ export async function advanceNoticePeriodEmployees(
     .select("id, name")
     .eq("offboarding_status", "notice_period")
     .lte("last_working_day", today);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
 
   const moved: { id: string; name: string }[] = [];
   for (const employee of (due ?? []) as { id: string; name: string }[]) {
@@ -48,7 +49,8 @@ export async function advanceNoticePeriodEmployees(
       .eq("id", employee.id)
       .eq("offboarding_status", "notice_period")
       .select("id");
-    if (updateError) throw new Error(updateError.message);
+    if (updateError)
+      throw dbError(updateError, "Could not load employee details.");
     if (rows && rows.length > 0) moved.push(employee);
   }
 
@@ -69,7 +71,7 @@ export async function expireAlumniAccess(
     .select("id, user_id")
     .eq("offboarding_status", "alumni")
     .lt("alumni_access_until", nowIso);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
 
   let expired = 0;
   for (const employee of (due ?? []) as {
@@ -81,7 +83,7 @@ export async function expireAlumniAccess(
         employee.user_id,
         { ban_duration: "876000h" },
       );
-      if (banError) throw new Error(banError.message);
+      if (banError) throw dbError(banError, "Could not load employee details.");
     }
     const { data: rows, error: updateError } = await db
       .from("employees")
@@ -89,7 +91,8 @@ export async function expireAlumniAccess(
       .eq("id", employee.id)
       .eq("offboarding_status", "alumni")
       .select("id");
-    if (updateError) throw new Error(updateError.message);
+    if (updateError)
+      throw dbError(updateError, "Could not load employee details.");
     if (rows && rows.length > 0) expired += 1;
   }
   return { expired };

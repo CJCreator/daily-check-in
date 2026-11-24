@@ -8,7 +8,7 @@ import {
   rolloverAnnualBalances,
   getOrInitializeLeaveBalance,
 } from "@/lib/leave-balance.server";
-import { calculateFnfDraftCore } from "@/lib/fnf.functions";
+import { calculateFnfDraftCore } from "@/lib/fnf.server";
 import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
 
 describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligibility", () => {
@@ -367,9 +367,6 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
             {
               id: CL_CODE_ID,
               short_code: "CL",
-              name: "Casual Leave",
-              is_paid: true,
-              counts_as_present: false,
             },
           ],
           year: 2026,

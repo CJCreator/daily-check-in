@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isOwnerPayslipWindowOpen } from "@/lib/payroll.functions";
+import { isOwnerPayslipWindowOpen } from "@/lib/payroll.server";
 
 const DAY = 24 * 60 * 60 * 1000;
 // last working day 2026-01-01 (UTC midnight); 90-day window ends 2026-04-01T00:00Z

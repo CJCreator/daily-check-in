@@ -181,6 +181,15 @@ export async function runCronJob(
 
   const platformDenied = await authenticate(request);
   if (platformDenied) {
+    // In production with platform secret configured, disable database secret lookup
+    // to guard against unauthenticated DB query amplification (SEC-04).
+    if (
+      process.env["NODE_ENV"] === "production" &&
+      process.env["LOVABLE_CRON_SECRET"]
+    ) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
     const authorized = await databaseSecretMatches(client, job.name, token);
     if (!authorized) {
       return new Response("Unauthorized", { status: 401 });

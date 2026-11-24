@@ -15,6 +15,7 @@ async function admin(): Promise<AdminClient> {
 
 import { hasPermission, requirePermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
+import { dbError } from "@/lib/user-message";
 
 /* ------------------------------------------------------------- save employee */
 
@@ -211,13 +212,14 @@ export const saveEmployee = createServerFn({ method: "POST" })
         .select(Object.keys(payload).join(", "))
         .eq("id", data.id)
         .maybeSingle();
-      if (beforeError) throw new Error(beforeError.message);
+      if (beforeError)
+        throw dbError(beforeError, "Could not load employee details.");
       if (!before) throw new Error("Employee not found.");
       const { error } = await db
         .from("employees")
         .update(payload)
         .eq("id", data.id);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not update employee details.");
       const previous = before as unknown as Record<string, unknown>;
       const changedFields = Object.entries(payload)
         .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
@@ -235,7 +237,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
         .insert(payload)
         .select("id")
         .single();
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load employee details.");
       await recordCriticalAudit(db, {
         actorUserId: userId,
         action: "employee_created",
@@ -287,7 +289,7 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
       .from("user_roles")
       .select("role")
       .eq("user_id", data.userId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load user roles.");
     const others = ((held ?? []) as { role: Role }[])
       .map((r) => r.role)
       .filter((r) => r !== data.role && r !== "employee");
@@ -393,7 +395,7 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
       .from("user_roles")
       .select("role")
       .eq("user_id", data.userId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load user roles.");
     const roles = ((currentRoles ?? []) as { role: Role }[]).map((r) => r.role);
     assertRoleRemovable(roles, data.role, Infinity);
 
@@ -447,7 +449,7 @@ export const setTeamLead = createServerFn({ method: "POST" })
         .from("teams")
         .update({ lead_employee_id: null })
         .eq("id", data.teamId);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not update teams.");
 
       const { recordAuditLog } = await import("@/lib/security");
       await recordAuditLog(db, {
@@ -510,7 +512,7 @@ export const setTeamLead = createServerFn({ method: "POST" })
       .from("teams")
       .update({ lead_employee_id: data.employeeId })
       .eq("id", data.teamId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update teams.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -584,7 +586,7 @@ export const assignTeam = createServerFn({ method: "POST" })
       .from("employees")
       .update({ team_id: data.teamId })
       .eq("id", data.employeeId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update employee details.");
 
     // If moved off a team they led, they can no longer lead it.
     if (employeeRow.team_id && employeeRow.team_id !== data.teamId) {
@@ -654,7 +656,7 @@ export const createTeam = createServerFn({ method: "POST" })
       .select("id, name")
       .single();
 
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load teams.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -705,7 +707,7 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
       .update({ department: newDept })
       .eq("id", data.teamId);
 
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update teams.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -747,7 +749,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
         "id, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
       )
       .order("name");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee details.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -985,7 +987,8 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
       .from("employees")
       .update({ base_salary: data.newBaseSalary })
       .eq("id", data.employeeId);
-    if (updateErr) throw new Error(updateErr.message);
+    if (updateErr)
+      throw dbError(updateErr, "Could not update employee details.");
 
     // 2. Close any prior open salary record
     await db
@@ -1003,7 +1006,8 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
       reason: data.reason,
       revised_by: userId,
     });
-    if (histErr) throw new Error(histErr.message);
+    if (histErr)
+      throw dbError(histErr, "Could not save employee salary history.");
 
     // 4. Record audit log
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -1055,7 +1059,7 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
       .eq("employee_id", data.employeeId)
       .order("effective_from", { ascending: false });
 
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee salary history.");
 
     return { history: history ?? [] };
   });

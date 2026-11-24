@@ -8,6 +8,20 @@ import {
   DEFAULT_DECLARATION,
   financialYearBounds,
 } from "@/lib/tax-declarations";
+import { dbError } from "@/lib/server-utils.server";
+import type { Tables } from "@/integrations/supabase/types";
+
+type PublishedPayslip = Pick<
+  Tables<"payslips">,
+  | "period_end"
+  | "gross_pay"
+  | "basic_wage"
+  | "hra"
+  | "deduction_pf"
+  | "deduction_esi"
+  | "deduction_pt"
+  | "deduction_tds"
+>;
 
 type Db = any;
 
@@ -24,7 +38,7 @@ export async function publishedPayslipsForYear(
     .eq("status", "published")
     .gte("period_end", start)
     .lte("period_end", end);
-  if (runError) throw new Error(runError.message);
+  if (runError) throw dbError(runError, "Could not load payroll runs.");
   const runIds = ((runs ?? []) as { id: string }[]).map((r) => r.id);
   if (runIds.length === 0) return [];
   const { data, error } = await db
@@ -35,8 +49,8 @@ export async function publishedPayslipsForYear(
     .eq("employee_id", employeeId)
     .in("payroll_run_id", runIds)
     .order("period_end");
-  if (error) throw new Error(error.message);
-  return (data ?? []) as any[];
+  if (error) throw dbError(error, "Could not load payslips.");
+  return (data ?? []) as PublishedPayslip[];
 }
 
 export async function renderForm16(

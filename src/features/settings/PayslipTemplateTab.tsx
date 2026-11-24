@@ -167,7 +167,9 @@ export function PayslipTemplateTab({
                 Tax Proof Verification Cutoff (MM-DD)
               </Label>
               <p className="text-[11px] text-muted-foreground">
-                After this cutoff date, TDS calculation switches strictly to HR-verified proofs. Unverified declarations drop to zero for Q4 shortfall recovery.
+                After this cutoff date, TDS calculation switches strictly to
+                HR-verified proofs. Unverified declarations drop to zero for Q4
+                shortfall recovery.
               </p>
             </div>
             <Input

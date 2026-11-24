@@ -1,4 +1,5 @@
 import { isArchivedStatus } from "@/lib/fnf";
+import type { Tables } from "@/integrations/supabase/types";
 
 /**
  * One definition of "this payroll run is blocked": leave requests still showing
@@ -52,7 +53,7 @@ export async function scopeEmployees(
 
   if (teamId) q = q.eq("team_id", teamId);
   const { data } = await q.order("name");
-  const employees = (data ?? []) as any[];
+  const employees = (data ?? []) as Tables<"employees">[];
 
   // Also query settled fnf_settlements to exclude settled leavers
   let settledEmployeeIds = new Set<string>();
@@ -62,9 +63,9 @@ export async function scopeEmployees(
       .select("employee_id")
       .eq("status", "settled");
     settledEmployeeIds = new Set(
-      ((settledFnf ?? []) as any[])
-        .map((s: any) => s.employee_id)
-        .filter(Boolean),
+      ((settledFnf ?? []) as Array<{ employee_id: string | null }>)
+        .map((s) => s.employee_id)
+        .filter((id): id is string => Boolean(id)),
     );
   } catch {
     // If table or mock client has no fnf_settlements
@@ -146,12 +147,12 @@ export async function runBlockers(
     .eq("payroll_run_id", run.id);
 
   const overriddenLeaves = new Set(
-    ((overrides ?? []) as any[])
+    ((overrides ?? []) as Tables<"payroll_run_overrides">[])
       .map((o) => o.leave_request_id as string)
       .filter(Boolean),
   );
   const overriddenSalaries = new Set(
-    ((overrides ?? []) as any[])
+    ((overrides ?? []) as Tables<"payroll_run_overrides">[])
       .filter(
         (o) =>
           o.kind === "missing_salary" || (o.employee_id && !o.leave_request_id),
@@ -167,7 +168,7 @@ export async function runBlockers(
     return { suggestedAction: step.action, suggestedActionLabel: step.label };
   };
 
-  for (const r of (requests ?? []) as any[]) {
+  for (const r of (requests ?? []) as Tables<"leave_requests">[]) {
     if (!overriddenLeaves.has(r.id)) {
       blockers.push({
         id: r.id as string,

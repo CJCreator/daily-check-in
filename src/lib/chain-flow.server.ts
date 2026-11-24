@@ -13,6 +13,7 @@ import {
   type VisibleStatus,
 } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -59,7 +60,7 @@ export async function callTransition(
     _action: action,
     _comment: comment,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not process approval chain stages.");
   return data as TransitionResult;
 }
 

@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { fetchAll } from "@/lib/fetch-all";
-import { dbError } from "@/lib/server-utils.server";
+import { dbError } from "@/lib/user-message";
 import {
   hasOrgPermission,
   requireOrgPermission,
@@ -116,7 +116,7 @@ export const listAccessPeople = createServerFn({ method: "GET" })
       ),
       db.from("teams").select("id, name"),
     ]);
-    if (teams.error) throw new Error(teams.error.message);
+    if (teams.error) throw dbError(teams.error, "Could not load teams.");
     const teamName = new Map(
       (teams.data ?? []).map((t: { id: string; name: string }) => [
         t.id,
@@ -169,7 +169,7 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
       .select("id, user_id")
       .eq("id", data.employeeId)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee details.");
     if (!employee?.user_id) throw new Error("That employee was not found.");
 
     const { grantRole, revokeRole } = await import("@/lib/role-grants.server");
@@ -213,7 +213,7 @@ export const listManagerTeams = createServerFn({ method: "GET" })
       .from("user_roles")
       .select("user_id")
       .eq("role", "manager");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load user roles.");
     const userIds = (roleRows ?? []).map((r: { user_id: string }) => r.user_id);
 
     const [people, links, teams] = await Promise.all([
@@ -229,9 +229,9 @@ export const listManagerTeams = createServerFn({ method: "GET" })
       db.from("manager_teams").select("manager_employee_id, team_id"),
       db.from("teams").select("id, name").order("name"),
     ]);
-    if (people.error) throw new Error(people.error.message);
-    if (links.error) throw new Error(links.error.message);
-    if (teams.error) throw new Error(teams.error.message);
+    if (people.error) throw dbError(people.error, "Could not load teams.");
+    if (links.error) throw dbError(links.error, "Could not load teams.");
+    if (teams.error) throw dbError(teams.error, "Could not load teams.");
     const byManager = new Map<string, string[]>();
     for (const l of links.data ?? []) {
       const list = byManager.get(l.manager_employee_id) ?? [];
@@ -331,7 +331,7 @@ export const listGrantHistory = createServerFn({ method: "GET" })
       );
     }
     const { data: logs, error, count } = await query;
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load audit logs.");
 
     type Meta = {
       targetEmployeeId?: string;

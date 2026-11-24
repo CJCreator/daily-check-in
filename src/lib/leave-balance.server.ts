@@ -8,6 +8,7 @@ import { prorateMonthlyAllowance } from "@/lib/leave-proration";
 import { holidaysForEmployee } from "@/lib/holidays";
 import { getMajorityDateForSession } from "@/lib/worktime";
 import { getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -173,7 +174,7 @@ export async function getOrInitializeLeaveBalance(
     .select("*")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load leave balances.");
 
   const cf = Number(inserted.carried_forward_days ?? 0);
   const acc = Number(inserted.accrued_days ?? 0);
@@ -218,7 +219,7 @@ export async function recordLeaveConsumption(
       .eq("used_days", record.used_days)
       .select("id");
 
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
       return;
     }
@@ -256,7 +257,7 @@ export async function restoreLeaveConsumption(
       .eq("used_days", record.used_days)
       .select("id");
 
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
       return;
     }
@@ -295,7 +296,7 @@ export async function rolloverAnnualBalances(
     .select("id, team_id")
     .eq("active", true);
 
-  if (empError) throw new Error(empError.message);
+  if (empError) throw dbError(empError, "Could not load employee details.");
 
   let count = 0;
   for (const emp of activeEmployees ?? []) {
@@ -304,7 +305,7 @@ export async function rolloverAnnualBalances(
       .select("*")
       .eq("employee_id", emp.id)
       .eq("year", fromYear);
-    if (prevError) throw new Error(prevError.message);
+    if (prevError) throw dbError(prevError, "Could not load leave balances.");
 
     for (const prev of (prevRows ?? []) as any[]) {
       if (!prev.code_id) continue; // pre-migration stray row; nothing to roll forward by code
@@ -346,7 +347,7 @@ export async function rolloverAnnualBalances(
       // A unique-violation here means a concurrent rollover run beat us to
       // it — that's fine, the row exists either way.
       if (insertError && (insertError as any).code !== "23505") {
-        throw new Error(insertError.message);
+        throw dbError(insertError, "Could not save leave balances.");
       }
       count += 1;
     }
@@ -425,7 +426,7 @@ export async function accrueMonthlyLeaveBalances(
     .select("id, team_id, join_date, last_working_day, exit_date")
     .eq("active", true);
 
-  if (empError) throw new Error(empError.message);
+  if (empError) throw dbError(empError, "Could not load employee details.");
   if (!activeEmployees || activeEmployees.length === 0) {
     return { processed: 0, skipped: 0 };
   }
@@ -464,7 +465,7 @@ export async function accrueMonthlyLeaveBalances(
       // The generated type declares this arg non-null, so the cast is needed.
       p_annual_quota: annualQuota as number,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not process leave rules.");
     return data === true;
   };
 
@@ -751,7 +752,7 @@ export async function creditCompOffIfEligible(
     if ((claimError as any).code === "23505") {
       return { credited: false, reason: "already_credited" };
     }
-    throw new Error(claimError.message);
+    throw dbError(claimError, "Could not save comp off credits.");
   }
 
   return { credited: false, reason: "pending_approval", creditId };
@@ -771,7 +772,7 @@ export async function approveCompOffCredit(
     .select("id, employee_id, date, code_id")
     .eq("id", params.creditId)
     .maybeSingle();
-  if (readError) throw new Error(readError.message);
+  if (readError) throw dbError(readError, "Could not load comp off credits.");
   if (!credit) throw new Error("Comp-off credit not found.");
 
   // The balance row must exist before the SQL function credits it.
@@ -787,7 +788,7 @@ export async function approveCompOffCredit(
     p_credit_id: params.creditId,
     p_approver_user_id: params.approverUserId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not process comp off credits.");
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -861,7 +862,8 @@ export async function adjustLeaveBalance(
     .eq("code_id", params.codeId)
     .eq("year", params.year)
     .maybeSingle();
-  if (existingError) throw new Error(existingError.message);
+  if (existingError)
+    throw dbError(existingError, "Could not load leave balances.");
 
   const { data: locked, error: lockError } = await (
     db as unknown as {
@@ -883,7 +885,7 @@ export async function adjustLeaveBalance(
     _code_id: params.codeId,
     _year: params.year,
   });
-  if (lockError) throw new Error(lockError.message);
+  if (lockError) throw dbError(lockError, "Could not process leave balances.");
   if (!locked) throw new Error("Leave balance not found.");
 
   const before = {
@@ -906,7 +908,7 @@ export async function adjustLeaveBalance(
     .eq("accrued_days", before.accrued_days)
     .eq("used_days", before.used_days)
     .select("id");
-  if (updateError) throw new Error(updateError.message);
+  if (updateError) throw dbError(updateError, "Could not load leave balances.");
   if (!updated || updated.length === 0) {
     throw new Error(
       "The balance changed while it was being updated. Try again.",
@@ -968,7 +970,7 @@ export async function expireStaleCompOffCredits(
     .from("comp_off_credits")
     .select("id, date, expires_on")
     .eq("status", "pending");
-  if (pendingErr) throw new Error(pendingErr.message);
+  if (pendingErr) throw dbError(pendingErr, "Could not load comp off credits.");
 
   let expiredCount = 0;
   for (const c of pendingCredits ?? []) {
@@ -988,7 +990,7 @@ export async function expireStaleCompOffCredits(
     .select("id, employee_id, code_id, date, expires_on, created_at")
     .eq("status", "approved")
     .order("date", { ascending: true });
-  if (appErr) throw new Error(appErr.message);
+  if (appErr) throw dbError(appErr, "Could not load comp off credits.");
 
   if (!approvedCredits || approvedCredits.length === 0) {
     return { expiredCount, decrementedDays: 0 };
@@ -1024,7 +1026,7 @@ export async function expireStaleCompOffCredits(
       .eq("year", year)
       .maybeSingle();
 
-    if (balErr) throw new Error(balErr.message);
+    if (balErr) throw dbError(balErr, "Could not load leave balances.");
 
     // Sort credits chronologically (FIFO)
     credits.sort((a, b) => {
@@ -1051,7 +1053,7 @@ export async function expireStaleCompOffCredits(
           .from("comp_off_credits")
           .update({ status: "expired" })
           .eq("id", credit.id);
-        if (updErr) throw new Error(updErr.message);
+        if (updErr) throw dbError(updErr, "Could not update comp off credits.");
 
         expiredCount++;
         unavailedExpiredInGroup++;
@@ -1068,7 +1070,8 @@ export async function expireStaleCompOffCredits(
           updated_at: new Date().toISOString(),
         })
         .eq("id", balance.id);
-      if (balUpdErr) throw new Error(balUpdErr.message);
+      if (balUpdErr)
+        throw dbError(balUpdErr, "Could not update leave balances.");
 
       decrementedDays += unavailedExpiredInGroup;
     }

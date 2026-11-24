@@ -146,6 +146,15 @@ function readSource(rel: string): string {
   );
 }
 
+function readAllDataSources(): string {
+  return [
+    readSource("src/lib/data.ts"),
+    readSource("src/lib/employees.queries.ts"),
+    readSource("src/lib/attendance.queries.ts"),
+    readSource("src/lib/payroll.queries.ts"),
+  ].join("\n");
+}
+
 describe("REM-034 client data layer (FE-13, FE-15, FE-16)", () => {
   it("FE-13: company profile query uses the canonical queryKeys factory key", () => {
     expect(companyProfileQuery.queryKey).toEqual(queryKeys.companyProfile());
@@ -162,21 +171,21 @@ describe("REM-034 client data layer (FE-13, FE-15, FE-16)", () => {
   });
 
   it("FE-15: meQuery throws on a failed employee or role lookup instead of returning an unlinked account", () => {
-    const block = exportBlock(readSource("src/lib/data.ts"), "meQuery");
+    const block = exportBlock(readAllDataSources(), "meQuery");
     expect(block).toMatch(/employeeError[\s\S]*throw/);
     expect(block).toMatch(/roleError[\s\S]*throw/);
   });
 
   it("FE-15: payslip run employee keys do not swallow errors into an empty list", () => {
     const block = exportBlock(
-      readSource("src/lib/data.ts"),
+      readAllDataSources(),
       "payslipRunEmployeeKeysQuery",
     );
     expect(block).not.toMatch(/catch\s*(\([^)]*\))?\s*\{\s*return \[\]/);
   });
 
   it("FE-16: the seven capped queries page through fetchAll", () => {
-    const source = readSource("src/lib/data.ts");
+    const source = readAllDataSources();
     for (const name of [
       "employeesQuery",
       "rolesQuery",
@@ -188,5 +197,119 @@ describe("REM-034 client data layer (FE-13, FE-15, FE-16)", () => {
     ]) {
       expect(exportBlock(source, name)).toContain("fetchAll");
     }
+  });
+});
+
+describe("Ticket 32: Enforce Centralized queryKeys Factory Usage", () => {
+  it("generates newly standardized application entity keys", () => {
+    expect(queryKeys.notifications()).toEqual(["notifications"]);
+    expect(queryKeys.locations()).toEqual(["locations"]);
+    expect(queryKeys.managerLinks()).toEqual(["manager-links"]);
+    expect(queryKeys.signupOpen()).toEqual(["signup-open"]);
+    expect(queryKeys.codeUsage(["b", "a"])).toEqual(["code-usage", "a,b"]);
+    expect(queryKeys.payrollBlockers("run-1")).toEqual([
+      "payroll-blockers",
+      "run-1",
+    ]);
+    expect(queryKeys.payrollConflicts(null)).toEqual([
+      "payroll-conflicts",
+      "none",
+    ]);
+    expect(queryKeys.leaveBalances()).toEqual(["leave-balances"]);
+    expect(queryKeys.leaveBalances.all()).toEqual(["leave-balances"]);
+    expect(queryKeys.leaveBalances.employee("emp-1")).toEqual([
+      "leave-balances",
+      "employee",
+      "emp-1",
+    ]);
+    expect(queryKeys.compOffCredits.all()).toEqual(["comp-off-credits"]);
+    expect(queryKeys.compOffCredits.pending()).toEqual([
+      "comp-off-credits",
+      "pending",
+    ]);
+    expect(queryKeys.compOffCredits.employee("emp-2")).toEqual([
+      "comp-off-credits",
+      "employee",
+      "emp-2",
+    ]);
+    expect(queryKeys.documents.types()).toEqual(["document-types"]);
+    expect(queryKeys.documents.mine()).toEqual(["my-documents"]);
+    expect(queryKeys.documents.employee("emp-3")).toEqual([
+      "employee-documents",
+      "emp-3",
+    ]);
+    expect(queryKeys.documents.expiring()).toEqual(["expiring-documents"]);
+    expect(queryKeys.onboarding.tasks("hr")).toEqual([
+      "onboarding-tasks",
+      "hr",
+    ]);
+    expect(queryKeys.onboarding.allTasks()).toEqual(["onboarding-tasks"]);
+    expect(queryKeys.onboarding.mine()).toEqual(["my-onboarding-tasks"]);
+    expect(queryKeys.onboarding.probation()).toEqual(["probation-due"]);
+    expect(queryKeys.onboarding.settings()).toEqual(["onboarding-settings"]);
+    expect(queryKeys.reimbursements.all()).toEqual(["reimbursements"]);
+    expect(queryKeys.reimbursements.all("pending", "emp-4")).toEqual([
+      "reimbursements",
+      "all",
+      "pending",
+      "emp-4",
+    ]);
+    expect(queryKeys.reimbursements.mine()).toEqual(["reimbursements", "mine"]);
+    expect(queryKeys.reimbursements.toApprove()).toEqual([
+      "reimbursements",
+      "to-approve",
+    ]);
+    expect(queryKeys.reimbursements.categories()).toEqual([
+      "reimbursement-categories",
+    ]);
+    expect(queryKeys.statutory.baseSalaries()).toEqual(["base-salaries"]);
+    expect(queryKeys.statutory.details()).toEqual(["statutory-details"]);
+    expect(queryKeys.taxDeclaration()).toEqual(["tax-declaration"]);
+    expect(queryKeys.taxDeclaration("2026-2027", "emp-5")).toEqual([
+      "tax-declaration",
+      "2026-2027",
+      "emp-5",
+    ]);
+    expect(queryKeys.worktime.shiftSettings()).toEqual(["work-shift-settings"]);
+    expect(queryKeys.worktime.sessionsAll()).toEqual(["work-sessions"]);
+    expect(queryKeys.worktime.breaksAll()).toEqual(["work-breaks"]);
+  });
+
+  it("domain query modules use centralized queryKeys factory methods", () => {
+    const employeesSource = readSource("src/lib/employees.queries.ts");
+    expect(employeesSource).toContain("queryKeys.me()");
+    expect(employeesSource).toContain("queryKeys.companyProfile()");
+    expect(employeesSource).toContain("queryKeys.signupOpen()");
+    expect(employeesSource).toContain("queryKeys.teams()");
+    expect(employeesSource).toContain("queryKeys.employees()");
+    expect(employeesSource).toContain("queryKeys.roles()");
+    expect(employeesSource).toContain("queryKeys.isSkipLevelOverrider(");
+    expect(employeesSource).toContain("queryKeys.managedTeams(");
+    expect(employeesSource).toContain("queryKeys.managerLinks()");
+
+    const attendanceSource = readSource("src/lib/attendance.queries.ts");
+    expect(attendanceSource).toContain("queryKeys.codes()");
+    expect(attendanceSource).toContain("queryKeys.entries.month(");
+    expect(attendanceSource).toContain("queryKeys.entries.day(");
+    expect(attendanceSource).toContain("queryKeys.codeUsage(");
+    expect(attendanceSource).toContain("queryKeys.policyWarningThresholds()");
+    expect(attendanceSource).toContain("queryKeys.chains()");
+    expect(attendanceSource).toContain("queryKeys.requests.mine(");
+    expect(attendanceSource).toContain("queryKeys.requests.scoped()");
+    expect(attendanceSource).toContain("queryKeys.leaveBalances.all()");
+    expect(attendanceSource).toContain("queryKeys.compOffCredits.pending()");
+    expect(attendanceSource).toContain("queryKeys.holidays()");
+
+    const payrollSource = readSource("src/lib/payroll.queries.ts");
+    expect(payrollSource).toContain("queryKeys.salaryRules()");
+    expect(payrollSource).toContain("queryKeys.payrollRuns()");
+    expect(payrollSource).toContain("queryKeys.payslips.runEmployeeKeys(");
+    expect(payrollSource).toContain("queryKeys.payslips.run(");
+    expect(payrollSource).toContain("queryKeys.payslips.mine(");
+
+    const dataSource = readSource("src/lib/data.ts");
+    expect(dataSource).toContain("queryKeys.latestCronRun(");
+    expect(dataSource).toContain("queryKeys.scheduledJobRuns()");
+    expect(dataSource).toContain("queryKeys.cronRuns()");
   });
 });

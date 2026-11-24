@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "@/integrations/supabase/types";
 import type { PermissionKey } from "@/lib/permissions";
+import { dbError } from "@/lib/server-utils.server";
 
 /** The caller's own (user-scoped) client. Server functions pass context.supabase. */
 export type UserClient = SupabaseClient<Database>;
@@ -17,7 +18,7 @@ export function grantedFrom(
   data: unknown,
   error: { message: string } | null,
 ): boolean {
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not granted from.");
   return data === true;
 }
 

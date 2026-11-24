@@ -5,43 +5,29 @@ import {
   AlertTriangle,
   Briefcase,
   Building2,
-  Clock,
   Coffee,
-  Gauge,
   Hourglass,
-  Layers,
   LogOut,
-  Pause,
   Play,
-  RotateCcw,
-  Timer,
   Utensils,
-  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
   countUnmarkedPastWorkingDays,
-  formatDays,
   formatRollingDayCode,
-  summarize,
   type AttendanceSlot,
 } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 import { requestsAwaiting } from "@/lib/approval";
-import {
-  punchAttendance,
-  submitLeaveRequestRange,
-} from "@/lib/approvals.functions";
+import { punchAttendance } from "@/lib/approvals.functions";
 import {
   chainsQuery,
   codesQuery,
-  employeesQuery,
   meQuery,
   monthEntriesQuery,
   myRequestsQuery,
@@ -54,7 +40,6 @@ import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
   DEFAULT_SHIFT,
-  deriveWorkSession,
   effectiveShift,
   formatMinutes,
   grossMinutes,
@@ -70,12 +55,7 @@ import {
   endWorkBreak,
   startWorkBreak,
 } from "@/lib/worktime.functions";
-import {
-  checkLeaveCollision,
-  deriveDailyWorkSessions,
-  resolveStartDayMode,
-  shouldShowAutoCheckoutNotice,
-} from "@/lib/home-bootstrap";
+import { deriveDailyWorkSessions } from "@/lib/home-bootstrap";
 import { holdsAtLeast } from "@/lib/permissions";
 import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
@@ -254,10 +234,7 @@ export function CockpitHome() {
     [monthEntries, today],
   );
   // Individual attendance entry for today
-  const myTodayEntry = useMemo(
-    () => todayEntries[0] ?? null,
-    [todayEntries],
-  );
+  const myTodayEntry = useMemo(() => todayEntries[0] ?? null, [todayEntries]);
 
   const [selectedSlot, setSelectedSlot] = useState<AttendanceSlot>("full_day");
 
@@ -566,7 +543,9 @@ export function CockpitHome() {
                 Incomplete punch yesterday: Your shift was auto-closed.
               </div>
               <p className="text-foreground/90">
-                Incomplete punch yesterday: Your shift was auto-closed. Submit a regularization request before payroll cutoff to avoid Loss of Pay.
+                Incomplete punch yesterday: Your shift was auto-closed. Submit a
+                regularization request before payroll cutoff to avoid Loss of
+                Pay.
               </p>
             </div>
           </div>

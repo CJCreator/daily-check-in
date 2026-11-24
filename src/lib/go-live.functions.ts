@@ -11,6 +11,7 @@ import {
 } from "@/lib/go-live";
 import { financialYearOf } from "@/lib/tax-declarations";
 import { getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/user-message";
 
 export type GoLiveReadiness = {
   generatedAt: string;
@@ -242,7 +243,7 @@ export async function gatherSnapshot(db: any): Promise<ReadinessSnapshot> {
     ),
   ]);
   for (const r of [baseUrl, templates, retention]) {
-    if (r.error) throw new Error(r.error.message);
+    if (r.error) throw dbError(r.error, "Could not load retention policies.");
   }
 
   const isActive = (e: Emp) => e.active && !e.is_archived && !e.deleted_at;

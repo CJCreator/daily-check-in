@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgPermission } from "@/lib/authz.server";
 import { parseInput } from "@/lib/validation";
 import { normalizeLocationCode, validateLocationFields } from "@/lib/locations";
+import { dbError } from "@/lib/user-message";
 
 const DENIED = "Only people who can manage policies can change locations.";
 
@@ -104,7 +105,7 @@ export const setLocationActive = createServerFn({ method: "POST" })
       .from("locations")
       .update({ active: data.active, updated_at: new Date().toISOString() })
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update locations.");
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
       db,

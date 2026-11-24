@@ -4,7 +4,6 @@ import { isArchivedStatus } from "@/lib/fnf";
 import { holidaysForEmployee } from "@/lib/holidays";
 import {
   deriveWorkSession,
-  formatMinutes,
   totalBreakMinutes,
   type ShiftSettings,
   type WorkBreak,
@@ -39,7 +38,7 @@ export const DEPARTMENT_METADATA: Record<
   "Executive & Leadership": {
     label: "Executive & Leadership",
     badgeColor:
-      "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30",
+      "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30",
     description: "Executive Management, Strategy & Department Oversight",
   },
   "Operations & Administration": {

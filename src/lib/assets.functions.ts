@@ -8,6 +8,7 @@ import {
   parseRecoveredValue,
   type AssetStatus,
 } from "@/lib/assets";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -88,13 +89,13 @@ export const listAssets = createServerFn({ method: "GET" })
       .from("assets")
       .select("id, tag, name, category, serial_number, purchase_date, status")
       .order("tag", { ascending: true });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load assets.");
     const { data: open, error: oErr } = await context.supabase
       .from("asset_assignments")
       .select("id, asset_id, employee_id, assigned_on, employees(name)")
       .is("returned_on", null)
       .is("recovered_on", null);
-    if (oErr) throw new Error(oErr.message);
+    if (oErr) throw dbError(oErr, "Could not load asset assignments.");
     const holders = new Map<string, AssetRow["holder"]>();
     for (const a of open ?? []) {
       holders.set(a.asset_id, {
@@ -130,7 +131,7 @@ export const getMyAssets = createServerFn({ method: "GET" })
     const { data: me, error } = await context.supabase.rpc(
       "current_employee_id",
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not process asset assignments.");
     if (!me) return [];
     return fetchAssignments(context.supabase, { employee_id: String(me) });
   });
@@ -148,7 +149,7 @@ async function fetchAssignments(
   if (filter.asset_id) q = q.eq("asset_id", filter.asset_id);
   if (filter.employee_id) q = q.eq("employee_id", filter.employee_id);
   const { data, error } = await q;
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load asset assignments.");
   return (data ?? []).map((a) => {
     const asset = a.assets as unknown as { name: string; tag: string } | null;
     const emp = a.employees as unknown as { name: string } | null;
@@ -209,7 +210,7 @@ export const createAsset = createServerFn({ method: "POST" })
     if (error) {
       if (error.code === "23505")
         throw new Error("An asset with this tag already exists.");
-      throw new Error(error.message);
+      throw dbError(error, "Could not load assets.");
     }
     await audit(db, context.userId, "asset_created", row.id, { ...data });
     return { ok: true as const, id: row.id };
@@ -234,7 +235,7 @@ export const setAssetStatus = createServerFn({ method: "POST" })
       .from("assets")
       .update({ status: data.status })
       .eq("id", data.asset_id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update assets.");
     await audit(db, context.userId, "asset_status_set", data.asset_id, {
       status: data.status,
     });
@@ -275,7 +276,7 @@ export const assignAsset = createServerFn({ method: "POST" })
       })
       .select("id")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load asset assignments.");
     await audit(db, context.userId, "asset_assigned", data.asset_id, {
       assignmentId: row.id,
       employeeId: data.employee_id,
@@ -312,7 +313,7 @@ export const returnAsset = createServerFn({ method: "POST" })
       .eq("id", data.assignment_id)
       .select("asset_id, employee_id")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load asset assignments.");
     await audit(db, context.userId, "asset_returned", row.asset_id, {
       assignmentId: data.assignment_id,
       employeeId: row.employee_id,
@@ -352,7 +353,7 @@ export const recoverAsset = createServerFn({ method: "POST" })
       .eq("id", data.assignment_id)
       .select("asset_id, employee_id")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load asset assignments.");
     await audit(db, context.userId, "asset_recovered", row.asset_id, {
       assignmentId: data.assignment_id,
       employeeId: row.employee_id,

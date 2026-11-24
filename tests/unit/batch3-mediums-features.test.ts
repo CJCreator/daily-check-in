@@ -7,7 +7,7 @@ import {
   creditCompOffIfEligible,
 } from "@/lib/leave-balance.server";
 import { assertHolidayNotInLockedPayroll } from "@/lib/holidays.functions";
-import { finalizeAndSettleFnfCore } from "@/lib/fnf.functions";
+import { finalizeAndSettleFnfCore } from "@/lib/fnf.server";
 
 describe("Batch 3: Mediums and Features", () => {
   let db: InMemoryTestDatabase;

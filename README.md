@@ -1,153 +1,111 @@
 # CheckInDaily
 
-Build a simple, clean attendance tracking web app. No AI features anywhere —
+Enterprise-grade Human Resource Management System (HRMS), granular timekeeping platform, configurable multi-stage leave approval engine, and statutory Indian payroll processing system.
 
-all logic should be plain, deterministic rules.
+Built on **TanStack Start v1 (React 19, Vite)** and **Supabase PostgreSQL**, CheckInDaily guarantees mathematical determinism, verifiability, and zero unauthenticated data leaks.
 
-CORE CONCEPT
+---
 
-Employees mark their own daily attendance status. Admins see a live,
+## Key Architecture & Features
 
-spreadsheet-style report across all employees. This is Phase 1 of a larger
+### 1. Granular Timekeeping & Attendance
 
-system — keep the data model extensible for leave approvals and payroll later,
+- Deterministic work sessions, granular clock-in / clock-out punches, and break tracking.
+- Configurable attendance codes (Present, Week Off, Paid Holiday, Comp Leave, On Duty, WFH, Late Arrival).
+- Attendance lockouts, loss-of-pay (LOP) deductions, and monthly attendance reconciliation.
 
-but only build the attendance + reporting features now.
+### 2. Multi-Stage Leave & Approval Engine
 
-USER ROLES (Phase 1)
+- Hierarchical approvals (Direct Manager -> Department Head -> HR Admin).
+- Configurable leave types (Earned Leave, Sick Leave, Casual Leave, Comp Off).
+- Cumulative leave accrual, calendar year rollover rules, and earned comp-off validity tracking.
 
-- Employee: can mark their own attendance, view their own history
+### 3. Statutory Indian Payroll & Tax Engine
 
-- Admin: can view/manage all employees' attendance, manage the code list
+- Compliant calculations for EPF, ESI, Professional Tax (PT), and Tax Deducted at Source (TDS).
+- Dual tax regimes (Old vs. New Regime) with declaration forms and verification workflows.
+- Post-publish immutability: payroll runs freeze salary rules into immutable snapshots.
+- Automated payslip generation with customizable letterhead and organization profile.
 
-ATTENDANCE CODES (must be admin-editable, not hardcoded — seed with these)
+### 4. Employee Offboarding & Full & Final (FnF) Settlement
 
-- P = Present
+- Complete exit lifecycle: resignation/termination, multi-departmental clearance checkpoints.
+- Statutory gratuity calculations, leave encashment, and synthesized settlement payslips.
+- Post-exit Alumni Vault for secure, immutable access to service certificates and tax forms.
 
-- WO = Week Off
+### 5. Enterprise Security & Determinism
 
-- PH = Paid Holiday
+- **Zero-AI Determinism**: All business logic, wage math, and statutory withholdings run as pure, deterministic TypeScript and SQL functions.
+- **Database-Enforced Security**: PostgreSQL Row-Level Security (RLS), column-level access controls, and `SECURITY DEFINER` stored procedures ensure zero data leaks.
 
-- CL = Casual Leave
+---
 
-- WFH = Work From Home
+## Getting Started
 
-- LA = Late Arrival
+### Prerequisites
 
-- HCL = Half-day Comp Leave
+- [Bun](https://bun.sh) (v1.3.8 pinned runtime)
+- Node.js 20+ (for tooling compatibility)
+- A Supabase project (local CLI or hosted cloud instance)
 
-- CCL = Casual Comp Leave
+### Installation & Environment Setup
 
-- OD = On Duty
+1. **Clone the repository:**
 
-Each code has: short label, display color, and a boolean "requires_approval"
+   ```sh
+   git clone <this-repository-url>
+   cd daily-check-in
+   ```
 
-(store this field now even though approval workflows aren't built yet).
+2. **Install dependencies:**
 
-SCREENS
+   ```sh
+   bun install --frozen-lockfile
+   ```
 
-1. "Mark Attendance" (Employee view)
+3. **Configure environment variables:**
+   Copy `.env.example` to `.env` and fill in your Supabase credentials:
 
-   - Simple calendar/day picker for the current month
+   ```sh
+   cp .env.example .env
+   ```
 
-   - Tap a day, pick a status code from the code list, optional short note
+   Ensure the following key variables are configured in `.env`:
+   - `SUPABASE_URL` and `VITE_SUPABASE_URL`: Your Supabase API URL.
+   - `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY`: Anon/public API key.
+   - `SUPABASE_SERVICE_ROLE_KEY`: Service role secret key (server-only).
+   - `DATABASE_URL`: Direct PostgreSQL connection string for migrations and seeding.
+   - `LOVABLE_CRON_SECRET`: Secret token for invoking automated cron routes.
 
-   - Can edit or clear an entry for today or a past date
+4. **Start the development server:**
+   ```sh
+   bun run dev
+   ```
 
-   - Shows their own month-to-date summary: present days, leaves taken, etc.
+---
 
-2. "Attendance Report" (Admin view)
-
-   - Spreadsheet-style grid: employees as rows, days of the selected month as
-
-     columns, each cell showing the color-coded status code
-
-   - Summary columns per employee: Present Days, Paid Holidays, Week Offs,
-
-     On Duty/WFH days, Comp-off Leave, Casual Leave, Late Arrivals,
-
-     Total Payable Days (Present + Paid Holiday + Week Off + On Duty/WFH +
-
-     Comp-off — this formula should live in one place so it's easy to change
-
-     later)
-
-   - Filter by month and by employee/team
-
-   - Export current view to CSV
-
-   - Should feel and read like a familiar spreadsheet, not a heavy dashboard
-
-3. "Manage Codes" (Admin view)
-
-   - Add/edit/remove attendance codes: label, color, requires_approval flag
-
-   - Cannot delete a code that's already in use; can archive instead
-
-4. "Employees" (Admin view)
-
-   - Basic employee list: name, role (Employee/Admin), team (free text field
-
-     for now — team-based hierarchy comes in a later phase)
-
-   - Add/edit employee records
-
-DATA MODEL (design tables for these; keep extensible for future phases)
-
-- employees: id, name, email, role, team, join_date
-
-- attendance_codes: id, short_code, label, color, requires_approval, archived
-
-- attendance_entries: id, employee_id, date, code_id, note, created_at
-
-DESIGN
-
-- Clean, minimal, utility-first UI — think Google Sheets crossed with a
-
-  modern SaaS settings page, not a flashy dashboard
-
-- Color-coded cells for quick scanning, matching each code's assigned color
-
-- Mobile-friendly for the "Mark Attendance" screen since employees will use
-
-  it daily; the report screen can be desktop-optimized
-
-AUTH
-
-- Simple email/password login
-
-- Role field determines whether user lands on Employee or Admin view
-
-OUT OF SCOPE FOR THIS BUILD
-
-- Leave approval workflows / hierarchy
-
-- Salary calculation and payslip generation
-
-- Notifications
-
-(These come in later phases — just make sure the data model doesn't block them.)
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/77d6f5af-b6dd-4689-8991-3cc7d2cd034d).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Testing & Verification
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+# Run unit test suite
+bun test tests/unit
+
+# Run full test suite (unit, integration, perf)
+bun run test
+
+# Type checking
+bun run typecheck
+bun run typecheck:tests
+
+# Linting & Formatting
+bun run lint
+bun run format
+
+# Asset budgets verification
+bun run test:budgets
 ```
+
+---
 
 ## Enterprise Demonstration & Seed Data
 
@@ -165,3 +123,17 @@ bun run seed:rollback
 ```
 
 For complete documentation on credentials, personas, statutory salary breakdown, leave workflows, and guided demo walkthroughs, see [SEEDED-ONBOARDING-GUIDE.md](docs/SEEDED-ONBOARDING-GUIDE.md).
+
+For comprehensive product architecture and domain specifications, see [docs/PRODUCT-GUIDE.md](docs/PRODUCT-GUIDE.md) and [docs/PROJECT-DOCUMENTATION.md](docs/PROJECT-DOCUMENTATION.md).
+
+---
+
+## Build with Lovable
+
+This project was built with [Lovable](https://lovable.dev).
+
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/77d6f5af-b6dd-4689-8991-3cc7d2cd034d).
+
+- **Ship faster**: describe what you want to build and Lovable handles the code.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.

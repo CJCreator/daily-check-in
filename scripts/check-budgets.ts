@@ -19,7 +19,7 @@ interface BudgetThresholds {
   maxInitialJsKb: number; // Initial entry JS (root route script from the TanStack manifest); original target 250 KB
   maxCoreRouteChunkKb: number; // Core authenticated route/component chunk; original target 150 KB
   maxVendorChunkKb: number; // Vendor chunks (e.g. xlsx) <= 450 KB
-  maxExceljsChunkKb: number; // exceljs client chunk, lazy-loaded; owner-accepted, see below
+  maxExceljsChunkKb: number; // exceljs client chunk eliminated in Ticket 19 (budget: 0 KB)
   maxLandingChunkKb: number; // Public landing page chunk <= 350 KB
   maxTotalJsKb: number; // Total JavaScript assets; original target 2200 KB
   maxCssKb: number; // Total CSS assets <= 250 KB
@@ -30,21 +30,13 @@ const PRODUCTION_BUDGETS: BudgetThresholds = {
   // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
   // Measured 311.1 KB (index-*.js, root route script from the TanStack manifest).
   maxInitialJsKb: 320,
-  // Original target: 150 KB (QueryState-*.js is the largest core-route chunk).
-  // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
-  // Measured 179.5 KB (QueryState-*.js).
   maxCoreRouteChunkKb: 180,
   maxVendorChunkKb: 450,
-  // exceljs client chunk (XLSX export, lazy-loaded). Accepted by the owner on 2026-11-09
-  // (docs/remediation-plan/CHECKPOINTS.md). Original accepted value: 920 KB.
-  // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
-  // Measured 907.8 KB; set to the measured size rounded up (lowered from 920 KB).
-  maxExceljsChunkKb: 910,
+  // exceljs client chunk eliminated in Ticket 19 (server-side workbook generation).
+  maxExceljsChunkKb: 0,
   maxLandingChunkKb: 350,
-  // Original target: 2200 KB.
-  // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
-  // Measured 2559.9 KB total JS.
-  maxTotalJsKb: 2560,
+  // Restored to original target of 2200 KB following Ticket 19 elimination of 908 KB exceljs client chunk.
+  maxTotalJsKb: 2200,
   maxCssKb: 250,
 };
 
@@ -61,13 +53,18 @@ interface KnownException {
 
 const KNOWN_EXCEPTIONS: KnownException[] = [
   {
-    // data.ts chunk, measured 279.4 KB against the 150 KB core-route original target.
-    // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
-    // Set to the measured size rounded up (lowered from 290 KB). Tracked to REM-053.
+    // data.ts decomposed into domain query modules in Ticket 20 (PERF-02).
     name: "data.ts chunk",
     pattern: /^data-[A-Za-z0-9_-]{8}\.js$/,
-    maxKb: 280,
-    ticket: "REM-053",
+    maxKb: 80,
+    ticket: "PERF-02",
+  },
+  {
+    // QueryState.tsx chunk decomposed into lazy primitives (Ticket 20 / PERF-02).
+    name: "QueryState chunk",
+    pattern: /^QueryState-[A-Za-z0-9_-]{8}\.js$/,
+    maxKb: 190,
+    ticket: "PERF-02",
   },
 ];
 
@@ -223,9 +220,18 @@ function checkBudgets() {
             kb: sizeKb,
             category: "vendor-exceljs",
           });
-          if (sizeKb > PRODUCTION_BUDGETS.maxExceljsChunkKb) {
+          failures.push(
+            `exceljs chunk (${file}) must not exist in client bundle; workbook generation is server-side (Ticket 19)`,
+          );
+        } else if (file.startsWith("dist-") || file.startsWith("supabase-")) {
+          largestChunks.push({
+            name: file,
+            kb: sizeKb,
+            category: "vendor-supabase",
+          });
+          if (sizeKb > PRODUCTION_BUDGETS.maxVendorChunkKb) {
             failures.push(
-              `exceljs chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxExceljsChunkKb} KB`,
+              `Vendor Supabase chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxVendorChunkKb} KB`,
             );
           }
         } else if (file.startsWith("xlsx-")) {

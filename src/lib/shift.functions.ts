@@ -19,6 +19,7 @@ import {
   type UserClient,
 } from "@/lib/authz.server";
 import { fields, parseInput } from "@/lib/validation";
+import { dbError } from "@/lib/user-message";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -65,7 +66,7 @@ export const setEmployeeShift = createServerFn({ method: "POST" })
       .select("id, team_id, shift_start_time, shift_end_time")
       .eq("id", data.employeeId)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee details.");
     if (!employee) throw new Error("Employee not found.");
 
     const orgWide =
@@ -84,7 +85,8 @@ export const setEmployeeShift = createServerFn({ method: "POST" })
       .from("employees")
       .update({ shift_start_time: data.start, shift_end_time: data.end })
       .eq("id", data.employeeId);
-    if (updateError) throw new Error(updateError.message);
+    if (updateError)
+      throw dbError(updateError, "Could not update employee details.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -140,7 +142,8 @@ export async function saveShiftStandardsCore(
     .select("start_time, end_time, max_daily_hours")
     .eq("id", 1)
     .maybeSingle();
-  if (loadError) throw new Error(loadError.message);
+  if (loadError)
+    throw dbError(loadError, "Could not load work shift settings.");
   if (!previous) throw new Error("Shift standards are not configured.");
 
   const { error: updateError } = await table()
@@ -151,7 +154,8 @@ export async function saveShiftStandardsCore(
       updated_at: new Date().toISOString(),
     })
     .eq("id", 1);
-  if (updateError) throw new Error(updateError.message);
+  if (updateError)
+    throw dbError(updateError, "Could not update work shift settings.");
 
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   try {

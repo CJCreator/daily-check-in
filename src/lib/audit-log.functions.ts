@@ -15,6 +15,7 @@ import {
   type AuditFilters,
   type AuditRow,
 } from "@/lib/audit-log";
+import { dbError } from "@/lib/user-message";
 
 const DENIED = "You need the audit permission to view the audit log.";
 const EXPORT_BATCH = 1000;
@@ -36,7 +37,7 @@ async function resolveActorIds(
     .ilike("name", `%${escapeLike(actor)}%`)
     .not("user_id", "is", null)
     .limit(200);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   return (data ?? []).map((r: { user_id: string }) => r.user_id);
 }
 
@@ -51,7 +52,7 @@ async function actorNames(
     .from("employees")
     .select("user_id, name")
     .in("user_id", ids);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   for (const r of data ?? []) names.set(r.user_id, r.name);
   return names;
 }
@@ -115,7 +116,7 @@ export const listAuditLogs = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(AUDIT_PAGE_SIZE + 1);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load audit logs.");
 
     const all = (found ?? []) as DbRow[];
     const page = all.slice(0, AUDIT_PAGE_SIZE);
@@ -168,7 +169,7 @@ export const exportAuditLogs = createServerFn({ method: "POST" })
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(size);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load audit logs.");
       const rows = (batch ?? []) as DbRow[];
       collected.push(...rows);
       const last = rows[rows.length - 1];

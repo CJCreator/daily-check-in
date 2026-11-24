@@ -350,7 +350,6 @@ function MarkPage() {
   const selectedState = (selectedEntry?.approval_state ??
     null) as VisibleStatus | null;
 
-  const myTodayEntry = entryByDate.get(today);
   const timelineDate = selectedDay || today;
   const timelineSessionsResult = useQuery(
     myWorkSessionsQuery(timelineDate, employeeId),

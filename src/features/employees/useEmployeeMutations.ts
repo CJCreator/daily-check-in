@@ -15,6 +15,7 @@ import {
 import { setBaseSalary } from "@/lib/payroll.functions";
 import { reasonRequired } from "@/lib/role-grants";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { queryKeys } from "@/lib/queryKeys";
 
 import type { Draft } from "./types";
 
@@ -50,7 +51,9 @@ export function useEmployeeMutations({
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["base-salaries"] });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.statutory.baseSalaries(),
+      });
       setSalaryDraft(null);
       toast.success("Base salary saved");
     },
@@ -86,8 +89,10 @@ export function useEmployeeMutations({
       return saveEmployeeServer({ data: payload });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      queryClient.invalidateQueries({ queryKey: ["statutory-details"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.statutory.details(),
+      });
       setDraft(null);
       toast.success("Employee saved");
     },
@@ -132,8 +137,8 @@ export function useEmployeeMutations({
         : removeEmployeeRoleServer({ data });
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["all-roles"] });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       toast.success("Role updated");
       if (result?.warnings?.includes("last_hr_admin")) {
         toast.warning(
@@ -155,7 +160,7 @@ export function useEmployeeMutations({
       await createTeamServer({ data: { name, department } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       setTeamName("");
       setTeamDepartment("");
       toast.success("Team added");
@@ -174,7 +179,7 @@ export function useEmployeeMutations({
       await updateTeamDepartmentServer({ data: { teamId, department } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       toast.success("Team department updated");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -195,7 +200,7 @@ export function useEmployeeMutations({
       await setTeamLeadServer({ data: { teamId, employeeId } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       toast.success("Team lead updated");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -212,8 +217,8 @@ export function useEmployeeMutations({
       await assignTeamServer({ data: { employeeId, teamId } });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["employees"] });
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       toast.success("Team updated");
     },
     onError: (e: Error) => toast.error(e.message),

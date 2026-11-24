@@ -1,0 +1,2 @@
+* text=auto eol=lf
+*.{ts,tsx,js,jsx,json,css,md,toml,yaml,yml} text eol=lf

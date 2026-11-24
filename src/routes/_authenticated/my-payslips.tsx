@@ -2,16 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Activity,
-  ArrowDownToLine,
-  CheckCircle2,
-  Download,
-  FileText,
-  Landmark,
-  ShieldCheck,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowDownToLine, Download, Landmark, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 

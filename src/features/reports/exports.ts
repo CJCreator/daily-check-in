@@ -75,7 +75,6 @@ export async function exportExcel({
   codeById,
   month,
 }: ReportExportInput) {
-  const { default: ExcelJS } = await import("exceljs");
   const header = [
     "Employee",
     "Employee ID",
@@ -97,7 +96,11 @@ export async function exportExcel({
     }),
     ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
   ]);
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet("Attendance").addRows([header, ...dataRows]);
-  await downloadWorkbook(book, `attendance-${month}.xlsx`);
+  const filename = `attendance-${month}.xlsx`;
+  const { exportAttendanceReportXlsxFn } =
+    await import("@/lib/exportReportXlsx.functions");
+  const res = await exportAttendanceReportXlsxFn({
+    data: { header, dataRows, filename },
+  });
+  await downloadWorkbook(res.base64, res.filename);
 }

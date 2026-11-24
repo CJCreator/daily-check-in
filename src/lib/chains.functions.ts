@@ -13,6 +13,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import { validateChain } from "@/lib/approval";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -25,7 +26,7 @@ async function admin(): Promise<AdminClient> {
 
 const APPROVER_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
 
-const stageInputSchema = z.object({
+export const stageInputSchema = z.object({
   approver_role: z.enum(APPROVER_ROLES as [string, ...string[]]),
   timeout_days: z.number().int().min(1).max(30).nullable(),
 });
@@ -60,7 +61,7 @@ export const previewChainImpact = createServerFn({ method: "POST" })
     }
 
     const { data: pendingRequests, error } = await query;
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load leave requests.");
 
     const requests = (pendingRequests ?? []).map((r: any) => ({
       id: r.id,
@@ -160,7 +161,7 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       .eq("chain_id", chainId)
       .eq("status", "pending");
 
-    if (reqErr) throw new Error(reqErr.message);
+    if (reqErr) throw dbError(reqErr, "Could not load leave requests.");
 
     const maxStageInUse = Math.max(
       0,
@@ -180,7 +181,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       .eq("chain_id", chainId)
       .order("stage_order", { ascending: true });
 
-    if (fetchErr) throw new Error(fetchErr.message);
+    if (fetchErr)
+      throw dbError(fetchErr, "Could not load approval chain stages.");
 
     const existingList = existingStages ?? [];
 
@@ -197,7 +199,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       const { error: insErr } = await db
         .from("approval_chain_stages")
         .insert(newRows);
-      if (insErr) throw new Error(insErr.message);
+      if (insErr)
+        throw dbError(insErr, "Could not save approval chain stages.");
     }
 
     // Update matching existing stages
@@ -217,7 +220,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
           timeout_days: stage.timeout_days,
         })
         .eq("id", existing.id);
-      if (updErr) throw new Error(updErr.message);
+      if (updErr)
+        throw dbError(updErr, "Could not update approval chain stages.");
     }
 
     // Delete excess stages if the new chain is shorter
@@ -227,7 +231,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         .from("approval_chain_stages")
         .delete()
         .in("id", excessIds);
-      if (delErr) throw new Error(delErr.message);
+      if (delErr)
+        throw dbError(delErr, "Could not delete approval chain stages.");
     }
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -287,7 +292,7 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.chainId);
 
-    if (delError) throw new Error(delError.message);
+    if (delError) throw dbError(delError, "Could not delete approval chains.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {

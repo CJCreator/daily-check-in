@@ -58,6 +58,7 @@ export const CLIQ_WEBHOOK_TIMEOUT_MS = 3000;
 export async function sendZohoCliqEvent(
   event: CliqEvent,
   title?: string,
+  db?: Db,
 ): Promise<boolean> {
   const webhookUrl = process.env["ZOHO_CLIQ_WEBHOOK_URL"];
   if (!webhookUrl) return false;
@@ -79,6 +80,11 @@ export async function sendZohoCliqEvent(
         "Zoho Cliq notification rejected with HTTP status:",
         res.status,
       );
+      await recordCliqFailureAudit(db, {
+        status: res.status,
+        event,
+        title: title ?? null,
+      });
       return false;
     }
     return true;
@@ -86,12 +92,49 @@ export async function sendZohoCliqEvent(
     // Log name and message only. The webhook URL is redacted in case the
     // runtime's error message echoes it (e.g. a malformed-URL error).
     const { name, message } = describeError(err);
+    const sanitizedError = webhookUrl
+      ? message.split(webhookUrl).join("[webhook-url]")
+      : message;
     console.error(
       "Failed to deliver Zoho Cliq notification:",
       name,
-      message.split(webhookUrl).join("[webhook-url]"),
+      sanitizedError,
     );
+    await recordCliqFailureAudit(db, {
+      error: `${name}: ${sanitizedError}`,
+      event,
+      title: title ?? null,
+    });
     return false;
+  }
+}
+
+async function recordCliqFailureAudit(
+  db: any,
+  metadata: Record<string, any>,
+): Promise<void> {
+  try {
+    let client = db;
+    if (!client?.from) {
+      try {
+        const { supabaseAdmin } =
+          await import("@/integrations/supabase/client.server");
+        client = supabaseAdmin;
+      } catch {
+        client = null;
+      }
+    }
+    if (!client?.from) return;
+    await client.from("audit_logs").insert({
+      action: "zoho_cliq_webhook_failed",
+      actor_role: "system",
+      metadata,
+    });
+  } catch (auditErr) {
+    console.error(
+      "Failed to record Zoho Cliq webhook failure to audit_logs:",
+      auditErr,
+    );
   }
 }
 
@@ -111,9 +154,10 @@ function describeError(err: unknown): { name: string; message: string } {
 export async function sendZohoCliqNotification(
   _text: string,
   title?: string,
+  db?: Db,
 ): Promise<boolean> {
   const event = (title && CLIQ_EVENT_BY_TITLE[title]) || "generic";
-  return sendZohoCliqEvent(event, title);
+  return sendZohoCliqEvent(event, title, db);
 }
 
 export async function notify(db: Db, rows: NotifyRow[]) {
@@ -169,7 +213,7 @@ export async function notify(db: Db, rows: NotifyRow[]) {
         alert.type === "payroll_ready"
           ? "Payroll Ready"
           : "Leave Approval Needed";
-      return sendZohoCliqEvent(event, title);
+      return sendZohoCliqEvent(event, title, db);
     }),
   );
 }

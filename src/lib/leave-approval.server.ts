@@ -15,6 +15,7 @@ import {
 } from "@/lib/approval";
 import { primaryRole, type Role } from "@/lib/roles";
 import { holdsAtLeast } from "@/lib/permissions";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 type FlowFns = any;
@@ -146,7 +147,7 @@ async function debitBalanceChecked(
       .eq("id", balance.id)
       .eq("used_days", balance.used_days)
       .select("id");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) return;
   }
   throw new Error(
@@ -672,7 +673,7 @@ export async function override(
         request.code_id,
       );
     }
-    if (casErr) throw casErr;
+    if (casErr) throw dbError(casErr, "Could not load leave requests.");
     throw new Error(
       "Concurrent modification: this request was already decided or advanced by another user.",
     );

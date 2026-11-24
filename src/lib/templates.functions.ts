@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -36,7 +37,7 @@ export const listNotificationTemplates = createServerFn({ method: "GET" })
       .from("notification_templates")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load notification templates.");
     return (data ?? []) as NotificationTemplate[];
   });
 
@@ -80,10 +81,11 @@ export const saveNotificationTemplate = createServerFn({ method: "POST" })
         .from("notification_templates")
         .update(payload)
         .eq("id", data.id);
-      if (error) throw new Error(error.message);
+      if (error)
+        throw dbError(error, "Could not update notification templates.");
     } else {
       const { error } = await db.from("notification_templates").insert(payload);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not save notification templates.");
     }
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
@@ -110,7 +112,7 @@ export const deleteNotificationTemplate = createServerFn({ method: "POST" })
       .from("notification_templates")
       .delete()
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not delete notification templates.");
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
       actorUserId: context.userId,

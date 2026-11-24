@@ -202,7 +202,7 @@ function AuthPage() {
                   <button
                     type="button"
                     onClick={() => setMode("forgot")}
-                    className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                    className="relative text-[11px] text-muted-foreground underline-offset-2 hover:underline inline-flex items-center min-h-[44px] sm:min-h-0 py-2 sm:py-0 after:absolute after:-inset-2 after:content-['']"
                   >
                     Forgot password?
                   </button>
@@ -234,7 +234,7 @@ function AuthPage() {
           <button
             type="button"
             onClick={() => setMode("signin")}
-            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline inline-flex items-center justify-center min-h-[44px] py-2.5"
           >
             Back to sign in
           </button>
@@ -242,7 +242,7 @@ function AuthPage() {
           <button
             type="button"
             onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
+            className="mt-4 w-full text-center text-xs text-muted-foreground underline-offset-2 hover:underline inline-flex items-center justify-center min-h-[44px] py-2.5"
           >
             {mode === "signin"
               ? "First time here? Create the admin account"

@@ -9,6 +9,7 @@ import {
   buildDocumentPath,
   validateDocumentFile,
 } from "@/lib/documents";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -85,7 +86,7 @@ export async function storeEmployeeDocument(
     .select("id, key, requires_expiry, active")
     .eq("key", input.typeKey)
     .maybeSingle();
-  if (typeErr) throw new Error(typeErr.message);
+  if (typeErr) throw dbError(typeErr, "Could not load document types.");
   if (!type || !type.active) throw new Error("Unknown document type.");
   if (type.requires_expiry && !input.expiresOn)
     throw new Error("This document type requires an expiry date.");
@@ -185,7 +186,7 @@ export async function archiveEmployeeDocument(
       archive_reason: args.reason?.trim() || null,
     })
     .eq("id", args.documentId);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not update employee documents.");
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(

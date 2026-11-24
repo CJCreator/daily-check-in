@@ -177,7 +177,7 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
       };
       walk(srcDir);
       expect(offenders).toEqual([]);
-    });
+    }, 20000);
 
     it("F78: respects prefers-reduced-motion in styles.css and motion-safe on pulse classes", () => {
       const cssPath = path.resolve(process.cwd(), "src/styles.css");

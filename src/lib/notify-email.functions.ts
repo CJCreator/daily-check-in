@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { renderEmail, type EmailTemplateKey } from "@/lib/email-templates";
 import { isTransientAuthError, retryTransient } from "@/lib/retry";
 import { sanitizeRedirectUrl } from "@/lib/security";
+import { dbError } from "@/lib/user-message";
 
 type SendInput = {
   employeeIds: string[];
@@ -90,7 +91,7 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
       .from("employees")
       .select("id, name, email, team_id, status, user_id")
       .in("id", data.employeeIds);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee details.");
 
     const sent: string[] = [];
     const skipped: { name: string; reason: string }[] = [];
@@ -102,9 +103,28 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
         await sendZohoCliqNotification(
           `📢 Company Announcement:\n*${data.subject}*\n${data.body}`,
           "Company Announcement",
+          supabaseAdmin,
         );
       } catch (cliqErr) {
         console.error("Zoho Cliq announcement webhook failure:", cliqErr);
+        try {
+          await supabaseAdmin.from("audit_logs").insert({
+            action: "zoho_cliq_webhook_failed",
+            actor_user_id: userId,
+            entity_type: "zoho_cliq_webhook",
+            metadata: {
+              error:
+                cliqErr instanceof Error ? cliqErr.message : String(cliqErr),
+              template: data.template,
+              event: "announcement",
+            },
+          });
+        } catch (auditErr) {
+          console.error(
+            "Failed to record Zoho Cliq webhook failure to audit_logs:",
+            auditErr,
+          );
+        }
       }
     }
 

@@ -820,7 +820,7 @@ export function computePayslip(input: {
           (e) => e.date >= sp.startDate && e.date <= sp.endDate,
         );
         const subCodes = subDated.map((e) => e.code);
-        const subSummary = summarize(subCodes, input.codeTreatmentMap);
+        summarize(subCodes, input.codeTreatmentMap);
         const subMarkedWeight = subDated.reduce((tot, e) => {
           const baseW = weightFor(e.code, input.codeTreatmentMap);
           return (
@@ -831,8 +831,7 @@ export function computePayslip(input: {
         const subOtherWeight = subDated
           .filter((e) => {
             const cat =
-              input.codeTreatmentMap?.[e.code]?.category ??
-              categoryOf(e.code);
+              input.codeTreatmentMap?.[e.code]?.category ?? categoryOf(e.code);
             return cat === "other";
           })
           .reduce((tot, e) => {

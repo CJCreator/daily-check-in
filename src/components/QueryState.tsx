@@ -1,10 +1,9 @@
 import * as React from "react";
-import { AlertTriangle } from "lucide-react";
+import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { LoadingState } from "@/components/ui/loading-state";
+const QueryErrorState = React.lazy(() => import("./QueryErrorState"));
+const QueryEmptyState = React.lazy(() => import("./QueryEmptyState"));
 
 /** The slice of a TanStack Query result that QueryState reads. */
 export interface QueryLike<T> {
@@ -24,10 +23,10 @@ interface QueryStateProps<T> {
     icon?: LucideIcon;
     heading: string;
     subtext?: string;
-    action?: React.ReactNode;
+    action?: ReactNode;
   };
-  loadingMessage?: string;
-  className?: string;
+  loadingMessage?: string | undefined;
+  className?: string | undefined;
   children: (data: T) => React.ReactNode;
 }
 
@@ -35,9 +34,21 @@ function defaultIsEmpty(data: unknown): boolean {
   return data == null || (Array.isArray(data) && data.length === 0);
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return "Something went wrong while loading this.";
+function DefaultLoadingFallback(props: {
+  message?: string | undefined;
+  className?: string | undefined;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground ${props.className ?? ""}`}
+    >
+      <span
+        className="size-4 animate-spin rounded-full border-2 border-border border-t-foreground"
+        aria-hidden="true"
+      />
+      {props.message ?? "Loading…"}
+    </div>
+  );
 }
 
 /**
@@ -54,43 +65,35 @@ export function QueryState<T>({
 }: QueryStateProps<T>) {
   if (query.isPending) {
     return (
-      <LoadingState
-        {...(loadingMessage ? { message: loadingMessage } : {})}
-        {...(className ? { className } : {})}
-      />
+      <DefaultLoadingFallback message={loadingMessage} className={className} />
     );
   }
   if (query.isError) {
     return (
-      <div
-        role="alert"
-        className={`flex flex-col items-center justify-center gap-3 py-16 text-center ${className ?? ""}`}
+      <React.Suspense
+        fallback={
+          <DefaultLoadingFallback message="Loading…" className={className} />
+        }
       >
-        <AlertTriangle
-          className="size-8 text-destructive-text"
-          aria-hidden="true"
+        <QueryErrorState
+          error={query.error}
+          refetch={query.refetch}
+          className={className}
         />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground">
-            Couldn't load this
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {errorMessage(query.error)}
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void query.refetch()}
-        >
-          Try again
-        </Button>
-      </div>
+      </React.Suspense>
     );
   }
   const data = query.data as T;
   if (empty && isEmpty(data)) {
-    return <EmptyState {...empty} {...(className ? { className } : {})} />;
+    return (
+      <React.Suspense
+        fallback={
+          <DefaultLoadingFallback message="Loading…" className={className} />
+        }
+      >
+        <QueryEmptyState empty={empty} className={className} />
+      </React.Suspense>
+    );
   }
   return <>{children(data)}</>;
 }

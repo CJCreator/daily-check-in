@@ -24,10 +24,7 @@ import {
 } from "@/lib/month";
 import { exportCsv, exportExcel } from "@/features/reports/exports";
 import { ReportBulkBar } from "@/features/reports/ReportBulkBar";
-import {
-  ReportDialogs,
-  type ReportCellTarget,
-} from "@/features/reports/ReportDialogs";
+import { ReportDialogs } from "@/features/reports/ReportDialogs";
 import { ReportGrid } from "@/features/reports/ReportGrid";
 import { useReportData } from "@/features/reports/useReportData";
 import { useReportEdits } from "@/features/reports/useReportEdits";

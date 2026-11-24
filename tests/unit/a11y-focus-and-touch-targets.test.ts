@@ -94,11 +94,14 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
         }),
       );
 
-      expect(html).toContain('aria-label="Toggle navigation menu"');
-      expect(html).toContain("min-h-[44px]");
-      expect(html).toContain("min-w-[44px]");
-      expect(html).toContain("h-11");
-      expect(html).toContain("w-11");
+      const navBtn =
+        html.match(
+          /<button[^>]*aria-label="Toggle navigation menu"[^>]*>/,
+        )?.[0] ?? "";
+      expect(navBtn).toContain("min-h-[44px]");
+      expect(navBtn).toContain("min-w-[44px]");
+      expect(navBtn).toContain("h-11");
+      expect(navBtn).toContain("w-11");
     });
 
     it("renders sign out button with at least 44px min-dimensions", async () => {
@@ -109,21 +112,39 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
         }),
       );
 
-      expect(html).toContain('aria-label="Sign out"');
-      expect(html).toContain("min-h-[44px]");
-      expect(html).toContain("min-w-[44px]");
-      expect(html).toContain("h-11");
-      expect(html).toContain("w-11");
+      const signOutBtn =
+        html.match(/<button[^>]*aria-label="Sign out"[^>]*>/)?.[0] ?? "";
+      expect(signOutBtn).toContain("min-h-[44px]");
+      expect(signOutBtn).toContain("min-w-[44px]");
+      expect(signOutBtn).toContain("h-11");
+      expect(signOutBtn).toContain("w-11");
+    });
+
+    it("renders command palette trigger with at least 44px min-height", async () => {
+      const html = await renderWithRouter(
+        React.createElement(AppShell, {
+          title: "Test Page",
+          children: React.createElement("div", null, "Content"),
+        }),
+      );
+
+      const paletteBtn =
+        html.match(
+          /<button[^>]*aria-label="Open command palette"[^>]*>/,
+        )?.[0] ?? "";
+      expect(paletteBtn).toContain("min-h-[44px]");
     });
 
     it("renders ThemeToggle with at least 44px touch target", async () => {
       const html = await renderWithRouter(React.createElement(ThemeToggle));
 
-      expect(html).toContain('aria-label="Toggle color theme"');
-      expect(html).toContain("min-h-[44px]");
-      expect(html).toContain("min-w-[44px]");
-      expect(html).toContain("h-11");
-      expect(html).toContain("w-11");
+      const themeBtn =
+        html.match(/<button[^>]*aria-label="Toggle color theme"[^>]*>/)?.[0] ??
+        "";
+      expect(themeBtn).toContain("min-h-[44px]");
+      expect(themeBtn).toContain("min-w-[44px]");
+      expect(themeBtn).toContain("h-11");
+      expect(themeBtn).toContain("w-11");
     });
 
     it("renders NotificationBell with at least 44px touch target", async () => {
@@ -131,11 +152,12 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
         React.createElement(NotificationBell),
       );
 
-      expect(html).toContain('aria-haspopup="dialog"');
-      expect(html).toContain("min-h-[44px]");
-      expect(html).toContain("min-w-[44px]");
-      expect(html).toContain("h-11");
-      expect(html).toContain("w-11");
+      const bellBtn =
+        html.match(/<button[^>]*aria-haspopup="dialog"[^>]*>/)?.[0] ?? "";
+      expect(bellBtn).toContain("min-h-[44px]");
+      expect(bellBtn).toContain("min-w-[44px]");
+      expect(bellBtn).toContain("h-11");
+      expect(bellBtn).toContain("w-11");
     });
   });
 
@@ -176,6 +198,28 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       expect(iconClass).toContain("h-11");
       expect(iconClass).toContain("w-11");
     });
+
+    it("has pseudo-element touch expansion and responsive heights on ReportCell and table elements", () => {
+      const reportSource = readReportSources();
+      expect(reportSource).toContain(
+        "after:absolute after:-inset-2 after:content-['']",
+      );
+      expect(reportSource).toContain("min-h-[44px]");
+
+      const empTablePath = path.resolve(
+        process.cwd(),
+        "src/features/work-hours/EmployeeTable.tsx",
+      );
+      const empTableSource = fs.readFileSync(empTablePath, "utf8");
+      expect(empTableSource).toContain(
+        "after:absolute after:-inset-2 after:content-['']",
+      );
+      expect(empTableSource).toContain("min-h-[44px]");
+
+      const authPath = path.resolve(process.cwd(), "src/routes/auth.tsx");
+      const authSource = fs.readFileSync(authPath, "utf8");
+      expect(authSource).toContain("min-h-[44px]");
+    });
   });
 
   describe("5. F71/F77: Header nav collapses to a drawer below 1400px with proper drawer semantics", () => {
@@ -215,6 +259,8 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       );
       const content = fs.readFileSync(shellPath, "utf8");
 
+      expect(content).toContain("<DialogPrimitive.Root");
+      expect(content).toContain("<DialogPrimitive.Content");
       expect(content).toContain('id="mobile-nav-drawer"');
       expect(content).toContain('role="dialog"');
       expect(content).toContain('aria-modal="true"');
@@ -293,7 +339,9 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       );
       const content = fs.readFileSync(bellPath, "utf8");
 
-      // Verify keyboard escape listener
+      // Verify keyboard escape listener and Radix Popover wrapping
+      expect(content).toContain("<Popover.Root");
+      expect(content).toContain("<Popover.Content");
       expect(content).toContain('e.key === "Escape"');
       expect(content).toContain("triggerRef.current?.focus()");
       expect(content).toContain('role="dialog"');

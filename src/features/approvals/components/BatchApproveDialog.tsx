@@ -39,7 +39,7 @@ interface BatchApproveDialogProps {
 export function BatchApproveDialog({
   batchModalOpen,
   setBatchModalOpen,
-  selectedIds,
+  selectedIds: _selectedIds,
   selectedList,
   nameById,
   batchApproveComment,

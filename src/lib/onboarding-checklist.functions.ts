@@ -17,6 +17,7 @@ import {
   type TaskStatus,
 } from "@/lib/onboarding-checklist";
 import { getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/user-message";
 
 export type OnboardingTaskRow = {
   id: string;
@@ -101,7 +102,7 @@ export const listOnboardingTasks = createServerFn({ method: "GET" })
     if (!data.includeClosed) query = query.eq("status", "pending");
     if (data.owner !== "all") query = query.eq("owner", data.owner);
     const { data: rows, error } = await query;
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load onboarding tasks.");
     return { canManage, tasks: (rows ?? []) as unknown as OnboardingTaskRow[] };
   });
 
@@ -121,7 +122,7 @@ export const listMyOnboardingTasks = createServerFn({ method: "GET" })
       .eq("employee_id", me.id)
       .eq("owner", "employee")
       .order("due_on");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load onboarding tasks.");
     return (data ?? []) as unknown as OnboardingTaskRow[];
   });
 
@@ -185,7 +186,7 @@ export const updateOnboardingTask = createServerFn({ method: "POST" })
         note: data.note,
       })
       .eq("id", task.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update onboarding tasks.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -217,7 +218,7 @@ export const listProbation = createServerFn({ method: "GET" })
       .eq("active", true)
       .in("probation_status", ["on_probation", "extended"])
       .order("probation_end_date", { ascending: true, nullsFirst: false });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee details.");
     return { canManage, people: (data ?? []) as unknown as ProbationRow[] };
   });
 
@@ -261,7 +262,7 @@ export const decideProbation = createServerFn({ method: "POST" })
         : { action: "extend", newEndDate: data.newEndDate as string },
     );
     const { error } = await db.from("employees").update(next).eq("id", emp.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update employee details.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
@@ -329,7 +330,7 @@ export const saveOnboardingSettings = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
       updated_by: context.userId,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save onboarding settings.");
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
       db,

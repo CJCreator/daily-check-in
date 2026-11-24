@@ -160,7 +160,7 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
 
   test("verify-production probes all three storage buckets (DB-25)", () => {
     const verify = readFileSync(
-      join(root, "scripts", "verify-production.sql"),
+      join(root, "scripts", "archive", "verify-production.sql"),
       "utf8",
     );
     expect(verify).toMatch(
@@ -198,7 +198,7 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
 
   test("verify-production asserts the payslips bucket config matches 0102 (REM-038 F2)", () => {
     const verify = readFileSync(
-      join(root, "scripts", "verify-production.sql"),
+      join(root, "scripts", "archive", "verify-production.sql"),
       "utf8",
     );
     const row = /\('A32',[\s\S]*?\$q\$\)/.exec(verify)?.[0] ?? "";

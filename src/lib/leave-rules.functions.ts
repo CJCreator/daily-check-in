@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -39,7 +40,7 @@ export const listLeaveRules = createServerFn({ method: "GET" })
     );
     const db = await admin();
     const { data, error } = await db.from("leave_rules").select("*");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load leave rules.");
     return (data ?? []).map((r) => ({
       id: r.id,
       code_id: r.code_id,
@@ -116,10 +117,10 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
         .from("leave_rules")
         .update(payload)
         .eq("id", data.id);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not update leave rules.");
     } else {
       const { error } = await db.from("leave_rules").insert(payload);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not save leave rules.");
     }
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
@@ -143,7 +144,7 @@ export const deleteLeaveRule = createServerFn({ method: "POST" })
     );
     const db = await admin();
     const { error } = await db.from("leave_rules").delete().eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not delete leave rules.");
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
       actorUserId: context.userId,

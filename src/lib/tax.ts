@@ -71,10 +71,7 @@ export type TaxDeclarations = {
   other_exemptions_verified?: number;
   proof_documents?: TaxProofDocument[];
   verification_status?:
-    | "pending"
-    | "verified"
-    | "rejected"
-    | "partially_verified";
+    "pending" | "verified" | "rejected" | "partially_verified";
 };
 
 export type TaxComputationResult = {
@@ -368,7 +365,10 @@ export function calculateProjectedMonthlyTds(params: {
   if (isPostCutoff === undefined && currentDate && cutoffDate) {
     const rawCutoff = cutoffDate.includes("-") ? cutoffDate : "02-15";
     const cutoffParts = rawCutoff.split("-");
-    const cutoffMonth = parseInt(cutoffParts[cutoffParts.length - 2] ?? "2", 10);
+    const cutoffMonth = parseInt(
+      cutoffParts[cutoffParts.length - 2] ?? "2",
+      10,
+    );
     const cutoffDay = parseInt(cutoffParts[cutoffParts.length - 1] ?? "15", 10);
     const curMonth = parseInt(currentDate.slice(5, 7), 10);
     const curDay = parseInt(currentDate.slice(8, 10), 10);

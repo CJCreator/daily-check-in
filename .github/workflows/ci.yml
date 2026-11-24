@@ -1,11 +1,10 @@
 name: CI
 
-# Minimal gate for pushes and pull requests: lint, typecheck and a production build.
+# Minimal gate for pushes and pull requests: lint, typecheck, unit tests, production build, and asset budgets.
 #
 # The test suites (unit, coverage, performance, real-Postgres, Playwright e2e and a11y) run
 # locally with `bun run test`, `bun run test:coverage`, `bun run test:integration` and
-# `bun run test:e2e`. They are not part of this workflow because they were failing on hosted
-# runners for environment reasons (ECR rate limits, browser setup) rather than code defects.
+# `bun run test:e2e`.
 #
 # NOTE: this file was removed twice (commits 7d0c7e0 and 7628560) because the token used to push
 # to GitHub lacked the `workflow` scope. Pushing changes to it again needs a token or GitHub App
@@ -36,5 +35,11 @@ jobs:
         run: bun run lint
       - name: Typecheck
         run: bun run typecheck
+      - name: Typecheck tests
+        run: bun run typecheck:tests
+      - name: Unit tests
+        run: bun test tests/unit
       - name: Production build
         run: bun run build
+      - name: Asset budgets
+        run: bun run test:budgets

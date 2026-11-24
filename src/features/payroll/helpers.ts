@@ -159,11 +159,14 @@ export async function exportPayrollRegister(
   payslips: Payslip[],
   period: string,
 ) {
-  const { default: ExcelJS } = await import("exceljs");
   const { header, dataRows } = buildPayrollRegisterGrid(payslips);
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet("Payroll Register").addRows([header, ...dataRows]);
-  await downloadWorkbook(book, `payroll_register_${period}.xlsx`);
+  const { exportPayrollRegisterXlsxFn } =
+    await import("@/lib/exportPayrollXlsx.functions");
+  const filename = `payroll_register_${period}.xlsx`;
+  const res = await exportPayrollRegisterXlsxFn({
+    data: { header, dataRows, filename },
+  });
+  await downloadWorkbook(res.base64, res.filename);
 }
 
 /** Exclude off-cycle settlement payslips to prevent double payment in regular monthly bank export. */
@@ -179,7 +182,6 @@ export async function exportBankPayoutBatch(
   statById: Map<string, any>,
   period: string,
 ) {
-  const { default: ExcelJS } = await import("exceljs");
   const header = [
     "Employee Name",
     "Beneficiary Account Holder",
@@ -202,9 +204,13 @@ export async function exportBankPayoutBatch(
       `Salary for ${period}`,
     ];
   });
-  const book = new ExcelJS.Workbook();
-  book.addWorksheet("Bank Payout Batch").addRows([header, ...dataRows]);
-  await downloadWorkbook(book, `bank_payout_${period}.xlsx`);
+  const { exportBankPayoutBatchXlsxFn } =
+    await import("@/lib/exportPayrollXlsx.functions");
+  const filename = `bank_payout_${period}.xlsx`;
+  const res = await exportBankPayoutBatchXlsxFn({
+    data: { header, dataRows, filename },
+  });
+  await downloadWorkbook(res.base64, res.filename);
 }
 
 /** Optimistic update of a payslip's deductions in the cached run payslips. */

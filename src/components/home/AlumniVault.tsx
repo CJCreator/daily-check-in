@@ -173,7 +173,7 @@ export function AlumniVault() {
                   {monthLabel(settlement.last_working_day.slice(0, 7))})
                 </span>
               </div>
-              <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+              <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                 Off-Cycle Settlement
               </span>
             </div>
@@ -270,7 +270,7 @@ export function AlumniVault() {
                       {monthLabel(p.period_start.slice(0, 7))}
                     </span>
                     {isOffCycle && (
-                      <span className="rounded bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                      <span className="rounded bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
                         Off-Cycle Settlement
                       </span>
                     )}

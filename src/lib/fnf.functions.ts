@@ -3,26 +3,15 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import {
   DEFAULT_FNF_SETTINGS,
-  alumniAccessUntil,
   alumniWindowOpen,
   isArchivedStatus,
-  round2,
   type ClearanceCheckpointCatalog,
   type ClearanceStatus,
   type FnfSettings,
 } from "@/lib/fnf";
-import { buildPdf, loadLogoBytes, type PdfLine } from "@/lib/pdf.server";
+import type { PdfLine } from "@/lib/pdf";
 import { requireOrgPermission, requirePermission } from "@/lib/authz.server";
-import {
-  calculateFnfDraftCore,
-  previewFnfDraftCore,
-  upsertOffboardingSettlementCore,
-  DRAFT_FIGURES,
-  finalizeAndSettleFnfCore,
-} from "@/lib/fnf.server";
-
-// Re-exported so existing callers and tests keep importing the Core from here.
-export { calculateFnfDraftCore, DRAFT_FIGURES, finalizeAndSettleFnfCore };
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -160,7 +149,7 @@ export const getFnfSettings = createServerFn({ method: "GET" })
       .select("*")
       .eq("id", 1)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load fnf settings.");
     if (!data) return DEFAULT_FNF_SETTINGS;
     return {
       ...data,
@@ -225,7 +214,7 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
       ...data,
       updated_at: new Date().toISOString(),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save fnf settings.");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
       actorUserId: context.userId,
@@ -252,7 +241,8 @@ export const listClearanceCatalog = createServerFn({ method: "GET" })
       .from("clearance_checkpoints_catalog")
       .select("*")
       .order("sort_order", { ascending: true });
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not load clearance checkpoints catalog.");
     return (data ?? []) as ClearanceCheckpointCatalog[];
   });
 
@@ -298,7 +288,8 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
           sort_order: data.sort_order,
         })
         .eq("id", data.id);
-      if (error) throw new Error(error.message);
+      if (error)
+        throw dbError(error, "Could not update clearance checkpoints catalog.");
     } else {
       const { error } = await db.from("clearance_checkpoints_catalog").insert({
         title: data.title,
@@ -306,7 +297,8 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
         description: data.description,
         sort_order: data.sort_order,
       });
-      if (error) throw new Error(error.message);
+      if (error)
+        throw dbError(error, "Could not save clearance checkpoints catalog.");
     }
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
@@ -338,7 +330,8 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
       .from("clearance_checkpoints_catalog")
       .delete()
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not delete clearance checkpoints catalog.");
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
       actorUserId: context.userId,
@@ -369,7 +362,7 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
       .or("offboarding_status.neq.active,exit_date.not.is.null")
       .order("created_at", { ascending: false });
 
-    if (empErr) throw new Error(empErr.message);
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
 
     const empIds = (employees ?? []).map((e) => e.id);
     if (empIds.length === 0) return [];
@@ -378,7 +371,7 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
       .from("fnf_settlements")
       .select("*")
       .in("employee_id", empIds);
-    if (setErr) throw new Error(setErr.message);
+    if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
 
     const settlementMap = new Map(
       (settlements ?? []).map((s) => [s.employee_id, s]),
@@ -454,9 +447,11 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
         offboarding_status: newStatus,
       })
       .eq("id", data.employee_id);
-    if (empErr) throw new Error(empErr.message);
+    if (empErr) throw dbError(empErr, "Could not update employee details.");
 
     // 2. Scaffold F&F settlement draft
+    const { upsertOffboardingSettlementCore } =
+      await import("@/lib/fnf.server");
     const settlement = await upsertOffboardingSettlementCore(db, {
       employee_id: data.employee_id,
       resignation_date: data.resignation_date,
@@ -494,7 +489,8 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     const { error: assetSyncErr } = await db.rpc("sync_asset_clearances", {
       _employee: data.employee_id,
     });
-    if (assetSyncErr) throw new Error(assetSyncErr.message);
+    if (assetSyncErr)
+      throw dbError(assetSyncErr, "Could not process fnf clearances.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -556,7 +552,7 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
       .eq("id", data.clearance_id)
       .eq("settlement_id", data.settlement_id)
       .select("id");
-    if (updErr) throw new Error(updErr.message);
+    if (updErr) throw dbError(updErr, "Could not load fnf clearances.");
     if (!updated?.length)
       throw new Error("That clearance does not belong to this settlement.");
 
@@ -613,6 +609,7 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    const { previewFnfDraftCore } = await import("@/lib/fnf.server");
     // REM-019 review 3: the preview uses the TDS stored with the draft.
     return previewFnfDraftCore(db, data.settlement_id);
   });
@@ -653,6 +650,7 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     const db = await admin();
 
     // 1. Recalculate with the flags and TDS entered on this form (SRV-01, SRV-02).
+    const { calculateFnfDraftCore } = await import("@/lib/fnf.server");
     const calculated = await calculateFnfDraftCore(db, data.settlement_id, {
       noticeWaived: data.notice_waived,
       gratuityWaived: data.gratuity_waived,
@@ -688,7 +686,7 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       })
       .eq("id", data.settlement_id);
 
-    if (updErr) throw new Error(updErr.message);
+    if (updErr) throw dbError(updErr, "Could not update F&F settlements.");
 
     // 3. Advance employee status to settlement_drafted
     const { data: emp } = await db
@@ -742,6 +740,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    const { finalizeAndSettleFnfCore } = await import("@/lib/fnf.server");
     return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
   });
 
@@ -776,6 +775,7 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
       .eq("id", 1)
       .maybeSingle();
 
+    const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
     const logo = await loadLogoBytes(
       companyProfile?.logo_pdf_url || companyProfile?.logo_url,
@@ -989,6 +989,7 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       year: "numeric",
     });
 
+    const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
     const logo = await loadLogoBytes(
       companyProfile?.logo_pdf_url || companyProfile?.logo_url,
@@ -1136,6 +1137,7 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
       year: "numeric",
     });
 
+    const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
     const logo = await loadLogoBytes(
       companyProfile?.logo_pdf_url || companyProfile?.logo_url,

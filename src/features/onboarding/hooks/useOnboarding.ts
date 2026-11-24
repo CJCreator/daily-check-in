@@ -16,25 +16,26 @@ import {
   updateOnboardingTask,
 } from "@/lib/onboarding-checklist.functions";
 import type { TaskOwner } from "@/lib/onboarding-checklist";
+import { queryKeys } from "@/lib/queryKeys";
 
 export const onboardingTasksQuery = (owner: TaskOwner | "all") =>
   queryOptions({
-    queryKey: ["onboarding-tasks", owner],
+    queryKey: queryKeys.onboarding.tasks(owner),
     queryFn: () => listOnboardingTasks({ data: { owner } }),
   });
 
 export const myOnboardingTasksQuery = queryOptions({
-  queryKey: ["my-onboarding-tasks"],
+  queryKey: queryKeys.onboarding.mine(),
   queryFn: () => listMyOnboardingTasks(),
 });
 
 export const probationQuery = queryOptions({
-  queryKey: ["probation-due"],
+  queryKey: queryKeys.onboarding.probation(),
   queryFn: () => listProbation(),
 });
 
 export const onboardingSettingsQuery = queryOptions({
-  queryKey: ["onboarding-settings"],
+  queryKey: queryKeys.onboarding.settings(),
   queryFn: () => getOnboardingSettings(),
 });
 
@@ -44,10 +45,10 @@ const fail = (e: unknown) =>
 export function useOnboardingMutations() {
   const qc = useQueryClient();
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["onboarding-tasks"] });
-    void qc.invalidateQueries({ queryKey: ["my-onboarding-tasks"] });
-    void qc.invalidateQueries({ queryKey: ["probation-due"] });
-    void qc.invalidateQueries({ queryKey: ["onboarding-settings"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.onboarding.allTasks() });
+    void qc.invalidateQueries({ queryKey: queryKeys.onboarding.mine() });
+    void qc.invalidateQueries({ queryKey: queryKeys.onboarding.probation() });
+    void qc.invalidateQueries({ queryKey: queryKeys.onboarding.settings() });
   };
   const update = useServerFn(updateOnboardingTask);
   const decide = useServerFn(decideProbation);

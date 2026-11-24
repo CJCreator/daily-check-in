@@ -3,6 +3,7 @@
  * database function `retention_run` (migration 0092), so they commit or fail together.
  */
 import { totalCount, type RetentionMode } from "@/lib/retention";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -21,7 +22,7 @@ export async function runRetention(
     _mode: mode,
     _started_by: startedBy,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not run retention.");
   const row = data as {
     run_id: string;
     mode: RetentionMode;

@@ -16,7 +16,7 @@ const COCKPIT_SRC = readFileSync(
 // const { data: balances = [] } = useQuery({ ...ownLeaveBalancesQuery(employeeId), enabled: !!employeeId });
 const balancesCall = (() => {
   const m = COCKPIT_SRC.match(
-    /const\s*\{\s*data:\s*balances\s*=\s*\[\]\s*\}\s*=\s*useQuery\(([\s\S]*?)\);\n/,
+    /const\s*\{\s*data:\s*balances\s*=\s*\[\]\s*\}\s*=\s*useQuery\(([\s\S]*?)\);/,
   );
   return m ? m[1] : null;
 })();

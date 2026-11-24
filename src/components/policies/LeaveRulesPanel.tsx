@@ -43,7 +43,7 @@ export function LeaveRulesPanel() {
     queryKey: ["leave-rules"],
     queryFn: () => fetchLeaveRules(),
   });
-  const { data: leaveRules = [] } = leaveRulesResult;
+  const { data: _leaveRules = [] } = leaveRulesResult;
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
 

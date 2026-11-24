@@ -209,7 +209,7 @@ export function AttendanceCalendar({
                 {entry?.slot && entry.slot !== "full_day" && (
                   <span
                     data-testid="slot-indicator"
-                    className="text-[9px] font-semibold uppercase tracking-tight leading-none"
+                    className="text-[11px] font-semibold uppercase tracking-tight leading-none"
                   >
                     {entry.slot === "first_half" ? "1st H" : "2nd H"}
                   </span>

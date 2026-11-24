@@ -20,6 +20,7 @@ import {
 } from "@/lib/hr-reports";
 import { getTodayInIst } from "@/lib/timezone";
 import type { WeekOffRuleRow } from "@/lib/week-off";
+import { dbError } from "@/lib/user-message";
 
 export const HR_REPORTS_DENIED = "Only HR can view HR reports.";
 
@@ -68,7 +69,7 @@ export const getHrReportsFn = createServerFn({ method: "GET" })
         .select("team_id, week_off_pattern, custom_week_off_days"),
     ]);
     for (const r of [teamsRes, codesRes, holidaysRes, rulesRes]) {
-      if (r.error) throw new Error(r.error.message);
+      if (r.error) throw dbError(r.error, "Could not load salary rules.");
     }
     const teams = teamsRes.data ?? [];
     const codes = codesRes.data ?? [];

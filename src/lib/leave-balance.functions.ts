@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 export const updateLeaveBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -50,7 +51,7 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
       .select("employee_id, code_id, year")
       .eq("id", data.id)
       .maybeSingle();
-    if (readError) throw new Error(readError.message);
+    if (readError) throw dbError(readError, "Could not load leave balances.");
     if (!row) throw new Error("Leave balance not found.");
 
     // The shared audited path: reason required, row locked, critical audit row, rollback on failure.

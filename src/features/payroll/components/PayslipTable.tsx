@@ -1,48 +1,20 @@
-import { Link } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileText,
-  ListPlus,
-  Plus,
-  Trash2,
-} from "lucide-react";
-import { toast } from "sonner";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { StatusChip } from "@/components/StatusChip";
+import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
 import { formatDays } from "@/lib/attendance";
-import { monthLabel } from "@/lib/month";
+
 import { Form16Button } from "@/features/tax/components/Form16Button";
 import { financialYearOf } from "@/lib/tax-declarations";
 import {
   formatMoney,
   PAYSLIP_DAY_COLUMNS,
-  type CustomDeductionItem,
   type PayrollRun,
   type Payslip,
 } from "@/lib/payroll";
-import type { PayslipTotals, TeamNameFn } from "../helpers";
+import type { PayslipTotals } from "../helpers";
 
 interface Props {
   selected: PayrollRun;
@@ -76,6 +48,70 @@ export function PayslipTable({
   saveDeduction,
 }: Props) {
   const PAGE_SIZE = pageSize;
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setViewportHeight(el.clientHeight || 600);
+
+    let frameId: number | null = null;
+    const onScroll = () => {
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        setScrollTop(el.scrollTop);
+      });
+    };
+
+    const onResize = () => {
+      setViewportHeight(el.clientHeight || 600);
+    };
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(onResize)
+        : null;
+    if (observer) {
+      observer.observe(el);
+    } else {
+      window.addEventListener("resize", onResize);
+    }
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (observer) {
+        observer.disconnect();
+      } else {
+        window.removeEventListener("resize", onResize);
+      }
+      if (frameId !== null) cancelAnimationFrame(frameId);
+    };
+  }, []);
+
+  const ROW_HEIGHT = 40;
+  const OVERSCAN = 10;
+  const totalRows = pagedPayslips.length;
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const endIndex = Math.min(
+    totalRows,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
+  );
+  const topSpacerHeight = startIndex * ROW_HEIGHT;
+  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+
+  const visibleRows = useMemo(() => {
+    return pagedPayslips.slice(startIndex, endIndex);
+  }, [pagedPayslips, startIndex, endIndex]);
+
+  const totalColumns =
+    PAYSLIP_DAY_COLUMNS.length +
+    (viewMode === "detailed" ? 14 : 5) +
+    (selected.status === "published" ? 1 : 0);
+
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -110,11 +146,14 @@ export function PayslipTable({
       </div>
 
       {/* Desktop 14-column spreadsheet (lg:block) */}
-      <div className="hidden lg:block overflow-x-auto rounded-md border border-border bg-card text-card-foreground shadow-none">
+      <div
+        ref={containerRef}
+        className="hidden lg:block max-h-[70vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none"
+      >
         <table className="w-full border-collapse text-sm">
-          <thead className="bg-muted text-xs">
+          <thead className="sticky top-0 z-20 bg-muted text-xs">
             <tr>
-              <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left font-medium">
+              <th className="sticky left-0 top-0 z-30 bg-muted px-3 py-2 text-left font-medium">
                 Employee
               </th>
               {PAYSLIP_DAY_COLUMNS.map((column) => (
@@ -152,7 +191,23 @@ export function PayslipTable({
             </tr>
           </thead>
           <tbody>
-            {pagedPayslips.map((payslip) => (
+            {topSpacerHeight > 0 && (
+              <tr
+                aria-hidden="true"
+                style={{ height: `${topSpacerHeight}px` }}
+                className="pointer-events-none"
+              >
+                <td
+                  colSpan={totalColumns}
+                  style={{
+                    height: `${topSpacerHeight}px`,
+                    padding: 0,
+                    border: 0,
+                  }}
+                />
+              </tr>
+            )}
+            {visibleRows.map((payslip) => (
               <tr key={payslip.id} className="border-t">
                 <td className="sticky left-0 z-10 bg-card px-3 py-1.5 font-medium">
                   {payslip.employee_name}
@@ -170,7 +225,7 @@ export function PayslipTable({
                   {((payslip.manual_deductions as any)?.sub_periods?.length ??
                     0) > 1 && (
                     <div
-                      className="text-[10px] text-muted-foreground font-normal cursor-help"
+                      className="text-[11px] text-muted-foreground font-normal cursor-help"
                       title={(payslip.manual_deductions as any).sub_periods
                         .map(
                           (sp: any) =>
@@ -288,6 +343,22 @@ export function PayslipTable({
                 )}
               </tr>
             ))}
+            {bottomSpacerHeight > 0 && (
+              <tr
+                aria-hidden="true"
+                style={{ height: `${bottomSpacerHeight}px` }}
+                className="pointer-events-none"
+              >
+                <td
+                  colSpan={totalColumns}
+                  style={{
+                    height: `${bottomSpacerHeight}px`,
+                    padding: 0,
+                    border: 0,
+                  }}
+                />
+              </tr>
+            )}
             {payslips.length === 0 && (
               <tr className="border-t">
                 <td
@@ -414,7 +485,7 @@ export function PayslipTable({
                     </span>
                     {((payslip.manual_deductions as any)?.sub_periods?.length ??
                       0) > 1 && (
-                      <span className="text-[10px] text-muted-foreground block font-normal">
+                      <span className="text-[11px] text-muted-foreground block font-normal">
                         Prorated (
                         {(payslip.manual_deductions as any).sub_periods.length}{" "}
                         rates)

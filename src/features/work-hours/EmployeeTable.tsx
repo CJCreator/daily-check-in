@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -27,10 +27,70 @@ export function EmployeeTable({
   onViewTimeline: (emp: EmployeeDayRecord) => void;
   onSaveShift: (empId: string, start: string, end: string) => void;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setViewportHeight(el.clientHeight || 600);
+
+    let frameId: number | null = null;
+    const onScroll = () => {
+      if (frameId !== null) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        setScrollTop(el.scrollTop);
+      });
+    };
+
+    const onResize = () => {
+      setViewportHeight(el.clientHeight || 600);
+    };
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(onResize)
+        : null;
+    if (observer) {
+      observer.observe(el);
+    } else {
+      window.addEventListener("resize", onResize);
+    }
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (observer) {
+        observer.disconnect();
+      } else {
+        window.removeEventListener("resize", onResize);
+      }
+      if (frameId !== null) cancelAnimationFrame(frameId);
+    };
+  }, []);
+
+  const ROW_HEIGHT = 44;
+  const OVERSCAN = 10;
+  const totalRows = employees.length;
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const endIndex = Math.min(
+    totalRows,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
+  );
+  const topSpacerHeight = startIndex * ROW_HEIGHT;
+  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+
+  const visibleRows = useMemo(() => {
+    return employees.slice(startIndex, endIndex);
+  }, [employees, startIndex, endIndex]);
+
+  const totalColumns = 8 + (showTeamCol ? 1 : 0) + (isHr ? 1 : 0);
+
   return (
-    <div className="overflow-x-auto">
+    <div ref={containerRef} className="max-h-[70vh] overflow-auto">
       <table className="w-full border-collapse text-xs">
-        <thead className="bg-muted/40 text-muted-foreground">
+        <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
           <tr className="text-left border-b">
             <th className="px-3 py-2 font-medium">Employee</th>
             {showTeamCol && (
@@ -48,7 +108,23 @@ export function EmployeeTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-border/60">
-          {employees.map((rec) => {
+          {topSpacerHeight > 0 && (
+            <tr
+              aria-hidden="true"
+              style={{ height: `${topSpacerHeight}px` }}
+              className="pointer-events-none"
+            >
+              <td
+                colSpan={totalColumns}
+                style={{
+                  height: `${topSpacerHeight}px`,
+                  padding: 0,
+                  border: 0,
+                }}
+              />
+            </tr>
+          )}
+          {visibleRows.map((rec) => {
             const s = rec.session;
             return (
               <tr
@@ -155,7 +231,7 @@ export function EmployeeTable({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    className="relative h-6 w-6 p-0 text-muted-foreground hover:text-foreground min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
                     onClick={() => onViewTimeline(rec)}
                     title="View detailed daily timeline"
                   >
@@ -179,6 +255,32 @@ export function EmployeeTable({
               </tr>
             );
           })}
+          {bottomSpacerHeight > 0 && (
+            <tr
+              aria-hidden="true"
+              style={{ height: `${bottomSpacerHeight}px` }}
+              className="pointer-events-none"
+            >
+              <td
+                colSpan={totalColumns}
+                style={{
+                  height: `${bottomSpacerHeight}px`,
+                  padding: 0,
+                  border: 0,
+                }}
+              />
+            </tr>
+          )}
+          {employees.length === 0 && (
+            <tr>
+              <td
+                colSpan={totalColumns}
+                className="px-3 py-6 text-center text-muted-foreground"
+              >
+                No employee records found.
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
@@ -231,14 +333,14 @@ function EmployeeShiftEditor({
     <div className="flex items-center gap-1">
       <Input
         type="time"
-        className="h-6 w-24 text-[11px] p-1"
+        className="h-6 w-24 text-[11px] p-1 min-h-[44px] sm:min-h-0 sm:h-6"
         aria-label={`Custom shift start time for ${employeeName}`}
         value={s}
         onChange={(ev) => setS(ev.target.value)}
       />
       <Input
         type="time"
-        className="h-6 w-24 text-[11px] p-1"
+        className="h-6 w-24 text-[11px] p-1 min-h-[44px] sm:min-h-0 sm:h-6"
         aria-label={`Custom shift end time for ${employeeName}`}
         value={e}
         onChange={(ev) => setE(ev.target.value)}
@@ -247,7 +349,7 @@ function EmployeeShiftEditor({
         size="sm"
         variant="ghost"
         disabled={!dirty}
-        className="h-6 px-1.5 text-[11px]"
+        className="relative h-6 px-1.5 text-[11px] min-h-[44px] sm:min-h-0 sm:h-6 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
         aria-label={`Save custom shift times for ${employeeName}`}
         onClick={() => onSave(s, e)}
       >

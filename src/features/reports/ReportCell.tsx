@@ -95,7 +95,7 @@ export const ReportCell = memo(function ReportCell({
         }}
         style={code ? cellStyle(state, code.color, contrastText) : undefined}
         className={cn(
-          "relative flex h-7 w-8 items-center justify-center text-[11px] font-semibold tabular-nums transition-opacity",
+          "relative flex min-h-[44px] sm:min-h-0 sm:h-7 w-8 items-center justify-center text-[11px] font-semibold tabular-nums transition-opacity after:absolute after:-inset-2 after:content-['']",
           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
           code && neutralCellClass(state),
           !code && future && "bg-muted/30",

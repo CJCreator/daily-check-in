@@ -7,6 +7,7 @@ import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
+import { dbError } from "@/lib/server-utils.server";
 
 export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -50,7 +51,7 @@ export async function loadScope(
     .from("user_roles")
     .select("role")
     .eq("user_id", userId);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load user roles.");
 
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
   // people.edit is org-scoped (HR only). people.onboard is also held by managers
@@ -272,7 +273,8 @@ export async function createPendingAccount(
     .insert(row)
     .select("id")
     .single();
-  if (insertError) throw new Error(insertError.message);
+  if (insertError)
+    throw dbError(insertError, "Could not load employee details.");
 
   if (input.baseSalary !== null && input.baseSalary !== undefined) {
     const { recordAuditLog } = await import("@/lib/security");
@@ -318,7 +320,7 @@ export async function createPendingAccount(
       created.id as string,
       invite.data.user.id,
     );
-    throw new Error(roleInsertError.message);
+    throw dbError(roleInsertError, "Could not save user roles.");
   }
 
   // The role grant and the new hire must leave an audit row; without one, undo both.

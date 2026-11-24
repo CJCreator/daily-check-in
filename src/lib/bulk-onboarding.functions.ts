@@ -6,6 +6,8 @@ import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
 import { sanitizeRedirectUrl } from "@/lib/security";
 import { resolveLocationByCode, type Location } from "@/lib/locations";
+import { dbError } from "@/lib/user-message";
+import type { Tables } from "@/integrations/supabase/types";
 
 const ROLE_VALUES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -66,7 +68,7 @@ async function loadExisting(admin: any): Promise<Existing> {
   const hrEmails = new Set<string>();
   const hrEmployeeIds: string[] = [];
 
-  for (const e of (employees ?? []) as any[]) {
+  for (const e of (employees ?? []) as Tables<"employees">[]) {
     byEmail.set(String(e.email).toLowerCase(), { id: e.id, name: e.name });
     if (e.employee_code) byCode.add(String(e.employee_code).toLowerCase());
     if (e.user_id && hrUserIds.has(e.user_id)) {
@@ -76,7 +78,7 @@ async function loadExisting(admin: any): Promise<Existing> {
   }
 
   const teamsByName = new Map<string, string>();
-  for (const t of (teams ?? []) as any[])
+  for (const t of (teams ?? []) as Tables<"teams">[])
     teamsByName.set(String(t.name).toLowerCase(), t.id);
 
   return {
@@ -318,7 +320,7 @@ export const validateEmployeeBatch = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load bulk upload batches.");
       batchId = created.id as string;
     }
 
@@ -337,7 +339,7 @@ export const validateEmployeeBatch = createServerFn({ method: "POST" })
             : null,
         })),
       );
-    if (rowError) throw new Error(rowError.message);
+    if (rowError) throw dbError(rowError, "Could not save bulk upload rows.");
 
     return { batchId: batchId!, rows: results };
   });
@@ -394,7 +396,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
     if (data.rowNumbers.length) query = query.in("row_number", data.rowNumbers);
 
     const { data: rows, error } = await query.order("row_number");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load bulk upload rows.");
     if (!rows?.length) throw new Error("There is nothing left to add.");
 
     // Re-check against the live database right before creating anything.

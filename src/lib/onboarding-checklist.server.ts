@@ -17,6 +17,7 @@ import {
 import { userIdsWithOrgPermission } from "@/lib/documents.server";
 import { notify } from "@/lib/notify.server";
 import { addDaysIso } from "@/lib/timezone";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -41,7 +42,7 @@ export async function loadOnboardingSettings(
     .select("probation_months, review_reminder_days")
     .eq("id", true)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load onboarding settings.");
   return {
     probation_months: data?.probation_months ?? DEFAULT_PROBATION_MONTHS,
     review_reminder_days:
@@ -69,7 +70,8 @@ export async function createOnboardingChecklist(
       .select("key, title, category, owner, due_offset_days, required")
       .eq("active", true)
       .order("sort_order");
-    if (tplErr) throw new Error(tplErr.message);
+    if (tplErr)
+      throw dbError(tplErr, "Could not load onboarding task templates.");
 
     const rows = ((templates ?? []) as any[]).map((t) => ({
       employee_id: input.employeeId,
@@ -90,7 +92,7 @@ export async function createOnboardingChecklist(
           ignoreDuplicates: true,
         })
         .select("id");
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load onboarding tasks.");
       tasksCreated = inserted?.length ?? 0;
     }
 
@@ -103,7 +105,7 @@ export async function createOnboardingChecklist(
         probation_confirmed_on: null,
       })
       .eq("id", input.employeeId);
-    if (probErr) throw new Error(probErr.message);
+    if (probErr) throw dbError(probErr, "Could not update employee details.");
 
     await recordAuditLog(db, {
       actorUserId: input.actorUserId,
@@ -241,7 +243,7 @@ export async function sendProbationReviewReminders(
       "probation_end_date",
       addDaysIso(today, settings.review_reminder_days),
     );
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   const people = (data ?? []) as (PersonRow & { probation_end_date: string })[];
   if (people.length === 0) return { reminders: 0, people: 0 };
 
@@ -271,7 +273,8 @@ export async function sendProbationReviewReminders(
         },
       )
       .select("employee_id");
-    if (claimErr) throw new Error(claimErr.message);
+    if (claimErr)
+      throw dbError(claimErr, "Could not load probation review notices.");
     if (!claimed || claimed.length === 0) continue;
 
     try {
@@ -334,7 +337,7 @@ export async function sendOverdueTaskReminders(
     .eq("status", "pending")
     .lt("due_on", today)
     .eq("employee.active", true);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load onboarding tasks.");
   const tasks = (data ?? []) as {
     id: string;
     owner: "hr" | "manager" | "employee";
@@ -358,7 +361,8 @@ export async function sendOverdueTaskReminders(
         { onConflict: "task_id,reminded_on", ignoreDuplicates: true },
       )
       .select("task_id");
-    if (claimErr) throw new Error(claimErr.message);
+    if (claimErr)
+      throw dbError(claimErr, "Could not load onboarding task reminders.");
     if (!claimed || claimed.length === 0) continue;
     claimedIds.push(task.id);
 

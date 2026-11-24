@@ -16,7 +16,7 @@ import {
   runPayslipsQuery,
   teamsQuery,
 } from "@/lib/data";
-import { monthLabel, previousMonthKey } from "@/lib/month";
+import { previousMonthKey } from "@/lib/month";
 import {
   formatMoney,
   type CustomDeductionItem,

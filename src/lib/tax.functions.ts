@@ -9,6 +9,7 @@ import {
   normalizeDeclaration,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -179,7 +180,8 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
       },
       { onConflict: "employee_id,financial_year" },
     );
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not save employee tax declarations.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
@@ -232,8 +234,7 @@ export const downloadForm16 = createServerFn({ method: "POST" })
     if (!isHr && isOwner && me) {
       const { isArchivedStatus, DEFAULT_FNF_SETTINGS } =
         await import("@/lib/fnf");
-      const { isOwnerPayslipWindowOpen } =
-        await import("@/lib/payroll.functions");
+      const { isOwnerPayslipWindowOpen } = await import("@/lib/payroll.server");
       let allowedDays = DEFAULT_FNF_SETTINGS.alumni_portal_days;
       if (isArchivedStatus(me.offboarding_status)) {
         const { data: settings, error } = await db
@@ -316,7 +317,8 @@ export async function handleUploadTaxProof(
         updated_at: new Date().toISOString(),
       })
       .eq("id", decl.id);
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not update employee tax declarations.");
   } else {
     const { error } = await db.from("employee_tax_declarations").insert({
       employee_id: employeeId,
@@ -325,7 +327,8 @@ export async function handleUploadTaxProof(
       regime: "new",
       status: "submitted",
     });
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not save employee tax declarations.");
   }
 
   return { ok: true as const, document: newDoc };
@@ -402,7 +405,7 @@ export async function handleVerifyTaxDeclaration(
     .eq("employee_id", data.employeeId)
     .eq("financial_year", data.financialYear);
 
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not update data.");
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(

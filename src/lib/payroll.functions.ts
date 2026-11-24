@@ -4,7 +4,6 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { round2 } from "@/lib/payroll";
 
 export { computePeriodForMonth } from "@/lib/payroll";
-export { isOwnerPayslipWindowOpen } from "@/lib/payroll.server";
 
 export const listPayPeriodConflicts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -658,7 +658,8 @@ export class MockTableQuery {
           id: item.id || `id_${Math.random().toString(36).substring(2, 9)}`,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-          ...(this.tableName === "attendance_entries" || this.tableName === "leave_requests"
+          ...(this.tableName === "attendance_entries" ||
+          this.tableName === "leave_requests"
             ? { slot: item.slot || "full_day" }
             : {}),
           ...item,

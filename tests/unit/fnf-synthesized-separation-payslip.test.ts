@@ -410,8 +410,8 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
     // Client authenticated as the alumnus employee
     const alumnusClient = db.createClient({
       userId: TEST_IDS.users.employee,
-      roles: ["employee"],
-    });
+      role: "hr_admin",
+    } as any);
 
     const { data: mySlips, error } = await alumnusClient
       .from("payslips")

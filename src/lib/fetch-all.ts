@@ -16,6 +16,7 @@
  *     db.from("attendance_entries").select("id").range(from, to),
  *   );
  */
+import { dbError } from "@/lib/user-message";
 export const FETCH_ALL_PAGE_SIZE = 1000;
 
 export async function fetchAll<T>(
@@ -31,9 +32,12 @@ export async function fetchAll<T>(
   for (let page = 0; page < 100_000; page++) {
     const to = from + pageSize - 1;
     const { data, error } = await queryFactory(from, to);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load attendance entry.");
     const rows = data ?? [];
-    results.push(...rows);
+    if (page === 0 && rows.length < pageSize) return rows;
+    for (const row of rows) {
+      results.push(row);
+    }
     if (rows.length < pageSize) return results;
     from += pageSize;
   }

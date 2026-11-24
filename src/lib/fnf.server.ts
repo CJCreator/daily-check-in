@@ -24,6 +24,7 @@ import {
   holidayDatesForEmployee,
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -67,7 +68,7 @@ export async function upsertOffboardingSettlementCore(
     )
     .select("id")
     .single();
-  if (setErr) throw new Error(setErr.message);
+  if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
   return settlement as { id: string };
 }
 
@@ -98,14 +99,14 @@ export async function calculateFnfDraftCore(
     .select("*")
     .eq("id", settlementId)
     .single();
-  if (setErr) throw new Error(setErr.message);
+  if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
 
   const { data: employee, error: empErr } = await db
     .from("employees")
     .select("*")
     .eq("id", settlement.employee_id)
     .single();
-  if (empErr) throw new Error(empErr.message);
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
 
   const { data: fnfSettings } = await db
     .from("fnf_settings")
@@ -448,7 +449,7 @@ export async function previewFnfDraftCore(
     .select("settlement_tds")
     .eq("id", settlementId)
     .single();
-  if (setErr) throw new Error(setErr.message);
+  if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
   return calculateFnfDraftCore(db, settlementId, {
     settlementTds: tdsOverrideFromRow(settlement?.settlement_tds),
   });
@@ -608,7 +609,7 @@ export async function finalizeAndSettleFnfCore(
         updated_at: new Date().toISOString(),
       })
       .eq("id", settlement.id);
-    if (prepErr) throw new Error(prepErr.message);
+    if (prepErr) throw dbError(prepErr, "Could not update F&F settlements.");
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
@@ -633,7 +634,7 @@ export async function finalizeAndSettleFnfCore(
       .from("user_roles")
       .select("user_id")
       .eq("role", "hr_admin");
-    if (rolesErr) throw new Error(rolesErr.message);
+    if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
 
     const hrUserIds = (hrRoles ?? []).map((r: any) => r.user_id);
     let activeHrAdminCount = 0;
@@ -642,7 +643,7 @@ export async function finalizeAndSettleFnfCore(
         .from("employees")
         .select("user_id, active, is_archived, deleted_at, offboarding_status")
         .in("user_id", hrUserIds);
-      if (empErr) throw new Error(empErr.message);
+      if (empErr) throw dbError(empErr, "Could not load employee details.");
 
       const empMap = new Map(
         (hrEmployees ?? []).map((e: any) => [e.user_id, e]),
@@ -701,7 +702,7 @@ export async function finalizeAndSettleFnfCore(
       confirmed_by_user_id: actorUserId,
     })
     .eq("id", settlement.id);
-  if (lockErr) throw new Error(lockErr.message);
+  if (lockErr) throw dbError(lockErr, "Could not update F&F settlements.");
 
   // 2. Auto-purge the departing employee from any active draft monthly payroll run in that period (Ticket 05)
   const { data: draftRuns } = await db
@@ -775,7 +776,7 @@ export async function finalizeAndSettleFnfCore(
     const { error: slipErr } = await db
       .from("payslips")
       .insert(synthesizedPayslip);
-    if (slipErr) throw new Error(slipErr.message);
+    if (slipErr) throw dbError(slipErr, "Could not save payslips.");
   }
 
   // 3. Deactivate the employee and open the alumni window
@@ -795,7 +796,7 @@ export async function finalizeAndSettleFnfCore(
       exit_date: settlement.last_working_day,
     })
     .eq("id", settlement.employee_id);
-  if (alumniErr) throw new Error(alumniErr.message);
+  if (alumniErr) throw dbError(alumniErr, "Could not update employee details.");
 
   // 4. Auto-cancel pending leave requests after LWD
   const { data: pendingRequests } = await db

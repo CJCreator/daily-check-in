@@ -1,46 +1,8 @@
-import { Link } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileText,
-  ListPlus,
-  Plus,
-  Trash2,
-} from "lucide-react";
-import { toast } from "sonner";
-
 import { StatusChip } from "@/components/StatusChip";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { formatDays } from "@/lib/attendance";
+
 import { monthLabel } from "@/lib/month";
-import {
-  formatMoney,
-  PAYSLIP_DAY_COLUMNS,
-  type CustomDeductionItem,
-  type PayrollRun,
-  type Payslip,
-} from "@/lib/payroll";
-import type { PayslipTotals, TeamNameFn } from "../helpers";
+import { type PayrollRun } from "@/lib/payroll";
+import type { TeamNameFn } from "../helpers";
 
 interface Props {
   runs: PayrollRun[];

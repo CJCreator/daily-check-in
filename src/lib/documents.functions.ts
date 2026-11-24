@@ -8,6 +8,7 @@ import {
   MAX_DOCUMENT_BYTES,
 } from "@/lib/documents";
 import { getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/user-message";
 
 export type DocumentTypeRow = {
   id: string;
@@ -137,7 +138,7 @@ export const listDocumentTypes = createServerFn({ method: "GET" })
       .select("id, key, label, requires_expiry")
       .eq("active", true)
       .order("sort_order");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load document types.");
     return data ?? [];
   });
 
@@ -157,7 +158,7 @@ export const listMyDocuments = createServerFn({ method: "GET" })
       .eq("employee_id", me.id)
       .is("archived_at", null)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee documents.");
     return (data ?? []) as unknown as EmployeeDocumentRow[];
   });
 
@@ -178,7 +179,7 @@ export const listEmployeeDocuments = createServerFn({ method: "GET" })
       .select(DOC_COLUMNS)
       .eq("employee_id", data.employeeId)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee documents.");
     return (rows ?? []) as unknown as EmployeeDocumentRow[];
   });
 
@@ -199,7 +200,7 @@ export const listExpiringDocuments = createServerFn({ method: "GET" })
       .not("expires_on", "is", null)
       .lte("expires_on", until)
       .order("expires_on");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load employee documents.");
     return (data ?? []) as unknown as EmployeeDocumentRow[];
   });
 

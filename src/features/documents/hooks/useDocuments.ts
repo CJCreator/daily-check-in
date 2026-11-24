@@ -16,26 +16,27 @@ import {
   replaceEmployeeDocument,
   uploadEmployeeDocument,
 } from "@/lib/documents.functions";
+import { queryKeys } from "@/lib/queryKeys";
 
 export const documentTypesQuery = queryOptions({
-  queryKey: ["document-types"],
+  queryKey: queryKeys.documents.types(),
   queryFn: () => listDocumentTypes(),
 });
 
 export const myDocumentsQuery = queryOptions({
-  queryKey: ["my-documents"],
+  queryKey: queryKeys.documents.mine(),
   queryFn: () => listMyDocuments(),
 });
 
 export const employeeDocumentsQuery = (employeeId: string | null) =>
   queryOptions({
-    queryKey: ["employee-documents", employeeId],
+    queryKey: queryKeys.documents.employee(employeeId),
     queryFn: () => listEmployeeDocuments({ data: { employeeId: employeeId! } }),
     enabled: !!employeeId,
   });
 
 export const expiringDocumentsQuery = queryOptions({
-  queryKey: ["expiring-documents"],
+  queryKey: queryKeys.documents.expiring(),
   queryFn: () => listExpiringDocuments(),
 });
 
@@ -75,9 +76,9 @@ export function fileToBase64(file: File): Promise<string> {
 export function useDocumentMutations() {
   const qc = useQueryClient();
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["employee-documents"] });
-    void qc.invalidateQueries({ queryKey: ["expiring-documents"] });
-    void qc.invalidateQueries({ queryKey: ["my-documents"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.documents.all() });
+    void qc.invalidateQueries({ queryKey: queryKeys.documents.expiring() });
+    void qc.invalidateQueries({ queryKey: queryKeys.documents.mine() });
   };
   const upload = useServerFn(uploadEmployeeDocument);
   const replace = useServerFn(replaceEmployeeDocument);

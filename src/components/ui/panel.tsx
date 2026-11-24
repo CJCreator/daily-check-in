@@ -1,10 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-const Panel = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
+const Panel = ({ className, ref, ...props }: React.ComponentProps<"div">) => (
   <div
     ref={ref}
     className={cn(
@@ -13,25 +10,27 @@ const Panel = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 Panel.displayName = "Panel";
 
-const PanelHeader = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
+const PanelHeader = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<"div">) => (
   <div
     ref={ref}
     className={cn("flex items-center justify-between gap-2 p-3.5", className)}
     {...props}
   />
-));
+);
 PanelHeader.displayName = "PanelHeader";
 
-const PanelTitle = React.forwardRef<
-  HTMLHeadingElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
+const PanelTitle = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<"h3">) => (
   <h3
     ref={ref}
     className={cn(
@@ -40,33 +39,36 @@ const PanelTitle = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 PanelTitle.displayName = "PanelTitle";
 
-const PanelDescription = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLParagraphElement>
->(({ className, ...props }, ref) => (
+const PanelDescription = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<"p">) => (
   <p
     ref={ref}
     className={cn("text-xs text-muted-foreground", className)}
     {...props}
   />
-));
+);
 PanelDescription.displayName = "PanelDescription";
 
-const PanelContent = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
+const PanelContent = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<"div">) => (
   <div ref={ref} className={cn("p-3.5 pt-0", className)} {...props} />
-));
+);
 PanelContent.displayName = "PanelContent";
 
-const PanelFooter = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
+const PanelFooter = ({
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<"div">) => (
   <div
     ref={ref}
     className={cn(
@@ -75,7 +77,7 @@ const PanelFooter = React.forwardRef<
     )}
     {...props}
   />
-));
+);
 PanelFooter.displayName = "PanelFooter";
 
 export {

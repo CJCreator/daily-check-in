@@ -4,6 +4,7 @@ import { getCurrentYearInIst } from "@/lib/timezone";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -61,7 +62,7 @@ export async function fetchCompanyHolidays(
     .eq("year", year)
     .order("date", { ascending: true });
 
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load company holidays.");
   return (rows ?? []).map(toCompanyHolidayRow);
 }
 
@@ -250,7 +251,7 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
       .from("company_holidays")
       .delete()
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not delete company holidays.");
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
       actorUserId: context.userId,

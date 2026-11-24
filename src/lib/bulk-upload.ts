@@ -35,6 +35,60 @@ export type ValidationResult = { batchId: string; rows: BulkRowResult[] };
 export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 export const BULK_UPLOAD_MAX_ROWS = 1000;
 
+export class BulkUploadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BulkUploadError";
+  }
+}
+
+export type BulkUploadLimits = {
+  maxBytes: number;
+  maxRows: number;
+  maxEntryBytes?: number;
+  maxUncompressedBytes?: number;
+};
+
+export const DEFAULT_LIMITS: BulkUploadLimits = {
+  maxBytes: BULK_UPLOAD_MAX_BYTES,
+  maxRows: BULK_UPLOAD_MAX_ROWS,
+};
+
+export type UploadRequest = {
+  contentBase64: string;
+  specKey: string;
+};
+
+function maxBase64Chars(limits: BulkUploadLimits): number {
+  return Math.ceil(limits.maxBytes / 3) * 4;
+}
+
+function tooLargeError(limits: BulkUploadLimits): BulkUploadError {
+  const mb = Math.round(limits.maxBytes / (1024 * 1024));
+  return new BulkUploadError(
+    `That file is too large (limit ${mb} MB). Remove unused rows or split it into smaller files.`,
+  );
+}
+
+/**
+ * Validates the shape of an upload request. The base64 length is checked here,
+ * before any decode, so an oversized request never becomes a large buffer.
+ */
+export function readUploadRequest(
+  input: unknown,
+  limits: BulkUploadLimits = DEFAULT_LIMITS,
+): UploadRequest {
+  const body = (input ?? {}) as { contentBase64?: unknown; specKey?: unknown };
+  const contentBase64 =
+    typeof body.contentBase64 === "string" ? body.contentBase64 : "";
+  if (!contentBase64) throw new BulkUploadError("That file is empty.");
+  if (contentBase64.length > maxBase64Chars(limits)) {
+    throw tooLargeError(limits);
+  }
+  const specKey = typeof body.specKey === "string" ? body.specKey : "";
+  return { contentBase64, specKey };
+}
+
 /** Rejects oversized files before any spreadsheet parser touches them. */
 export function assertUploadSize(file: { size: number; name?: string }) {
   if (file.size > BULK_UPLOAD_MAX_BYTES) {
@@ -49,44 +103,75 @@ function normalise(label: string) {
   return label.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-const XLSX_MIME =
+export const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/** Saves an exceljs workbook through a temporary object URL (browser only). */
-export async function downloadWorkbook(
-  book: import("exceljs").Workbook,
-  fileName: string,
-) {
-  const bytes = new Uint8Array(await book.xlsx.writeBuffer());
-  const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME }));
+export function base64ToUint8Array(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function downloadBase64Workbook(base64: string, fileName: string) {
+  const bytes = base64ToUint8Array(base64);
+  const url = URL.createObjectURL(
+    new Blob([bytes.buffer as ArrayBuffer], { type: XLSX_MIME }),
+  );
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
+  document.body.appendChild(link);
   link.click();
+  document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
 
-/** Builds and downloads the .xlsx template for a spec, with one example row. */
-export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
-  const { default: ExcelJS } = await import("exceljs");
-  const header = spec.columns.map((c) =>
-    c.required ? `${c.label} *` : c.label,
-  );
-  const example = spec.columns.map((c) => c.example);
-  const hints = spec.columns.map((c) => c.hint ?? "");
-
-  const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet(spec.sheetName);
-  sheet.addRows([header, example, hints]);
-  spec.columns.forEach((c, i) => {
-    sheet.getColumn(i + 1).width = Math.max(16, c.label.length + 4);
-  });
-
-  if (notes.length) {
-    book.addWorksheet("Notes").addRows([["Notes"], ...notes.map((n) => [n])]);
+/** Saves an exceljs workbook (or base64 / binary buffer) through a temporary object URL (browser only). */
+export async function downloadWorkbook(
+  input:
+    | string
+    | Uint8Array
+    | ArrayBuffer
+    | { xlsx?: { writeBuffer: () => Promise<ArrayBuffer> } },
+  fileName: string,
+) {
+  if (typeof input === "string") {
+    downloadBase64Workbook(input, fileName);
+    return;
   }
+  let bytes: Uint8Array;
+  if (input instanceof Uint8Array) {
+    bytes = input;
+  } else if (input instanceof ArrayBuffer) {
+    bytes = new Uint8Array(input);
+  } else if (input && typeof (input as any).xlsx?.writeBuffer === "function") {
+    bytes = new Uint8Array(await (input as any).xlsx.writeBuffer());
+  } else {
+    throw new Error("Invalid workbook format");
+  }
+  const url = URL.createObjectURL(
+    new Blob([bytes.buffer as ArrayBuffer], { type: XLSX_MIME }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
-  await downloadWorkbook(book, spec.fileName);
+/** Builds and downloads the .xlsx template for a spec, with one example row via server function. */
+export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
+  const { downloadBulkTemplateXlsxFn } =
+    await import("./exportReportXlsx.functions");
+  const res = await downloadBulkTemplateXlsxFn({
+    data: { spec, notes },
+  });
+  downloadBase64Workbook(res.base64, res.filename);
 }
 
 /** Same columns as the .xlsx template, as a plain CSV file. */

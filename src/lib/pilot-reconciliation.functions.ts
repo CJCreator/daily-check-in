@@ -16,6 +16,7 @@ import type {
 } from "@/lib/pilot-reconciliation";
 import { getTodayInIst } from "@/lib/timezone";
 import type { WeekOffRuleRow } from "@/lib/week-off";
+import { dbError } from "@/lib/user-message";
 
 export const PILOT_RECONCILIATION_DENIED =
   "Only HR with payroll access can reconcile a payroll run.";
@@ -51,7 +52,8 @@ export const getPilotReconciliationFn = createServerFn({ method: "GET" })
       .select("id, status, period_start, period_end, team_id")
       .eq("id", data.runId)
       .maybeSingle();
-    if (runRes.error) throw new Error(runRes.error.message);
+    if (runRes.error)
+      throw dbError(runRes.error, "Could not load payroll runs.");
     if (!runRes.data) throw new Error("That payroll run was not found.");
     const run = runRes.data;
     const { period_start: start, period_end: end } = run;
@@ -122,7 +124,8 @@ export const getPilotReconciliationFn = createServerFn({ method: "GET" })
         .eq("payroll_run_id", run.id),
     ]);
     for (const r of [codesRes, holidaysRes, rulesRes, overridesRes]) {
-      if (r.error) throw new Error(r.error.message);
+      if (r.error)
+        throw dbError(r.error, "Could not load payroll run overrides.");
     }
     const unpaidCodes = new Set(
       (codesRes.data ?? [])

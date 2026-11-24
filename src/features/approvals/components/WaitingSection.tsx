@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { resolveVisibleStatus } from "@/lib/approval";
 import { weightOf } from "@/lib/attendance";
-import { codesQuery, leaveBalancesQuery, type RequestWithEvents } from "@/lib/data";
+import {
+  codesQuery,
+  leaveBalancesQuery,
+  type RequestWithEvents,
+} from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +100,9 @@ export function WaitingSection({
   selectAllRoutine,
   deselectAll,
 }: WaitingSectionProps) {
-  const [convertToLwpById, setConvertToLwpById] = useState<Record<string, boolean>>({});
+  const [convertToLwpById, setConvertToLwpById] = useState<
+    Record<string, boolean>
+  >({});
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
@@ -241,10 +247,10 @@ export function WaitingSection({
                   : 0;
                 const hasShortfall = Boolean(
                   (request as any).allowShortfall ||
-                    (request as any).allow_shortfall ||
-                    (code?.requires_approval &&
-                      (balanceRow ? closingBalance < weight : false)) ||
-                    request.note?.toLowerCase().includes("shortfall"),
+                  (request as any).allow_shortfall ||
+                  (code?.requires_approval &&
+                    (balanceRow ? closingBalance < weight : false)) ||
+                  request.note?.toLowerCase().includes("shortfall"),
                 );
 
                 return (

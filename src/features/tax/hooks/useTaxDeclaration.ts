@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { saveTaxDeclaration } from "@/lib/tax.functions";
 import type { DeclarationFields } from "@/lib/tax-declarations";
+import { queryKeys } from "@/lib/queryKeys";
 
 export function useSaveTaxDeclaration(financialYear: string) {
   const save = useServerFn(saveTaxDeclaration);
@@ -13,7 +14,9 @@ export function useSaveTaxDeclaration(financialYear: string) {
       save({ data: { financialYear, declaration } }),
     onSuccess: () => {
       toast.success("Tax declaration saved");
-      void queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.taxDeclaration(),
+      });
     },
     onError: (e: unknown) =>
       toast.error(

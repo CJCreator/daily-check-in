@@ -20,6 +20,7 @@ import {
   type ValidationContext,
   validateImportRows,
 } from "@/lib/balances-import";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -60,7 +61,7 @@ async function fetchAll<T>(
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not fetch all.");
     const rows = data ?? [];
     out.push(...rows);
     if (rows.length < PAGE) break;
@@ -93,11 +94,11 @@ async function loadCodes(db: Db): Promise<CodeRef[]> {
     .from("attendance_codes")
     .select("id, short_code, label, archived")
     .order("sort_order");
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load attendance codes.");
   const { data: rules, error: rulesError } = await db
     .from("leave_rules")
     .select("code_id");
-  if (rulesError) throw new Error(rulesError.message);
+  if (rulesError) throw dbError(rulesError, "Could not load leave rules.");
   const withRule = new Set((rules ?? []).map((r) => r.code_id));
   const out: CodeRef[] = [];
   for (const c of codes ?? []) {
@@ -108,7 +109,7 @@ async function loadCodes(db: Db): Promise<CodeRef[]> {
         .select("id")
         .eq("code_id", c.id)
         .limit(1);
-      if (balError) throw new Error(balError.message);
+      if (balError) throw dbError(balError, "Could not load leave balances.");
       hasBalance = (any1 ?? []).length > 0;
     }
     out.push({
@@ -316,7 +317,7 @@ export async function finishBalancesImport(
         .select("id", { count: "exact", head: true })
         .eq("action", "leave_balance_adjusted")
         .eq("metadata->>import_batch_id", batchId);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load audit logs.");
       return count ?? 0;
     });
   const audit =

@@ -44,7 +44,7 @@ async function probe(): Promise<boolean> {
  */
 export function HealthGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("checking");
-  const [retrying, setRetrying] = useState(false);
+  const [_retrying, setRetrying] = useState(false);
   const attempts = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

@@ -12,6 +12,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { PayDivisorStrategy, PtSlab, WeekOffPattern } from "@/lib/payroll";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -251,7 +252,7 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
       .select("id, team_id")
       .eq("id", data.ruleId)
       .maybeSingle();
-    if (loadError) throw new Error(loadError.message);
+    if (loadError) throw dbError(loadError, "Could not load salary rules.");
     if (!existing) throw new Error("Salary rule not found.");
 
     const isTeamRow = existing.team_id !== null;
@@ -269,7 +270,7 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
       .from("salary_rules")
       .update(payload)
       .eq("id", data.ruleId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update salary rules.");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
       actorUserId: context.userId,
@@ -321,7 +322,7 @@ export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
     const { error } = await db
       .from("salary_rules")
       .insert({ team_id: data.teamId });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save salary rules.");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
       actorUserId: context.userId,
@@ -362,7 +363,7 @@ export const removeTeamSalaryRuleOverride = createServerFn({
       .from("salary_rules")
       .delete()
       .eq("id", data.ruleId);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not delete salary rules.");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
       actorUserId: context.userId,

@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { summarize } from "@/lib/attendance";
 import type { RuleParams } from "@/lib/payroll";
 import { formatDateInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/user-message";
 
 export type ShiftSettings = {
   id: number;
@@ -418,7 +419,7 @@ export function myWorkSessionQuery(date: string, employeeId?: string | null) {
         .eq("employee_id", employeeId)
         .eq("date", date)
         .order("check_in_at", { ascending: false });
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load work sessions.");
       return (data?.[0] ?? null) as unknown as WorkSession | null;
     },
   });
@@ -437,7 +438,7 @@ export function myWorkSessionsQuery(date: string, employeeId?: string | null) {
         .eq("employee_id", employeeId)
         .eq("date", date)
         .order("check_in_at", { ascending: true });
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load work sessions.");
       return (data ?? []) as unknown as WorkSession[];
     },
   });
@@ -452,7 +453,7 @@ export function workSessionsQuery(date: string) {
         .from("work_sessions")
         .select("*")
         .eq("date", date);
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load work sessions.");
       return (data ?? []) as unknown as WorkSession[];
     },
   });
@@ -470,7 +471,7 @@ export function workBreaksQuery(date: string, sessionIds: string[]) {
         .select("*")
         .in("session_id", sessionIds)
         .order("started_at");
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load work breaks.");
       return (data ?? []) as unknown as WorkBreak[];
     },
   });
@@ -493,7 +494,7 @@ export function employeeWorkSessionsQuery(
         .gte("date", from)
         .lte("date", to)
         .order("date", { ascending: false });
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load work sessions.");
       return (data ?? []) as unknown as WorkSession[];
     },
   });

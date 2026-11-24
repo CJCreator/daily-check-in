@@ -24,11 +24,23 @@ import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import {
   BULK_UPLOAD_MAX_BYTES,
   BULK_UPLOAD_MAX_ROWS,
+  BulkUploadError,
+  DEFAULT_LIMITS,
   gridToRows,
+  readUploadRequest,
   type BulkSpec,
+  type BulkUploadLimits,
+  type UploadRequest,
 } from "@/lib/bulk-upload";
 
-export { BULK_UPLOAD_MAX_BYTES, BULK_UPLOAD_MAX_ROWS };
+export {
+  BULK_UPLOAD_MAX_BYTES,
+  BULK_UPLOAD_MAX_ROWS,
+  BulkUploadError,
+  readUploadRequest,
+  type BulkUploadLimits,
+  type UploadRequest,
+};
 
 /** Largest decompressed size allowed for one zip entry (sheet XML, shared strings, styles). */
 export const BULK_UPLOAD_MAX_ENTRY_BYTES = 20 * 1024 * 1024;
@@ -37,21 +49,7 @@ export const BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 /** A workbook has a handful of parts; more than this is not a workbook we will unpack. */
 const MAX_ZIP_ENTRIES = 500;
 
-export type BulkUploadLimits = {
-  maxBytes: number;
-  maxRows: number;
-  maxEntryBytes?: number;
-  maxUncompressedBytes?: number;
-};
-
-export class BulkUploadError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "BulkUploadError";
-  }
-}
-
-const DEFAULT_LIMITS: BulkUploadLimits = {
+export const SERVER_DEFAULT_LIMITS: BulkUploadLimits = {
   maxBytes: BULK_UPLOAD_MAX_BYTES,
   maxRows: BULK_UPLOAD_MAX_ROWS,
   maxEntryBytes: BULK_UPLOAD_MAX_ENTRY_BYTES,
@@ -124,27 +122,6 @@ function rowCapError(limits: BulkUploadLimits): BulkUploadError {
   return new BulkUploadError(
     `Please upload at most ${limits.maxRows} rows at a time. Split the file into smaller ones.`,
   );
-}
-
-export type UploadRequest = { contentBase64: string; specKey: string };
-
-/**
- * Validates the shape of an upload request. The base64 length is checked here,
- * before any decode, so an oversized request never becomes a large buffer.
- */
-export function readUploadRequest(
-  input: unknown,
-  limits: BulkUploadLimits = DEFAULT_LIMITS,
-): UploadRequest {
-  const body = (input ?? {}) as { contentBase64?: unknown; specKey?: unknown };
-  const contentBase64 =
-    typeof body.contentBase64 === "string" ? body.contentBase64 : "";
-  if (!contentBase64) throw new BulkUploadError("That file is empty.");
-  if (contentBase64.length > maxBase64Chars(limits)) {
-    throw tooLargeError(limits);
-  }
-  const specKey = typeof body.specKey === "string" ? body.specKey : "";
-  return { contentBase64, specKey };
 }
 
 /** Decodes a base64 upload and enforces the decoded byte cap. */

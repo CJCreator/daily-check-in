@@ -48,8 +48,15 @@ export default tseslint.config(
         "warn",
         { allowConstantExport: true },
       ],
-      "@typescript-eslint/no-unused-vars": "off",
-      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/no-explicit-any": "warn",
     },
   },
   {
@@ -76,7 +83,7 @@ export default tseslint.config(
     files: ["src/**/*.functions.ts"],
     rules: {
       "no-restricted-imports": [
-        "warn",
+        "error",
         {
           paths: [
             {
@@ -98,12 +105,11 @@ export default tseslint.config(
   },
   {
     // REM-035 (SRV-33): server code must not expose raw database text.
-    // Warning level on purpose: existing call sites are swept in REM-046..050
-    // and REM-080. Fix by throwing dbError(error, "<fixed message>") instead.
+    // Error level: all call sites in src/lib throw dbError(error, "<fixed message>").
     files: ["src/lib/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": [
-        "warn",
+        "error",
         {
           selector:
             "ThrowStatement > NewExpression[callee.name='Error'] > MemberExpression[property.name='message']",

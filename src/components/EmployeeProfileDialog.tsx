@@ -10,14 +10,12 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   Building2,
   Calendar,
-  CheckCircle2,
   Clock,
   IdCard,
   Mail,
   Phone,
   Shield,
   User,
-  Users,
 } from "lucide-react";
 
 import { StatusChip } from "@/components/StatusChip";

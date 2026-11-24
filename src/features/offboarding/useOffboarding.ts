@@ -55,7 +55,7 @@ export function useOffboarding() {
   });
   const employees = useMemo(() => listQuery.data ?? [], [listQuery.data]);
 
-  const { data: fnfSettings } = useQuery({
+  const { data: _fnfSettings } = useQuery({
     queryKey: ["fnf-settings"],
     queryFn: () => fetchSettings(),
   });

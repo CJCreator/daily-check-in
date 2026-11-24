@@ -16,19 +16,20 @@ import {
   submitClaim,
   withdrawClaim,
 } from "@/lib/reimbursements.functions";
+import { queryKeys } from "@/lib/queryKeys";
 
 export const claimCategoriesQuery = queryOptions({
-  queryKey: ["reimbursement-categories"],
+  queryKey: queryKeys.reimbursements.categories(),
   queryFn: () => listReimbursementCategories(),
 });
 
 export const myClaimsQuery = queryOptions({
-  queryKey: ["reimbursements", "mine"],
+  queryKey: queryKeys.reimbursements.mine(),
   queryFn: () => listMyClaims(),
 });
 
 export const claimsToApproveQuery = queryOptions({
-  queryKey: ["reimbursements", "to-approve"],
+  queryKey: queryKeys.reimbursements.toApprove(),
   queryFn: () => listClaimsToApprove(),
 });
 
@@ -37,7 +38,7 @@ export const allClaimsQuery = (filters: {
   employeeId: string | null;
 }) =>
   queryOptions({
-    queryKey: ["reimbursements", "all", filters.status, filters.employeeId],
+    queryKey: queryKeys.reimbursements.all(filters.status, filters.employeeId),
     queryFn: () => listAllClaims({ data: filters }),
   });
 
@@ -65,7 +66,7 @@ export function useOpenReceipt() {
 export function useClaimMutations() {
   const qc = useQueryClient();
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["reimbursements"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.reimbursements.all() });
   };
   const fail = (e: unknown) =>
     toast.error(e instanceof Error ? e.message : "Something went wrong.");
@@ -80,7 +81,7 @@ export function useClaimMutations() {
       onSuccess: () => {
         toast.success("Claim submitted.");
         refresh();
-        void qc.invalidateQueries({ queryKey: ["my-documents"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.documents.mine() });
       },
       onError: fail,
     }),

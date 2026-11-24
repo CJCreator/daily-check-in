@@ -12,6 +12,7 @@ import {
   totalBreakMinutes,
   type BreakKind,
 } from "@/lib/worktime";
+import { dbError } from "@/lib/user-message";
 
 async function admin(fallback?: any): Promise<any> {
   if (
@@ -117,7 +118,10 @@ export async function checkInWorkSessionCore(
     joinDate: employee.join_date ?? null,
     lastWorkingDay: employee.last_working_day ?? employee.exit_date ?? null,
   });
-  if (!bounds.allowed) throw new Error(bounds.message);
+  if (!bounds.allowed) {
+    const boundsMessage = bounds.message;
+    throw new Error(boundsMessage);
+  }
 
   // One check-in per day: today's row is the only session this can use.
   const todaySession = await findSessionOnDay(db, employee.id, today);
@@ -169,7 +173,7 @@ export async function checkInWorkSessionCore(
     if (error.code === "23505") {
       throw new Error("You have already checked in today.");
     }
-    throw error;
+    throw dbError(error, "Could not load work sessions.");
   }
   return { ok: true as const, session };
 }
@@ -230,7 +234,7 @@ export async function startWorkBreakCore(
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) throw dbError(error, "Could not load work breaks.");
   return { ok: true as const, break: inserted };
 }
 
@@ -265,7 +269,7 @@ export async function endWorkBreakCore(
     .update({ ended_at: nowIso, minutes })
     .eq("id", openBreak.id);
 
-  if (updateErr) throw updateErr;
+  if (updateErr) throw dbError(updateErr, "Could not update work breaks.");
 
   const { data: allBreaks } = await db
     .from("work_breaks")
@@ -340,7 +344,7 @@ export async function checkOutWorkSessionCore(
     })
     .eq("id", session.id);
 
-  if (sessionErr) throw sessionErr;
+  if (sessionErr) throw dbError(sessionErr, "Could not update work sessions.");
 
   // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
   const { creditCompOffForSession } = await import("@/lib/worktime.server");

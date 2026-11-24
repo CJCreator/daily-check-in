@@ -77,7 +77,6 @@ export const ALL_DATABASE_TABLES = [
   "company_holidays",
   "company_profile",
   "cron_job_runs",
-  "cron_secrets",
   "document_expiry_notices",
   "document_types",
   "employee_documents",

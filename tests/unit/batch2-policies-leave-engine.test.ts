@@ -12,7 +12,7 @@ import {
   getOrInitializeLeaveBalance,
 } from "@/lib/leave-balance.server";
 import { computePayslip } from "@/lib/payroll";
-import { finalizeAndSettleFnfCore } from "@/lib/fnf.functions";
+import { finalizeAndSettleFnfCore } from "@/lib/fnf.server";
 
 describe("Batch 2: Policies and Leave Rules Engine", () => {
   let db: InMemoryTestDatabase;

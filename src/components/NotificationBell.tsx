@@ -1,3 +1,4 @@
+import * as Popover from "@radix-ui/react-popover";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
@@ -94,95 +95,96 @@ export function NotificationBell() {
   };
 
   return (
-    <div className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label={
-          unread.length > 0
-            ? `Notifications, ${unread.length} unread`
-            : "Notifications"
-        }
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="relative h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <Bell className="size-4" />
-        {unread.length > 0 && (
-          <span
-            aria-hidden="true"
-            className="absolute -right-1 -top-1 min-w-4 rounded-sm bg-foreground px-1 text-[11px] font-semibold leading-4 text-background"
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <div className="relative">
+        <Popover.Trigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-label={
+              unread.length > 0
+                ? `Notifications, ${unread.length} unread`
+                : "Notifications"
+            }
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="relative h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            {unread.length > 9 ? "9+" : unread.length}
-          </span>
-        )}
-      </button>
-      <span aria-live="polite" className="sr-only">
-        {unread.length > 0 ? `${unread.length} unread notifications` : ""}
-      </span>
-
-      {open && (
-        <>
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-          />
-          <div
-            role="dialog"
-            aria-label="Notifications"
-            className="absolute right-0 z-50 mt-2 w-80 rounded-md border bg-card shadow-sm"
-          >
-            <div className="flex items-center justify-between border-b px-3 py-2">
-              <span className="text-sm font-medium">Notifications</span>
-              <button
-                type="button"
-                disabled={unread.length === 0 || markRead.isPending}
-                onClick={() => markRead.mutate(unread.map((n) => n.id))}
-                className="min-h-[44px] px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Bell className="size-4" />
+            {unread.length > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-1 -top-1 min-w-4 rounded-sm bg-foreground px-1 text-[11px] font-semibold leading-4 text-background"
               >
-                Mark all read
-              </button>
-            </div>
-            <ul className="max-h-96 divide-y overflow-auto">
-              {items.map((item) => {
-                const dest = getNotificationDestination(item);
-                return (
-                  <li key={item.id}>
-                    <Link
-                      to={dest.to as any}
-                      search={dest.search as any}
-                      onClick={() => handleNotificationClick(item)}
-                      className={cn(
-                        "block px-3 py-2 text-sm hover:bg-accent transition-colors",
-                        !item.read_at && "bg-muted/40",
-                      )}
-                    >
-                      <div className={cn(!item.read_at && "font-medium")}>
-                        {item.message}
-                      </div>
-                      <div className="text-[11px] tabular-nums text-muted-foreground">
-                        {when(item.created_at)}
-                      </div>
-                    </Link>
+                {unread.length > 9 ? "9+" : unread.length}
+              </span>
+            )}
+          </button>
+        </Popover.Trigger>
+        <span aria-live="polite" className="sr-only">
+          {unread.length > 0 ? `${unread.length} unread notifications` : ""}
+        </span>
+
+        {open && (
+          <Popover.Portal>
+            <Popover.Content
+              role="dialog"
+              aria-label="Notifications"
+              align="end"
+              sideOffset={8}
+              className="z-50 w-80 rounded-md border bg-card shadow-sm outline-none animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+            >
+              <div className="flex items-center justify-between border-b px-3 py-2">
+                <span className="text-sm font-medium">Notifications</span>
+                <button
+                  type="button"
+                  disabled={unread.length === 0 || markRead.isPending}
+                  onClick={() => markRead.mutate(unread.map((n) => n.id))}
+                  className="min-h-[44px] px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Mark all read
+                </button>
+              </div>
+              <ul className="max-h-96 divide-y overflow-auto">
+                {items.map((item) => {
+                  const dest = getNotificationDestination(item);
+                  return (
+                    <li key={item.id}>
+                      <Link
+                        to={dest.to as any}
+                        search={dest.search as any}
+                        onClick={() => handleNotificationClick(item)}
+                        className={cn(
+                          "block px-3 py-2 text-sm hover:bg-accent transition-colors",
+                          !item.read_at && "bg-muted/40",
+                        )}
+                      >
+                        <div className={cn(!item.read_at && "font-medium")}>
+                          {item.message}
+                        </div>
+                        <div className="text-[11px] tabular-nums text-muted-foreground">
+                          {when(item.created_at)}
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+                {isError && (
+                  <li className="px-3 py-6 text-center text-xs text-destructive-text">
+                    Unable to load notifications.
                   </li>
-                );
-              })}
-              {isError && (
-                <li className="px-3 py-6 text-center text-xs text-destructive-text">
-                  Unable to load notifications.
-                </li>
-              )}
-              {!isError && items.length === 0 && (
-                <li className="px-3 py-6 text-center text-xs text-muted-foreground">
-                  No notifications yet.
-                </li>
-              )}
-            </ul>
-          </div>
-        </>
-      )}
-    </div>
+                )}
+                {!isError && items.length === 0 && (
+                  <li className="px-3 py-6 text-center text-xs text-muted-foreground">
+                    No notifications yet.
+                  </li>
+                )}
+              </ul>
+            </Popover.Content>
+          </Popover.Portal>
+        )}
+      </div>
+    </Popover.Root>
   );
 }

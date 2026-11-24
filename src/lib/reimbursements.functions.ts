@@ -10,6 +10,7 @@ import { MAX_DOCUMENT_BYTES } from "@/lib/documents";
 import { validateFileMagicBytes } from "@/lib/documents.functions";
 import { claimInputError } from "@/lib/reimbursements";
 import { getTodayInIst } from "@/lib/timezone";
+import { dbError } from "@/lib/user-message";
 
 export type ReimbursementCategoryRow = {
   id: string;
@@ -84,7 +85,7 @@ export const listReimbursementCategories = createServerFn({ method: "GET" })
       .select("id, key, label")
       .eq("active", true)
       .order("sort_order");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load reimbursement categories.");
     return (data ?? []) as ReimbursementCategoryRow[];
   });
 
@@ -98,7 +99,7 @@ export const listMyClaims = createServerFn({ method: "GET" })
       .select(CLAIM_COLUMNS)
       .eq("employee_id", me)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load reimbursement claims.");
     return mapClaims(data);
   });
 
@@ -116,7 +117,7 @@ export const listClaimsToApprove = createServerFn({ method: "GET" })
       .select(CLAIM_COLUMNS_WITH_EMPLOYEE)
       .eq("status", "pending")
       .order("created_at", { ascending: true });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load reimbursement claims.");
     const rows = mapClaims(data).filter((r) => r.employee_id !== me?.id);
     // Row-level security also lets payroll and HR-report readers see claims, so confirm the approval right.
     const ids = [...new Set(rows.map((r) => r.employee_id))];
@@ -152,7 +153,7 @@ export const listAllClaims = createServerFn({ method: "GET" })
     if (data.status) query = query.eq("status", data.status);
     if (data.employeeId) query = query.eq("employee_id", data.employeeId);
     const { data: rows, error } = await query;
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load reimbursement claims.");
     return mapClaims(rows);
   });
 
@@ -318,7 +319,7 @@ export const decideClaim = createServerFn({ method: "POST" })
         _comment: data.comment,
       },
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not checks.");
     const outcome = result as {
       status: "approved" | "rejected";
       employee_id: string;
@@ -376,7 +377,7 @@ export const withdrawClaim = createServerFn({ method: "POST" })
       "transition_reimbursement",
       { _claim_id: data.claimId, _action: "withdraw", _comment: null },
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not process data.");
     const outcome = result as { employee_id: string; amount: number | string };
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(await admin(), {

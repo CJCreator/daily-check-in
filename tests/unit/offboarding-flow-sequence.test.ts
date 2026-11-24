@@ -4,7 +4,7 @@ import { TEST_IDS } from "../fixtures/seed";
 import {
   calculateFnfDraftCore,
   finalizeAndSettleFnfCore,
-} from "@/lib/fnf.functions";
+} from "@/lib/fnf.server";
 import { computeFnfSettlement } from "@/lib/fnf";
 
 /** D11: one HR user prepares, a different user confirms and settles. */

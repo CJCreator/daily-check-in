@@ -20,6 +20,7 @@ import {
   type YtdPayslip,
   type YtdTotals,
 } from "@/lib/tax-declarations";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -87,7 +88,7 @@ async function priorPayslips(
     .in("status", ["finalized", "published"])
     .gte("period_end", start)
     .lt("period_end", beforePeriodEnd);
-  if (runError) throw new Error(runError.message);
+  if (runError) throw dbError(runError, "Could not load payroll runs.");
   const runIds = ((runs ?? []) as { id: string }[])
     .map((r) => r.id)
     .filter((id) => id !== excludeRunId);
@@ -128,7 +129,8 @@ export async function loadRunTaxInputs(
       .select("*")
       .eq("financial_year", financialYear)
       .in("employee_id", ids);
-    if (error) throw new Error(error.message);
+    if (error)
+      throw dbError(error, "Could not load employee tax declarations.");
     for (const row of (data ?? []) as any[])
       declarationByEmployee.set(row.employee_id, row);
   }
@@ -145,7 +147,8 @@ export async function loadRunTaxInputs(
     .from("company_profile")
     .select("tax_verification_cutoff_date")
     .maybeSingle();
-  const cutoffDate = (profile?.tax_verification_cutoff_date as string) || "02-15";
+  const cutoffDate =
+    (profile?.tax_verification_cutoff_date as string) || "02-15";
 
   const byEmployee = new Map<string, EmployeeTaxInput>();
   const missingDeclaration: RunTaxInputs["missingDeclaration"] = [];
@@ -239,6 +242,6 @@ export async function rebuildYtdAccumulators(
   const { error } = await db
     .from("payroll_ytd_accumulators")
     .upsert(rows, { onConflict: "employee_id,financial_year" });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not save payroll ytd accumulators.");
   return rows.length;
 }

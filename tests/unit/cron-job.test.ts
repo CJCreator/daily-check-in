@@ -182,6 +182,44 @@ test("Cron Job: the database secret authorizes when the platform secret does not
   assert.equal(fake.runs.length, 1);
 });
 
+test("Cron Job: in production with LOVABLE_CRON_SECRET configured, DB lookup is disabled on platform failure", async () => {
+  const previousEnv = process.env.NODE_ENV;
+  const previousSecret = process.env["LOVABLE_CRON_SECRET"];
+  process.env.NODE_ENV = "production";
+  process.env["LOVABLE_CRON_SECRET"] = "platform-secret";
+
+  const touched: string[] = [];
+  const client = {
+    from(table: string) {
+      touched.push(table);
+      throw new Error("DB should not be queried");
+    },
+  };
+
+  try {
+    const response = await runCronJob(
+      {
+        name: "leave_rollover",
+        handler: async () => ({ itemsProcessed: 1 }),
+      },
+      request("wrong-secret"),
+      {
+        client,
+        authenticate: async () => new Response("Unauthorized", { status: 401 }),
+        notifyHrOfFailure: async () => {},
+        now: fixedNow,
+      },
+    );
+
+    assert.equal(response.status, 401);
+    assert.deepEqual(touched, []);
+  } finally {
+    process.env.NODE_ENV = previousEnv;
+    if (previousSecret === undefined) delete process.env["LOVABLE_CRON_SECRET"];
+    else process.env["LOVABLE_CRON_SECRET"] = previousSecret;
+  }
+});
+
 const HEARTBEAT_URL = "https://heartbeat.example.test/ping/fixture";
 
 test("Cron Job: a request without a bearer header is refused before any database read", async () => {
@@ -426,11 +464,11 @@ test("Cron Job: no heartbeat is sent when the job does not opt in or no URL is c
   assert.equal(calls, 0);
 });
 
-test("Cron Job: all nine cron routes opt into the heartbeat", () => {
+test("Cron Job: all ten cron routes opt into the heartbeat", () => {
   const dir = new URL("../../src/routes/api/public/cron/", import.meta.url);
   const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
 
-  assert.equal(files.length, 9);
+  assert.equal(files.length, 10);
   for (const file of files) {
     const source = readFileSync(new URL(file, dir), "utf8");
     assert.match(

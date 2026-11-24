@@ -14,6 +14,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PAYROLL_TREATMENTS } from "@/lib/attendance";
 import { validateChain } from "@/lib/approval";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -78,7 +79,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
         .eq("id", codeId)
         .maybeSingle();
 
-      if (loadError) throw new Error(loadError.message);
+      if (loadError)
+        throw dbError(loadError, "Could not load attendance codes.");
       if (!existing) throw new Error("Attendance code not found.");
 
       // F49: Lock short_code if code is in use
@@ -105,7 +107,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
         .update(payload)
         .eq("id", codeId);
 
-      if (updateError) throw new Error(updateError.message);
+      if (updateError)
+        throw dbError(updateError, "Could not update attendance codes.");
 
       const { recordCriticalAudit } = await import("@/lib/audit-events.server");
       await recordCriticalAudit(db, {
@@ -161,7 +164,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
         .eq("code_id", codeId)
         .is("team_id", null);
 
-      if (chainQueryErr) throw chainQueryErr;
+      if (chainQueryErr)
+        throw dbError(chainQueryErr, "Could not load approval chains.");
 
       if (!existingChains || existingChains.length === 0) {
         const defaultStages = [
@@ -266,7 +270,8 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id);
 
-    if (deleteError) throw new Error(deleteError.message);
+    if (deleteError)
+      throw dbError(deleteError, "Could not delete attendance codes.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -301,7 +306,7 @@ export const toggleArchiveAttendanceCode = createServerFn({ method: "POST" })
       .eq("id", data.id)
       .maybeSingle();
 
-    if (loadError) throw new Error(loadError.message);
+    if (loadError) throw dbError(loadError, "Could not load attendance codes.");
     if (!existing) throw new Error("Attendance code not found.");
 
     const nextArchived = !existing.archived;
@@ -310,7 +315,8 @@ export const toggleArchiveAttendanceCode = createServerFn({ method: "POST" })
       .update({ archived: nextArchived })
       .eq("id", data.id);
 
-    if (updateError) throw new Error(updateError.message);
+    if (updateError)
+      throw dbError(updateError, "Could not update attendance codes.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {

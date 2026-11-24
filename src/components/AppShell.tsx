@@ -1,3 +1,5 @@
+import * as React from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import logoMark from "@/assets/logo-mark-cropped.png";
 import { isArchivedStatus } from "@/lib/fnf";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -51,17 +53,11 @@ import {
   myPayslipsQuery,
   myRequestsQuery,
   resolveRoleLabel,
-  ROLE_LABEL,
   scopedRequestsQuery,
 } from "@/lib/data";
 import { clearPendingRecords } from "@/lib/pending-store";
 import { roleLabelFor } from "@/lib/roles";
-import {
-  getManageHubs,
-  getPrimaryNav,
-  type ManageHub,
-  type NavItem,
-} from "@/lib/nav";
+import { getManageHubs, getPrimaryNav } from "@/lib/nav";
 import {
   HR_ADMIN_IDLE_TIMEOUT_MS,
   MANAGER_IDLE_TIMEOUT_MS,
@@ -328,7 +324,7 @@ export function AppShell({
             <button
               ref={navToggleRef}
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="h-10 w-10 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[1400px]:hidden"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[1400px]:hidden"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-drawer"
@@ -430,7 +426,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer min-h-[36px]"
+              className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer min-h-[44px]"
               aria-label="Open command palette"
               title="Search and commands (⌘K or Ctrl+K)"
             >
@@ -475,76 +471,84 @@ export function AppShell({
               onClick={signOut}
               aria-label="Sign out"
               title="Sign out"
-              className="h-10 w-10 min-h-[40px] min-w-[40px] flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="h-11 w-11 min-h-[44px] min-w-[44px] flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <LogOut className="size-4" />
             </button>
           </div>
         </div>
 
-        {/* Mobile / Tablet Drawer (Ticket 05) */}
-        {mobileOpen && (
-          <div
-            id="mobile-nav-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation menu"
-            ref={drawerRef}
-            className="border-t border-border bg-card px-4 py-3 min-[1400px]:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out"
-          >
-            <nav className="flex flex-col gap-1">
-              <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Daily Destinations
-              </div>
-              {primaryNav.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  label={item.label}
-                  onClick={() => setMobileOpen(false)}
-                  onPrefetch={() => handlePrefetch(item.to)}
-                />
-              ))}
-
-              {manageHubs.length > 0 && (
-                <div className="pt-2">
-                  <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    Management Hubs
-                  </div>
-                  {manageHubs.map((hub) => (
-                    <div key={hub.id} className="py-1">
-                      <div className="px-2.5 text-xs font-semibold text-foreground">
-                        {hub.label}
-                      </div>
-                      <div className="flex flex-col gap-0.5 pt-0.5">
-                        {hub.links.map((link) => (
-                          <NavLink
-                            key={link.to}
-                            to={link.to}
-                            label={link.label}
-                            onClick={() => setMobileOpen(false)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+        {/* Mobile / Tablet Drawer (Ticket 05 & Ticket 26) */}
+        <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+          {mobileOpen && (
+            <DialogPrimitive.Content
+              id="mobile-nav-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              ref={drawerRef}
+              className="border-t border-border bg-card px-4 py-3 min-[1400px]:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out"
+            >
+              <DialogPrimitive.Title className="sr-only">
+                Navigation menu
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="sr-only">
+                Main navigation links
+              </DialogPrimitive.Description>
+              <nav className="flex flex-col gap-1">
+                <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Daily Destinations
                 </div>
-              )}
+                {primaryNav.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    label={item.label}
+                    onClick={() => setMobileOpen(false)}
+                    onPrefetch={() => handlePrefetch(item.to)}
+                  />
+                ))}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  setProfileOpen(true);
-                }}
-                className="mt-2 flex items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
-              >
-                <User className="size-4" />
-                <span>View My Profile</span>
-              </button>
-            </nav>
-          </div>
-        )}
+                {manageHubs.length > 0 && (
+                  <div className="pt-2">
+                    <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      Management Hubs
+                    </div>
+                    {manageHubs.map((hub) => (
+                      <div key={hub.id} className="py-1">
+                        <div className="px-2.5 text-xs font-semibold text-foreground">
+                          {hub.label}
+                        </div>
+                        <div className="flex flex-col gap-0.5 pt-0.5">
+                          {hub.links.map((link) => (
+                            <NavLink
+                              key={link.to}
+                              to={link.to}
+                              label={link.label}
+                              onClick={() => setMobileOpen(false)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setProfileOpen(true);
+                  }}
+                  className="mt-2 flex items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
+                >
+                  <User className="size-4" />
+                  <span>View My Profile</span>
+                </button>
+              </nav>
+            </DialogPrimitive.Content>
+          )}
+        </DialogPrimitive.Root>
       </header>
 
       {/* Main Content Area */}

@@ -397,7 +397,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
   // =========================================================================
   // 4.1 has_role function
   try {
-    const { data: hrCheck, error } = await adminDb.rpc("has_role", {
+    const { data: _hrCheck, error } = await adminDb.rpc("has_role", {
       _user_id: userId,
       _role: "hr_admin",
     });

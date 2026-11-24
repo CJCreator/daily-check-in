@@ -12,6 +12,7 @@ import {
   publishPayrollRun,
   setPayslipDeduction,
 } from "@/lib/payroll.functions";
+import { queryKeys } from "@/lib/queryKeys";
 import { applyDeductionToPayslips } from "../helpers";
 
 interface Options {
@@ -40,10 +41,14 @@ export function usePayrollMutations({
   const deduct = useServerFn(setPayslipDeduction);
 
   function refresh() {
-    queryClient.invalidateQueries({ queryKey: ["payroll-runs"] });
-    queryClient.invalidateQueries({ queryKey: ["payslips"] });
-    queryClient.invalidateQueries({ queryKey: ["payroll-blockers"] });
-    queryClient.invalidateQueries({ queryKey: ["payroll-conflicts"] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.payrollRuns() });
+    queryClient.invalidateQueries({ queryKey: queryKeys.payslips.all() });
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.payrollBlockers(runId),
+    });
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.payrollConflicts(runId),
+    });
   }
 
   const deleteDraft = useServerFn(deletePayrollRun);
@@ -170,7 +175,7 @@ export function usePayrollMutations({
         },
       }),
     onMutate: async ({ payslipId, value, itemizedDeductions }) => {
-      const queryKey = ["payslips", "run", runId ?? "none"];
+      const queryKey = queryKeys.payslips.run(runId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<any[]>(queryKey);
       if (previous) {
@@ -193,7 +198,7 @@ export function usePayrollMutations({
       toast.error(e.message);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["payslips"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.payslips.all() });
     },
   });
 

@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasOrgPermission, requireOrgPermission } from "@/lib/authz.server";
 import { isLetterType, validateTemplate, type LetterType } from "@/lib/letters";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -67,7 +68,7 @@ export const listLetterTemplates = createServerFn({ method: "GET" })
       .from("letter_templates")
       .select("key, label, body, enabled, updated_at")
       .order("label");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load letter templates.");
     return (data ?? []) as LetterTemplateRow[];
   });
 
@@ -102,7 +103,7 @@ export const updateLetterTemplate = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       })
       .eq("key", data.key);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not update letter templates.");
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
       db,
@@ -134,7 +135,7 @@ export const listIssuedLetters = createServerFn({ method: "GET" })
       )
       .order("issued_at", { ascending: false })
       .limit(500);
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load issued letters.");
     return (data ?? []).map((r: any) => ({
       id: r.id,
       employee_id: r.employee_id,

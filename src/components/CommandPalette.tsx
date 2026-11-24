@@ -1,21 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Calendar,
-  CheckCircle,
-  Clock,
-  Compass,
-  FileSpreadsheet,
-  FileText,
-  History,
-  Layers,
-  Search,
-  Settings,
-  User,
-  Users,
-  Zap,
-} from "lucide-react";
+import { Calendar, Compass, History, User, Zap } from "lucide-react";
 
 import {
   CommandDialog,
@@ -30,13 +16,11 @@ import {
   getAllowedActionsForRoles,
   getAllowedRoutesForRoles,
   executeScopedSearch,
-  sanitizePersonForViewer,
   type PaletteAction,
   type PaletteRoute,
   type ScopedPerson,
 } from "@/lib/command-palette";
 import { employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
-import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { myWorkSessionQuery } from "@/lib/worktime";
@@ -63,7 +47,6 @@ export function CommandPalette({
 
   const { data: me } = useQuery(meQuery);
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
-  const isHr = holdsAtLeast(roles, "people.edit", "org");
   const employeeId = me?.employee?.id;
 
   const today = getTodayInIst();

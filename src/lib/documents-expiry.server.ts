@@ -13,6 +13,7 @@ import {
 import { userIdsWithOrgPermission } from "@/lib/documents.server";
 import { notify } from "@/lib/notify.server";
 import { addDaysIso } from "@/lib/timezone";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -41,7 +42,7 @@ export async function sendDocumentExpiryReminders(
     .not("expires_on", "is", null)
     .gte("expires_on", today)
     .lte("expires_on", addDaysIso(today, 30));
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee documents.");
 
   const hrUserIds = await deps.userIdsWithOrgPermission(db, "documents.manage");
   let reminders = 0;
@@ -73,7 +74,8 @@ export async function sendDocumentExpiryReminders(
         },
       )
       .select("document_id");
-    if (claimErr) throw new Error(claimErr.message);
+    if (claimErr)
+      throw dbError(claimErr, "Could not load document expiry notices.");
     if (!claimed || claimed.length === 0) continue;
 
     try {

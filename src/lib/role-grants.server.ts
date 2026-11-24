@@ -31,6 +31,7 @@ import {
 } from "@/lib/role-grants";
 import type { Role } from "@/lib/roles";
 import { recordAuditLog } from "@/lib/security";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -95,7 +96,7 @@ export async function resolveRoleTarget(
     .select("id")
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   if (!data)
     throw new RoleChangeError("That employee was not found.", "not_found");
   return { userId, employeeId: data.id as string };
@@ -135,7 +136,7 @@ export function supabaseRoleStore(db: AdminClient): RoleRowStore {
       if (error) {
         if (error.message.includes(LAST_ADMIN_MESSAGE)) return "blocked";
         if (error.message.includes(LAST_HR_ADMIN_MESSAGE)) return "blocked_hr";
-        throw new Error(error.message);
+        throw dbError(error, "Could not process employee details.");
       }
       return data === true ? "deleted" : "absent";
     },
@@ -146,28 +147,30 @@ export function supabaseRoleStore(db: AdminClient): RoleRowStore {
         .eq("user_id", userId)
         .eq("role", role)
         .select("id");
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load user roles.");
       return (data ?? []).length > 0;
     },
     async insertRole(userId, role) {
       const { error } = await db
         .from("user_roles")
         .insert({ user_id: userId, role });
-      if (error && error.code !== "23505") throw new Error(error.message);
+      if (error && error.code !== "23505")
+        throw dbError(error, "Could not save user roles.");
     },
     async activeHolderCount(role) {
       const { data: holders, error } = await db
         .from("user_roles")
         .select("user_id")
         .eq("role", role);
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load user roles.");
       const ids = (holders ?? []).map((r: { user_id: string }) => r.user_id);
       if (ids.length === 0) return 0;
       const { data: people, error: peopleError } = await db
         .from("employees")
         .select("user_id, active, is_archived, deleted_at, offboarding_status")
         .in("user_id", ids);
-      if (peopleError) throw new Error(peopleError.message);
+      if (peopleError)
+        throw dbError(peopleError, "Could not load employee details.");
       return (people ?? []).filter((p: EmployeeStanding) => isEmployeeActive(p))
         .length;
     },
@@ -209,7 +212,7 @@ async function loadEmployee(
     )
     .eq("id", target.employeeId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   if (!data || data.user_id !== target.userId) {
     throw new RoleChangeError("That employee was not found.", "not_found");
   }
@@ -221,7 +224,7 @@ async function loadRoles(db: AdminClient, userId: string): Promise<Role[]> {
     .from("user_roles")
     .select("role")
     .eq("user_id", userId);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load user roles.");
   return (data ?? []).map((r: { role: Role }) => r.role);
 }
 
@@ -371,7 +374,7 @@ export async function revokeRole(
       .select("id");
     if (error) {
       await putBack(store, target.userId, role);
-      throw new Error(error.message);
+      throw dbError(error, "Could not load teams.");
     }
     clearedLeadTeamIds = (data ?? []).map((t: { id: string }) => t.id);
   }
@@ -425,7 +428,7 @@ async function loadManagerContext(db: AdminClient, input: ManagerTeamChange) {
     )
     .eq("id", input.managerEmployeeId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load employee details.");
   if (!emp)
     throw new RoleChangeError("That employee was not found.", "not_found");
   const { data: team, error: teamError } = await db
@@ -433,7 +436,7 @@ async function loadManagerContext(db: AdminClient, input: ManagerTeamChange) {
     .select("id, name")
     .eq("id", input.teamId)
     .maybeSingle();
-  if (teamError) throw new Error(teamError.message);
+  if (teamError) throw dbError(teamError, "Could not load teams.");
   if (!team) throw new RoleChangeError("That team was not found.", "not_found");
   const roles = emp.user_id ? await loadRoles(db, emp.user_id) : [];
   return { emp: emp as EmployeeRow, team, roles };
@@ -463,7 +466,7 @@ export async function assignManagerTeam(
     .maybeSingle();
   if (error) {
     if (error.code === "23505") return { changed: false };
-    throw new Error(error.message);
+    throw dbError(error, "Could not load manager team assignments.");
   }
   try {
     await auditCritical(db, {
@@ -507,7 +510,7 @@ export async function removeManagerTeam(
     .eq("manager_employee_id", input.managerEmployeeId)
     .eq("team_id", input.teamId)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load manager team assignments.");
   if ((removed ?? []).length === 0) return { changed: false };
   try {
     await auditCritical(db, {

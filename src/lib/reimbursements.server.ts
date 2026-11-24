@@ -12,6 +12,7 @@ import {
   type ReceiptAttentionItem,
   type ReimbursementItem,
 } from "@/lib/reimbursements";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -44,7 +45,7 @@ export async function loadRunReimbursements(
       "employee_id",
       employees.map((e) => e.id),
     );
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not load reimbursement claims.");
 
   const names = new Map(employees.map((e) => [e.id, e.name ?? null]));
   const claims: (PayableClaim & { employee_name?: string | null })[] = (

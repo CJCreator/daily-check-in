@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
+import { dbError } from "@/lib/user-message";
 
 export type Notification = {
   id: string;
@@ -138,7 +139,7 @@ export const notificationsQuery = queryOptions({
       .select("*")
       .order("created_at", { ascending: false })
       .limit(30);
-    if (error) throw error;
+    if (error) throw dbError(error, "Could not load notifications.");
     return (data ?? []) as Notification[];
   },
 });
@@ -150,5 +151,5 @@ export async function markNotificationsRead(ids: string[]) {
     .update({ read_at: new Date().toISOString() })
     .in("id", ids)
     .is("read_at", null);
-  if (error) throw error;
+  if (error) throw dbError(error, "Could not update notifications.");
 }

@@ -8,6 +8,7 @@ import {
   type RetentionPolicy,
   type RetentionRun,
 } from "@/lib/retention";
+import { dbError } from "@/lib/user-message";
 
 const DENIED = "Only an Admin can manage data retention.";
 
@@ -30,8 +31,9 @@ export const getRetentionOverview = createServerFn({ method: "GET" })
         .order("started_at", { ascending: false })
         .limit(10),
     ]);
-    if (policies.error) throw new Error(policies.error.message);
-    if (runs.error) throw new Error(runs.error.message);
+    if (policies.error)
+      throw dbError(policies.error, "Could not load retention runs.");
+    if (runs.error) throw dbError(runs.error, "Could not load retention runs.");
     return {
       policies: (policies.data ?? []) as RetentionPolicy[],
       runs: (runs.data ?? []) as RetentionRun[],
@@ -85,7 +87,7 @@ export const updateRetentionPolicy = createServerFn({ method: "POST" })
           "That period is shorter than the statutory minimum for this record type.",
         );
       }
-      throw new Error(error.message);
+      throw dbError(error, "Could not update retention policies.");
     }
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(

@@ -19,6 +19,7 @@ import {
   shiftEndFor,
   shortTime,
 } from "@/lib/worktime";
+import { dbError } from "@/lib/server-utils.server";
 
 export { shiftEndFor, getMajorityDateForSession };
 
@@ -40,7 +41,7 @@ export async function creditCompOffForSession(
     .eq("employee_id", employeeId)
     .eq("date", date)
     .maybeSingle();
-  if (entryErr) throw entryErr;
+  if (entryErr) throw dbError(entryErr, "Could not load attendance entry.");
   if (!entry?.code_id) return;
 
   const { data: code, error: codeErr } = await db
@@ -48,7 +49,7 @@ export async function creditCompOffForSession(
     .select("short_code")
     .eq("id", entry.code_id)
     .maybeSingle();
-  if (codeErr) throw codeErr;
+  if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
   if (!code?.short_code) return;
 
   const { data: session } = await db
@@ -99,7 +100,7 @@ export type WorkSweepResult = {
 async function autoCheckOutSession(
   db: Db,
   session: any,
-  person: any,
+  _person: any,
   shiftEndTime: Date,
   maxDailyHours: number,
   now: Date,

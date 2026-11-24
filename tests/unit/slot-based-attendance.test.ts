@@ -83,7 +83,10 @@ test("Slot collision prevention: duplicate slot is rejected, opposite half is al
       approval_state: "applied",
     });
 
-  assert.ok(duplicateErr, "Expected duplicate key violation for identical slot");
+  assert.ok(
+    duplicateErr,
+    "Expected duplicate key violation for identical slot",
+  );
   assert.equal((duplicateErr as any).code, "23505");
 
   // 3. Insert opposite half (second_half) -> must succeed without conflict

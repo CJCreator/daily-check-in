@@ -29,7 +29,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useServerFn } from "@tanstack/react-start";
 import type { AttendanceCode, PayrollTreatment } from "@/lib/attendance";
-import { contrastText } from "@/lib/attendance";
+
 import {
   deleteAttendanceCode,
   saveAttendanceCode,

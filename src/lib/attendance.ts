@@ -245,7 +245,7 @@ export function countUnmarkedPastWorkingDays(
  * Renders "WO" for scheduled week-offs and "·" for unmarked past working days.
  */
 export function formatRollingDayCode(
-  date: Date,
+  _date: Date,
   iso: string,
   today: string,
   codeShort?: string | null,

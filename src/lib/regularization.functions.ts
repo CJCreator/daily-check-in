@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { dbError } from "@/lib/user-message";
 
 /**
  * Attendance regularization (WP 4.3, spec 5.2): an employee asks to correct a past unmarked day.
@@ -45,7 +46,7 @@ export const requestRegularization = createServerFn({ method: "POST" })
         _reason: data.reason,
       },
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not process employee details.");
     const id = String(requestId);
 
     await notifyApprovers({

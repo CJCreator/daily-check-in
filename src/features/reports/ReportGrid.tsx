@@ -259,7 +259,7 @@ export function ReportGrid({
                           type="button"
                           title={`Select ${date} for everyone shown`}
                           onClick={() => selectColumn(date)}
-                          className="w-full rounded px-1 py-0.5 hover:bg-primary/15"
+                          className="relative w-full rounded px-1 py-0.5 hover:bg-primary/15 min-h-[44px] sm:min-h-0 sm:h-7 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
                         >
                           {d.getDate()}
                         </button>
@@ -318,7 +318,7 @@ export function ReportGrid({
                             type="button"
                             title="Select every editable day in this row"
                             onClick={() => selectRow(employee)}
-                            className="rounded border border-border px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-accent shrink-0"
+                            className="relative rounded border border-border px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-accent shrink-0 min-h-[44px] sm:min-h-0 sm:h-7 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
                           >
                             Row
                           </button>

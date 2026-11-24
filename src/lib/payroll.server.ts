@@ -3,7 +3,7 @@
  * server function from payroll.functions.ts; the wrappers there are adapters.
  */
 
-import { monthRange, monthLabel } from "@/lib/month";
+import { monthLabel } from "@/lib/month";
 import {
   alumniWindowOpen,
   DEFAULT_FNF_SETTINGS,
@@ -47,6 +47,7 @@ import {
   holidayFingerprintEntries,
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
+import { dbError } from "@/lib/server-utils.server";
 
 export type PayrollContext = { supabase: UserClient; userId: string };
 
@@ -159,7 +160,7 @@ export async function setBaseSalaryCore(
     .from("employees")
     .update({ base_salary: data.amount })
     .eq("id", data.employeeId);
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not update employee details.");
 
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
@@ -361,7 +362,7 @@ export async function createPayrollRunCore(
         "An overlapping payroll run already exists for this scope.",
       );
     }
-    throw new Error(error.message);
+    throw dbError(error, "Could not load payroll runs.");
   }
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
@@ -437,7 +438,7 @@ export async function overrideBlockerCore(
       },
       { onConflict: "payroll_run_id,employee_id" },
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save payroll run overrides.");
   } else if (data.leaveRequestId) {
     const { error } = await db.from("payroll_run_overrides").upsert(
       {
@@ -449,7 +450,7 @@ export async function overrideBlockerCore(
       },
       { onConflict: "payroll_run_id,leave_request_id" },
     );
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save payroll run overrides.");
   }
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
@@ -601,7 +602,9 @@ export async function calculatePayrollRunCore(
         }>((from, to) =>
           db
             .from("attendance_entries")
-            .select("employee_id, date, code_id, approval_state, updated_at, slot")
+            .select(
+              "employee_id, date, code_id, approval_state, updated_at, slot",
+            )
             .in("employee_id", empIds)
             .gte("date", run.period_start)
             .lte("date", run.period_end)
@@ -1090,12 +1093,13 @@ export async function calculatePayrollRunCore(
     .eq("payroll_run_id", run.id)
     .neq("disbursement_channel", "off_cycle_settlement")
     .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
-  if (deleteStaleError) throw new Error(deleteStaleError.message);
+  if (deleteStaleError)
+    throw dbError(deleteStaleError, "Could not delete payslips.");
 
   const { error } = await db
     .from("payslips")
     .upsert(rows as any, { onConflict: "payroll_run_id,employee_id" });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not save payslips.");
 
   // F33: only now — after the payslips are durably written — mark the run
   // as calculated. Nothing previously set this column, so finalize was
@@ -1108,7 +1112,7 @@ export async function calculatePayrollRunCore(
       items_requiring_attention: itemsRequiringAttention as any,
     })
     .eq("id", run.id);
-  if (markError) throw new Error(markError.message);
+  if (markError) throw dbError(markError, "Could not update payroll runs.");
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -1533,7 +1537,7 @@ export async function finalizePayrollRunCore(
   const { error } = await context.supabase.rpc("finalize_payroll_run", {
     _run_id: run.id,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error, "Could not process employee salary history.");
 
   // WP 6.7: the finalize above marked the run's claims paid in the same transaction (and wrote
   // their audit rows); only the notifications are sent here.
@@ -1600,19 +1604,19 @@ export async function deletePayrollRunCore(
     .from("payroll_run_overrides")
     .delete()
     .eq("payroll_run_id", run.id);
-  if (ovErr) throw new Error(ovErr.message);
+  if (ovErr) throw dbError(ovErr, "Could not delete payroll run overrides.");
 
   const { error: psErr } = await db
     .from("payslips")
     .delete()
     .eq("payroll_run_id", run.id);
-  if (psErr) throw new Error(psErr.message);
+  if (psErr) throw dbError(psErr, "Could not delete payslips.");
 
   const { error: runErr } = await db
     .from("payroll_runs")
     .delete()
     .eq("id", run.id);
-  if (runErr) throw new Error(runErr.message);
+  if (runErr) throw dbError(runErr, "Could not delete payroll runs.");
 
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
@@ -2066,7 +2070,7 @@ export async function publishPayrollRunCore(
       const { error } = await context.supabase.rpc("publish_payroll_run", {
         _run_id: run.id,
       });
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not process payslips.");
     },
     setPdfUrl: async (item) => {
       const { error } = await db

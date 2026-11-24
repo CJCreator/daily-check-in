@@ -220,28 +220,18 @@ function HolidaysPage() {
   };
 
   const downloadSample = async () => {
-    const { default: ExcelJS } = await import("exceljs");
-    const sampleData = [
-      { Date: `${selectedYear}-01-26`, Name: "Republic Day", Optional: "No" },
-      {
-        Date: `${selectedYear}-08-15`,
-        Name: "Independence Day",
-        Optional: "No",
-      },
-      { Date: `${selectedYear}-10-02`, Name: "Gandhi Jayanti", Optional: "No" },
-      {
-        Date: `${selectedYear}-11-01`,
-        Name: "Optional Festival",
-        Optional: "Yes",
-      },
-    ];
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet("Holidays");
-    sheet.addRows([
-      ["Date", "Name", "Optional"],
-      ...sampleData.map((r) => [r.Date, r.Name, r.Optional]),
-    ]);
-    await downloadWorkbook(book, `holidays_${selectedYear}_template.xlsx`);
+    try {
+      const { downloadHolidaySampleXlsxFn } =
+        await import("@/lib/exportReportXlsx.functions");
+      const res = await downloadHolidaySampleXlsxFn({
+        data: { year: selectedYear },
+      });
+      await downloadWorkbook(res.base64, res.filename);
+    } catch (err: any) {
+      toast.error(
+        `Failed to download sample: ${err instanceof Error ? err.message : "Unknown error"}`,
+      );
+    }
   };
 
   return (

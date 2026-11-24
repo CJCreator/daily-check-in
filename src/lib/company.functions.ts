@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -57,7 +58,7 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
       .select("*")
       .eq("id", 1)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load company profile.");
     if (!data) {
       // Seed fallback default
       return {
@@ -161,7 +162,7 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
       ...profilePayload,
       updated_at: new Date().toISOString(),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not save company profile.");
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(db, {
       actorUserId: context.userId,

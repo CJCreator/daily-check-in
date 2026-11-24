@@ -9,6 +9,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
+import { dbError } from "@/lib/user-message";
+import type { Tables } from "@/integrations/supabase/types";
 
 type ValidateInput = {
   filename: string;
@@ -53,7 +55,7 @@ async function loadPeople(admin: any): Promise<People> {
     .select("id, name, email, employee_code, active, team_id");
   const byEmail = new Map<string, Person>();
   const byCode = new Map<string, Person>();
-  for (const e of (data ?? []) as any[]) {
+  for (const e of (data ?? []) as Tables<"employees">[]) {
     const person: Person = {
       id: e.id,
       name: e.name,
@@ -187,7 +189,7 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, "Could not load bulk upload batches.");
       batchId = created.id as string;
     }
 
@@ -206,7 +208,7 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
             : null,
         })),
       );
-    if (rowError) throw new Error(rowError.message);
+    if (rowError) throw dbError(rowError, "Could not save bulk upload rows.");
 
     return { batchId: batchId!, rows: results };
   });
@@ -250,7 +252,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     if (data.rowNumbers.length) query = query.in("row_number", data.rowNumbers);
 
     const { data: rows, error } = await query.order("row_number");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error, "Could not load bulk upload rows.");
     if (!rows?.length) throw new Error("There is nothing left to update.");
 
     // Re-check against the live records right before writing anything.
