@@ -9,7 +9,7 @@ export type RunLike = {
 };
 
 export type PayslipLike = {
-  payroll_run_id: string;
+  payroll_run_id?: string | null;
   employee_id: string;
   employee_name?: string | null;
   period_start: string;

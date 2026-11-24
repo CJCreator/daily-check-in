@@ -722,7 +722,7 @@ export function computePayslip(input: {
 
 export type Payslip = PayslipBreakdown & {
   id: string;
-  payroll_run_id: string;
+  payroll_run_id: string | null;
   employee_id: string;
   employee_name: string;
   period_start: string;
@@ -742,6 +742,7 @@ export type Payslip = PayslipBreakdown & {
     category: string;
     description: string;
   }>;
+  disbursement_channel?: string | null;
 };
 
 export type PayrollRun = {

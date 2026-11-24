@@ -158,6 +158,95 @@ export function AlumniVault() {
             {busy === "no_dues" ? "Generating…" : "No-Dues Certificate"}
           </Button>
         </div>
+
+        {/* Synthesized Separation Payslip Card (Ticket 05) */}
+        {(payslips.some(
+          (p) => (p as any).disbursement_channel === "off_cycle_settlement",
+        ) ||
+          Number(settlement.prorated_salary_amount) > 0) && (
+          <div className="mt-4 rounded-md border border-primary/20 bg-primary/5 p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="size-4 text-primary" />
+                <span className="text-xs font-semibold text-foreground">
+                  Exit Month Separation Payslip (
+                  {monthLabel(settlement.last_working_day.slice(0, 7))})
+                </span>
+              </div>
+              <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                Off-Cycle Settlement
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Prorated salary and statutory withholdings synthesized for the
+              final separation settlement.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+              <div>
+                <span className="text-[11px] text-muted-foreground">
+                  Payable Days
+                </span>
+                <p className="font-semibold text-foreground">
+                  {payslips.find(
+                    (p) =>
+                      (p as any).disbursement_channel ===
+                      "off_cycle_settlement",
+                  )?.payable_days ??
+                    settlement.prorated_payable_days ??
+                    0}{" "}
+                  days
+                </p>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground">
+                  Prorated Gross Pay
+                </span>
+                <p className="font-semibold text-foreground">
+                  {formatMoney(
+                    payslips.find(
+                      (p) =>
+                        (p as any).disbursement_channel ===
+                        "off_cycle_settlement",
+                    )?.gross_pay ??
+                      settlement.prorated_salary_amount ??
+                      0,
+                  )}
+                </p>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground">
+                  Statutory Deductions
+                </span>
+                <p className="font-semibold text-foreground">
+                  {formatMoney(
+                    (() => {
+                      const syn = payslips.find(
+                        (p) =>
+                          (p as any).disbursement_channel ===
+                          "off_cycle_settlement",
+                      );
+                      if (syn) {
+                        return (
+                          Number(syn.deduction_pf || 0) +
+                          Number(syn.deduction_esi || 0) +
+                          Number(syn.deduction_pt || 0) +
+                          Number(syn.deduction_tds || 0)
+                        );
+                      }
+                      return Number(settlement.settlement_tds || 0);
+                    })(),
+                  )}
+                </p>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground">
+                  Disbursement Channel
+                </span>
+                <p className="font-semibold text-primary">Off-Cycle Voucher</p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="rounded-md border bg-card p-5">
@@ -168,19 +257,30 @@ export function AlumniVault() {
           </p>
         ) : (
           <ul className="mt-3 divide-y">
-            {payslips.map((p) => (
-              <li
-                key={p.id}
-                className="flex items-center justify-between py-2 text-xs"
-              >
-                <span className="font-medium text-foreground">
-                  {monthLabel(p.period_start.slice(0, 7))}
-                </span>
-                <span className="text-muted-foreground">
-                  {formatMoney(p.net_pay)}
-                </span>
-              </li>
-            ))}
+            {payslips.map((p) => {
+              const isOffCycle =
+                (p as any).disbursement_channel === "off_cycle_settlement";
+              return (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-foreground">
+                      {monthLabel(p.period_start.slice(0, 7))}
+                    </span>
+                    {isOffCycle && (
+                      <span className="rounded bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                        Off-Cycle Settlement
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-muted-foreground">
+                    {formatMoney(p.net_pay)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
         <p className="mt-3 text-[11px] text-muted-foreground">

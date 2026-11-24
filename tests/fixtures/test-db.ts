@@ -547,6 +547,7 @@ export class MockTableQuery {
         if (this.db.hasRole(userId, "hr_admin")) return true;
         const myEmpId = this.db.currentEmployeeId(userId);
         if (row.employee_id !== myEmpId) return false;
+        if (row.disbursement_channel === "off_cycle_settlement") return true;
         const run = this.db.tables.payroll_runs.find(
           (r) => r.id === row.payroll_run_id,
         );
@@ -767,6 +768,23 @@ export class MockTableQuery {
                 };
             }
           }
+          if (
+            this.tableName === "payslips" &&
+            row.disbursement_channel === "off_cycle_settlement"
+          ) {
+            const allowedKeys = new Set(["pdf_url", "updated_at"]);
+            const nonAllowed = Object.keys(updates).some(
+              (k) => !allowedKeys.has(k),
+            );
+            if (nonAllowed) {
+              return {
+                data: null,
+                error: new Error(
+                  "Cannot modify an off-cycle settlement separation payslip.",
+                ),
+              };
+            }
+          }
           table[i] = {
             ...row,
             ...updates,
@@ -780,6 +798,20 @@ export class MockTableQuery {
 
     if (this.pendingAction === "delete") {
       const table = this.db.tables[this.tableName] || [];
+      if (this.tableName === "payslips") {
+        const toDelete = table.filter((row) => this.filterRow(row));
+        const immutableOffCycle = toDelete.find(
+          (r) => r.disbursement_channel === "off_cycle_settlement",
+        );
+        if (immutableOffCycle) {
+          return {
+            data: null,
+            error: new Error(
+              "Cannot delete an off-cycle settlement separation payslip.",
+            ),
+          };
+        }
+      }
       const before = table.length;
       this.db.tables[this.tableName] = table.filter(
         (row) => !this.filterRow(row),

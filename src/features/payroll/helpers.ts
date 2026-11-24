@@ -150,6 +150,13 @@ export async function exportPayrollRegister(
   await downloadWorkbook(book, `payroll_register_${period}.xlsx`);
 }
 
+/** Exclude off-cycle settlement payslips to prevent double payment in regular monthly bank export. */
+export function filterDisbursablePayslips(payslips: Payslip[]): Payslip[] {
+  return payslips.filter(
+    (p) => (p as any).disbursement_channel !== "off_cycle_settlement",
+  );
+}
+
 /** Download the bank payout batch for a run as an .xlsx workbook. */
 export async function exportBankPayoutBatch(
   payslips: Payslip[],
@@ -166,7 +173,8 @@ export async function exportBankPayoutBatch(
     "Disbursable Net Amount (INR)",
     "Payment Narration",
   ];
-  const dataRows = payslips.map((p) => {
+  const eligiblePayslips = filterDisbursablePayslips(payslips);
+  const dataRows = eligiblePayslips.map((p) => {
     const stat = statById.get(p.employee_id);
     return [
       p.employee_name,

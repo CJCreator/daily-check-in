@@ -961,6 +961,7 @@ export async function calculatePayrollRunCore(
     .from("payslips")
     .delete()
     .eq("payroll_run_id", run.id)
+    .neq("disbursement_channel", "off_cycle_settlement")
     .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
   if (deleteStaleError) throw new Error(deleteStaleError.message);
 
