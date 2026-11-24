@@ -5,10 +5,10 @@ Continuous work sessions that cross midnight are attributed to whichever calenda
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] `deriveWorkSession` and `shiftEndFor` compute worked hours per calendar date for cross-midnight sessions.
-- [ ] `creditCompOffIfEligible` evaluates week-off and holiday status based on the majority-hours date.
-- [ ] Attendance summaries and weekly hour counters attribute session hours accurately.
-- [ ] Home cockpit and attendance reports reflect the majority-date classification.
-- [ ] Unit tests verify Friday night, Sunday night, and holiday boundary shift scenarios.
+- [x] `deriveWorkSession` and `shiftEndFor` compute worked hours per calendar date for cross-midnight sessions.
+- [x] `creditCompOffIfEligible` evaluates week-off and holiday status based on the majority-hours date.
+- [x] Attendance summaries and weekly hour counters attribute session hours accurately.
+- [x] Home cockpit and attendance reports reflect the majority-date classification.
+- [x] Unit tests verify Friday night, Sunday night, and holiday boundary shift scenarios.

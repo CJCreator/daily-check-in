@@ -10,6 +10,8 @@ export type DailyWorkSummary = {
   activeSession: WorkSession | null;
   sessionsCount: number;
   hasAutoCheckedOut: boolean;
+  majorityDate?: string | undefined;
+  minutesByDate?: Record<string, number> | undefined;
 };
 
 /**
@@ -32,6 +34,8 @@ export function deriveDailyWorkSessions(
       activeSession: null,
       sessionsCount: 0,
       hasAutoCheckedOut: false,
+      majorityDate: undefined,
+      minutesByDate: {},
     };
   }
 
@@ -41,6 +45,7 @@ export function deriveDailyWorkSessions(
   let hasOpen = false;
   let hasAutoCheckedOut = false;
   let activeSession: WorkSession | null = null;
+  const minutesByDate: Record<string, number> = {};
 
   for (const session of sessions) {
     if (session.auto_checked_out) {
@@ -56,6 +61,11 @@ export function deriveDailyWorkSessions(
     totalGross += derived.grossMinutes;
     totalBreak += derived.breakMinutes;
     totalNet += derived.netMinutes;
+    if (derived.minutesByDate) {
+      for (const [dateKey, mins] of Object.entries(derived.minutesByDate)) {
+        minutesByDate[dateKey] = (minutesByDate[dateKey] ?? 0) + mins;
+      }
+    }
     if (derived.isOpen) {
       hasOpen = true;
       activeSession = session;
@@ -64,6 +74,18 @@ export function deriveDailyWorkSessions(
 
   const maxMinutes = Math.round(maxDailyHours * 60);
   const cappedNet = Math.min(totalNet, maxMinutes);
+
+  let majorityDate: string | undefined = undefined;
+  let maxMins = -1;
+  for (const [dateKey, mins] of Object.entries(minutesByDate)) {
+    if (mins > maxMins) {
+      maxMins = mins;
+      majorityDate = dateKey;
+    }
+  }
+  if (!majorityDate && sessions[0]?.date) {
+    majorityDate = sessions[0].date;
+  }
 
   return {
     grossMinutes: totalGross,
@@ -74,6 +96,8 @@ export function deriveDailyWorkSessions(
     activeSession: activeSession ?? sessions[sessions.length - 1] ?? null,
     sessionsCount: sessions.length,
     hasAutoCheckedOut,
+    majorityDate,
+    minutesByDate,
   };
 }
 

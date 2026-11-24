@@ -13,10 +13,14 @@ import { holidaysForEmployee } from "@/lib/holidays";
 import {
   DEFAULT_SHIFT,
   deriveWorkSession,
+  getMajorityDateForSession,
   grossMinutes,
   istInstant,
+  shiftEndFor,
   shortTime,
 } from "@/lib/worktime";
+
+export { shiftEndFor, getMajorityDateForSession };
 
 type Db = any;
 
@@ -47,35 +51,28 @@ export async function creditCompOffForSession(
   if (codeErr) throw codeErr;
   if (!code?.short_code) return;
 
+  const { data: session } = await db
+    .from("work_sessions")
+    .select("check_in_at, check_out_at")
+    .eq("employee_id", employeeId)
+    .eq("date", date)
+    .order("punch_sequence", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
   const { creditCompOffIfEligible } =
     await import("@/lib/leave-balance.server");
   await creditCompOffIfEligible(db, {
     employeeId,
     date,
     codeShortCode: code.short_code,
+    checkInAt: session?.check_in_at,
+    checkOutAt: session?.check_out_at,
   });
 }
 
 /** Statuses that mean the person is expected at work today. */
 const PRESENT_CODES = new Set(["P", "WFH", "OD"]);
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * End of a shift that starts on `date`. An end at or before the start means the shift
- * runs past midnight, so it ends on the next calendar day.
- */
-export function shiftEndFor(
-  date: string,
-  startTime: string,
-  endTime: string,
-): Date {
-  const start = istInstant(date, startTime);
-  const end = istInstant(date, endTime);
-  return end.getTime() <= start.getTime()
-    ? new Date(end.getTime() + DAY_MS)
-    : end;
-}
 
 /**
  * True when a session is still open and its shift ended more than the checkout grace
