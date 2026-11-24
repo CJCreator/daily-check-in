@@ -45,6 +45,7 @@ export const TEST_IDS = {
     weekOff: "code-weekoff",
     paidHoliday: "code-paidholiday",
     late: "code-late",
+    inc: "code-inc",
   },
   chains: {
     orgDefault: "chain-org-default",
@@ -380,6 +381,16 @@ export async function seedDatabase(db: InMemoryTestDatabase | any) {
       requires_approval: false,
       archived: false,
       payroll_treatment: "late",
+    },
+    {
+      id: TEST_IDS.codes.inc,
+      short_code: "INC",
+      label: "Incomplete Punch",
+      color: "#ea580c",
+      requires_approval: false,
+      archived: false,
+      payroll_treatment: "paid_working",
+      day_weight: 0.5,
     },
   ];
 

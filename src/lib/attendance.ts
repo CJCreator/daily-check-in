@@ -66,11 +66,13 @@ export const CODE_CATEGORY: Record<string, Category> = {
   HCL: "comp_leave",
   CCL: "comp_leave",
   OD: "on_duty",
+  INC: "present",
 };
 
 /** Day value of a code. Half-day codes count as 0.5 of a day. */
 export const CODE_WEIGHT: Record<string, number> = {
   HCL: 0.5,
+  INC: 0.5,
 };
 
 export type CodeTreatmentMap = Record<
@@ -102,7 +104,7 @@ export function weightFor(
   treatmentMap?: CodeTreatmentMap,
 ): number {
   const configured = treatmentMap?.[shortCode]?.weight;
-  if (configured !== undefined) return configured;
+  if (configured !== undefined && configured !== null) return configured;
   return weightOf(shortCode);
 }
 
