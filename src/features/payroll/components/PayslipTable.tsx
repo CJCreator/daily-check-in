@@ -131,6 +131,7 @@ export function PayslipTable({
                 <>
                   <th className="px-2 py-2 text-right font-medium">Basic</th>
                   <th className="px-2 py-2 text-right font-medium">HRA</th>
+                  <th className="px-2 py-2 text-right font-medium">Overtime</th>
                   <th className="px-2 py-2 text-right font-medium">Special</th>
                   <th className="px-2 py-2 text-right font-medium">PF</th>
                   <th className="px-2 py-2 text-right font-medium">ESI</th>
@@ -177,6 +178,9 @@ export function PayslipTable({
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
                       {formatMoney(payslip.hra ?? 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {formatMoney((payslip as any).overtime_allowance ?? 0)}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
                       {formatMoney(payslip.special_allowance ?? 0)}
@@ -273,7 +277,7 @@ export function PayslipTable({
                 <td
                   colSpan={
                     PAYSLIP_DAY_COLUMNS.length +
-                    (viewMode === "detailed" ? 13 : 5) +
+                    (viewMode === "detailed" ? 14 : 5) +
                     (selected.status === "published" ? 1 : 0)
                   }
                   className="px-3 py-6 text-center text-muted-foreground"
@@ -301,6 +305,9 @@ export function PayslipTable({
                     </td>
                     <td className="px-2 py-2 text-right font-medium tabular-nums">
                       {formatMoney(totals.hra)}
+                    </td>
+                    <td className="px-2 py-2 text-right font-medium tabular-nums">
+                      {formatMoney(totals.overtime ?? 0)}
                     </td>
                     <td className="px-2 py-2 text-right font-medium tabular-nums">
                       {formatMoney(totals.special)}
@@ -482,6 +489,14 @@ export function PayslipTable({
                         <span className="text-muted-foreground">HRA:</span>{" "}
                         <span className="tabular-nums font-medium">
                           {formatMoney(payslip.hra ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Overtime:</span>{" "}
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(
+                            (payslip as any).overtime_allowance ?? 0,
+                          )}
                         </span>
                       </div>
                       <div>

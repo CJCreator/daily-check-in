@@ -794,6 +794,37 @@ export async function calculatePayrollRunCore(
     pCur.setUTCDate(pCur.getUTCDate() + 1);
   }
 
+  // Fetch period work sessions to calculate overtime hours
+  const workSessionRows = await fetchAll<{
+    id: string;
+    employee_id: string;
+    date: string;
+    check_in_at: string;
+    check_out_at: string | null;
+    auto_checked_out: boolean;
+    worked_minutes: number | null;
+    break_minutes: number | null;
+    note: string | null;
+  }>((rangeFrom, rangeTo) =>
+    db
+      .from("work_sessions")
+      .select(
+        "id, employee_id, date, check_in_at, check_out_at, auto_checked_out, worked_minutes, break_minutes, note",
+      )
+      .gte("date", run.period_start)
+      .lte("date", run.period_end)
+      .range(rangeFrom, rangeTo),
+  );
+  const workSessionsByEmployee = new Map<string, any[]>();
+  for (const s of workSessionRows ?? []) {
+    let list = workSessionsByEmployee.get(s.employee_id);
+    if (!list) {
+      list = [];
+      workSessionsByEmployee.set(s.employee_id, list);
+    }
+    list.push(s);
+  }
+
   const rows = employees.map((employee) => {
     const start =
       employee.join_date > run.period_start
@@ -865,6 +896,7 @@ export async function calculatePayrollRunCore(
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
 
     const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
+    const employeeSessions = workSessionsByEmployee.get(employee.id) ?? [];
     const breakdown = computePayslip({
       approvedCodes: codes,
       scopedDays,
@@ -883,6 +915,7 @@ export async function calculatePayrollRunCore(
       fullPeriod,
       calendarDaysInPeriod: periodDates.length,
       workingDaysInPeriod,
+      workSessions: employeeSessions,
     });
 
     return {
@@ -905,6 +938,8 @@ export async function calculatePayrollRunCore(
       basic_wage: breakdown.basic_wage,
       hra: breakdown.hra,
       special_allowance: breakdown.special_allowance,
+      overtime_hours: breakdown.overtime_hours,
+      overtime_allowance: breakdown.overtime_allowance,
       pan: employee.pan ?? null,
       uan: employee.uan ?? null,
       esi_number: employee.esi_number ?? null,
@@ -1491,7 +1526,7 @@ export async function deletePayrollRunCore(
 
 /* ------------------------------------------------------------- publish */
 
-async function renderPayslipPdf(
+export async function renderPayslipPdf(
   payslip: any,
   teamName: string | null,
   companyProfile?: any,
@@ -1635,10 +1670,37 @@ async function renderPayslipPdf(
         indent: 8,
       });
     }
-    const specialAllowance = Math.max(
-      0,
-      round2(Number(payslip.gross_pay) - Number(payslip.basic_wage) - hra),
+    const otAllowance = round2(
+      Number((payslip as any).overtime_allowance ?? 0),
     );
+    if (otAllowance > 0) {
+      const otHours = (payslip as any).overtime_hours;
+      const hoursText =
+        otHours !== undefined && otHours !== null && Number(otHours) > 0
+          ? ` (${Number(otHours)} hrs)`
+          : "";
+      const label = `Overtime Allowance${hoursText}`;
+      const padding = Math.max(1, 24 - label.length);
+      lines.push({
+        kind: "text",
+        text: `${label}${" ".repeat(padding)} ₹ ${formatMoney(otAllowance)}`,
+        size: 10,
+        indent: 8,
+      });
+    }
+    const specialAllowance =
+      (payslip as any).special_allowance !== null &&
+      (payslip as any).special_allowance !== undefined
+        ? Number((payslip as any).special_allowance)
+        : Math.max(
+            0,
+            round2(
+              Number(payslip.gross_pay) -
+                Number(payslip.basic_wage) -
+                hra -
+                otAllowance,
+            ),
+          );
     if (specialAllowance > 0) {
       lines.push({
         kind: "text",

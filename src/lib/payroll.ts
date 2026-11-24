@@ -32,6 +32,7 @@ import {
   type TaxDeclarations,
   type TaxRegime,
 } from "@/lib/tax";
+import { computeOvertimeAndNightHours, type WorkSession } from "@/lib/worktime";
 
 export type WeekOffPattern =
   "five_day" | "six_day" | "alternate_saturday" | "custom";
@@ -410,6 +411,8 @@ export type PayslipBreakdown = {
   basic_wage: number;
   hra: number;
   special_allowance: number;
+  overtime_hours: number;
+  overtime_allowance: number;
   deduction_pf: number;
   deduction_esi: number;
   deduction_pt: number;
@@ -500,6 +503,12 @@ export function computePayslip(input: {
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
   };
+  /** Work sessions in the period from which approved overtime hours are calculated. */
+  workSessions?: WorkSession[];
+  /** Directly passed overtime hours (overrides workSessions computation if provided). */
+  overtimeHours?: number;
+  /** Alias for approved overtime hours. */
+  approvedOtHours?: number;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -574,20 +583,50 @@ export function computePayslip(input: {
     input.fullPeriod !== undefined
       ? input.fullPeriod
       : input.scopedDays >= rule.standard_days_per_period;
-  let gross: number;
+  let earnedBaseSalary: number;
   if (!isFullPeriod) {
     // Mid-period join / exit proration:
-    gross = round2(perDay * payable);
+    earnedBaseSalary = round2(perDay * payable);
   } else if (lossOfPay === 0) {
     // Full period worked with zero loss of pay clamps exactly to base salary:
-    gross = baseSalary;
+    earnedBaseSalary = baseSalary;
   } else {
     // Full period with loss of pay: dock per-day rate per LOP day, floored at 0:
-    gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+    earnedBaseSalary = Math.max(0, round2(baseSalary - perDay * lossOfPay));
   }
-  const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
+
+  // Approved overtime hours calculation from verified period work sessions
+  let overtimeHours = 0;
+  if (input.approvedOtHours !== undefined) {
+    overtimeHours = Number(input.approvedOtHours);
+  } else if (input.overtimeHours !== undefined) {
+    overtimeHours = Number(input.overtimeHours);
+  } else if (input.workSessions && input.workSessions.length > 0) {
+    const otSummary = computeOvertimeAndNightHours(input.workSessions, rule);
+    overtimeHours = otSummary.overtimeHours;
+  }
+  overtimeHours = Math.max(0, round2(overtimeHours));
+
+  // Statutory Overtime Allowance: (Base Salary / 208 hours) * ot_multiplier * approved_ot_hours
+  const otMultiplier = Number(rule.ot_multiplier ?? 2.0);
+  const overtimeAllowance =
+    overtimeHours > 0
+      ? round2((baseSalary / 208) * otMultiplier * overtimeHours)
+      : 0;
+
+  // Adds Overtime Allowance to Gross Pay
+  const gross = round2(earnedBaseSalary + overtimeAllowance);
+
+  // Statutory asymmetry: Overtime Allowance is excluded from Basic Wages for EPF calculations.
+  // Basic wage is computed on the earned base salary (gross excluding overtime allowance).
+  const basicWage = round2(
+    (earnedBaseSalary * (rule.basic_percentage || 50)) / 100,
+  );
   const hra = round2(basicWage * ((rule.hra_percentage ?? 0) / 100));
-  const specialAllowance = Math.max(0, round2(gross - basicWage - hra));
+  const specialAllowance = Math.max(
+    0,
+    round2(earnedBaseSalary - basicWage - hra),
+  );
 
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
@@ -709,6 +748,8 @@ export function computePayslip(input: {
     basic_wage: basicWage,
     hra,
     special_allowance: specialAllowance,
+    overtime_hours: overtimeHours,
+    overtime_allowance: overtimeAllowance,
     deduction_pf: pf,
     deduction_esi: esi,
     deduction_pt: pt,

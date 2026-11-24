@@ -569,6 +569,8 @@ function mapPayslips(rows: any[]): Payslip[] {
     basic_wage: Number(row.basic_wage ?? 0),
     hra: Number(row.hra ?? 0),
     special_allowance: Number(row.special_allowance ?? 0),
+    overtime_hours: Number(row.overtime_hours ?? 0),
+    overtime_allowance: Number(row.overtime_allowance ?? 0),
     deduction_pf: Number(row.deduction_pf ?? 0),
     deduction_esi: Number(row.deduction_esi ?? 0),
     deduction_pt: Number(row.deduction_pt ?? 0),

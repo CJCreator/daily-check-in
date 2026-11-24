@@ -2567,6 +2567,8 @@ export type Database = {
           manual_deductions: Json | null
           net_pay: number
           on_duty_wfh_days: number
+          overtime_allowance: number | null
+          overtime_hours: number | null
           paid_holidays: number
           pan: string | null
           payable_days: number
@@ -2603,6 +2605,8 @@ export type Database = {
           manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
+          overtime_allowance?: number | null
+          overtime_hours?: number | null
           paid_holidays?: number
           pan?: string | null
           payable_days?: number
@@ -2639,6 +2643,8 @@ export type Database = {
           manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
+          overtime_allowance?: number | null
+          overtime_hours?: number | null
           paid_holidays?: number
           pan?: string | null
           payable_days?: number
