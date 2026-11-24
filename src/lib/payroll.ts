@@ -395,6 +395,26 @@ export function ruleFor(
   return toParams(snapshot.org, DEFAULT_RULE);
 }
 
+export type SubPeriodProration = {
+  startDate: string;
+  endDate: string;
+  baseSalary: number;
+  dailyRate: number;
+  calendarDays: number;
+  scopedDays: number;
+  payableDays: number;
+  lossOfPayDays: number;
+  nominalSalary: number;
+  lopDeduction: number;
+  grossPay: number;
+};
+
+export type SalarySubPeriod = {
+  startDate: string;
+  endDate: string;
+  baseSalary: number;
+};
+
 export type PayslipBreakdown = {
   present_days: number;
   paid_holidays: number;
@@ -418,7 +438,118 @@ export type PayslipBreakdown = {
   total_deductions: number;
   deductions: number; // legacy alias for total_deductions
   net_pay: number;
+  sub_periods?: SubPeriodProration[] | undefined;
 };
+
+export function dayCount(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+/**
+ * Resolves salary sub-periods for an employee within a payroll run period.
+ * Identifies mid-period salary revisions from salary history and splits the period.
+ */
+export function resolveSalarySubPeriods(args: {
+  periodStart: string;
+  periodEnd: string;
+  defaultBaseSalary: number;
+  salaryHistory?:
+    | {
+        effective_from: string;
+        effective_to?: string | null | undefined;
+        base_salary: number;
+      }[]
+    | undefined;
+}): SalarySubPeriod[] {
+  const { periodStart, periodEnd, defaultBaseSalary, salaryHistory } = args;
+  if (!salaryHistory || salaryHistory.length === 0) {
+    return [
+      {
+        startDate: periodStart,
+        endDate: periodEnd,
+        baseSalary: defaultBaseSalary,
+      },
+    ];
+  }
+
+  // Filter records that started on or before periodEnd
+  const validRecords = salaryHistory
+    .filter((r) => r.effective_from <= periodEnd)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+
+  if (validRecords.length === 0) {
+    return [
+      {
+        startDate: periodStart,
+        endDate: periodEnd,
+        baseSalary: defaultBaseSalary,
+      },
+    ];
+  }
+
+  // Find salary effective at periodStart (latest record with effective_from <= periodStart)
+  const atStartRecords = validRecords.filter(
+    (r) => r.effective_from <= periodStart,
+  );
+  const lastAtStart = atStartRecords[atStartRecords.length - 1];
+  const initialSalary = lastAtStart
+    ? Number(lastAtStart.base_salary)
+    : defaultBaseSalary;
+
+  // Mid-period revisions are strictly after periodStart and on/before periodEnd
+  const midRevisions = validRecords.filter(
+    (r) => r.effective_from > periodStart && r.effective_from <= periodEnd,
+  );
+
+  if (midRevisions.length === 0) {
+    return [
+      {
+        startDate: periodStart,
+        endDate: periodEnd,
+        baseSalary: initialSalary,
+      },
+    ];
+  }
+
+  // Helper to get previous day (YYYY-MM-DD) in UTC
+  const prevDay = (isoDate: string): string => {
+    const d = new Date(isoDate + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const subPeriods: SalarySubPeriod[] = [];
+  let currentStart = periodStart;
+  let currentSalary = initialSalary;
+
+  for (const rev of midRevisions) {
+    const revDate = rev.effective_from;
+    const subEnd = prevDay(revDate);
+    if (subEnd >= currentStart) {
+      subPeriods.push({
+        startDate: currentStart,
+        endDate: subEnd,
+        baseSalary: currentSalary,
+      });
+    }
+    currentStart = revDate;
+    currentSalary = Number(rev.base_salary);
+  }
+
+  // Final sub-period up to periodEnd
+  if (currentStart <= periodEnd) {
+    subPeriods.push({
+      startDate: currentStart,
+      endDate: periodEnd,
+      baseSalary: currentSalary,
+    });
+  }
+
+  return subPeriods;
+}
 
 export function round2(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
@@ -500,52 +631,17 @@ export function computePayslip(input: {
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
   };
+  /** Optional mid-period salary sub-periods if revision(s) exist */
+  salarySubPeriods?: SalarySubPeriod[];
+  /** Optional attendance entries with specific dates for date-anchored LOP docking */
+  datedAttendance?: { date: string; code: string }[];
+  /** Optional explicit LOP days per sub-period (index => LOP days) for unit tests */
+  subPeriodLop?: Record<number, number>;
+  /** Optional employee scoped period within the run */
+  scopedPeriod?: { start: string; end: string };
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
-
-  // Sum of day weights across every marked code, including codes treated as
-  // Unpaid Loss of Pay ("other" category) — those still occupy a calendar
-  // day but must not count as worked. summary.other holds exactly that
-  // marked-but-unpaid weight, so subtracting it back out of the marked total
-  // converts "marked" into "marked and payable" without double-counting.
-  const markedWeight = input.approvedCodes.reduce(
-    (total, code) => total + weightFor(code, input.codeTreatmentMap),
-    0,
-  );
-  const absentDays = Math.max(
-    0,
-    round2(input.scopedDays - markedWeight + summary.other),
-  );
-
-  // Use cumulative leave balance if available, otherwise monthly rule allowance
-  const clAllowance =
-    input.availableLeaveBalance !== undefined
-      ? input.availableLeaveBalance
-      : rule.cl_monthly_allowance;
-  let casualExcess: number;
-  if (input.leaveAvailableByCode) {
-    // L1: each leave code is charged only against its own balance.
-    let excess = 0;
-    for (const [code, used] of casualWeightByCode(
-      input.approvedCodes,
-      input.codeTreatmentMap,
-    )) {
-      const allowance = input.leaveAvailableByCode[code] ?? clAllowance;
-      excess += Math.max(0, used - allowance);
-    }
-    casualExcess = round2(excess);
-  } else {
-    casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
-  }
-  const lateLop = Math.floor(
-    summary.late / Math.max(1, rule.late_arrivals_per_lop),
-  );
-
-  const lossOfPay = round2(absentDays + casualExcess + lateLop);
-  const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
-
-  const baseSalary = round2(input.baseSalary || 0);
 
   let divisor: number;
   if (rule.pay_divisor_strategy === "actual_calendar_days") {
@@ -561,29 +657,245 @@ export function computePayslip(input: {
   } else {
     divisor = Math.max(1, rule.standard_days_per_period);
   }
-  const perDay = baseSalary / Math.max(1, divisor);
 
   // Decision D1: a full calendar month always pays the full base salary,
   // whatever its length (28–31 days). Proration only applies when the
   // employee's scope within the period is shorter than the period's own
-  // calendar length — i.e. a mid-period joiner or leaver. Comparing
-  // scopedDays against the *standard* days (a fixed divisor, e.g. 30) would
-  // wrongly prorate every 28/29-day February even at full attendance, so
-  // callers that know the period's real length should pass `fullPeriod`.
+  // calendar length — i.e. a mid-period joiner or leaver.
   const isFullPeriod =
     input.fullPeriod !== undefined
       ? input.fullPeriod
       : input.scopedDays >= rule.standard_days_per_period;
+
   let gross: number;
-  if (!isFullPeriod) {
-    // Mid-period join / exit proration:
-    gross = round2(perDay * payable);
-  } else if (lossOfPay === 0) {
-    // Full period worked with zero loss of pay clamps exactly to base salary:
-    gross = baseSalary;
+  let baseSalary: number;
+  let lossOfPay: number;
+  let payable: number;
+  let subPeriodsBreakdown: SubPeriodProration[] | undefined;
+
+  if (input.salarySubPeriods && input.salarySubPeriods.length > 1) {
+    const totalCalendarDays =
+      input.calendarDaysInPeriod && input.calendarDaysInPeriod > 0
+        ? input.calendarDaysInPeriod
+        : Math.max(1, rule.standard_days_per_period);
+
+    // Calculate total weighted base salary for the month
+    const weightedBaseSalary = round2(
+      input.salarySubPeriods.reduce((acc, sp) => {
+        const calDays = dayCount(sp.startDate, sp.endDate);
+        return acc + sp.baseSalary * (calDays / totalCalendarDays);
+      }, 0),
+    );
+
+    // Determine excess casual leave attribution across dates
+    const clAllowance =
+      input.availableLeaveBalance !== undefined
+        ? input.availableLeaveBalance
+        : rule.cl_monthly_allowance;
+
+    const casualEntries = (input.datedAttendance ?? [])
+      .filter(
+        (e) => summarize([e.code], input.codeTreatmentMap).casual_leave > 0,
+      )
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const excessCasualDates = new Map<string, number>();
+    if (input.leaveAvailableByCode) {
+      const usedByCode = new Map<string, number>();
+      for (const entry of casualEntries) {
+        const w = weightFor(entry.code, input.codeTreatmentMap);
+        const prevUsed = usedByCode.get(entry.code) ?? 0;
+        const allowance = input.leaveAvailableByCode[entry.code] ?? clAllowance;
+        const newUsed = prevUsed + w;
+        usedByCode.set(entry.code, newUsed);
+        if (newUsed > allowance) {
+          const excess = Math.min(w, newUsed - allowance);
+          excessCasualDates.set(
+            entry.date,
+            (excessCasualDates.get(entry.date) ?? 0) + excess,
+          );
+        }
+      }
+    } else {
+      let used = 0;
+      for (const entry of casualEntries) {
+        const w = weightFor(entry.code, input.codeTreatmentMap);
+        used += w;
+        if (used > clAllowance) {
+          const excess = Math.min(w, used - clAllowance);
+          excessCasualDates.set(
+            entry.date,
+            (excessCasualDates.get(entry.date) ?? 0) + excess,
+          );
+        }
+      }
+    }
+
+    // Determine late arrivals LOP attribution across dates
+    const lateThreshold = Math.max(1, rule.late_arrivals_per_lop);
+    const lateEntries = (input.datedAttendance ?? [])
+      .filter((e) => summarize([e.code], input.codeTreatmentMap).late > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const lateLopDates = new Map<string, number>();
+    let lateCount = 0;
+    for (const entry of lateEntries) {
+      lateCount += 1;
+      if (lateCount % lateThreshold === 0) {
+        lateLopDates.set(entry.date, (lateLopDates.get(entry.date) ?? 0) + 1);
+      }
+    }
+
+    subPeriodsBreakdown = [];
+    let allocatedNominalSum = 0;
+
+    for (let i = 0; i < input.salarySubPeriods.length; i++) {
+      const sp = input.salarySubPeriods[i];
+      if (!sp) continue;
+      const isLast = i === input.salarySubPeriods.length - 1;
+      const calDays = dayCount(sp.startDate, sp.endDate);
+      const nominal = isLast
+        ? round2(weightedBaseSalary - allocatedNominalSum)
+        : round2(sp.baseSalary * (calDays / totalCalendarDays));
+      allocatedNominalSum += nominal;
+
+      const subScopedStart = input.scopedPeriod
+        ? sp.startDate < input.scopedPeriod.start
+          ? input.scopedPeriod.start
+          : sp.startDate
+        : sp.startDate;
+      const subScopedEnd = input.scopedPeriod
+        ? sp.endDate > input.scopedPeriod.end
+          ? input.scopedPeriod.end
+          : sp.endDate
+        : sp.endDate;
+      const subScopedDays =
+        subScopedStart > subScopedEnd
+          ? 0
+          : dayCount(subScopedStart, subScopedEnd);
+
+      let spLopDays = 0;
+      if (input.datedAttendance && input.datedAttendance.length > 0) {
+        const subDated = input.datedAttendance.filter(
+          (e) => e.date >= sp.startDate && e.date <= sp.endDate,
+        );
+        const subCodes = subDated.map((e) => e.code);
+        const subSummary = summarize(subCodes, input.codeTreatmentMap);
+        const subMarkedWeight = subCodes.reduce(
+          (tot, c) => tot + weightFor(c, input.codeTreatmentMap),
+          0,
+        );
+        const absentDays = Math.max(
+          0,
+          round2(subScopedDays - subMarkedWeight + subSummary.other),
+        );
+
+        let excessCasual = 0;
+        for (const [d, w] of excessCasualDates.entries()) {
+          if (d >= sp.startDate && d <= sp.endDate) excessCasual += w;
+        }
+        let lateLop = 0;
+        for (const [d, l] of lateLopDates.entries()) {
+          if (d >= sp.startDate && d <= sp.endDate) lateLop += l;
+        }
+        spLopDays = round2(absentDays + excessCasual + lateLop);
+      } else if (input.subPeriodLop?.[i] !== undefined) {
+        spLopDays = round2(Number(input.subPeriodLop[i]));
+      }
+
+      const spPayable = Math.max(0, round2(subScopedDays - spLopDays));
+      const dailyRate = round2(sp.baseSalary / Math.max(1, divisor));
+      const lopDeduction = round2(spLopDays * dailyRate);
+
+      let spGross: number;
+      if (!isFullPeriod) {
+        spGross = round2(dailyRate * spPayable);
+      } else if (spLopDays === 0) {
+        spGross = nominal;
+      } else {
+        spGross = Math.max(0, round2(nominal - lopDeduction));
+      }
+
+      subPeriodsBreakdown.push({
+        startDate: sp.startDate,
+        endDate: sp.endDate,
+        baseSalary: round2(sp.baseSalary),
+        dailyRate,
+        calendarDays: calDays,
+        scopedDays: subScopedDays,
+        payableDays: spPayable,
+        lossOfPayDays: spLopDays,
+        nominalSalary: nominal,
+        lopDeduction,
+        grossPay: spGross,
+      });
+    }
+
+    baseSalary = weightedBaseSalary;
+    gross = round2(
+      subPeriodsBreakdown.reduce((sum, sp) => sum + sp.grossPay, 0),
+    );
+    lossOfPay = round2(
+      subPeriodsBreakdown.reduce((sum, sp) => sum + sp.lossOfPayDays, 0),
+    );
+    payable = round2(
+      subPeriodsBreakdown.reduce((sum, sp) => sum + sp.payableDays, 0),
+    );
   } else {
-    // Full period with loss of pay: dock per-day rate per LOP day, floored at 0:
-    gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+    // Sum of day weights across every marked code, including codes treated as
+    // Unpaid Loss of Pay ("other" category) — those still occupy a calendar
+    // day but must not count as worked. summary.other holds exactly that
+    // marked-but-unpaid weight, so subtracting it back out of the marked total
+    // converts "marked" into "marked and payable" without double-counting.
+    const markedWeight = input.approvedCodes.reduce(
+      (total, code) => total + weightFor(code, input.codeTreatmentMap),
+      0,
+    );
+    const absentDays = Math.max(
+      0,
+      round2(input.scopedDays - markedWeight + summary.other),
+    );
+
+    // Use cumulative leave balance if available, otherwise monthly rule allowance
+    const clAllowance =
+      input.availableLeaveBalance !== undefined
+        ? input.availableLeaveBalance
+        : rule.cl_monthly_allowance;
+    let casualExcess: number;
+    if (input.leaveAvailableByCode) {
+      // L1: each leave code is charged only against its own balance.
+      let excess = 0;
+      for (const [code, used] of casualWeightByCode(
+        input.approvedCodes,
+        input.codeTreatmentMap,
+      )) {
+        const allowance = input.leaveAvailableByCode[code] ?? clAllowance;
+        excess += Math.max(0, used - allowance);
+      }
+      casualExcess = round2(excess);
+    } else {
+      casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
+    }
+    const lateLop = Math.floor(
+      summary.late / Math.max(1, rule.late_arrivals_per_lop),
+    );
+
+    lossOfPay = round2(absentDays + casualExcess + lateLop);
+    payable = Math.max(0, round2(input.scopedDays - lossOfPay));
+
+    baseSalary = round2(input.baseSalary || 0);
+    const perDay = baseSalary / Math.max(1, divisor);
+
+    if (!isFullPeriod) {
+      // Mid-period join / exit proration:
+      gross = round2(perDay * payable);
+    } else if (lossOfPay === 0) {
+      // Full period worked with zero loss of pay clamps exactly to base salary:
+      gross = baseSalary;
+    } else {
+      // Full period with loss of pay: dock per-day rate per LOP day, floored at 0:
+      gross = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+    }
   }
   const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
   const hra = round2(basicWage * ((rule.hra_percentage ?? 0) / 100));
@@ -717,6 +1029,7 @@ export function computePayslip(input: {
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
+    ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
   };
 }
 

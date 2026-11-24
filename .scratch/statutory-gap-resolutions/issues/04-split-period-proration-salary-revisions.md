@@ -5,11 +5,11 @@ When an employee's compensation is updated mid-month in `employee_salary_history
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] `calculatePayrollRunCore` queries `employee_salary_history` to identify active salary revision effective dates within the payroll period.
-- [ ] If a mid-period revision exists, the calculation splits the period into sub-periods with corresponding base salary rates.
-- [ ] Loss of Pay (LOP) days dock wages at the specific daily rate active on the calendar date of the absence.
-- [ ] Statutory deductions (PF, ESI, PT, TDS) evaluate on the aggregate monthly gross and basic wages.
-- [ ] Payslip breakdown displays sub-period rates and total prorated earnings cleanly.
-- [ ] Unit tests verify single-hike months, multi-hike months, and exact date-anchored LOP deductions.
+- [x] `calculatePayrollRunCore` queries `employee_salary_history` to identify active salary revision effective dates within the payroll period.
+- [x] If a mid-period revision exists, the calculation splits the period into sub-periods with corresponding base salary rates.
+- [x] Loss of Pay (LOP) days dock wages at the specific daily rate active on the calendar date of the absence.
+- [x] Statutory deductions (PF, ESI, PT, TDS) evaluate on the aggregate monthly gross and basic wages.
+- [x] Payslip breakdown displays sub-period rates and total prorated earnings cleanly.
+- [x] Unit tests verify single-hike months, multi-hike months, and exact date-anchored LOP deductions.

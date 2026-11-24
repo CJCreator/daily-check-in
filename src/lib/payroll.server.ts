@@ -18,6 +18,7 @@ import {
   computePeriodForMonth,
   computePayslip,
   isWeekOff,
+  resolveSalarySubPeriods,
   round2,
   ruleFor,
   type RuleSnapshot,
@@ -606,6 +607,35 @@ export async function calculatePayrollRunCore(
             .range(from, to),
         );
 
+  // Split-period proration (Ticket 04): fetch salary revision history to detect mid-month changes
+  const { data: salaryHistoryRows } =
+    empIds.length === 0
+      ? { data: [] }
+      : await db
+          .from("employee_salary_history")
+          .select("id, employee_id, base_salary, effective_from, effective_to")
+          .in("employee_id", empIds)
+          .order("effective_from", { ascending: true });
+
+  const salaryHistoryByEmployee = new Map<
+    string,
+    {
+      effective_from: string;
+      effective_to?: string | null;
+      base_salary: number;
+    }[]
+  >();
+  for (const row of (salaryHistoryRows ?? []) as any[]) {
+    const list = salaryHistoryByEmployee.get(row.employee_id);
+    const item = {
+      effective_from: row.effective_from as string,
+      effective_to: (row.effective_to ?? null) as string | null,
+      base_salary: Number(row.base_salary),
+    };
+    if (list) list.push(item);
+    else salaryHistoryByEmployee.set(row.employee_id, [item]);
+  }
+
   const byEmployee = new Map<string, string[]>();
   const datesMarkedByEmployee = new Map<string, Set<string>>();
   for (const entry of entries) {
@@ -864,6 +894,36 @@ export async function calculatePayrollRunCore(
 
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
 
+    const empHistory = salaryHistoryByEmployee.get(employee.id);
+    const salarySubPeriods = resolveSalarySubPeriods({
+      periodStart: run.period_start,
+      periodEnd: run.period_end,
+      defaultBaseSalary: Number(employee.base_salary ?? 0),
+      salaryHistory: empHistory,
+    });
+
+    const empDatedAttendance: { date: string; code: string }[] = [];
+    for (const entry of entries) {
+      if (
+        entry.employee_id !== employee.id ||
+        entry.approval_state !== "approved"
+      )
+        continue;
+      const code = shortById.get(entry.code_id);
+      if (code) empDatedAttendance.push({ date: entry.date, code });
+    }
+    for (const hDate of holidayDates) {
+      if (hDate >= start && hDate <= countUntil && !markedDates.has(hDate)) {
+        empDatedAttendance.push({ date: hDate, code: "PH" });
+      }
+    }
+    for (const d of periodDates) {
+      if (d < start || d > countUntil) continue;
+      if (!markedDates.has(d) && !holidayDates.has(d) && employeeIsWeekOff(d)) {
+        empDatedAttendance.push({ date: d, code: "WO" });
+      }
+    }
+
     const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
     const breakdown = computePayslip({
       approvedCodes: codes,
@@ -883,6 +943,9 @@ export async function calculatePayrollRunCore(
       fullPeriod,
       calendarDaysInPeriod: periodDates.length,
       workingDaysInPeriod,
+      salarySubPeriods,
+      datedAttendance: empDatedAttendance,
+      scopedPeriod: { start, end: countUntil },
     });
 
     return {
@@ -928,15 +991,29 @@ export async function calculatePayrollRunCore(
       // F34: carry the override marker forward so the *next*
       // recalculation still knows which fields are HR-owned vs. derived.
       manual_deductions:
-        prevDeductions && Object.keys(prevDeductions).length > 0
+        (prevDeductions && Object.keys(prevDeductions).length > 0) ||
+        (breakdown.sub_periods && breakdown.sub_periods.length > 1)
           ? {
-              ...Object.fromEntries(
-                Object.keys(prevDeductions)
-                  .filter((k) => k !== "itemized_deductions")
-                  .map((k) => [k, true]),
-              ),
-              ...(Array.isArray(prevDeductions.itemized_deductions)
-                ? { itemized_deductions: prevDeductions.itemized_deductions }
+              ...(prevDeductions && Object.keys(prevDeductions).length > 0
+                ? {
+                    ...Object.fromEntries(
+                      Object.keys(prevDeductions)
+                        .filter(
+                          (k) =>
+                            k !== "itemized_deductions" && k !== "sub_periods",
+                        )
+                        .map((k) => [k, true]),
+                    ),
+                    ...(Array.isArray(prevDeductions.itemized_deductions)
+                      ? {
+                          itemized_deductions:
+                            prevDeductions.itemized_deductions,
+                        }
+                      : {}),
+                  }
+                : {}),
+              ...(breakdown.sub_periods && breakdown.sub_periods.length > 1
+                ? { sub_periods: breakdown.sub_periods }
                 : {}),
             }
           : null,
@@ -950,6 +1027,7 @@ export async function calculatePayrollRunCore(
     (codes ?? []) as any[],
     (leaveRuleRowsForFingerprint ?? []) as any[],
     taxInputs.fingerprint,
+    (salaryHistoryRows ?? []) as any[],
   );
 
   // F50: replace the previous run's payslips with this one's in a single
@@ -1362,17 +1440,25 @@ export async function finalizePayrollRunCore(
     // hashed — a Codes-screen treatment edit or a Leave-Rules edit made
     // after calculation must block finalize exactly like a deleted
     // attendance row or a salary change does.
-    const [{ data: currentCodes }, { data: currentLeaveRules }] =
-      await Promise.all([
-        db
-          .from("attendance_codes")
-          .select("id, short_code, payroll_treatment, day_weight"),
-        db
-          .from("leave_rules")
-          .select(
-            "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
-          ),
-      ]);
+    const [
+      { data: currentCodes },
+      { data: currentLeaveRules },
+      { data: currentSalaryHistory },
+    ] = await Promise.all([
+      db
+        .from("attendance_codes")
+        .select("id, short_code, payroll_treatment, day_weight"),
+      db
+        .from("leave_rules")
+        .select(
+          "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
+        ),
+      db
+        .from("employee_salary_history")
+        .select("id, employee_id, base_salary, effective_from, effective_to")
+        .in("employee_id", empIds)
+        .order("effective_from", { ascending: true }),
+    ]);
     const currentHash = await computeInputFingerprint(
       currentEntries,
       employees,
@@ -1384,6 +1470,7 @@ export async function finalizePayrollRunCore(
           await import("@/lib/tax-payroll.server")
         ).loadRunTaxInputs(db, run, employees)
       ).fingerprint,
+      (currentSalaryHistory ?? []) as any[],
     );
     if (run.input_hash && currentHash !== run.input_hash) {
       throw new Error(
@@ -1606,12 +1693,31 @@ async function renderPayslipPdf(
 
   lines.push({ kind: "rule" });
   lines.push({ kind: "text", text: "Earnings", size: 11, bold: true });
-  lines.push({
-    kind: "text",
-    text: `Base salary${" ".repeat(13)} ₹ ${formatMoney(Number(payslip.base_salary))}`,
-    size: 10,
-    indent: 8,
-  });
+  const subPeriods = (payslip.manual_deductions as any)?.sub_periods;
+  if (Array.isArray(subPeriods) && subPeriods.length > 1) {
+    lines.push({
+      kind: "text",
+      text: `Base salary (Prorated)${" ".repeat(4)} ₹ ${formatMoney(Number(payslip.base_salary))}`,
+      size: 10,
+      indent: 8,
+    });
+    for (const sp of subPeriods) {
+      const label = `${sp.startDate} to ${sp.endDate} (₹${formatMoney(Number(sp.baseSalary))} @ ₹${formatMoney(Number(sp.dailyRate))}/d)`;
+      lines.push({
+        kind: "text",
+        text: `${label.padEnd(36, " ")} ₹ ${formatMoney(Number(sp.grossPay))}`,
+        size: 9,
+        indent: 16,
+      });
+    }
+  } else {
+    lines.push({
+      kind: "text",
+      text: `Base salary${" ".repeat(13)} ₹ ${formatMoney(Number(payslip.base_salary))}`,
+      size: 10,
+      indent: 8,
+    });
+  }
   lines.push({
     kind: "text",
     text: `Gross pay${" ".repeat(15)} ₹ ${formatMoney(Number(payslip.gross_pay))}`,

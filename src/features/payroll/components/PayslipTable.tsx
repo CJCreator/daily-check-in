@@ -165,7 +165,23 @@ export function PayslipTable({
                   </td>
                 ))}
                 <td className="px-2 py-1.5 text-right tabular-nums">
-                  {formatMoney(payslip.base_salary)}
+                  <div>{formatMoney(payslip.base_salary)}</div>
+                  {((payslip.manual_deductions as any)?.sub_periods?.length ??
+                    0) > 1 && (
+                    <div
+                      className="text-[10px] text-muted-foreground font-normal cursor-help"
+                      title={(payslip.manual_deductions as any).sub_periods
+                        .map(
+                          (sp: any) =>
+                            `${sp.startDate} to ${sp.endDate}: ₹${formatMoney(Number(sp.baseSalary))} (₹${Number(sp.dailyRate).toFixed(2)}/day) => ₹${formatMoney(Number(sp.grossPay))}`,
+                        )
+                        .join("\n")}
+                    >
+                      Prorated (
+                      {(payslip.manual_deductions as any).sub_periods.length}{" "}
+                      rates)
+                    </div>
+                  )}
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums">
                   {formatMoney(payslip.gross_pay)}
@@ -389,6 +405,14 @@ export function PayslipTable({
                     <span className="font-medium tabular-nums">
                       {formatMoney(payslip.base_salary)}
                     </span>
+                    {((payslip.manual_deductions as any)?.sub_periods?.length ??
+                      0) > 1 && (
+                      <span className="text-[10px] text-muted-foreground block font-normal">
+                        Prorated (
+                        {(payslip.manual_deductions as any).sub_periods.length}{" "}
+                        rates)
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="text-[11px] text-muted-foreground block">
