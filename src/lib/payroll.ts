@@ -39,10 +39,22 @@ export type WeekOffPattern =
 export type PayDivisorStrategy =
   "fixed_standard_days" | "actual_calendar_days" | "actual_working_days";
 
+export type PtSlabMonthOverride = {
+  month: number; // 1-12 (e.g. 2 for February)
+  amount: number; // e.g. 300
+};
+
+export type PtSlabGenderExemption = {
+  gender: string; // e.g. 'female'
+  max_gross: number; // e.g. 25000
+};
+
 export type PtSlab = {
   min_gross: number;
   max_gross: number | null;
   amount: number;
+  month_override?: PtSlabMonthOverride | null | undefined;
+  gender_exemption?: PtSlabGenderExemption | null | undefined;
 };
 
 export type RuleParams = {
@@ -639,6 +651,10 @@ export function computePayslip(input: {
   subPeriodLop?: Record<number, number>;
   /** Optional employee scoped period within the run */
   scopedPeriod?: { start: string; end: string };
+  /** Calendar month of the run period (1-12) for month-specific overrides (e.g. Feb = 2) */
+  periodMonth?: number | undefined;
+  /** Employee gender for demographic exemptions (e.g. 'female') */
+  gender?: string | null | undefined;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -921,6 +937,11 @@ export function computePayslip(input: {
   }
 
   // 3. Statutory Professional Tax (PT)
+  let runMonth = input.periodMonth;
+  if (!runMonth && input.scopedPeriod?.start) {
+    runMonth = parseInt(input.scopedPeriod.start.slice(5, 7), 10);
+  }
+
   let autoPt = 0;
   if (
     rule.pt_slabs &&
@@ -935,7 +956,27 @@ export function computePayslip(input: {
           gross <= s.max_gross),
     );
     if (matchedSlab) {
-      autoPt = round2(matchedSlab.amount);
+      const isGenderExempt = Boolean(
+        matchedSlab.gender_exemption &&
+        input.gender &&
+        matchedSlab.gender_exemption.gender.trim().toLowerCase() ===
+          input.gender.trim().toLowerCase() &&
+        (matchedSlab.gender_exemption.max_gross === null ||
+          matchedSlab.gender_exemption.max_gross === undefined ||
+          gross <= matchedSlab.gender_exemption.max_gross),
+      );
+
+      if (isGenderExempt) {
+        autoPt = 0;
+      } else if (
+        matchedSlab.month_override &&
+        runMonth !== undefined &&
+        runMonth === matchedSlab.month_override.month
+      ) {
+        autoPt = round2(matchedSlab.month_override.amount);
+      } else {
+        autoPt = round2(matchedSlab.amount);
+      }
     }
   } else if (gross >= rule.pt_threshold_gross) {
     autoPt = round2(rule.pt_amount);

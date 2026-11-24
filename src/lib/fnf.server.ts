@@ -327,6 +327,8 @@ export async function calculateFnfDraftCore(
       fullPeriod,
       calendarDaysInPeriod: periodDates.length,
       workingDaysInPeriod: calendar.workingDaysInPeriod,
+      periodMonth: parseInt(monthKey.slice(5, 7), 10),
+      gender: (employee as any).gender ?? null,
     });
     proratedPayableDays = exitMonthSlip.payable_days;
     proratedSalary = exitMonthSlip.gross_pay;

@@ -297,77 +297,196 @@ export function RuleFields({
           ) : (
             <div className="space-y-2">
               {value.pt_slabs.map((slab, idx) => (
-                <div key={idx} className="flex items-center gap-2 text-sm">
-                  <div className="flex-1">
-                    <Input
-                      type="number"
-                      placeholder="Min Gross"
-                      value={slab.min_gross}
-                      onChange={(e) => {
-                        const next = [...(value.pt_slabs ?? [])];
-                        next[idx] = {
-                          min_gross: Number(e.target.value),
-                          max_gross: slab.max_gross,
-                          amount: slab.amount,
-                        };
-                        onChange({ ...value, pt_slabs: next });
-                      }}
-                    />
+                <div
+                  key={idx}
+                  className="p-2.5 border rounded-md space-y-2 bg-muted/20"
+                >
+                  <div className="flex items-center gap-2 text-sm">
+                    <div className="flex-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Min Gross (₹)
+                      </Label>
+                      <Input
+                        type="number"
+                        placeholder="Min Gross"
+                        value={slab.min_gross}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          next[idx] = {
+                            ...slab,
+                            min_gross: Number(e.target.value),
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                    </div>
+                    <span className="mt-4">to</span>
+                    <div className="flex-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Max Gross (empty for ∞)
+                      </Label>
+                      <Input
+                        type="number"
+                        placeholder="Max Gross"
+                        value={slab.max_gross ?? ""}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          next[idx] = {
+                            ...slab,
+                            max_gross:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                    </div>
+                    <span className="mt-4">= ₹</span>
+                    <div className="w-24">
+                      <Label className="text-xs text-muted-foreground">
+                        Standard PT
+                      </Label>
+                      <Input
+                        type="number"
+                        placeholder="Amount"
+                        value={slab.amount}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          next[idx] = {
+                            ...slab,
+                            amount: Number(e.target.value),
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                    </div>
+                    <div className="mt-4">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 text-destructive px-2"
+                        onClick={() => {
+                          const next = (value.pt_slabs ?? []).filter(
+                            (_, i) => i !== idx,
+                          );
+                          onChange({
+                            ...value,
+                            pt_slabs: next.length > 0 ? next : null,
+                          });
+                        }}
+                      >
+                        ✕
+                      </Button>
+                    </div>
                   </div>
-                  <span>to</span>
-                  <div className="flex-1">
-                    <Input
-                      type="number"
-                      placeholder="Max Gross (empty for ∞)"
-                      value={slab.max_gross ?? ""}
-                      onChange={(e) => {
-                        const next = [...(value.pt_slabs ?? [])];
-                        next[idx] = {
-                          min_gross: slab.min_gross,
-                          max_gross:
+
+                  {/* Surcharges & Demographic Exemptions */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1.5 border-t border-dashed">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium text-muted-foreground whitespace-nowrap">
+                        Month Override:
+                      </span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={12}
+                        className="h-7 text-xs w-16"
+                        placeholder="Month"
+                        value={slab.month_override?.month ?? ""}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          const m =
                             e.target.value === ""
                               ? null
-                              : Number(e.target.value),
-                          amount: slab.amount,
-                        };
-                        onChange({ ...value, pt_slabs: next });
-                      }}
-                    />
+                              : Number(e.target.value);
+                          const amt =
+                            slab.month_override?.amount ?? slab.amount;
+                          next[idx] = {
+                            ...slab,
+                            month_override:
+                              m !== null ? { month: m, amount: amt } : null,
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                      <span>₹</span>
+                      <Input
+                        type="number"
+                        className="h-7 text-xs w-20"
+                        placeholder="Amount"
+                        value={slab.month_override?.amount ?? ""}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          const amt =
+                            e.target.value === ""
+                              ? null
+                              : Number(e.target.value);
+                          const m = slab.month_override?.month ?? 2;
+                          next[idx] = {
+                            ...slab,
+                            month_override:
+                              amt !== null ? { month: m, amount: amt } : null,
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium text-muted-foreground whitespace-nowrap">
+                        Gender Exemption:
+                      </span>
+                      <Input
+                        type="text"
+                        className="h-7 text-xs w-20"
+                        placeholder="Gender"
+                        value={slab.gender_exemption?.gender ?? ""}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          const g = e.target.value.trim();
+                          const max = slab.gender_exemption?.max_gross ?? 25000;
+                          next[idx] = {
+                            ...slab,
+                            gender_exemption: g
+                              ? { gender: g, max_gross: max }
+                              : null,
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                      <span>Max Gross: ₹</span>
+                      <Input
+                        type="number"
+                        className="h-7 text-xs w-24"
+                        placeholder="Max Gross"
+                        value={slab.gender_exemption?.max_gross ?? ""}
+                        onChange={(e) => {
+                          const next = [...(value.pt_slabs ?? [])];
+                          const max =
+                            e.target.value === ""
+                              ? null
+                              : Number(e.target.value);
+                          const currentGender =
+                            slab.gender_exemption?.gender ?? "female";
+                          next[idx] = {
+                            ...slab,
+                            gender_exemption:
+                              max !== null
+                                ? { gender: currentGender, max_gross: max }
+                                : slab.gender_exemption?.gender
+                                  ? {
+                                      gender: slab.gender_exemption.gender,
+                                      max_gross: 0,
+                                    }
+                                  : null,
+                          };
+                          onChange({ ...value, pt_slabs: next });
+                        }}
+                      />
+                    </div>
                   </div>
-                  <span>= ₹</span>
-                  <div className="w-24">
-                    <Input
-                      type="number"
-                      placeholder="Amount"
-                      value={slab.amount}
-                      onChange={(e) => {
-                        const next = [...(value.pt_slabs ?? [])];
-                        next[idx] = {
-                          min_gross: slab.min_gross,
-                          max_gross: slab.max_gross,
-                          amount: Number(e.target.value),
-                        };
-                        onChange({ ...value, pt_slabs: next });
-                      }}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-destructive px-2"
-                    onClick={() => {
-                      const next = (value.pt_slabs ?? []).filter(
-                        (_, i) => i !== idx,
-                      );
-                      onChange({
-                        ...value,
-                        pt_slabs: next.length > 0 ? next : null,
-                      });
-                    }}
-                  >
-                    ✕
-                  </Button>
                 </div>
               ))}
             </div>

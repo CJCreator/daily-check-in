@@ -824,6 +824,8 @@ export async function calculatePayrollRunCore(
     pCur.setUTCDate(pCur.getUTCDate() + 1);
   }
 
+  const periodMonth = parseInt(run.period_start.slice(5, 7), 10);
+
   const rows = employees.map((employee) => {
     const start =
       employee.join_date > run.period_start
@@ -946,6 +948,8 @@ export async function calculatePayrollRunCore(
       salarySubPeriods,
       datedAttendance: empDatedAttendance,
       scopedPeriod: { start, end: countUntil },
+      periodMonth,
+      gender: employee.gender ?? null,
     });
 
     return {

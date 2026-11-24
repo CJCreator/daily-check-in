@@ -7,8 +7,8 @@ The `PtSlab` configuration in `salary_rules` is extended to support optional mon
 
 **Status:** ready-for-agent
 
-- [ ] Extend `PtSlab` type in `salary_rules` with optional `month_override` (e.g. `{ month: 2, amount: 300 }`) and `gender_exemption` (e.g. `{ gender: 'female', max_gross: 25000 }`).
-- [ ] Salary Rules UI in Policies hub allows configuring month-specific surcharges and gender thresholds on PT slabs.
-- [ ] `computePayslip` matches gross wages, run period month, and employee gender against parameterized slabs.
-- [ ] Payslip breakdown and statutory PT export reflect the adjusted deduction.
-- [ ] Unit tests verify standard slabs, February surcharge, and female wage exemption.
+- [x] Extend `PtSlab` type in `salary_rules` with optional `month_override` (e.g. `{ month: 2, amount: 300 }`) and `gender_exemption` (e.g. `{ gender: 'female', max_gross: 25000 }`).
+- [x] Salary Rules UI in Policies hub allows configuring month-specific surcharges and gender thresholds on PT slabs.
+- [x] `computePayslip` matches gross wages, run period month, and employee gender against parameterized slabs.
+- [x] Payslip breakdown and statutory PT export reflect the adjusted deduction.
+- [x] Unit tests verify standard slabs, February surcharge, and female wage exemption.
