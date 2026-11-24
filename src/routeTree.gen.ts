@@ -53,6 +53,7 @@ import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/
 import { Route as ApiPublicHealthRouteImport } from './routes/api/public/health'
 import { Route as ApiPublicCronAlumniExpiryRouteImport } from './routes/api/public/cron/alumni-expiry'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
+import { Route as ApiPublicCronCompoffExpiryRouteImport } from './routes/api/public/cron/compoff-expiry'
 import { Route as ApiPublicCronDocumentExpiryRouteImport } from './routes/api/public/cron/document-expiry'
 import { Route as ApiPublicCronLeaveAccrualRouteImport } from './routes/api/public/cron/leave-accrual'
 import { Route as ApiPublicCronLeaveRolloverRouteImport } from './routes/api/public/cron/leave-rollover'
@@ -296,6 +297,12 @@ const ApiPublicCronApprovalTimeoutsRoute =
     path: '/api/public/cron/approval-timeouts',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronCompoffExpiryRoute =
+  ApiPublicCronCompoffExpiryRouteImport.update({
+    id: '/api/public/cron/compoff-expiry',
+    path: '/api/public/cron/compoff-expiry',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronDocumentExpiryRoute =
   ApiPublicCronDocumentExpiryRouteImport.update({
     id: '/api/public/cron/document-expiry',
@@ -382,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -434,6 +442,7 @@ export interface FileRoutesByTo {
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -488,6 +497,7 @@ export interface FileRoutesById {
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
+  '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
@@ -542,6 +552,7 @@ export interface FileRouteTypes {
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -594,6 +605,7 @@ export interface FileRouteTypes {
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -647,6 +659,7 @@ export interface FileRouteTypes {
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
+    | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
@@ -665,6 +678,7 @@ export interface RootRouteChildren {
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronAlumniExpiryRoute: typeof ApiPublicCronAlumniExpiryRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
+  ApiPublicCronCompoffExpiryRoute: typeof ApiPublicCronCompoffExpiryRoute
   ApiPublicCronDocumentExpiryRoute: typeof ApiPublicCronDocumentExpiryRoute
   ApiPublicCronLeaveAccrualRoute: typeof ApiPublicCronLeaveAccrualRoute
   ApiPublicCronLeaveRolloverRoute: typeof ApiPublicCronLeaveRolloverRoute
@@ -984,6 +998,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronApprovalTimeoutsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/compoff-expiry': {
+      id: '/api/public/cron/compoff-expiry'
+      path: '/api/public/cron/compoff-expiry'
+      fullPath: '/api/public/cron/compoff-expiry'
+      preLoaderRoute: typeof ApiPublicCronCompoffExpiryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/document-expiry': {
       id: '/api/public/cron/document-expiry'
       path: '/api/public/cron/document-expiry'
@@ -1129,6 +1150,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronAlumniExpiryRoute: ApiPublicCronAlumniExpiryRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
+  ApiPublicCronCompoffExpiryRoute: ApiPublicCronCompoffExpiryRoute,
   ApiPublicCronDocumentExpiryRoute: ApiPublicCronDocumentExpiryRoute,
   ApiPublicCronLeaveAccrualRoute: ApiPublicCronLeaveAccrualRoute,
   ApiPublicCronLeaveRolloverRoute: ApiPublicCronLeaveRolloverRoute,

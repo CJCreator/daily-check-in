@@ -5,10 +5,10 @@ Comp-off credits earned from working on holidays or week-offs maintain an indivi
 
 **Blocked by:** 05: Full & Final (F&F) Synthesized Separation Payslip & Off-Cycle Disbursement
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Nightly scheduled sweep inspects approved `comp_off_credits` and expires tokens older than 90 days.
-- [ ] Dec 31 annual leave rollover (`leave-rollover.ts`) enforces a 0-day carry-forward cap on Comp-Off balances (`CCL`).
-- [ ] F&F settlement calculation engine (`calculateFnfDraftCore`) explicitly filters out Comp-Off days from leave encashment.
-- [ ] Employee Home and balance summaries display individual expiring comp-off tokens with expiry dates.
-- [ ] Unit tests verify 90-day token expiration, year-end rollover exclusion, and F&F encashment exclusion.
+- [x] Nightly scheduled sweep inspects approved `comp_off_credits` and expires tokens older than 90 days.
+- [x] Dec 31 annual leave rollover (`leave-rollover.ts`) enforces a 0-day carry-forward cap on Comp-Off balances (`CCL`).
+- [x] F&F settlement calculation engine (`calculateFnfDraftCore`) explicitly filters out Comp-Off days from leave encashment.
+- [x] Employee Home and balance summaries display individual expiring comp-off tokens with expiry dates.
+- [x] Unit tests verify 90-day token expiration, year-end rollover exclusion, and F&F encashment exclusion.

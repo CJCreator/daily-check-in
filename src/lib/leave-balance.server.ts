@@ -7,6 +7,7 @@
 import { prorateMonthlyAllowance } from "@/lib/leave-proration";
 import { holidaysForEmployee } from "@/lib/holidays";
 import { getMajorityDateForSession } from "@/lib/worktime";
+import { getTodayInIst } from "@/lib/timezone";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -44,6 +45,20 @@ async function resolveCarryForwardCapForCode(
   codeId: string,
   teamId?: string | null,
 ): Promise<number> {
+  const { data: targetCode } = await db
+    .from("attendance_codes")
+    .select("id, short_code, is_comp_off_credit_target")
+    .eq("id", codeId)
+    .maybeSingle();
+
+  if (
+    targetCode?.is_comp_off_credit_target ||
+    targetCode?.short_code === "CCL"
+  ) {
+    // Ticket 09: Comp-Off balances enforce a strict 0-day carry-forward cap across annual rollover
+    return 0;
+  }
+
   const { data: rules } = await db
     .from("leave_rules")
     .select("code_id, team_id, max_carry_forward")
@@ -51,9 +66,7 @@ async function resolveCarryForwardCapForCode(
   const resolved = resolveLeaveRule(rules ?? [], codeId, teamId ?? null);
   if (resolved) return resolved.max_carry_forward;
 
-  // No leave_rules row for this code at all (e.g. Comp-Off has none
-  // configured): fall back to the org default used before per-code leave
-  // rules existed, same default (3) the pre-fix code used.
+  // No leave_rules row for this code at all (e.g. general CL fallback)
   const { data: salaryRule } = await db
     .from("salary_rules")
     .select("max_cl_carry_forward")
@@ -929,4 +942,135 @@ export async function adjustLeaveBalance(
   }
 
   return { balanceId: locked.id, created: !existing, before, after };
+}
+
+/**
+ * Nightly scheduled sweep for rolling comp-off token validity (Ticket 09 / ADR-0031):
+ * Inspects comp_off_credits and expires unavailed tokens older than 90 days.
+ *
+ * Rules:
+ * - Credits maintain an individual 90-day validity window (expires_on).
+ * - FIFO: The oldest approved credits are deemed availed first up to `used_days` on the balance.
+ * - Remaining unavailed approved credits that have passed their expiry date (expires_on < today)
+ *   are marked status = 'expired' and deducted from leave_balances.accrued_days.
+ * - Pending credits that have passed their expiry date are marked status = 'expired'.
+ */
+export async function expireStaleCompOffCredits(
+  db: Db,
+  asOfDate?: string,
+): Promise<{ expiredCount: number; decrementedDays: number }> {
+  const today = asOfDate ?? getTodayInIst();
+
+  // 1. Fetch all pending credits that expired without ever being approved
+  const { data: pendingCredits, error: pendingErr } = await db
+    .from("comp_off_credits")
+    .select("id, date, expires_on")
+    .eq("status", "pending");
+  if (pendingErr) throw new Error(pendingErr.message);
+
+  let expiredCount = 0;
+  for (const c of pendingCredits ?? []) {
+    const exp = c.expires_on ?? addDaysToIsoDate(c.date, COMP_OFF_EXPIRY_DAYS);
+    if (exp < today) {
+      await db
+        .from("comp_off_credits")
+        .update({ status: "expired" })
+        .eq("id", c.id);
+      expiredCount++;
+    }
+  }
+
+  // 2. Fetch all approved credits to evaluate unavailed tokens
+  const { data: approvedCredits, error: appErr } = await db
+    .from("comp_off_credits")
+    .select("id, employee_id, code_id, date, expires_on, created_at")
+    .eq("status", "approved")
+    .order("date", { ascending: true });
+  if (appErr) throw new Error(appErr.message);
+
+  if (!approvedCredits || approvedCredits.length === 0) {
+    return { expiredCount, decrementedDays: 0 };
+  }
+
+  // Group approved credits by (employee_id, code_id, year)
+  type GroupKey = string;
+  const groups = new Map<GroupKey, typeof approvedCredits>();
+  for (const credit of approvedCredits) {
+    const year = Number(credit.date.slice(0, 4));
+    const key = `${credit.employee_id}:${credit.code_id}:${year}`;
+    const list = groups.get(key) ?? [];
+    list.push(credit);
+    groups.set(key, list);
+  }
+
+  let decrementedDays = 0;
+
+  for (const [key, credits] of groups.entries()) {
+    const parts = key.split(":");
+    const employeeId = parts[0];
+    const codeId = parts[1];
+    const yearStr = parts[2];
+    if (!employeeId || !codeId || !yearStr) continue;
+    const year = Number(yearStr);
+
+    // Get current balance
+    const { data: balance, error: balErr } = await db
+      .from("leave_balances")
+      .select("id, accrued_days, used_days, carried_forward_days")
+      .eq("employee_id", employeeId)
+      .eq("code_id", codeId)
+      .eq("year", year)
+      .maybeSingle();
+
+    if (balErr) throw new Error(balErr.message);
+
+    // Sort credits chronologically (FIFO)
+    credits.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.created_at ?? "").localeCompare(b.created_at ?? "");
+    });
+
+    const usedDays = Math.floor(Number(balance?.used_days ?? 0));
+    let unavailedExpiredInGroup = 0;
+
+    for (let i = 0; i < credits.length; i++) {
+      if (i < usedDays) {
+        // Availed token: already consumed, does not expire unavailed
+        continue;
+      }
+      const credit = credits[i];
+      if (!credit) continue;
+      const exp =
+        credit.expires_on ??
+        addDaysToIsoDate(credit.date, COMP_OFF_EXPIRY_DAYS);
+      if (exp < today) {
+        // Token expired unavailed!
+        const { error: updErr } = await db
+          .from("comp_off_credits")
+          .update({ status: "expired" })
+          .eq("id", credit.id);
+        if (updErr) throw new Error(updErr.message);
+
+        expiredCount++;
+        unavailedExpiredInGroup++;
+      }
+    }
+
+    if (unavailedExpiredInGroup > 0 && balance) {
+      const currentAccrued = Number(balance.accrued_days ?? 0);
+      const newAccrued = Math.max(0, currentAccrued - unavailedExpiredInGroup);
+      const { error: balUpdErr } = await db
+        .from("leave_balances")
+        .update({
+          accrued_days: newAccrued,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", balance.id);
+      if (balUpdErr) throw new Error(balUpdErr.message);
+
+      decrementedDays += unavailedExpiredInGroup;
+    }
+  }
+
+  return { expiredCount, decrementedDays };
 }

@@ -12,6 +12,7 @@ import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { QueryState, type QueryLike } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { AttendanceEntry } from "@/lib/attendance";
+import type { CompOffCreditRow } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 type RollingDay = {
@@ -33,6 +34,7 @@ export function ScheduleRail({
   waitingCount,
   unmarkedPastWorkingDays,
   entriesQuery,
+  compOffCredits,
 }: {
   rollingDays: RollingDay[];
   balances: Parameters<typeof LeaveBalanceSummary>[0]["balances"];
@@ -42,6 +44,7 @@ export function ScheduleRail({
   waitingCount: number;
   unmarkedPastWorkingDays: number;
   entriesQuery: QueryLike<AttendanceEntry[]>;
+  compOffCredits?: CompOffCreditRow[];
 }) {
   const queryClient = useQueryClient();
   const { openLeaveSheet } = useLeaveSheet();
@@ -95,6 +98,7 @@ export function ScheduleRail({
           balances={balances}
           codes={codes}
           year={Number(today.slice(0, 4))}
+          compOffCredits={compOffCredits}
         />
         <Button
           size="sm"

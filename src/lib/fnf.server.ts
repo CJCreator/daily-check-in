@@ -124,21 +124,35 @@ export async function calculateFnfDraftCore(
   // once as the next year's carried-forward) and included lapsed years.
   // A day is only ever "current" in the calendar year of the exit date —
   // use only that year's row per code (F15's composite key).
+  // Ticket 09: Comp-Off days (CCL / is_comp_off_credit_target) are strictly
+  // excluded from leave encashment calculations.
   const exitYear = Number(settlement.last_working_day.slice(0, 4));
+  const { data: allCodes } = await db
+    .from("attendance_codes")
+    .select("id, short_code, is_comp_off_credit_target");
+  const compOffCodeIds = new Set(
+    (allCodes ?? [])
+      .filter((c: any) => c.is_comp_off_credit_target || c.short_code === "CCL")
+      .map((c: any) => c.id),
+  );
+
   const { data: leaveBal } = await db
     .from("leave_balances")
-    .select("accrued_days, used_days, carried_forward_days")
+    .select("code_id, accrued_days, used_days, carried_forward_days")
     .eq("employee_id", employee.id)
     .eq("year", exitYear);
 
-  const totalLeaveBalance = (leaveBal ?? []).reduce(
-    (sum, b) =>
+  const totalLeaveBalance = (leaveBal ?? []).reduce((sum, b: any) => {
+    if (b.code_id && compOffCodeIds.has(b.code_id)) {
+      return sum;
+    }
+    return (
       sum +
       Number(b.accrued_days || 0) +
       Number(b.carried_forward_days || 0) -
-      Number(b.used_days || 0),
-    0,
-  );
+      Number(b.used_days || 0)
+    );
+  }, 0);
 
   // Fetch salary rules and resolve the employee's team rule (O2)
   const { data: salaryRules } = await db.from("salary_rules").select("*");

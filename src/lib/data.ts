@@ -798,6 +798,25 @@ export const pendingCompOffCreditsQuery = queryOptions({
   },
 });
 
+/** Comp-off credits for an individual employee. Used on Employee Home and leave balance summaries. */
+export function ownCompOffCreditsQuery(employeeId?: string | null) {
+  return queryOptions({
+    queryKey: ["comp-off-credits", "employee", employeeId ?? "none"],
+    queryFn: async (): Promise<CompOffCreditRow[]> => {
+      if (!employeeId) return [];
+      const { data, error } = await supabase
+        .from("comp_off_credits")
+        .select(
+          "id, employee_id, code_id, date, status, worked_minutes, expires_on, created_at",
+        )
+        .eq("employee_id", employeeId)
+        .order("date", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as CompOffCreditRow[];
+    },
+  });
+}
+
 export type CompanyHoliday = {
   id: string;
   name: string;

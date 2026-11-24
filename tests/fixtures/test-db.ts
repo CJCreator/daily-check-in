@@ -560,6 +560,9 @@ export class MockTableQuery {
           this.db.hasRole(userId, "hr_admin")
         );
 
+      case "comp_off_credits":
+        return this.db.canViewEmployee(row.employee_id, userId);
+
       case "attendance_codes":
       case "company_holidays":
       case "approval_chains":

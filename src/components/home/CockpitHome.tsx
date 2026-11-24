@@ -43,6 +43,7 @@ import {
   meQuery,
   monthEntriesQuery,
   myRequestsQuery,
+  ownCompOffCreditsQuery,
   ownLeaveBalancesQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
@@ -126,6 +127,10 @@ export function CockpitHome() {
   // Viewer's own balances only: the org-wide query would expose every employee's chips to HR.
   const { data: balances = [] } = useQuery({
     ...ownLeaveBalancesQuery(employeeId),
+    enabled: !!employeeId,
+  });
+  const { data: compOffCredits = [] } = useQuery({
+    ...ownCompOffCreditsQuery(employeeId),
     enabled: !!employeeId,
   });
   // Split shifts: query all sessions for today
@@ -726,6 +731,7 @@ export function CockpitHome() {
           waitingCount={waitingCount}
           unmarkedPastWorkingDays={unmarkedPastWorkingDays}
           entriesQuery={entriesQuery}
+          compOffCredits={compOffCredits}
         />
       </div>
 
