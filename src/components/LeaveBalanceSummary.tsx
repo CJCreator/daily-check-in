@@ -3,11 +3,13 @@ import {
   summarizeLeaveBalances,
   type LeaveBalanceLine,
 } from "@/lib/leave-balance-summary";
+import type { CompOffCreditRow } from "@/lib/data";
 
 type Props = {
   balances: Parameters<typeof summarizeLeaveBalances>[0];
   codes: Parameters<typeof summarizeLeaveBalances>[1];
   year: number;
+  compOffCredits?: CompOffCreditRow[] | undefined;
 };
 
 function chipFor(line: LeaveBalanceLine): {
@@ -28,10 +30,18 @@ function chipFor(line: LeaveBalanceLine): {
 /**
  * How much of each leave type the employee has left this year. Advisory only: a request beyond the
  * balance is still accepted, and payroll pays the excess as loss of pay (see the 2026-09-17 audit).
+ * Displays individual expiring comp-off tokens with expiry dates (Ticket 09 / ADR-0031).
  */
-export function LeaveBalanceSummary({ balances, codes, year }: Props) {
+export function LeaveBalanceSummary({
+  balances,
+  codes,
+  year,
+  compOffCredits,
+}: Props) {
   const lines = summarizeLeaveBalances(balances, codes, year);
-  if (lines.length === 0) return null;
+  const tokens = compOffCredits ?? [];
+
+  if (lines.length === 0 && tokens.length === 0) return null;
 
   return (
     <section
@@ -41,17 +51,62 @@ export function LeaveBalanceSummary({ balances, codes, year }: Props) {
       <h2 id="leave-balance-heading" className="text-xs font-semibold">
         Your leave balance, {year}
       </h2>
-      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs">
-        {lines.map((line) => {
-          const chip = chipFor(line);
-          return (
-            <li key={line.codeId} className="flex items-center gap-2">
-              <span className="font-medium">{line.label}</span>
-              <StatusChip variant={chip.intent} label={chip.label} />
-            </li>
-          );
-        })}
-      </ul>
+      {lines.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs">
+          {lines.map((line) => {
+            const chip = chipFor(line);
+            return (
+              <li key={line.codeId} className="flex items-center gap-2">
+                <span className="font-medium">{line.label}</span>
+                <StatusChip variant={chip.intent} label={chip.label} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {tokens.length > 0 && (
+        <div
+          className="mt-3 border-t border-border/50 pt-2.5"
+          data-testid="expiring-compoff-tokens"
+        >
+          <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+            <span>Expiring Comp-Off Tokens</span>
+            <span className="text-[11px] font-normal text-muted-foreground">
+              90-day rolling validity
+            </span>
+          </div>
+          <ul className="mt-1.5 space-y-1 text-xs">
+            {tokens.map((token) => (
+              <li
+                key={token.id}
+                className="flex items-center justify-between rounded bg-muted/40 px-2 py-1 text-[11px]"
+              >
+                <span>
+                  Worked:{" "}
+                  <strong className="text-foreground">{token.date}</strong>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {token.status === "expired" ? (
+                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                      Expired {token.expires_on ?? ""}
+                    </span>
+                  ) : token.status === "pending" ? (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      Pending (expires {token.expires_on ?? "in 90 days"})
+                    </span>
+                  ) : (
+                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400">
+                      Expires {token.expires_on ?? ""}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="mt-2 text-[11px] text-muted-foreground">
         You can still apply for more than you have left. Days beyond your
         balance are paid as loss of pay.

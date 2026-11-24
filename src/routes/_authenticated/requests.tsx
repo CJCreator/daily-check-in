@@ -35,6 +35,7 @@ import {
   leaveBalancesQuery,
   meQuery,
   myRequestsQuery,
+  ownCompOffCreditsQuery,
   type RequestWithEvents,
 } from "@/lib/data";
 import { getStageSummary } from "@/lib/stage-view";
@@ -87,6 +88,10 @@ function RequestsPage() {
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: employees = [] } = useQuery(employeesQuery);
+  const { data: compOffCredits = [] } = useQuery({
+    ...ownCompOffCreditsQuery(employeeId),
+    enabled: !!employeeId,
+  });
   const requestsResult = useQuery(myRequestsQuery(employeeId));
   const { data: requests = [] } = requestsResult;
   // The "none" employee key resolves to [] before `me` loads, so wait for both.
@@ -258,6 +263,7 @@ function RequestsPage() {
         balances={balances}
         codes={codes}
         year={Number(getTodayInIst().slice(0, 4))}
+        compOffCredits={compOffCredits}
       />
 
       <QueryState query={requestsQueryState}>
