@@ -27,9 +27,7 @@ describe("F-05 / E-03: CockpitHome Yesterday Auto-Checkout Anomaly Banner", () =
 
   it("checks whether a regularization correction request is already pending for yesterday", () => {
     expect(cockpitSrc).toMatch(/r\.date === yesterday/);
-    expect(cockpitSrc).toMatch(
-      /r\.request_kind === "regularization"/,
-    );
+    expect(cockpitSrc).toMatch(/r\.request_kind === "regularization"/);
   });
 
   it("renders the exact specified urgent banner copy", () => {

@@ -240,7 +240,9 @@ export function CockpitHome() {
   >(null);
 
   // Attendance regularization state for yesterday's auto-checkout anomaly (F-05 / E-03)
-  const [regularizationDay, setRegularizationDay] = useState<string | null>(null);
+  const [regularizationDay, setRegularizationDay] = useState<string | null>(
+    null,
+  );
   const [regularizationCode, setRegularizationCode] = useState("");
   const [regularizationReason, setRegularizationReason] = useState("");
 
@@ -481,7 +483,9 @@ export function CockpitHome() {
                 Incomplete punch yesterday: Your shift was auto-closed.
               </div>
               <p className="text-foreground/90">
-                Incomplete punch yesterday: Your shift was auto-closed. Submit a regularization request before payroll cutoff to avoid Loss of Pay.
+                Incomplete punch yesterday: Your shift was auto-closed. Submit a
+                regularization request before payroll cutoff to avoid Loss of
+                Pay.
               </p>
             </div>
           </div>

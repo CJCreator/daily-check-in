@@ -157,7 +157,8 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
               Tax Regime Simulator
             </h3>
             <p className="text-xs text-muted-foreground">
-              Real-time projection under Section 115BAC (New Regime) vs. Old Regime
+              Real-time projection under Section 115BAC (New Regime) vs. Old
+              Regime
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -205,13 +206,19 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
               <div className="flex justify-between text-muted-foreground">
                 <span>Standard Deduction:</span>
                 <span className="font-medium text-foreground">
-                  ₹{newRegimeSim.annualTaxResult.standardDeduction.toLocaleString("en-IN")}
+                  ₹
+                  {newRegimeSim.annualTaxResult.standardDeduction.toLocaleString(
+                    "en-IN",
+                  )}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
-                  ₹{newRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString("en-IN")}
+                  ₹
+                  {newRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
+                    "en-IN",
+                  )}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
@@ -234,7 +241,9 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
                 onClick={() => set("regime", "new")}
                 className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
               >
-                {form["regime"] === "new" ? "✓ Currently Selected" : "Switch to New Regime"}
+                {form["regime"] === "new"
+                  ? "✓ Currently Selected"
+                  : "Switch to New Regime"}
               </button>
             )}
           </div>
@@ -262,13 +271,19 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
               <div className="flex justify-between text-muted-foreground">
                 <span>Total Deductions:</span>
                 <span className="font-medium text-foreground">
-                  ₹{oldRegimeSim.annualTaxResult.totalDeductions.toLocaleString("en-IN")}
+                  ₹
+                  {oldRegimeSim.annualTaxResult.totalDeductions.toLocaleString(
+                    "en-IN",
+                  )}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
-                  ₹{oldRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString("en-IN")}
+                  ₹
+                  {oldRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
+                    "en-IN",
+                  )}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
@@ -291,7 +306,9 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
                 onClick={() => set("regime", "old")}
                 className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
               >
-                {form["regime"] === "old" ? "✓ Currently Selected" : "Switch to Old Regime"}
+                {form["regime"] === "old"
+                  ? "✓ Currently Selected"
+                  : "Switch to Old Regime"}
               </button>
             )}
           </div>
@@ -301,19 +318,35 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
         <div className="rounded-md bg-muted/40 border border-border/60 p-2.5 text-xs text-muted-foreground">
           {recommendedRegime === "new" ? (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong> Section 115BAC (New Regime with ₹75k standard deduction) saves{" "}
-              <strong className="text-foreground">₹{annualVariance.toLocaleString("en-IN")}</strong> in annual tax (~
-              <strong className="text-foreground">₹{monthlyVariance.toLocaleString("en-IN")}/mo</strong> TDS variance) over Old Regime.
+              <strong className="text-foreground">Variance Insight:</strong>{" "}
+              Section 115BAC (New Regime with ₹75k standard deduction) saves{" "}
+              <strong className="text-foreground">
+                ₹{annualVariance.toLocaleString("en-IN")}
+              </strong>{" "}
+              in annual tax (~
+              <strong className="text-foreground">
+                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+              </strong>{" "}
+              TDS variance) over Old Regime.
             </p>
           ) : recommendedRegime === "old" ? (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong> Old Regime saves{" "}
-              <strong className="text-foreground">₹{annualVariance.toLocaleString("en-IN")}</strong> in annual tax (~
-              <strong className="text-foreground">₹{monthlyVariance.toLocaleString("en-IN")}/mo</strong> TDS variance) with your declared investments.
+              <strong className="text-foreground">Variance Insight:</strong> Old
+              Regime saves{" "}
+              <strong className="text-foreground">
+                ₹{annualVariance.toLocaleString("en-IN")}
+              </strong>{" "}
+              in annual tax (~
+              <strong className="text-foreground">
+                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+              </strong>{" "}
+              TDS variance) with your declared investments.
             </p>
           ) : (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong> Both regimes yield identical tax liability (₹0) for this simulated income level.
+              <strong className="text-foreground">Variance Insight:</strong>{" "}
+              Both regimes yield identical tax liability (₹0) for this simulated
+              income level.
             </p>
           )}
         </div>

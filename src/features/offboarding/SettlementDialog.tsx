@@ -255,7 +255,7 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
               disabled={finalizeMutation.isPending}
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
             >
-              {Boolean(activeCalculation.prepared_by_user_id)
+              {activeCalculation.prepared_by_user_id
                 ? "Confirm Final Settlement"
                 : "Prepare Settlement for Review"}
             </Button>

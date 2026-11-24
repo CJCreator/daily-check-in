@@ -102,7 +102,8 @@ export function ImpactDialog({ o }: { o: OffboardingState }) {
                   <p className="text-[11px] text-amber-800 dark:text-amber-400">
                     System login, active permissions, and company access will be
                     permanently revoked immediately upon lock. Employee
-                    transitions to Alumni Vault (90-day read-only access to payslips and relieving certificates).
+                    transitions to Alumni Vault (90-day read-only access to
+                    payslips and relieving certificates).
                   </p>
                 </div>
               </div>

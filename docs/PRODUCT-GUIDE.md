@@ -5,6 +5,7 @@ A definitive product, engineering, and operational guide for **CheckInDaily** �
 ---
 
 ## Table of Contents
+
 1. [Executive Summary & Core Principles](#1-executive-summary--core-principles)
 2. [Role-Based Access Control (RBAC) & Authority Topology](#2-role-based-access-control-rbac--authority-topology)
    - [2.1 Roles & Personas](#21-roles--personas)
@@ -53,6 +54,7 @@ flowchart LR
 ```
 
 ### Core Design Tenets
+
 1. **Zero-AI Determinism**: Business logic, wage math, statutory withholdings, and approval routings are executed exclusively via pure, deterministic TypeScript and SQL functions. No LLMs or heuristic algorithms influence operational numbers.
 2. **Database as the Sole Security Boundary**: Client-side routing (`canReachPath`) provides navigation ergonomics; the authoritative security perimeter is enforced at the database layer via PostgreSQL **Row-Level Security (RLS)**, column-level `GRANT` revocations (e.g. `base_salary`), and `SECURITY DEFINER` stored procedures.
 3. **Run Snapshotting & Post-Publish Immutability**: Modifying salary rules, attendance codes, or employee profiles never alters past payroll records. When a payroll run is drafted, active rules are frozen into `payroll_runs.rule_snapshot` (JSONB). Once published, database triggers lock the run and payslips against mutation.
@@ -69,15 +71,16 @@ The access model decouples **system roles**, **structural management relationshi
 
 The system defines 5 roles in [src/lib/roles.ts](file:///C:/Users/HP/Projects/daily-check-in/src/lib/roles.ts) and [src/lib/permissions.ts](file:///C:/Users/HP/Projects/daily-check-in/src/lib/permissions.ts):
 
-| Role Key | Display Name | Core Responsibility |
-| :--- | :--- | :--- |
-| `employee` | Employee | Baseline role assigned to all authenticated accounts. Self-attendance logging, leave applications, expense claims, tax declarations, and payslip downloads. |
-| `team_lead` | Team Lead | Frontline operational manager assigned strictly 1:1 to a single team. Attendance verification, stage-1 leave reviews, and team work-hour tracking. |
-| `manager` | Manager | Multi-team operational executive (1:many teams). Cross-department approvals, attendance overrides, onboarding execution, and team reporting. |
-| `hr_admin` | HR Admin | Organization-wide administrator. Compensation modeling, salary rules, approval chains, company profile, payroll execution, F&F settlements, and policies. |
-| `admin` | Admin | Technical platform governance. Role assignments, system health, audit log inspection, and global configuration. |
+| Role Key    | Display Name | Core Responsibility                                                                                                                                         |
+| :---------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `employee`  | Employee     | Baseline role assigned to all authenticated accounts. Self-attendance logging, leave applications, expense claims, tax declarations, and payslip downloads. |
+| `team_lead` | Team Lead    | Frontline operational manager assigned strictly 1:1 to a single team. Attendance verification, stage-1 leave reviews, and team work-hour tracking.          |
+| `manager`   | Manager      | Multi-team operational executive (1:many teams). Cross-department approvals, attendance overrides, onboarding execution, and team reporting.                |
+| `hr_admin`  | HR Admin     | Organization-wide administrator. Compensation modeling, salary rules, approval chains, company profile, payroll execution, F&F settlements, and policies.   |
+| `admin`     | Admin        | Technical platform governance. Role assignments, system health, audit log inspection, and global configuration.                                             |
 
 #### Structural Relationship Personas
+
 - **Skip-Level Manager**: Defined dynamically by `employees.skip_level_manager_id`. Grants out-of-band override authority over skip-level reports' leave requests and attendance adjustments without requiring a separate role key.
 - **Settled Alumni**: Departed personnel whose offboarding lifecycle reaches `alumni` status. Access is restricted strictly to a 90-day read-only **Alumni Vault** (`/home`, `/my-payslips`, `/my-documents`, `/profile`) with all corporate directories and action triggers stripped.
 
@@ -133,46 +136,47 @@ graph TD
 ### 2.3 Canonical 33-Permission Matrix
 
 The single source of truth is defined in [src/lib/permissions.ts](file:///C:/Users/HP/Projects/daily-check-in/src/lib/permissions.ts) and synchronized with database migration `0068_permissions_catalogue.sql`. Permissions resolve across 4 hierarchical scopes:
+
 - **`self` (Rank 0)**: Restricted strictly to the authenticated employee's own records.
 - **`team` (Rank 1)**: Scoped to members of the caller's led team (`teams.lead_employee_id`).
 - **`managed` (Rank 2)**: Scoped across all teams linked to the manager in `manager_teams`.
 - **`org` (Rank 3)**: Organization-wide scope across all employees and records.
 
-| Permission Key | Description | Employee | Team Lead | Manager | HR Admin | Admin |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `attendance.mark` | Check in, check out, breaks | `self` | `self` | `self` | `self` | — |
-| `leave.apply` | Apply for leave / WFH | `self` | `self` | `self` | `self` | — |
-| `regularization.request` | Regularize missed punches | `self` | `self` | `self` | `self` | — |
-| `reimbursement.claim` | Submit expense claims | `self` | `self` | `self` | `self` | — |
-| `payslip.view` | View published payslips | `self` | `self` | `self` | `self` | — |
-| `documents.view` | View personal HR documents | `self` | `self` | `self` | `self` | — |
-| `people.view` | View directory & employee profiles | — | `team` | `managed` | `org` | — |
-| `attendance.correct` | Correct/override attendance | — | `team` | `managed` | `org` | — |
-| `request.approve` | Approve/reject leave & expenses | — | `team` | `managed` | `org` | — |
-| `reports.attendance` | Access monthly attendance reports | — | `team` | `managed` | `org` | — |
-| `worktime.view` | View daily hours & session logs | — | `team` | `managed` | `org` | — |
-| `worktime.edit` | Edit sessions / punch on behalf | — | — | `managed` | `org` | — |
-| `people.edit` | Update employee master records | — | — | — | `org` | — |
-| `people.onboard` | Onboard single/bulk employees | — | — | `managed` | `org` | — |
-| `people.offboard` | Initiate separation & clearance | — | — | — | `org` | — |
-| `teams.manage` | Manage departments & lead bindings | — | — | — | `org` | — |
-| `leave.balance.adjust` | Manual leave credit / import | — | — | — | `org` | — |
-| `policies.manage` | Manage codes, chains, shifts, rules | — | — | — | `org` | — |
-| `documents.manage` | Upload/verify compliance docs | — | — | — | `org` | — |
-| `letters.issue` | Generate/issue formal HR letters | — | — | — | `org` | — |
-| `assets.manage` | Assign & track hardware/assets | — | — | — | `org` | — |
-| `reports.hr` | Executive headcount & stat reports | — | — | — | `org` | — |
-| `announcements.send` | Dispatch in-app & Cliq broadcasts | — | — | — | `org` | `org` |
-| `salary.view` | View compensation CTC & baselines | — | — | — | `org` | — |
-| `salary.edit` | Edit employee base salaries | — | — | — | `org` | — |
-| `payroll.run` | Draft & calculate payroll runs | — | — | — | `org` | — |
-| `payroll.publish` | Lock, publish & generate PDF slips | — | — | — | `org` | — |
-| `fnf.settle` | Settle F&F accounts & generate notice | — | — | — | `org` | — |
-| `statutory.export` | Export EPF ECR, ESIC, PT returns | — | — | — | `org` | — |
-| `roles.assign` | Grant/revoke system roles | — | — | — | `org` | `org` |
-| `settings.manage` | Organization profile & branding | — | — | — | `org` | `org` |
-| `system.health` | Monitor cron jobs & dead-man snitch | — | — | — | `org` | `org` |
-| `audit.view` | View immutable audit ledger | — | — | — | `org` | `org` |
+| Permission Key           | Description                           | Employee | Team Lead |  Manager  | HR Admin | Admin |
+| :----------------------- | :------------------------------------ | :------: | :-------: | :-------: | :------: | :---: |
+| `attendance.mark`        | Check in, check out, breaks           |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `leave.apply`            | Apply for leave / WFH                 |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `regularization.request` | Regularize missed punches             |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `reimbursement.claim`    | Submit expense claims                 |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `payslip.view`           | View published payslips               |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `documents.view`         | View personal HR documents            |  `self`  |  `self`   |  `self`   |  `self`  |   —   |
+| `people.view`            | View directory & employee profiles    |    —     |  `team`   | `managed` |  `org`   |   —   |
+| `attendance.correct`     | Correct/override attendance           |    —     |  `team`   | `managed` |  `org`   |   —   |
+| `request.approve`        | Approve/reject leave & expenses       |    —     |  `team`   | `managed` |  `org`   |   —   |
+| `reports.attendance`     | Access monthly attendance reports     |    —     |  `team`   | `managed` |  `org`   |   —   |
+| `worktime.view`          | View daily hours & session logs       |    —     |  `team`   | `managed` |  `org`   |   —   |
+| `worktime.edit`          | Edit sessions / punch on behalf       |    —     |     —     | `managed` |  `org`   |   —   |
+| `people.edit`            | Update employee master records        |    —     |     —     |     —     |  `org`   |   —   |
+| `people.onboard`         | Onboard single/bulk employees         |    —     |     —     | `managed` |  `org`   |   —   |
+| `people.offboard`        | Initiate separation & clearance       |    —     |     —     |     —     |  `org`   |   —   |
+| `teams.manage`           | Manage departments & lead bindings    |    —     |     —     |     —     |  `org`   |   —   |
+| `leave.balance.adjust`   | Manual leave credit / import          |    —     |     —     |     —     |  `org`   |   —   |
+| `policies.manage`        | Manage codes, chains, shifts, rules   |    —     |     —     |     —     |  `org`   |   —   |
+| `documents.manage`       | Upload/verify compliance docs         |    —     |     —     |     —     |  `org`   |   —   |
+| `letters.issue`          | Generate/issue formal HR letters      |    —     |     —     |     —     |  `org`   |   —   |
+| `assets.manage`          | Assign & track hardware/assets        |    —     |     —     |     —     |  `org`   |   —   |
+| `reports.hr`             | Executive headcount & stat reports    |    —     |     —     |     —     |  `org`   |   —   |
+| `announcements.send`     | Dispatch in-app & Cliq broadcasts     |    —     |     —     |     —     |  `org`   | `org` |
+| `salary.view`            | View compensation CTC & baselines     |    —     |     —     |     —     |  `org`   |   —   |
+| `salary.edit`            | Edit employee base salaries           |    —     |     —     |     —     |  `org`   |   —   |
+| `payroll.run`            | Draft & calculate payroll runs        |    —     |     —     |     —     |  `org`   |   —   |
+| `payroll.publish`        | Lock, publish & generate PDF slips    |    —     |     —     |     —     |  `org`   |   —   |
+| `fnf.settle`             | Settle F&F accounts & generate notice |    —     |     —     |     —     |  `org`   |   —   |
+| `statutory.export`       | Export EPF ECR, ESIC, PT returns      |    —     |     —     |     —     |  `org`   |   —   |
+| `roles.assign`           | Grant/revoke system roles             |    —     |     —     |     —     |  `org`   | `org` |
+| `settings.manage`        | Organization profile & branding       |    —     |     —     |     —     |  `org`   | `org` |
+| `system.health`          | Monitor cron jobs & dead-man snitch   |    —     |     —     |     —     |  `org`   | `org` |
+| `audit.view`             | View immutable audit ledger           |    —     |     —     |     —     |  `org`   | `org` |
 
 ---
 
@@ -202,6 +206,7 @@ flowchart TD
 ## 3. Comprehensive Product Feature Catalog
 
 ### Module 1: Timekeeping, Work Sessions & Attendance Tracking
+
 - **1-Tap Home Hero Masthead**: Displays authoritative human-first current date (Asia/Kolkata), real-time status indicator, and instant 1-tap actions (`Mark Present (Office)`, `Work From Home`) requiring zero modal navigation.
 - **Granular Work Sessions**: Contiguous punch sessions tracking `check_in_at` and `check_out_at`. Supports multiple work sessions per day for split shifts.
 - **Break Management**: Mid-session break tracking categorizing intervals (`lunch`, `tea/coffee`, `personal`) with automated gross, break, and net worked minute derivations.
@@ -211,6 +216,7 @@ flowchart TD
 - **Automated Loss of Pay (LOP) Evaluation**: Converts past unmarked working dates lacking approved leave into payable day deductions during payroll runs.
 
 ### Module 2: Leave & Request Management Engine
+
 - **Attendance Codes Catalog**: Dynamic repository of status codes (`P`, `WFH`, `CL`, `SL`, `PL`, `WO`, `PH`, `OD`, `HCL`, `CCL`, `LWP`). Configurable label, display color, approval requirements, and payroll treatment (`paid_working`, `paid_non_working`, `unpaid_loss_of_pay`, `leave_deduction`) with dynamic `CodeTreatmentMap` weighting (supporting customized decimal day weights, such as `HCL` = 0.5 or custom codes, resolving via `weightFor`).
 - **Sparse Leave Rule Inheritance**: Configures monthly allowances, annual quotas, and carry-forward limits at the organization level, with nullable team-level overrides (e.g. 24/7 on-call DevOps team).
 - **Multi-Stage Approval Chains**: Visual routing designer mapping attendance codes to sequential reviewer stages (`team_lead`, `manager`, `hr_admin`) with configurable timeout thresholds (1–365 days).
@@ -220,10 +226,11 @@ flowchart TD
 - **Comp-Off Credit Engine**: Automatically accrues compensatory leave tokens when approved working entries are recorded on scheduled Company Holidays or Week-Offs.
 
 ### Module 3: People Directory, Documents & Lifecycle Operations
+
 - **Central People Directory**: Comprehensive employee records detailing corporate IDs, team memberships, direct leads, skip-level approvers, and statutory IDs (PAN, UAN, ESI IP).
 - **Dual Onboarding Engine**:
-  - *Single Onboarding*: Direct creation with automatic Supabase Auth invitation dispatch.
-  - *Bulk Spreadsheet Onboarding*: Uploads CSV/XLSX rosters, executes pre-flight database validation (unique emails, employee codes, team resolutions), and records atomic batch imports.
+  - _Single Onboarding_: Direct creation with automatic Supabase Auth invitation dispatch.
+  - _Bulk Spreadsheet Onboarding_: Uploads CSV/XLSX rosters, executes pre-flight database validation (unique emails, employee codes, team resolutions), and records atomic batch imports.
 - **Onboarding Checklist & Probation Review**: Task templates (hardware provisioning, compliance training, tax submission) with automated reminder sweeps and probation review tracking.
 - **Asset Management**: Full asset register (laptops, monitors, access tokens) tracking serial numbers, employee custody, and physical condition upon return.
 - **Corporate HR Letter Generator**: Templated issuance of formal documents (Appointment Letters, Confirmation, Salary Revision, Relieving & Experience) with automated sequential numbering (`KRO/LTR/2026/...`).
@@ -232,28 +239,30 @@ flowchart TD
 - **Dual-Regime Tax Declarations**: Self-service tax investment declarations supporting the New and Old Tax Regimes under the Indian Income Tax Act (Sections 80C, 80D, HRA, Home Loan Interest, Chapter VI-A).
 
 ### Module 4: Employee Offboarding & Full & Final (F&F) Settlement
+
 - **5-Stage Offboarding State Machine**: Governs departing personnel through `active` $\rightarrow$ `notice_period` $\rightarrow$ `clearance_pending` $\rightarrow$ `settlement_drafted` $\rightarrow$ `settled_and_archived`.
 - **Departmental Clearance Checkpoints**: Itemized clearance approvals across IT Hardware, Finance, Security/Badge, and Knowledge Transfer.
 - **Dedicated Off-Cycle F&F Calculation Engine**:
-  - *Prorated Salary*: Calculates earnings for days worked in the final partial month.
-  - *Leave Encashment*: Automatically computes encashment of accumulated Privilege Leave (PL) balances based on configured wage divisors.
-  - *Statutory Gratuity*: Automatically computes gratuity under the Payment of Gratuity Act 1972 ($15/26 \times \text{Last Drawn Basic} \times \text{Completed Years}$) for tenures exceeding 5 years.
-  - *Notice Shortfall Recovery*: Calculates wage recovery for unserved notice period days.
-  - *Asset Deduction*: Integrates unreturned or damaged hardware deductions.
+  - _Prorated Salary_: Calculates earnings for days worked in the final partial month.
+  - _Leave Encashment_: Automatically computes encashment of accumulated Privilege Leave (PL) balances based on configured wage divisors.
+  - _Statutory Gratuity_: Automatically computes gratuity under the Payment of Gratuity Act 1972 ($15/26 \times \text{Last Drawn Basic} \times \text{Completed Years}$) for tenures exceeding 5 years.
+  - _Notice Shortfall Recovery_: Calculates wage recovery for unserved notice period days.
+  - _Asset Deduction_: Integrates unreturned or damaged hardware deductions.
 - **Recovery Demand Notices**: Formally generates legal deficit notices when total liabilities and recoveries exceed final earnings.
 - **Alumni Vault Provisioning**: Immediately upon settlement, deactivates active operational access and activates a 90-day secure self-service portal for past payslip and relieving letter downloads.
 
 ### Module 5: Indian Statutory Payroll & Compliance Engine
+
 - **Indian Statutory Withholdings**:
-  - *Provident Fund (EPF)*: 12% of Basic Wage, supporting statutory ₹15,000 wage ceiling (₹1,800/month cap) or uncapped enterprise contributions.
-  - *Employee State Insurance (ESIC)*: 0.75% deduction for employees whose gross wages are $\le \text{₹21,000/month}$.
-  - *Professional Tax (PT)*: Parameterized slab deductions (e.g. Karnataka ₹200 for gross $\ge \text{₹15,000}$).
-  - *Tax Deducted at Source (TDS)*: Regime-aware monthly withholding or HR-assessed flat deduction.
+  - _Provident Fund (EPF)_: 12% of Basic Wage, supporting statutory ₹15,000 wage ceiling (₹1,800/month cap) or uncapped enterprise contributions.
+  - _Employee State Insurance (ESIC)_: 0.75% deduction for employees whose gross wages are $\le \text{₹21,000/month}$.
+  - _Professional Tax (PT)_: Parameterized slab deductions (e.g. Karnataka ₹200 for gross $\ge \text{₹15,000}$).
+  - _Tax Deducted at Source (TDS)_: Regime-aware monthly withholding or HR-assessed flat deduction.
 - **Implicit Week-Off Evaluation**: Automatically recognizes scheduled weekly non-working days as payable days during payroll computation without requiring manual attendance marks or database bloat.
 - **Company Holiday Integration**: Centrally designated mandatory holidays automatically credit as paid days for active employees.
 - **Pre-Calculation Blocker Audit**: Pre-flight audit engine enforcing two zero-tolerance calculation gates:
-  1. *Pending Leave Blocker*: Prohibits calculation while unresolved leave requests exist in the period.
-  2. *Missing Salary Blocker*: Prohibits calculation for active employees lacking configured base salaries.
+  1. _Pending Leave Blocker_: Prohibits calculation while unresolved leave requests exist in the period.
+  2. _Missing Salary Blocker_: Prohibits calculation for active employees lacking configured base salaries.
 - **Typographic Payslip PDF Generation**: Generates pixel-perfect, dependency-free A4 PDF payslips featuring official corporate letterhead, CIN, GSTIN, PAN, and Indian IT Act legal disclaimers.
 - **Pilot Reconciliation Engine**: Side-by-side reconciliation interface comparing newly calculated runs against historical legacy payroll registers to eliminate pilot migration variances.
 - **Statutory Reporting Exports**: Generates official export formats:
@@ -263,6 +272,7 @@ flowchart TD
   - Comprehensive Monthly Payroll Register (`.xlsx` / `.csv`).
 
 ### Module 6: Administration, Governance, Policies & System Health
+
 - **Company Profile Master**: Singleton entity record storing registered corporate title, brand alias, CIN, GSTIN, PAN, corporate registered office, and authorized signatory.
 - **Shift & Location Management**: Multi-location branch directory mapping localized shifts, work patterns, and regional holiday calendars.
 - **Scheduled Automation Health (Dead-Man's Snitch)**: Real-time telemetry dashboard monitoring nightly `pg_cron` jobs (`approval-timeouts`, `leave-accrual`, `leave-rollover`, `retention`, `alumni-expiry`) with manual trigger overrides and failure alerts.
@@ -346,7 +356,7 @@ sequenceDiagram
     Emp->>Chain: Submits Casual Leave (CL) for Date X
     Chain->>Chain: Resolves Active Chain (Team Override > Org Default)
     Chain->>Chain: Inspects Actionable Reviewers
-    
+
     alt Reviewer Present
         Chain->>TL: Enters Step 1 (Stage Timeout: 2 Days)
         alt Lead Approves within 2 Days
@@ -444,7 +454,7 @@ stateDiagram-v2
     OnBreak --> OpenSession: End Lunch / Break
     OpenSession --> ClosedSession: Normal Check-Out
     OpenSession --> AutoClosed: Nightly Auto-Checkout Sweep (if unclosed)
-    
+
     Unmarked --> LockedUnmarked: Past Day Boundary Crossed
     LockedUnmarked --> ManagerAdjusted: Privileged Manager Override
     ClosedSession --> RegularizationPending: Regularization Requested
@@ -559,6 +569,7 @@ $$\text{Payable Days} = \max\left(0, (\text{Present} + \text{Paid Holiday} + \te
 ### 6.2 Indian Statutory Deductions (PF, ESI, PT, TDS)
 
 #### Gross Pay & Basic Wage Statutory Floor
+
 In compliance with the Indian Code on Wages statutory mandate requiring Basic Wage to constitute at least 50% of total remuneration:
 
 $$\text{Gross Pay} = \left( \frac{\text{Base Salary}}{\text{Standard Days (30)}} \right) \times \text{Payable Days}$$
@@ -566,10 +577,11 @@ $$\text{Gross Pay} = \left( \frac{\text{Base Salary}}{\text{Standard Days (30)}}
 $$\text{Basic Wage} = \text{Gross Pay} \times \left( \frac{\text{Rule.basic\_percentage (50\%)}}{100} \right)$$
 
 #### Employee Provident Fund (EPF)
+
 Under the Employees' Provident Funds and Miscellaneous Provisions Act 1952:
 
-$$\text{PF} = 
-\begin{cases} 
+$$ \text{PF} =
+\begin{cases}
 0 & \text{if } \text{is\_pf\_eligible} = \text{false} \\
 12\% \times \min(\text{Basic Wage}, \text{₹15,000}) & \text{if } \text{pf\_capped} = \text{true (₹1,800/mo cap)} \\
 12\% \times \text{Basic Wage} & \text{if } \text{pf\_capped} = \text{false (Enterprise Uncapped)}
@@ -578,8 +590,8 @@ $$\text{PF} =
 #### Employee State Insurance (ESIC)
 Under the Employees' State Insurance Act 1948:
 
-$$\text{ESI} = 
-\begin{cases} 
+$$\text{ESI} =
+\begin{cases}
 0.75\% \times \text{Gross Pay} & \text{if } \text{is\_esi\_eligible} = \text{true and Gross Pay} \le \text{₹21,000/month} \\
 0 & \text{otherwise (Statutorily Exempt)}
 \end{cases}$$
@@ -587,8 +599,8 @@ $$\text{ESI} =
 #### Professional Tax (PT)
 State-level labor deduction parameterized in `salary_rules` (Karnataka standard):
 
-$$\text{PT} = 
-\begin{cases} 
+$$\text{PT} =
+\begin{cases}
 \text{Rule.pt\_amount (₹200)} & \text{if Gross Pay} \ge \text{Rule.pt\_threshold\_gross (₹15,000)} \\
 0 & \text{otherwise}
 \end{cases}$$
@@ -615,8 +627,8 @@ $$\text{Net Pay} = \text{Gross Pay} - \text{Total Deductions}$$
 #### Statutory Gratuity
 Under Section 4(2) of the Payment of Gratuity Act 1972:
 
-$$\text{Gratuity} = 
-\begin{cases} 
+$$\text{Gratuity} =
+\begin{cases}
 \min\left( \frac{15}{26} \times \text{Last Drawn Basic} \times \text{Completed Service Years}, \text{₹20,00,000} \right) & \text{if Tenure} \ge 5.0 \text{ Years} \\
 0 & \text{if Tenure} < 5.0 \text{ Years}
 \end{cases}$$
@@ -640,3 +652,4 @@ $$\text{Notice Recovery Amount} = \left( \frac{\text{Monthly Base Salary}}{30} \
 3. **Column-Level Revocation**: The `base_salary` column on table `employees` is revoked from public and authenticated roles; client-side direct SELECT returns NULL or throws, preventing peer compensation discovery.
 4. **Alumni Sandbox Isolation**: Departed employees in `alumni` status are physically locked out of attendance, leave application, directory searching, and approval routes by PostgreSQL RLS.
 5. **No Deadlock Routing**: Approval chains guarantee fallback to HR Admin whenever intermediate approvers are missing or unassigned.
+$$

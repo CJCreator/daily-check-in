@@ -15,10 +15,7 @@ import {
 import { isoDate, monthLabel } from "@/lib/month";
 import { cn } from "@/lib/utils";
 import { meQuery } from "@/lib/data";
-import {
-  employeeWorkSessionsQuery,
-  type WorkSession,
-} from "@/lib/worktime";
+import { employeeWorkSessionsQuery, type WorkSession } from "@/lib/worktime";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

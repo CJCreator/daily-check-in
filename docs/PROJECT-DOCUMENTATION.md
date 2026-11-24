@@ -4,8 +4,7 @@ Sourced from the live codebase and the live database schema/policies on 16 Sep 2
 Where this document and an existing doc disagree, the disagreement is flagged inline as
 **[DIVERGENCE]** and the code is treated as the truth.
 
-> **Snapshot notice (2026-09-29).** This reference describes the system as it stood on 16 Sep
-> 2026. Since then the schema has grown from migration 0030 to 0059 (tax engine, bank and personal
+> **Snapshot notice (2026-09-29).** This reference describes the system as it stood on 16 Sep 2026. Since then the schema has grown from migration 0030 to 0059 (tax engine, bank and personal
 > data, granular timekeeping, payouts and general ledger, and a round of security hardening). Where
 > this document conflicts with `docs/AUDIT-LEDGER.md` or `docs/TECHNICAL-AUDIT-AND-REMEDIATION.md`,
 > those win. In particular, Section 2 (role matrix) predates the migrations that restricted managers

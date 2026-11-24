@@ -68,16 +68,16 @@ npm test
 
 ### Run Specific Test Tiers
 
-| Tier                              | Command                    | Target Duration  | Description                                                                                                                          |
-| --------------------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Unit Tests (`unit`)**           | `bun run test:unit`        | `~7 seconds`     | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                                        |
-| **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`    | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions                          |
-| **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`    | Live Postgres (when `TEST_DATABASE_URL` is set): migrations replay, column grants, RLS. See below.                                   |
-| **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`    | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                                          |
-| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `~15 seconds`    | Enforces **>=90% line coverage** on `payroll.ts`, `leave-balance.server.ts`, `chain-flow.server.ts` (80% on `fnf.ts`, `approval.ts`) |
-| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~3 minutes`     | Playwright real-browser flows covering complete employee and admin lifecycles                                                        |
-| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~3-4 minutes`   | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                                             |
-| **Full Suite**                    | `bun run test:all`         | `~7 minutes`     | Executes all test tiers from unit to browser E2E                                                                                     |
+| Tier                              | Command                    | Target Duration | Description                                                                                                                          |
+| --------------------------------- | -------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Unit Tests (`unit`)**           | `bun run test:unit`        | `~7 seconds`    | Pure business logic, payroll formulas, date math, validation schemas, and property invariants                                        |
+| **Simulated Tests (`simulated`)** | `bun run test:integration` | `< 2 seconds`   | In-memory simulated Supabase/PostgREST engine testing table queries, column masking, and security functions                          |
+| **Real-DB Tests (`real-db`)**     | `bun run test:integration` | `< 5 seconds`   | Live Postgres (when `TEST_DATABASE_URL` is set): migrations replay, column grants, RLS. See below.                                   |
+| **Performance Tests (`perf`)**    | `bun run test:perf`        | `< 2 seconds`   | Payroll calculation benchmarks, PDF throughput, large report grids, and concurrent sessions                                          |
+| **Coverage Report (`coverage`)**  | `bun run test:coverage`    | `~15 seconds`   | Enforces **>=90% line coverage** on `payroll.ts`, `leave-balance.server.ts`, `chain-flow.server.ts` (80% on `fnf.ts`, `approval.ts`) |
+| **End-to-End Tests (`e2e`)**      | `bun run test:e2e`         | `~3 minutes`    | Playwright real-browser flows covering complete employee and admin lifecycles                                                        |
+| **Accessibility Tests (`a11y`)**  | `bun run test:a11y`        | `~3-4 minutes`  | Automated axe-core WCAG 2.1 AA checks and keyboard-only navigation flows                                                             |
+| **Full Suite**                    | `bun run test:all`         | `~7 minutes`    | Executes all test tiers from unit to browser E2E                                                                                     |
 
 ---
 
