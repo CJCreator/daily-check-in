@@ -43,6 +43,44 @@ async function auditExport(
 }
 
 /**
+ * Loads payslips for a payroll run, augmenting with any synthesized off-cycle separation
+ * payslips (Ticket 05) that fall within the period, ensuring statutory filings capture
+ * exit-month wages and statutory withholdings.
+ */
+export async function loadPayslipsForRunAndStatutoryReports(
+  db: AdminClient,
+  runId: string,
+  periodStart: string,
+  periodEnd: string,
+  columns: string,
+): Promise<any[]> {
+  const { data: runPayslips, error: pErr } = await db
+    .from("payslips")
+    .select(columns)
+    .eq("payroll_run_id", runId);
+  if (pErr || !runPayslips) throw new Error("Failed to load payslips.");
+
+  const { data: offCycleSlips } = await db
+    .from("payslips")
+    .select(columns)
+    .eq("disbursement_channel", "off_cycle_settlement")
+    .gte("period_start", periodStart)
+    .lte("period_end", periodEnd);
+
+  const payslips = [...runPayslips];
+  const seenEmpIds = new Set(
+    runPayslips.map((p: any) => p.employee_id).filter(Boolean),
+  );
+  for (const slip of (offCycleSlips ?? []) as any[]) {
+    if (!slip.employee_id || !seenEmpIds.has(slip.employee_id)) {
+      payslips.push(slip);
+      if (slip.employee_id) seenEmpIds.add(slip.employee_id);
+    }
+  }
+  return payslips;
+}
+
+/**
  * Server function: Generates financial audit summary report of a payroll run.
  */
 export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
@@ -66,13 +104,13 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
 
-    const { data: payslips, error: pErr } = await db
-      .from("payslips")
-      .select(
-        "gross_pay, basic_wage, hra, special_allowance, net_pay, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other",
-      )
-      .eq("payroll_run_id", data.runId);
-    if (pErr || !payslips) throw new Error("Failed to load payslips for run.");
+    const payslips = await loadPayslipsForRunAndStatutoryReports(
+      db,
+      data.runId,
+      run.period_start,
+      run.period_end,
+      "employee_id, gross_pay, basic_wage, hra, special_allowance, net_pay, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, reimbursements",
+    );
 
     const report = generatePayrollRunSummary({
       payrollRunId: run.id,
@@ -129,13 +167,13 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
 
-    const { data: payslips, error: pErr } = await db
-      .from("payslips")
-      .select(
-        "id, employee_id, employee_name, gross_pay, basic_wage, deduction_pf, loss_of_pay_days, uan",
-      )
-      .eq("payroll_run_id", data.runId);
-    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+    const payslips = await loadPayslipsForRunAndStatutoryReports(
+      db,
+      data.runId,
+      run.period_start,
+      run.period_end,
+      "id, employee_id, employee_name, gross_pay, basic_wage, deduction_pf, loss_of_pay_days, uan",
+    );
 
     const empIds = [
       ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),
@@ -213,13 +251,13 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
 
-    const { data: payslips, error: pErr } = await db
-      .from("payslips")
-      .select(
-        "id, employee_id, employee_name, gross_pay, deduction_esi, payable_days, esi_number",
-      )
-      .eq("payroll_run_id", data.runId);
-    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+    const payslips = await loadPayslipsForRunAndStatutoryReports(
+      db,
+      data.runId,
+      run.period_start,
+      run.period_end,
+      "id, employee_id, employee_name, gross_pay, deduction_esi, payable_days, esi_number",
+    );
 
     const empIds = [
       ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),
@@ -300,11 +338,13 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
 
-    const { data: payslips, error: pErr } = await db
-      .from("payslips")
-      .select("gross_pay, deduction_pt")
-      .eq("payroll_run_id", data.runId);
-    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+    const payslips = await loadPayslipsForRunAndStatutoryReports(
+      db,
+      data.runId,
+      run.period_start,
+      run.period_end,
+      "employee_id, gross_pay, deduction_pt",
+    );
 
     const slabAbove15k = {
       slabRange: "Gross >= INR 15,000",
@@ -371,13 +411,13 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
 
-    const { data: payslips, error: pErr } = await db
-      .from("payslips")
-      .select(
-        "id, employee_id, employee_name, gross_pay, deduction_pf, deduction_pt, deduction_tds, pan",
-      )
-      .eq("payroll_run_id", data.runId);
-    if (pErr || !payslips) throw new Error("Failed to load payslips.");
+    const payslips = await loadPayslipsForRunAndStatutoryReports(
+      db,
+      data.runId,
+      run.period_start,
+      run.period_end,
+      "id, employee_id, employee_name, gross_pay, deduction_pf, deduction_pt, deduction_tds, pan",
+    );
 
     const empIds = [
       ...new Set(payslips.map((p) => p.employee_id).filter(Boolean)),

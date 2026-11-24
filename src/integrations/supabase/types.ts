@@ -2572,7 +2572,8 @@ export type Database = {
           paid_holidays: number;
           pan: string | null;
           payable_days: number;
-          payroll_run_id: string;
+          payroll_run_id: string | null;
+          disbursement_channel: string;
           pdf_url: string | null;
           period_end: string;
           period_start: string;
@@ -2610,7 +2611,8 @@ export type Database = {
           paid_holidays?: number;
           pan?: string | null;
           payable_days?: number;
-          payroll_run_id: string;
+          payroll_run_id?: string | null;
+          disbursement_channel?: string;
           pdf_url?: string | null;
           period_end: string;
           period_start: string;
@@ -2648,7 +2650,8 @@ export type Database = {
           paid_holidays?: number;
           pan?: string | null;
           payable_days?: number;
-          payroll_run_id?: string;
+          payroll_run_id?: string | null;
+          disbursement_channel?: string;
           pdf_url?: string | null;
           period_end?: string;
           period_start?: string;

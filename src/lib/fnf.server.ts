@@ -230,6 +230,7 @@ export async function calculateFnfDraftCore(
   // exit month is priced identically to a normal payroll month.
   let proratedPayableDays = 0;
   let proratedSalary = 0;
+  let exitMonthSlip: any = null;
   if (!exitMonthAlreadyPaid) {
     const monthKey = settlement.last_working_day.slice(0, 7);
     const exitMonthStart = isoDate(monthStart(monthKey));
@@ -315,7 +316,7 @@ export async function calculateFnfDraftCore(
         ),
     });
 
-    const exitMonthSlip = computePayslip({
+    exitMonthSlip = computePayslip({
       approvedCodes: [...approvedCodes, ...calendar.implicitCodes],
       scopedDays,
       baseSalary,
@@ -403,6 +404,7 @@ export async function calculateFnfDraftCore(
     total_earnings: totals.totalEarnings,
     total_recoveries: totals.totalRecoveries,
     clearances: clearances ?? [],
+    exit_month_payslip: exitMonthSlip,
   };
 }
 
@@ -434,4 +436,393 @@ export async function previewFnfDraftCore(
   return calculateFnfDraftCore(db, settlementId, {
     settlementTds: tdsOverrideFromRow(settlement?.settlement_tds),
   });
+}
+
+/**
+ * The drafted figures finalize compares with a fresh recompute (REM-019, SRV-02,
+ * REM-019 review 4). A figure the draft never stored (null) is not compared.
+ */
+export const DRAFT_FIGURES = [
+  { column: "net_settlement", computed: "net_settlement", label: "net" },
+  {
+    column: "gross_settlement",
+    computed: "gross_settlement",
+    label: "gross settlement",
+  },
+  { column: "gratuity_amount", computed: "gratuity_amount", label: "gratuity" },
+  {
+    column: "prorated_salary_amount",
+    computed: "prorated_salary_amount",
+    label: "prorated salary",
+  },
+  {
+    column: "leave_encashment_amount",
+    computed: "leave_encashment_amount",
+    label: "leave encashment",
+  },
+  {
+    column: "notice_recovery_amount",
+    computed: "notice_recovery_amount",
+    label: "notice recovery",
+  },
+  {
+    column: "asset_recovery_amount",
+    computed: "asset_recovery_amount",
+    label: "asset recovery",
+  },
+  { column: "settlement_tds", computed: "settlement_tds", label: "TDS" },
+  {
+    column: "recovery_demand_amount",
+    computed: "recovery_demand_amount",
+    label: "recovery demand",
+  },
+] as const;
+
+/**
+ * Finalizing and settling an F&F settlement (Ticket 05).
+ * 1. Auto-purges the departing employee from any active draft monthly payroll run in that period.
+ * 2. Finalizing F&F inserts an immutable payslips record with disbursement_channel: 'off_cycle_settlement'.
+ * 3. Locks settlement, deactivates employee, and opens alumni vault window.
+ */
+export async function finalizeAndSettleFnfCore(
+  db: AdminClient,
+  settlementId: string,
+  actorUserId?: string,
+) {
+  const { data: settlement, error: setErr } = await db
+    .from("fnf_settlements")
+    .select("*")
+    .eq("id", settlementId)
+    .single();
+  if (setErr) {
+    const { dbError } = await import("@/lib/server-utils.server");
+    throw dbError(setErr, "Could not load this F&F settlement.");
+  }
+
+  if (settlement.status === "settled") {
+    throw new Error("This F&F settlement is already finalized and locked.");
+  }
+
+  const { data: employee } = await db
+    .from("employees")
+    .select(
+      "id, name, offboarding_status, user_id, base_salary, pan, uan, esi_number",
+    )
+    .eq("id", settlement.employee_id)
+    .single();
+
+  if (isArchivedStatus(employee?.offboarding_status)) {
+    throw new Error(
+      "Cannot finalize settlement: employee is already settled and archived.",
+    );
+  }
+  const allowedSettleStatuses = ["settlement_drafted", "clearance_pending"];
+  if (
+    employee?.offboarding_status &&
+    !allowedSettleStatuses.includes(employee.offboarding_status)
+  ) {
+    throw new Error(
+      `Cannot finalize settlement from status '${employee.offboarding_status}'. Settlement must be drafted first.`,
+    );
+  }
+
+  // Clearance gate: refuse while any fnf_clearances row is pending
+  const { data: clearances } = await db
+    .from("fnf_clearances")
+    .select("id, checkpoint_name, status")
+    .eq("settlement_id", settlement.id);
+
+  const pendingClearances = (clearances ?? []).filter(
+    (c: any) => c.status === "pending",
+  );
+  if (pendingClearances.length > 0) {
+    const names = pendingClearances
+      .map((c: any) => c.checkpoint_name)
+      .join(", ");
+    throw new Error(
+      `Cannot finalize settlement: clearance checkpoints are still pending (${names}). All checkpoints must be cleared or waived first.`,
+    );
+  }
+
+  // Block settle with pending leave on or before LWD
+  const { data: pendingPreLwd } = await db
+    .from("leave_requests")
+    .select("id, date")
+    .eq("employee_id", settlement.employee_id)
+    .lte("date", settlement.last_working_day)
+    .eq("status", "pending");
+
+  if (pendingPreLwd && pendingPreLwd.length > 0) {
+    const dates = pendingPreLwd.map((r: any) => r.date).join(", ");
+    throw new Error(
+      `Cannot finalize settlement: pending leave request(s) exist on or before Last Working Day (${dates}). Please resolve or withdraw them first.`,
+    );
+  }
+
+  const recomputed = await calculateFnfDraftCore(db, settlement.id, {
+    settlementTds:
+      settlement.settlement_tds != null
+        ? Number(settlement.settlement_tds)
+        : undefined,
+  });
+  const changed = DRAFT_FIGURES.filter(({ column, computed }) => {
+    if (settlement[column] == null && column !== "net_settlement") return false;
+    return (
+      round2(Number(settlement[column] ?? 0)) !==
+      round2(Number(recomputed[computed] ?? 0))
+    );
+  });
+  if (changed.length > 0) {
+    const names = changed.map((f) => f.label).join(", ");
+    throw new Error(
+      `This settlement's ${names} no longer matches what current inputs compute (stored net ${settlement.net_settlement}, current net ${recomputed.net_settlement}) — a clearance, attendance, waiver or TDS change since the draft was saved. Re-draft the settlement before finalizing.`,
+    );
+  }
+
+  if (!actorUserId) {
+    throw new Error("Sign in to finalize a full and final settlement.");
+  }
+
+  // First step: record the preparer. Nothing else changes until a different user confirms.
+  if (settlement.prepared_by_user_id == null) {
+    const { error: prepErr } = await db
+      .from("fnf_settlements")
+      .update({
+        prepared_by_user_id: actorUserId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", settlement.id);
+    if (prepErr) throw new Error(prepErr.message);
+
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId,
+        action: "fnf_prepared",
+        entityType: "fnf_settlements",
+        entityId: settlement.id,
+        metadata: {
+          settlementId: settlement.id,
+          employeeId: settlement.employee_id,
+        },
+      },
+      { critical: true },
+    );
+    return { ok: true as const, stage: "prepared" as const };
+  }
+
+  if (settlement.prepared_by_user_id === actorUserId) {
+    const { data: hrRoles, error: rolesErr } = await db
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "hr_admin");
+    if (rolesErr) throw new Error(rolesErr.message);
+
+    const hrUserIds = (hrRoles ?? []).map((r: any) => r.user_id);
+    let activeHrAdminCount = 0;
+    if (hrUserIds.length > 0) {
+      const { data: hrEmployees, error: empErr } = await db
+        .from("employees")
+        .select("user_id, active, is_archived, deleted_at, offboarding_status")
+        .in("user_id", hrUserIds);
+      if (empErr) throw new Error(empErr.message);
+
+      const empMap = new Map(
+        (hrEmployees ?? []).map((e: any) => [e.user_id, e]),
+      );
+      for (const uid of hrUserIds) {
+        const emp = empMap.get(uid);
+        if (emp) {
+          if (
+            emp.active === true &&
+            !emp.is_archived &&
+            !emp.deleted_at &&
+            emp.offboarding_status !== "settled_and_archived" &&
+            emp.offboarding_status !== "alumni"
+          ) {
+            activeHrAdminCount += 1;
+          }
+        } else {
+          activeHrAdminCount += 1;
+        }
+      }
+    }
+
+    if (activeHrAdminCount === 1) {
+      const { recordAuditLog } = await import("@/lib/security");
+      await recordAuditLog(
+        db,
+        {
+          actorUserId,
+          action: "fnf_single_admin_override",
+          entityType: "fnf_settlements",
+          entityId: settlement.id,
+          metadata: {
+            settlementId: settlement.id,
+            employeeId: settlement.employee_id,
+            activeHrAdminCount,
+          },
+        },
+        { critical: true },
+      );
+    } else {
+      throw new Error(
+        "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.",
+      );
+    }
+  }
+
+  const settledAt = new Date().toISOString();
+
+  // 1. Lock settlement
+  const { error: lockErr } = await db
+    .from("fnf_settlements")
+    .update({
+      status: "settled",
+      settled_at: settledAt,
+      updated_at: settledAt,
+      confirmed_by_user_id: actorUserId,
+    })
+    .eq("id", settlement.id);
+  if (lockErr) throw new Error(lockErr.message);
+
+  // 2. Auto-purge the departing employee from any active draft monthly payroll run in that period (Ticket 05)
+  const { data: draftRuns } = await db
+    .from("payroll_runs")
+    .select("id")
+    .lte("period_start", settlement.last_working_day)
+    .gte("period_end", settlement.last_working_day)
+    .eq("status", "draft");
+
+  if (draftRuns && draftRuns.length > 0) {
+    const draftRunIds = draftRuns.map((r: any) => r.id);
+    await db
+      .from("payslips")
+      .delete()
+      .eq("employee_id", settlement.employee_id)
+      .in("payroll_run_id", draftRunIds);
+    await db
+      .from("payroll_run_overrides")
+      .delete()
+      .eq("employee_id", settlement.employee_id)
+      .in("payroll_run_id", draftRunIds);
+  }
+
+  // 3. Synthesize separation payslip for exit month if not already paid in a finalized run (Ticket 05)
+  if (!recomputed.exit_month_already_paid) {
+    const monthKey = settlement.last_working_day.slice(0, 7);
+    const exitMonthStart = isoDate(monthStart(monthKey));
+    const exitMonthEndFull = isoDate(monthEnd(monthKey));
+    const slip = recomputed.exit_month_payslip;
+
+    const targetRunId = draftRuns?.[0]?.id ?? null;
+
+    const synthesizedPayslip = {
+      payroll_run_id: targetRunId,
+      employee_id: settlement.employee_id,
+      employee_name: employee?.name || recomputed.employee_name || "",
+      period_start: exitMonthStart,
+      period_end: exitMonthEndFull,
+      present_days: slip?.present_days ?? 0,
+      paid_holidays: slip?.paid_holidays ?? 0,
+      week_offs: slip?.week_offs ?? 0,
+      on_duty_wfh_days: slip?.on_duty_wfh_days ?? 0,
+      comp_off_days: slip?.comp_off_days ?? 0,
+      casual_leave_days: slip?.casual_leave_days ?? 0,
+      late_arrivals: slip?.late_arrivals ?? 0,
+      loss_of_pay_days: slip?.loss_of_pay_days ?? 0,
+      payable_days: recomputed.prorated_payable_days ?? slip?.payable_days ?? 0,
+      base_salary: Number(employee?.base_salary || 0),
+      gross_pay: recomputed.prorated_salary_amount ?? slip?.gross_pay ?? 0,
+      basic_wage: slip?.basic_wage ?? 0,
+      hra: slip?.hra ?? 0,
+      special_allowance: slip?.special_allowance ?? 0,
+      deduction_pf: slip?.deduction_pf ?? 0,
+      deduction_esi: slip?.deduction_esi ?? 0,
+      deduction_pt: slip?.deduction_pt ?? 0,
+      deduction_tds:
+        settlement.settlement_tds != null
+          ? Number(settlement.settlement_tds)
+          : (slip?.deduction_tds ?? 0),
+      deduction_other: slip?.deduction_other ?? 0,
+      total_deductions: slip?.total_deductions ?? 0,
+      deductions: slip?.deductions ?? 0,
+      net_pay: slip?.net_pay ?? 0,
+      pan: employee?.pan ?? null,
+      uan: employee?.uan ?? null,
+      esi_number: employee?.esi_number ?? null,
+      disbursement_channel: "off_cycle_settlement",
+      created_at: settledAt,
+    };
+
+    const { error: slipErr } = await db
+      .from("payslips")
+      .insert(synthesizedPayslip);
+    if (slipErr) throw new Error(slipErr.message);
+  }
+
+  // 3. Deactivate the employee and open the alumni window
+  const { data: fnfSettings } = await db
+    .from("fnf_settings")
+    .select("alumni_portal_days")
+    .eq("id", 1)
+    .maybeSingle();
+  const allowedDays =
+    fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
+  const { error: alumniErr } = await db
+    .from("employees")
+    .update({
+      offboarding_status: "alumni",
+      alumni_access_until: alumniAccessUntil(settledAt, allowedDays),
+      active: false,
+      exit_date: settlement.last_working_day,
+    })
+    .eq("id", settlement.employee_id);
+  if (alumniErr) throw new Error(alumniErr.message);
+
+  // 4. Auto-cancel pending leave requests after LWD
+  const { data: pendingRequests } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date")
+    .eq("employee_id", settlement.employee_id)
+    .gt("date", settlement.last_working_day)
+    .eq("status", "pending");
+
+  if (pendingRequests && pendingRequests.length > 0) {
+    const { syncRequest } = await import("@/lib/chain-flow.server");
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    for (const req of pendingRequests) {
+      await db.from("leave_request_events").insert({
+        request_id: req.id,
+        stage_order: null,
+        action: "withdrawn",
+        actor_employee_id: settlement.employee_id,
+        comment: "Auto-withdrawn upon Full & Final settlement",
+      });
+      await syncRequest(db, req.id, "withdrawn");
+      await notifyRunsReady(db, req as { employee_id: string; date: string });
+    }
+  }
+
+  if (actorUserId) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(
+      db,
+      {
+        actorUserId,
+        action: "finalize_fnf_settlement",
+        entityType: "fnf_settlements",
+        entityId: settlement.id,
+        metadata: {
+          settlementId: settlement.id,
+          employeeId: settlement.employee_id,
+          settledAt,
+        },
+      },
+      { critical: true },
+    );
+  }
+
+  return { ok: true as const, stage: "settled" as const, settledAt };
 }
