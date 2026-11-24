@@ -157,6 +157,43 @@ async function autoCheckOutSession(
     })
     .eq("id", session.id);
 
+  // Downgrade attendance_entries.code_id to 'INC' for unclosed sessions (Ticket 01)
+  try {
+    const { data: incCode } = await db
+      .from("attendance_codes")
+      .select("id")
+      .eq("short_code", "INC")
+      .maybeSingle();
+
+    if (incCode?.id) {
+      const { data: existingEntry } = await db
+        .from("attendance_entries")
+        .select("id")
+        .eq("employee_id", session.employee_id)
+        .eq("date", session.date)
+        .maybeSingle();
+
+      if (existingEntry) {
+        await db
+          .from("attendance_entries")
+          .update({ code_id: incCode.id })
+          .eq("id", existingEntry.id);
+      } else {
+        await db.from("attendance_entries").insert({
+          employee_id: session.employee_id,
+          date: session.date,
+          code_id: incCode.id,
+          approval_state: "approved",
+        });
+      }
+    }
+  } catch (err) {
+    console.error(
+      `Attendance entry downgrade to INC failed for employee ${session.employee_id} on ${session.date}:`,
+      err,
+    );
+  }
+
   // The session is already closed above. A comp-off failure is logged and the sweep goes on.
   try {
     await creditCompOffForSession(db, session.employee_id, session.date);

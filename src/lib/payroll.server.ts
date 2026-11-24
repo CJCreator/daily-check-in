@@ -731,7 +731,7 @@ export async function calculatePayrollRunCore(
       c.id as string,
       c.day_weight !== null && c.day_weight !== undefined
         ? Number(c.day_weight)
-        : c.short_code === "HCL"
+        : c.short_code === "HCL" || c.short_code === "INC"
           ? 0.5
           : 1.0,
     ]),

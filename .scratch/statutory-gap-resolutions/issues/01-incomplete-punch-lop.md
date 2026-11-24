@@ -5,11 +5,11 @@ When an employee's work session is automatically terminated by the nightly sweep
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Nightly auto-checkout sweep downgrades `attendance_entries.code_id` to `INC` for unclosed sessions.
-- [ ] Home cockpit surfaces an incomplete punch alert prompting regularization.
-- [ ] Submitting regularization advances through the standard manager approval chain.
-- [ ] If unregularized by payroll finalization, `computePayslip` evaluates `INC` entries as a 0.5-day Loss of Pay deduction.
-- [ ] Regularization remains unlocked for managers and HR until the payroll run status is `finalized`.
-- [ ] Unit and integration tests verify the auto-checkout downgrade, regularization approval, and 0.5-day LOP payroll math.
+- [x] Nightly auto-checkout sweep downgrades `attendance_entries.code_id` to `INC` for unclosed sessions.
+- [x] Home cockpit surfaces an incomplete punch alert prompting regularization.
+- [x] Submitting regularization advances through the standard manager approval chain.
+- [x] If unregularized by payroll finalization, `computePayslip` evaluates `INC` entries as a 0.5-day Loss of Pay deduction.
+- [x] Regularization remains unlocked for managers and HR until the payroll run status is `finalized`.
+- [x] Unit and integration tests verify the auto-checkout downgrade, regularization approval, and 0.5-day LOP payroll math.
