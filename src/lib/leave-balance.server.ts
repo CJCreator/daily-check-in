@@ -348,6 +348,7 @@ export type ResolvedLeaveRule = {
   max_carry_forward: number;
   requires_balance_check: boolean;
   policy_warning_threshold: number | null;
+  sandwich_rule_enabled: boolean;
 };
 
 /**
@@ -373,6 +374,7 @@ export function resolveLeaveRule(
       rule.policy_warning_threshold != null
         ? Number(rule.policy_warning_threshold)
         : null,
+    sandwich_rule_enabled: Boolean(rule.sandwich_rule_enabled),
   };
 }
 

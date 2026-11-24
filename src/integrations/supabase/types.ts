@@ -1793,6 +1793,7 @@ export type Database = {
           monthly_allowance: number;
           policy_warning_threshold: number | null;
           requires_balance_check: boolean;
+          sandwich_rule_enabled: boolean;
           team_id: string | null;
           updated_at: string;
         };
@@ -1805,6 +1806,7 @@ export type Database = {
           monthly_allowance?: number;
           policy_warning_threshold?: number | null;
           requires_balance_check?: boolean;
+          sandwich_rule_enabled?: boolean;
           team_id?: string | null;
           updated_at?: string;
         };
@@ -1817,6 +1819,7 @@ export type Database = {
           monthly_allowance?: number;
           policy_warning_threshold?: number | null;
           requires_balance_check?: boolean;
+          sandwich_rule_enabled?: boolean;
           team_id?: string | null;
           updated_at?: string;
         };

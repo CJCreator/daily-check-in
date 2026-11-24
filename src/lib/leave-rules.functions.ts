@@ -22,6 +22,7 @@ export type LeaveRule = {
   max_carry_forward: number;
   requires_balance_check: boolean;
   policy_warning_threshold: number | null;
+  sandwich_rule_enabled: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -51,6 +52,7 @@ export const listLeaveRules = createServerFn({ method: "GET" })
         r.policy_warning_threshold !== null
           ? Number(r.policy_warning_threshold)
           : null,
+      sandwich_rule_enabled: Boolean(r.sandwich_rule_enabled),
       created_at: r.created_at,
       updated_at: r.updated_at,
     })) as LeaveRule[];
@@ -68,6 +70,7 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
       max_carry_forward: number;
       requires_balance_check?: boolean;
       policy_warning_threshold?: number | null;
+      sandwich_rule_enabled?: boolean;
     }) => {
       if (!input?.code_id) throw new Error("Attendance code is required.");
       return {
@@ -86,6 +89,7 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
           input.policy_warning_threshold !== null
             ? Math.max(0, Number(input.policy_warning_threshold))
             : null,
+        sandwich_rule_enabled: Boolean(input.sandwich_rule_enabled),
       };
     },
   )
@@ -104,6 +108,7 @@ export const saveLeaveRule = createServerFn({ method: "POST" })
       max_carry_forward: data.max_carry_forward,
       requires_balance_check: data.requires_balance_check,
       policy_warning_threshold: data.policy_warning_threshold,
+      sandwich_rule_enabled: data.sandwich_rule_enabled,
       updated_at: new Date().toISOString(),
     };
     if (data.id) {

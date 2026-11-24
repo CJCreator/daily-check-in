@@ -1203,6 +1203,7 @@ export function getLeaveRulesData() {
       max_carry_forward: 3,
       requires_balance_check: true,
       policy_warning_threshold: null,
+      sandwich_rule_enabled: false,
     },
     // 2. Sick Leave (SL) - Org Default
     {
@@ -1214,6 +1215,7 @@ export function getLeaveRulesData() {
       max_carry_forward: 0, // SL lapses at year end
       requires_balance_check: true,
       policy_warning_threshold: null,
+      sandwich_rule_enabled: false,
     },
     // 3. Privilege Leave (PL) - Org Default
     {
@@ -1225,6 +1227,7 @@ export function getLeaveRulesData() {
       max_carry_forward: 15, // High rollover for encashment
       requires_balance_check: true,
       policy_warning_threshold: null,
+      sandwich_rule_enabled: false,
     },
     // 4. Work From Home (WFH) - Advisory Policy Threshold
     {
@@ -1236,6 +1239,7 @@ export function getLeaveRulesData() {
       max_carry_forward: 0,
       requires_balance_check: false,
       policy_warning_threshold: 4, // Alert approvers if > 4 WFH days / month
+      sandwich_rule_enabled: false,
     },
     // 5. DevOps Team Override for CL
     {
@@ -1247,6 +1251,7 @@ export function getLeaveRulesData() {
       max_carry_forward: 5,
       requires_balance_check: true,
       policy_warning_threshold: null,
+      sandwich_rule_enabled: false,
     },
   ];
 }
@@ -2284,9 +2289,9 @@ export function generateSqlScript(): string {
   sql.push(``, `-- 9. Leave Rules & Accruals`);
   for (const lr of lRules) {
     sql.push(
-      `INSERT INTO public.leave_rules (id, code_id, team_id, monthly_allowance, annual_quota, max_carry_forward, requires_balance_check, policy_warning_threshold)`,
-      `VALUES ('${lr.id}', '${lr.code_id}', ${lr.team_id ? `'${lr.team_id}'` : "NULL"}, ${lr.monthly_allowance}, ${lr.annual_quota ?? "NULL"}, ${lr.max_carry_forward}, ${lr.requires_balance_check}, ${lr.policy_warning_threshold ?? "NULL"})`,
-      `ON CONFLICT (id) DO UPDATE SET monthly_allowance = EXCLUDED.monthly_allowance, max_carry_forward = EXCLUDED.max_carry_forward, policy_warning_threshold = EXCLUDED.policy_warning_threshold;`,
+      `INSERT INTO public.leave_rules (id, code_id, team_id, monthly_allowance, annual_quota, max_carry_forward, requires_balance_check, policy_warning_threshold, sandwich_rule_enabled)`,
+      `VALUES ('${lr.id}', '${lr.code_id}', ${lr.team_id ? `'${lr.team_id}'` : "NULL"}, ${lr.monthly_allowance}, ${lr.annual_quota ?? "NULL"}, ${lr.max_carry_forward}, ${lr.requires_balance_check}, ${lr.policy_warning_threshold ?? "NULL"}, ${Boolean(lr.sandwich_rule_enabled)})`,
+      `ON CONFLICT (id) DO UPDATE SET monthly_allowance = EXCLUDED.monthly_allowance, max_carry_forward = EXCLUDED.max_carry_forward, policy_warning_threshold = EXCLUDED.policy_warning_threshold, sandwich_rule_enabled = EXCLUDED.sandwich_rule_enabled;`,
     );
   }
 

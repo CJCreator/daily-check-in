@@ -43,22 +43,31 @@ export function calculateLeaveWorkingDays(
   endDate: string,
   holidays: string[] = [],
   isWeekOffDay: (iso: string) => boolean = companyWeekOffTest([]),
+  sandwichRuleEnabled = false,
 ): number {
   if (!startDate || !endDate || startDate > endDate) return 0;
   const holidaySet = new Set(holidays);
 
-  let count = 0;
+  const dates: string[] = [];
   let current = startDate;
-  // Guard max 365 days iteration
   let iterations = 0;
   while (current <= endDate && iterations < 365) {
     iterations++;
-    if (!isWeekOffDay(current) && !holidaySet.has(current)) {
-      count++;
-    }
+    dates.push(current);
     current = addDaysIso(current, 1);
   }
-  return count;
+
+  const scheduledWorkingDays = dates.filter(
+    (d) => !isWeekOffDay(d) && !holidaySet.has(d),
+  );
+
+  if (!sandwichRuleEnabled || scheduledWorkingDays.length === 0) {
+    return scheduledWorkingDays.length;
+  }
+
+  const firstWorking = scheduledWorkingDays[0]!;
+  const lastWorking = scheduledWorkingDays[scheduledWorkingDays.length - 1]!;
+  return dates.filter((d) => d >= firstWorking && d <= lastWorking).length;
 }
 
 export type ProjectedBalanceResult = {
@@ -93,6 +102,7 @@ export type LeaveValidationParams = {
   maxDays?: number;
   holidays?: string[];
   isWeekOffDay?: (iso: string) => boolean;
+  sandwichRuleEnabled?: boolean;
 };
 
 export type LeaveValidationResult = {
@@ -120,6 +130,7 @@ export function validateLeaveApplication({
   maxDays = 30,
   holidays = [],
   isWeekOffDay = companyWeekOffTest([]),
+  sandwichRuleEnabled = false,
 }: LeaveValidationParams): LeaveValidationResult {
   const errors: LeaveValidationResult["errors"] = {};
 
@@ -148,7 +159,13 @@ export function validateLeaveApplication({
 
   const workingDays =
     startDate && endDate && startDate <= endDate
-      ? calculateLeaveWorkingDays(startDate, endDate, holidays, isWeekOffDay)
+      ? calculateLeaveWorkingDays(
+          startDate,
+          endDate,
+          holidays,
+          isWeekOffDay,
+          sandwichRuleEnabled,
+        )
       : 0;
 
   if (startDate && endDate && startDate <= endDate && workingDays === 0) {

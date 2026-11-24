@@ -163,6 +163,16 @@ export async function submitLeaveRequestRangeCore({
     employee.location_id,
   );
 
+  const { data: code } = await db
+    .from("attendance_codes")
+    .select("id, short_code, requires_approval, archived")
+    .eq("id", codeId)
+    .maybeSingle();
+  if (!code || code.archived)
+    throw new Error("That status code isn't available.");
+  if (!code.requires_approval)
+    throw new Error("That status code doesn't need approval.");
+
   const { data: rules } = await db.from("salary_rules").select("*");
   const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
   const snapshot = buildSnapshot(
@@ -187,14 +197,35 @@ export async function submitLeaveRequestRangeCore({
     })),
   );
   const empRule = ruleFor(snapshot, employee.team_id ?? null);
-  const workingDates = dates.filter(
+
+  // Enforce leave rule balance check and sandwich rule if configured
+  const { data: leaveRules } = await db
+    .from("leave_rules")
+    .select("*")
+    .eq("code_id", code.id);
+  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
+    await import("@/lib/leave-balance.server");
+  const rule = resolveLeaveRule(leaveRules ?? [], code.id, employee.team_id);
+
+  const scheduledWorkingDays = dates.filter(
     (d) =>
       !holidayDates.has(d) &&
       !isWeekOff(d, empRule.week_off_pattern, empRule.custom_week_off_days),
   );
 
-  if (workingDates.length === 0) {
+  if (scheduledWorkingDays.length === 0) {
     throw new Error("No working days in the selected date range.");
+  }
+
+  let workingDates: string[];
+  if (rule?.sandwich_rule_enabled && scheduledWorkingDays.length > 0) {
+    const firstWorking = scheduledWorkingDays[0]!;
+    const lastWorking = scheduledWorkingDays[scheduledWorkingDays.length - 1]!;
+    // Intervening week-offs and company holidays between first and last working days
+    // are included as deducted leave dates.
+    workingDates = dates.filter((d) => d >= firstWorking && d <= lastWorking);
+  } else {
+    workingDates = scheduledWorkingDays;
   }
 
   // D8 / F97: Past-dated request checks
@@ -233,16 +264,6 @@ export async function submitLeaveRequestRangeCore({
       }
     }
   }
-
-  const { data: code } = await db
-    .from("attendance_codes")
-    .select("id, short_code, requires_approval, archived")
-    .eq("id", codeId)
-    .maybeSingle();
-  if (!code || code.archived)
-    throw new Error("That status code isn't available.");
-  if (!code.requires_approval)
-    throw new Error("That status code doesn't need approval.");
 
   const { weightOf } = await import("@/lib/attendance");
   const codeWeight = weightOf(code.short_code);
@@ -302,14 +323,6 @@ export async function submitLeaveRequestRangeCore({
   }
 
   // Enforce leave rule balance check if configured
-  const { data: leaveRules } = await db
-    .from("leave_rules")
-    .select("*")
-    .eq("code_id", code.id);
-  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
-    await import("@/lib/leave-balance.server");
-  const rule = resolveLeaveRule(leaveRules ?? [], code.id, employee.team_id);
-
   if (rule?.requires_balance_check) {
     const years = [
       ...new Set(workingDates.map((d) => parseInt(d.slice(0, 4), 10))),
