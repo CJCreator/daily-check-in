@@ -824,6 +824,8 @@ export async function calculatePayrollRunCore(
     pCur.setUTCDate(pCur.getUTCDate() + 1);
   }
 
+  const periodMonth = parseInt(run.period_start.slice(5, 7), 10);
+
   // Fetch period work sessions to calculate overtime hours
   const workSessionRows = await fetchAll<{
     id: string;
@@ -979,6 +981,8 @@ export async function calculatePayrollRunCore(
       datedAttendance: empDatedAttendance,
       scopedPeriod: { start, end: countUntil },
       workSessions: employeeSessions,
+      periodMonth,
+      gender: employee.gender ?? null,
     });
 
     return {

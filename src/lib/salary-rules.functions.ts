@@ -175,6 +175,51 @@ export function validateSalaryRulePayload(
       if (typeof slab.amount !== "number" || slab.amount < 0) {
         throw new Error("PT slab amount must be a non-negative number.");
       }
+      if (slab.month_override !== null && slab.month_override !== undefined) {
+        if (
+          typeof slab.month_override !== "object" ||
+          typeof slab.month_override.month !== "number" ||
+          !Number.isInteger(slab.month_override.month) ||
+          slab.month_override.month < 1 ||
+          slab.month_override.month > 12
+        ) {
+          throw new Error(
+            "PT slab month override must specify a valid month between 1 and 12.",
+          );
+        }
+        if (
+          typeof slab.month_override.amount !== "number" ||
+          slab.month_override.amount < 0
+        ) {
+          throw new Error(
+            "PT slab month override amount must be a non-negative number.",
+          );
+        }
+      }
+      if (
+        slab.gender_exemption !== null &&
+        slab.gender_exemption !== undefined
+      ) {
+        if (
+          typeof slab.gender_exemption !== "object" ||
+          typeof slab.gender_exemption.gender !== "string" ||
+          slab.gender_exemption.gender.trim().length === 0
+        ) {
+          throw new Error(
+            "PT slab gender exemption must specify a valid gender string.",
+          );
+        }
+        if (
+          slab.gender_exemption.max_gross !== null &&
+          slab.gender_exemption.max_gross !== undefined &&
+          (typeof slab.gender_exemption.max_gross !== "number" ||
+            slab.gender_exemption.max_gross < 0)
+        ) {
+          throw new Error(
+            "PT slab gender exemption max gross must be a non-negative number.",
+          );
+        }
+      }
     }
   }
 }

@@ -346,33 +346,35 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
       "employee_id, gross_pay, deduction_pt",
     );
 
-    const slabAbove15k = {
-      slabRange: "Gross >= INR 15,000",
-      employeeCount: 0,
-      ptRate: 200,
-      totalPt: 0,
-    };
-    const slabBelow15k = {
-      slabRange: "Gross < INR 15,000",
-      employeeCount: 0,
-      ptRate: 0,
-      totalPt: 0,
-    };
-
+    const rateGroups = new Map<number, { count: number; total: number }>();
     for (const p of payslips) {
       const pt = Number(p.deduction_pt || 0);
-      const gross = Number(p.gross_pay || 0);
-      if (pt > 0 || gross >= 15000) {
-        slabAbove15k.employeeCount++;
-        slabAbove15k.totalPt += pt;
-      } else {
-        slabBelow15k.employeeCount++;
-      }
+      const existing = rateGroups.get(pt) ?? { count: 0, total: 0 };
+      existing.count++;
+      existing.total += pt;
+      rateGroups.set(pt, existing);
     }
 
-    const records: PtReturnRecord[] = [slabBelow15k, slabAbove15k].filter(
-      (s) => s.employeeCount > 0,
-    );
+    const records: PtReturnRecord[] = Array.from(rateGroups.entries())
+      .sort(([r1], [r2]) => r1 - r2)
+      .map(([rate, data]) => {
+        let slabRange: string;
+        if (rate === 0) {
+          slabRange = "Gross < INR 15,000 / Exempt";
+        } else if (rate === 200) {
+          slabRange = "Gross >= INR 15,000";
+        } else if (rate === 300) {
+          slabRange = "Gross >= INR 15,000 (Feb Surcharge)";
+        } else {
+          slabRange = `PT Rate INR ${rate}`;
+        }
+        return {
+          slabRange,
+          employeeCount: data.count,
+          ptRate: rate,
+          totalPt: data.total,
+        };
+      });
     const monthStr = run.period_start.slice(0, 7);
     const content = generatePtReturnCsv(monthStr, records);
     const filename = `karnataka_pt_form5_${monthStr}.csv`;
