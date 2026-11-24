@@ -8,6 +8,7 @@ export interface PayslipTotals {
   net: number;
   basic: number;
   hra: number;
+  overtime?: number;
   special: number;
   pf: number;
   esi: number;
@@ -57,6 +58,7 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
   let net = 0;
   let basic = 0;
   let hra = 0;
+  let overtime = 0;
   let special = 0;
   let pf = 0;
   let esi = 0;
@@ -69,6 +71,7 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
     net += Number(p.net_pay || 0);
     basic += Number((p as any).basic_wage || 0);
     hra += Number((p as any).hra || 0);
+    overtime += Number((p as any).overtime_allowance || 0);
     special += Number((p as any).special_allowance || 0);
     pf += Number(p.deduction_pf || 0);
     esi += Number(p.deduction_esi || 0);
@@ -76,15 +79,14 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
     tds += Number(p.deduction_tds || 0);
     other += Number(p.deduction_other || 0);
   }
-  return { gross, net, basic, hra, special, pf, esi, pt, tds, other };
+  return { gross, net, basic, hra, overtime, special, pf, esi, pt, tds, other };
 }
 
-/** Download the payroll register for a run as an .xlsx workbook. */
-export async function exportPayrollRegister(
-  payslips: Payslip[],
-  period: string,
-) {
-  const { default: ExcelJS } = await import("exceljs");
+/** Builds header and data rows for the payroll register export. */
+export function buildPayrollRegisterGrid(payslips: Payslip[]): {
+  header: string[];
+  dataRows: (string | number)[][];
+} {
   const header = [
     "Employee",
     "PAN",
@@ -104,6 +106,8 @@ export async function exportPayrollRegister(
     "Basic Wage",
     "HRA",
     "Special Allowance",
+    "Overtime Hours",
+    "Overtime Allowance",
     "PF",
     "ESI",
     "PT",
@@ -133,6 +137,8 @@ export async function exportPayrollRegister(
     (p as any).basic_wage ?? 0,
     (p as any).hra ?? 0,
     (p as any).special_allowance ?? 0,
+    (p as any).overtime_hours ?? 0,
+    (p as any).overtime_allowance ?? 0,
     p.deduction_pf ?? 0,
     p.deduction_esi ?? 0,
     p.deduction_pt ?? 0,
@@ -145,6 +151,16 @@ export async function exportPayrollRegister(
       .join("; "),
     p.net_pay,
   ]);
+  return { header, dataRows };
+}
+
+/** Download the payroll register for a run as an .xlsx workbook. */
+export async function exportPayrollRegister(
+  payslips: Payslip[],
+  period: string,
+) {
+  const { default: ExcelJS } = await import("exceljs");
+  const { header, dataRows } = buildPayrollRegisterGrid(payslips);
   const book = new ExcelJS.Workbook();
   book.addWorksheet("Payroll Register").addRows([header, ...dataRows]);
   await downloadWorkbook(book, `payroll_register_${period}.xlsx`);
