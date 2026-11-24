@@ -89,6 +89,12 @@ export async function computeInputFingerprint(
   }[] = [],
   /** Tax declarations and year-to-date totals the run's TDS was computed from (WP 6.2). */
   taxFingerprint = "",
+  salaryHistory: {
+    employee_id: string;
+    effective_from: string;
+    effective_to?: string | null;
+    base_salary: number;
+  }[] = [],
 ): Promise<string> {
   const { createHash } = await import("node:crypto");
   const entryFingerprint = entries
@@ -145,6 +151,17 @@ export async function computeInputFingerprint(
   if (taxFingerprint) {
     hash.update("\u0000");
     hash.update(taxFingerprint);
+  }
+  if (salaryHistory && salaryHistory.length > 0) {
+    const salaryFingerprint = salaryHistory
+      .map(
+        (s) =>
+          `${s.employee_id}|${s.effective_from}|${s.effective_to ?? ""}|${s.base_salary}`,
+      )
+      .sort()
+      .join("\n");
+    hash.update("\u0000");
+    hash.update(salaryFingerprint);
   }
   return hash.digest("hex");
 }
