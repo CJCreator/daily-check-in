@@ -5,11 +5,11 @@ A policy parameter `sandwich_rule_enabled: boolean` is added to `leave_rules`, c
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** complete
 
-- [ ] Add `sandwich_rule_enabled` boolean column to `leave_rules` table and schema.
-- [ ] Policies configuration UI in Settings/Policies allows toggling the sandwich rule per code and team.
-- [ ] Leave application validation and date expansion inspects the active leave rule.
-- [ ] When enabled, intervening week-offs and company holidays generate leave request rows.
-- [ ] `computePayslip` evaluates sandwich leave days against available balance or converts to LOP.
-- [ ] Unit tests verify sandwich deduction across 5-day, 6-day, and holiday patterns.
+- [x] Add `sandwich_rule_enabled` boolean column to `leave_rules` table and schema.
+- [x] Policies configuration UI in Settings/Policies allows toggling the sandwich rule per code and team.
+- [x] Leave application validation and date expansion inspects the active leave rule.
+- [x] When enabled, intervening week-offs and company holidays generate leave request rows.
+- [x] `computePayslip` evaluates sandwich leave days against available balance or converts to LOP.
+- [x] Unit tests verify sandwich deduction across 5-day, 6-day, and holiday patterns.

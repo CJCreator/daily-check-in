@@ -56,6 +56,7 @@ export function LeaveRulesPanel() {
     max_carry_forward: number;
     requires_balance_check: boolean;
     policy_warning_threshold: number | null;
+    sandwich_rule_enabled: boolean;
   } | null>(null);
 
   const saveLeaveRuleMutation = useMutation({
@@ -114,6 +115,7 @@ export function LeaveRulesPanel() {
                 max_carry_forward: 0,
                 requires_balance_check: true,
                 policy_warning_threshold: null,
+                sandwich_rule_enabled: false,
               })
             }
             className="gap-1.5"
@@ -151,6 +153,9 @@ export function LeaveRulesPanel() {
                     <th className="px-3 py-2 text-right font-medium">
                       Max Carry Forward
                     </th>
+                    <th className="px-3 py-2 text-center font-medium">
+                      Sandwich Rule
+                    </th>
                     <th className="px-3 py-2 text-right font-medium">
                       Actions
                     </th>
@@ -180,6 +185,17 @@ export function LeaveRulesPanel() {
                         {rule.max_carry_forward !== null
                           ? `${rule.max_carry_forward} days`
                           : "0 days"}
+                      </td>
+                      <td className="px-3 py-2 text-center text-xs">
+                        {rule.sandwich_rule_enabled ? (
+                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                            Enabled
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Disabled
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex justify-end gap-1.5">
@@ -339,6 +355,28 @@ export function LeaveRulesPanel() {
                     setLeaveRuleDraft({
                       ...leaveRuleDraft,
                       requires_balance_check: v,
+                    })
+                  }
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div className="space-y-0.5">
+                  <Label htmlFor="lr-sandwich" className="text-sm font-normal">
+                    Sandwich Rule
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Include intervening week-offs and company holidays as
+                    deducted leave
+                  </p>
+                </div>
+                <Switch
+                  id="lr-sandwich"
+                  checked={leaveRuleDraft.sandwich_rule_enabled}
+                  onCheckedChange={(v) =>
+                    setLeaveRuleDraft({
+                      ...leaveRuleDraft,
+                      sandwich_rule_enabled: v,
                     })
                   }
                 />
