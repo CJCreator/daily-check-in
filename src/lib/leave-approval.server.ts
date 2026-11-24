@@ -23,6 +23,7 @@ export type LeaveDecisionCommand = {
   requestId: string;
   action: "approve" | "reject";
   comment: string | null;
+  convertToLwp?: boolean | undefined;
 };
 
 export type LeaveDecisionActor = {
@@ -75,6 +76,15 @@ export async function restoreApprovedLeaveBalance(
   db: Db,
   request: { employee_id: string; date: string; code_id: string },
 ): Promise<void> {
+  const { data: codeRow } = await db
+    .from("attendance_codes")
+    .select("short_code")
+    .eq("id", request.code_id)
+    .maybeSingle();
+  if (codeRow?.short_code === "LWP") {
+    // Unpaid Loss of Pay has no leave balance pool to restore
+    return;
+  }
   const year = parseInt(request.date.slice(0, 4), 10);
   const weight = await resolveCodeWeight(db, request.code_id);
   const { restoreLeaveConsumption } =
@@ -157,13 +167,96 @@ export async function decide(
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, chain_id, current_stage, request_kind")
+    .select(
+      "id, employee_id, date, chain_id, current_stage, request_kind, code_id, note",
+    )
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
   // Fast fail before the call. transition_request checks this too (L5).
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot approve or reject your own request.");
+  }
+
+  // Shortfall check and discretionary conversion to LWP (Ticket 07)
+  if (action === "approve" && request.request_kind !== "regularization") {
+    const yr = parseInt(request.date.slice(0, 4), 10);
+    const weight = await resolveCodeWeight(db, request.code_id);
+    const { getOrInitializeLeaveBalance } =
+      await import("@/lib/leave-balance.server");
+    const bal = await getOrInitializeLeaveBalance(
+      db,
+      request.employee_id,
+      yr,
+      request.code_id,
+    );
+
+    if (bal.closing_balance < weight) {
+      if (command.convertToLwp) {
+        const { data: lwpCode } = await db
+          .from("attendance_codes")
+          .select("id, short_code")
+          .eq("short_code", "LWP")
+          .maybeSingle();
+        if (lwpCode) {
+          const lwpNote =
+            (request.note ? `${request.note} ` : "") +
+            "[Converted to LWP due to balance shortfall]";
+          await db
+            .from("leave_requests")
+            .update({
+              code_id: lwpCode.id,
+              note: lwpNote,
+            })
+            .eq("id", requestId);
+
+          await db
+            .from("attendance_entries")
+            .update({
+              code_id: lwpCode.id,
+              note: lwpNote,
+            })
+            .eq("leave_request_id", requestId);
+
+          request.code_id = lwpCode.id;
+
+          const { recordAuditLog } = await import("@/lib/security");
+          await recordAuditLog(db, {
+            actorUserId: actor.employeeId,
+            action: "convert_leave_shortfall_to_lwp",
+            entityType: "leave_requests",
+            entityId: requestId,
+            metadata: {
+              requestId,
+              employeeId: request.employee_id,
+              date: request.date,
+              convertedTo: "LWP",
+            },
+          });
+        }
+      } else {
+        const { data: emp } = await db
+          .from("employees")
+          .select("team_id")
+          .eq("id", request.employee_id)
+          .maybeSingle();
+        const { data: leaveRules } = await db
+          .from("leave_rules")
+          .select("*")
+          .eq("code_id", request.code_id);
+        const { resolveLeaveRule } = await import("@/lib/leave-balance.server");
+        const rule = resolveLeaveRule(
+          leaveRules ?? [],
+          request.code_id,
+          emp?.team_id,
+        );
+        if (rule?.requires_balance_check) {
+          throw new Error(
+            `Insufficient leave balance. This leave needs ${weight} day(s), but only ${Math.max(0, bal.closing_balance)} day(s) are available. Enable 'Convert balance shortfall to Loss of Pay' to approve.`,
+          );
+        }
+      }
+    }
   }
 
   let stages: ChainStage[] = [];
@@ -209,17 +302,39 @@ export async function decideBatch(
   action: "approve" | "reject",
   comment: string | null,
   actor: LeaveDecisionActor,
+  convertToLwp?: boolean,
 ): Promise<LeaveDecisionBatch> {
-  const results = await Promise.allSettled(
-    requestIds.map((requestId) =>
-      decide(db, flowFns, { requestId, action, comment }, actor),
-    ),
-  );
+  // Sort requestIds chronologically by request date so funded days get paid leave first
+  const { data: reqRows } = await db
+    .from("leave_requests")
+    .select("id, date")
+    .in("id", requestIds)
+    .order("date", { ascending: true });
+
+  const sortedIds =
+    reqRows && reqRows.length > 0
+      ? reqRows.map((r: any) => r.id as string)
+      : requestIds;
+
+  const results: PromiseSettledResult<LeaveDecisionResult>[] = [];
+  for (const requestId of sortedIds) {
+    try {
+      const res = await decide(
+        db,
+        flowFns,
+        { requestId, action, comment, convertToLwp },
+        actor,
+      );
+      results.push({ status: "fulfilled", value: res });
+    } catch (err: any) {
+      results.push({ status: "rejected", reason: err });
+    }
+  }
 
   const succeeded: string[] = [];
   const failed: { id: string; reason: string }[] = [];
   results.forEach((result, index) => {
-    const id = requestIds[index]!;
+    const id = sortedIds[index]!;
     if (result.status === "fulfilled") {
       succeeded.push(id);
     } else {
@@ -232,7 +347,7 @@ export async function decideBatch(
     }
   });
 
-  return { total: requestIds.length, succeeded, failed };
+  return { total: sortedIds.length, succeeded, failed };
 }
 
 export type WithdrawOutcome = "withdrawn" | "cancellation_requested";

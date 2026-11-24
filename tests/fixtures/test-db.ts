@@ -79,6 +79,8 @@ export class InMemoryTestDatabase {
     leave_balances: [["employee_id", "code_id", "year"]],
     // Migration 0079: one work session per employee per day.
     work_sessions: [["employee_id", "date"]],
+    // Migration 0107: composite unique constraint on (employee_id, date, slot)
+    attendance_entries: [["employee_id", "date", "slot"]],
   };
 
   public storageBuckets: Record<string, Map<string, any>> = {
@@ -656,6 +658,9 @@ export class MockTableQuery {
           id: item.id || `id_${Math.random().toString(36).substring(2, 9)}`,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
+          ...(this.tableName === "attendance_entries" || this.tableName === "leave_requests"
+            ? { slot: item.slot || "full_day" }
+            : {}),
           ...item,
         };
 
@@ -664,7 +669,13 @@ export class MockTableQuery {
           const table = this.db.tables[this.tableName] || [];
           for (const cols of constraints) {
             const clashes = table.some((existing) =>
-              cols.every((c) => existing[c] === row[c]),
+              cols.every((c) => {
+                const existingVal =
+                  existing[c] ?? (c === "slot" ? "full_day" : undefined);
+                const rowVal =
+                  row[c] ?? (c === "slot" ? "full_day" : undefined);
+                return existingVal === rowVal;
+              }),
             );
             if (clashes) {
               const err: any = new Error(
@@ -830,9 +841,20 @@ export class MockTableQuery {
         : ["id"];
       const table = this.db.tables[this.tableName] || [];
 
-      for (const item of items) {
+      for (const rawItem of items) {
+        const item =
+          (this.tableName === "attendance_entries" ||
+            this.tableName === "leave_requests") &&
+          !rawItem.slot
+            ? { ...rawItem, slot: "full_day" }
+            : rawItem;
         const idx = table.findIndex((existing) =>
-          conflictKeys.every((k) => existing[k] === item[k]),
+          conflictKeys.every((k) => {
+            const existingVal =
+              existing[k] ?? (k === "slot" ? "full_day" : undefined);
+            const itemVal = item[k] ?? (k === "slot" ? "full_day" : undefined);
+            return existingVal === itemVal;
+          }),
         );
         if (idx >= 0) {
           table[idx] = {

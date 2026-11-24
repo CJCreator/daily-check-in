@@ -5,11 +5,11 @@ When an employee submits a leave request that exceeds their available balance (e
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Leave approval UI displays balance shortfall warnings with a *"Convert balance shortfall to Loss of Pay"* toggle for approvers.
-- [ ] Approval handler splits the request into approved paid leave for available balance and approved `LWP` for excess days.
-- [ ] `attendance_entries` records the distinct codes (`SL` vs `LWP`) on the respective dates.
-- [ ] `computePayslip` evaluates `LWP` entries as Loss of Pay deductions without requiring manual adjustments.
-- [ ] If the leave is canceled or withdrawn, only the paid leave balance is restored to the leave pool.
-- [ ] Unit tests verify shortfall detection, record splitting, audit logging, and balance restoration.
+- [x] Leave approval UI displays balance shortfall warnings with a *"Convert balance shortfall to Loss of Pay"* toggle for approvers.
+- [x] Approval handler splits the request into approved paid leave for available balance and approved `LWP` for excess days.
+- [x] `attendance_entries` records the distinct codes (`SL` vs `LWP`) on the respective dates.
+- [x] `computePayslip` evaluates `LWP` entries as Loss of Pay deductions without requiring manual adjustments.
+- [x] If the leave is canceled or withdrawn, only the paid leave balance is restored to the leave pool.
+- [x] Unit tests verify shortfall detection, record splitting, audit logging, and balance restoration.

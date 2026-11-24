@@ -101,7 +101,9 @@ interface SubmitLeaveRangeParams {
   startDate: string;
   endDate: string;
   codeId: string;
-  note?: string | null;
+  note?: string | null | undefined;
+  slot?: "full_day" | "first_half" | "second_half" | undefined;
+  allowShortfall?: boolean | undefined;
   context: { supabase: any; userId: string };
 }
 
@@ -110,6 +112,8 @@ export async function submitLeaveRequestRangeCore({
   endDate,
   codeId,
   note,
+  slot,
+  allowShortfall,
   context,
 }: SubmitLeaveRangeParams) {
   const { supabase, userId } = context;
@@ -290,30 +294,43 @@ export async function submitLeaveRequestRangeCore({
   if (!check.ok)
     throw new Error(check.message ?? "The approval route is invalid.");
 
+  const requestedSlot = slot ?? "full_day";
+
   const { data: active } = await db
     .from("leave_requests")
-    .select("id, date")
+    .select("id, date, slot")
     .eq("employee_id", employee.id)
     .in("date", workingDates)
     .in("status", ["pending", "approved"]);
   if (active && active.length > 0) {
-    const conflicted = active.map((a: any) => a.date).join(", ");
-    throw new Error(`There is already a request for: ${conflicted}`);
+    const conflicted = active
+      .filter((a: any) => {
+        const aSlot = a.slot ?? "full_day";
+        if (requestedSlot === "full_day" || aSlot === "full_day") return true;
+        return aSlot === requestedSlot;
+      })
+      .map((a: any) => a.date);
+    if (conflicted.length > 0) {
+      throw new Error(`There is already a request for: ${conflicted.join(", ")}`);
+    }
   }
 
   // Conflict pre-check against attendance_entries
   const { data: existingEntries } = await db
     .from("attendance_entries")
-    .select("date, approval_state, code_id")
+    .select("date, approval_state, code_id, slot")
     .eq("employee_id", employee.id)
     .in("date", workingDates);
 
   if (existingEntries && existingEntries.length > 0) {
     const conflicted = existingEntries
-      .filter(
-        (e: any) =>
-          e.approval_state === "approved" || e.approval_state === "applied",
-      )
+      .filter((e: any) => {
+        if (e.approval_state !== "approved" && e.approval_state !== "applied")
+          return false;
+        const eSlot = e.slot ?? "full_day";
+        if (requestedSlot === "full_day" || eSlot === "full_day") return true;
+        return eSlot === requestedSlot;
+      })
       .map((e: any) => e.date);
     if (conflicted.length > 0) {
       throw new Error(
@@ -348,9 +365,11 @@ export async function submitLeaveRequestRangeCore({
       ).length;
       const available = balance.closing_balance - pendingCount * codeWeight;
       if (requestedWeight > available) {
-        throw new Error(
-          `Insufficient leave balance. Requested ${requestedWeight} day(s), but only ${Math.max(0, available)} day(s) available.`,
-        );
+        if (!allowShortfall) {
+          throw new Error(
+            `Insufficient leave balance. Requested ${requestedWeight} day(s), but only ${Math.max(0, available)} day(s) available.`,
+          );
+        }
       }
     }
   }
@@ -377,6 +396,7 @@ export async function submitLeaveRequestRangeCore({
     employee_id: employee.id,
     code_id: code.id,
     date,
+    slot: requestedSlot,
     note: effectiveNote,
     chain_id: chain.id,
     current_stage: landing.stage_order,
@@ -419,6 +439,7 @@ export async function submitLeaveRequestRangeCore({
       employee_id: employee.id,
       date: req.date,
       code_id: code.id,
+      slot: requestedSlot,
       note: note ?? null,
       approval_state: "applied",
       leave_request_id: req.id,
@@ -426,7 +447,7 @@ export async function submitLeaveRequestRangeCore({
     const { error: entryErr } = await db
       .from("attendance_entries")
       .upsert(entriesToUpsert, {
-        onConflict: "employee_id,date",
+        onConflict: "employee_id,date,slot",
       });
     if (entryErr) throw entryErr;
 
@@ -513,7 +534,13 @@ export async function submitLeaveRequestRangeCore({
 export const submitLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: { date: string; codeId: string; note?: string | null }) => {
+    (input: {
+      date: string;
+      codeId: string;
+      note?: string | null;
+      slot?: "full_day" | "first_half" | "second_half";
+      allowShortfall?: boolean;
+    }) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.date ?? "")))
         throw new Error("Invalid date.");
       if (!input?.codeId) throw new Error("Pick a status code.");
@@ -521,6 +548,8 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
         date: input.date,
         codeId: String(input.codeId),
         note: input.note ? String(input.note).slice(0, 200) : null,
+        slot: input.slot,
+        allowShortfall: Boolean(input.allowShortfall),
       };
     },
   )
@@ -530,6 +559,8 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
       endDate: data.date,
       codeId: data.codeId,
       note: data.note,
+      slot: data.slot,
+      allowShortfall: data.allowShortfall,
       context,
     });
     return { ok: true as const, requestId: res.requestIds[0] };
@@ -543,6 +574,8 @@ export const submitLeaveRequestRange = createServerFn({ method: "POST" })
       endDate: string;
       codeId: string;
       note?: string | null;
+      slot?: "full_day" | "first_half" | "second_half";
+      allowShortfall?: boolean;
     }) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.startDate ?? ""))) {
         throw new Error("Invalid start date.");
@@ -559,6 +592,8 @@ export const submitLeaveRequestRange = createServerFn({ method: "POST" })
         endDate: input.endDate,
         codeId: String(input.codeId),
         note: input.note ? String(input.note).slice(0, 200) : null,
+        slot: input.slot,
+        allowShortfall: Boolean(input.allowShortfall),
       };
     },
   )
@@ -568,6 +603,8 @@ export const submitLeaveRequestRange = createServerFn({ method: "POST" })
       endDate: data.endDate,
       codeId: data.codeId,
       note: data.note,
+      slot: data.slot,
+      allowShortfall: data.allowShortfall,
       context,
     });
   });
@@ -602,6 +639,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
       requestId: string;
       action: "approve" | "reject";
       comment?: string | null;
+      convertToLwp?: boolean;
     }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
@@ -616,6 +654,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         requestId: String(input.requestId),
         action: input.action,
         comment: input.comment ? String(input.comment).slice(0, 300) : null,
+        convertToLwp: Boolean(input.convertToLwp),
       };
     },
   )
@@ -634,6 +673,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         requestId: data.requestId,
         action: data.action,
         comment: data.comment,
+        convertToLwp: data.convertToLwp,
       },
       { employeeId: employee.id, roles, client: supabase },
     );
@@ -697,6 +737,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       requestIds: string[];
       action: "approve" | "reject";
       comment?: string | null;
+      convertToLwp?: boolean;
     }) => {
       if (!Array.isArray(input?.requestIds) || input.requestIds.length === 0) {
         throw new Error("No requests selected.");
@@ -714,6 +755,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
         requestIds: input.requestIds.map(String),
         action: input.action,
         comment: input.comment ? String(input.comment).slice(0, 300) : null,
+        convertToLwp: Boolean(input.convertToLwp),
       };
     },
   )
@@ -732,6 +774,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       data.action,
       data.comment,
       { employeeId: employee.id, roles, client: supabase },
+      data.convertToLwp,
     );
     return {
       ok: true as const,
@@ -1653,14 +1696,20 @@ export const punchAttendance = createServerFn({ method: "POST" })
       codeId: string;
       mode: "office" | "wfh";
       confirmCancelLeave?: boolean;
+      slot?: "full_day" | "first_half" | "second_half";
     }) => {
       if (!input?.codeId) throw new Error("Missing attendance code.");
       if (input.mode !== "office" && input.mode !== "wfh")
         throw new Error("Invalid punch mode.");
+      const slot =
+        input.slot === "first_half" || input.slot === "second_half"
+          ? input.slot
+          : "full_day";
       return {
         codeId: String(input.codeId),
         mode: input.mode,
         confirmCancelLeave: Boolean(input.confirmCancelLeave),
+        slot,
       };
     },
   )
@@ -1713,24 +1762,53 @@ export const punchAttendance = createServerFn({ method: "POST" })
       );
     }
 
+    const punchSlot = data.slot ?? "full_day";
+
+    // Check for existing attendance entries for today with conflicting slot
+    const { data: existingTodayEntries } = await db
+      .from("attendance_entries")
+      .select("id, slot, approval_state")
+      .eq("employee_id", employee.id)
+      .eq("date", today);
+
+    const conflictingEntry = (existingTodayEntries ?? []).find((e: any) => {
+      const entrySlot = e.slot ?? "full_day";
+      if (punchSlot === "full_day" || entrySlot === "full_day") return true;
+      return entrySlot === punchSlot;
+    });
+
+    if (conflictingEntry) {
+      throw new Error(
+        `Attendance is already marked for today in ${(conflictingEntry.slot ?? "full_day").replace("_", " ")}.`,
+      );
+    }
+
     // Check for existing leave request for today
     const { data: activeRequests } = await db
       .from("leave_requests")
-      .select("id, status, code_id, date")
+      .select("id, status, code_id, date, slot")
       .eq("employee_id", employee.id)
       .eq("date", today)
       .in("status", ["pending", "approved"]);
 
-    const pendingReq = activeRequests?.find((r: any) => r.status === "pending");
+    const pendingReq = activeRequests?.find((r: any) => {
+      if (r.status !== "pending") return false;
+      const rSlot = r.slot ?? "full_day";
+      if (punchSlot === "full_day" || rSlot === "full_day") return true;
+      return rSlot === punchSlot;
+    });
     if (pendingReq && !isWfhApproval) {
       throw new Error(
         "This day is currently awaiting leave approval. Please withdraw the request in My Requests before marking attendance.",
       );
     }
 
-    const approvedReq = activeRequests?.find(
-      (r: any) => r.status === "approved",
-    );
+    const approvedReq = activeRequests?.find((r: any) => {
+      if (r.status !== "approved") return false;
+      const rSlot = r.slot ?? "full_day";
+      if (punchSlot === "full_day" || rSlot === "full_day") return true;
+      return rSlot === punchSlot;
+    });
     if (approvedReq) {
       if (!data.confirmCancelLeave) {
         throw new Error(
@@ -1753,6 +1831,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
           employee_id: employee.id,
           date: today,
           code_id: data.codeId,
+          slot: punchSlot,
           status: "pending",
           note: "Work From Home punch (requires approval)",
         })
@@ -1769,11 +1848,12 @@ export const punchAttendance = createServerFn({ method: "POST" })
         employee_id: employee.id,
         date: today,
         code_id: data.codeId,
+        slot: punchSlot,
         note: isWfhApproval ? "WFH pending approval" : null,
         approval_state: approvalState,
         leave_request_id: createdLeaveId ?? pendingReq?.id ?? null,
       },
-      { onConflict: "employee_id,date" },
+      { onConflict: "employee_id,date,slot" },
     );
     if (upsertErr) throw upsertErr;
 

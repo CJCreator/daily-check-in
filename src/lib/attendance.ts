@@ -33,11 +33,14 @@ export type AttendanceCode = {
   self_punchable?: boolean;
 };
 
+export type AttendanceSlot = "full_day" | "first_half" | "second_half";
+
 export type AttendanceEntry = {
   id: string;
   employee_id: string;
   date: string;
   code_id: string;
+  slot?: AttendanceSlot;
   note: string | null;
   approval_state: "applied" | "approved" | "rejected" | "withdrawn";
   leave_request_id: string | null;
@@ -67,6 +70,7 @@ export const CODE_CATEGORY: Record<string, Category> = {
   CCL: "comp_leave",
   OD: "on_duty",
   INC: "present",
+  LWP: "other",
 };
 
 /** Day value of a code. Half-day codes count as 0.5 of a day. */

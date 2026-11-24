@@ -157,6 +157,33 @@ export function PayslipTemplateTab({
               }
             />
           </div>
+
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div>
+              <Label
+                htmlFor="tax-verification-cutoff-date"
+                className="text-sm font-normal"
+              >
+                Tax Proof Verification Cutoff (MM-DD)
+              </Label>
+              <p className="text-[11px] text-muted-foreground">
+                After this cutoff date, TDS calculation switches strictly to HR-verified proofs. Unverified declarations drop to zero for Q4 shortfall recovery.
+              </p>
+            </div>
+            <Input
+              id="tax-verification-cutoff-date"
+              placeholder="02-15"
+              className="w-24 text-center font-mono text-sm"
+              maxLength={5}
+              value={profileDraft.tax_verification_cutoff_date ?? ""}
+              onChange={(e) =>
+                setProfileDraft({
+                  ...profileDraft,
+                  tax_verification_cutoff_date: e.target.value || null,
+                })
+              }
+            />
+          </div>
         </div>
       </div>
 

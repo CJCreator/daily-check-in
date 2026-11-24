@@ -21,6 +21,7 @@
  */
 
 import {
+  categoryOf,
   summarize,
   weightFor,
   type CodeTreatmentMap,
@@ -645,11 +646,18 @@ export function computePayslip(input: {
     monthsCompleted?: number;
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
+    cutoffDate?: string;
+    isPostCutoff?: boolean;
+    currentDate?: string;
   };
   /** Optional mid-period salary sub-periods if revision(s) exist */
   salarySubPeriods?: SalarySubPeriod[];
   /** Optional attendance entries with specific dates for date-anchored LOP docking */
-  datedAttendance?: { date: string; code: string }[];
+  datedAttendance?: {
+    date: string;
+    code: string;
+    slot?: "full_day" | "first_half" | "second_half";
+  }[];
   /** Optional explicit LOP days per sub-period (index => LOP days) for unit tests */
   subPeriodLop?: Record<number, number>;
   /** Optional employee scoped period within the run */
@@ -727,7 +735,11 @@ export function computePayslip(input: {
     if (input.leaveAvailableByCode) {
       const usedByCode = new Map<string, number>();
       for (const entry of casualEntries) {
-        const w = weightFor(entry.code, input.codeTreatmentMap);
+        const baseW = weightFor(entry.code, input.codeTreatmentMap);
+        const w =
+          entry.slot && entry.slot !== "full_day"
+            ? Math.min(0.5, baseW)
+            : baseW;
         const prevUsed = usedByCode.get(entry.code) ?? 0;
         const allowance = input.leaveAvailableByCode[entry.code] ?? clAllowance;
         const newUsed = prevUsed + w;
@@ -743,7 +755,11 @@ export function computePayslip(input: {
     } else {
       let used = 0;
       for (const entry of casualEntries) {
-        const w = weightFor(entry.code, input.codeTreatmentMap);
+        const baseW = weightFor(entry.code, input.codeTreatmentMap);
+        const w =
+          entry.slot && entry.slot !== "full_day"
+            ? Math.min(0.5, baseW)
+            : baseW;
         used += w;
         if (used > clAllowance) {
           const excess = Math.min(w, used - clAllowance);
@@ -805,13 +821,30 @@ export function computePayslip(input: {
         );
         const subCodes = subDated.map((e) => e.code);
         const subSummary = summarize(subCodes, input.codeTreatmentMap);
-        const subMarkedWeight = subCodes.reduce(
-          (tot, c) => tot + weightFor(c, input.codeTreatmentMap),
-          0,
-        );
+        const subMarkedWeight = subDated.reduce((tot, e) => {
+          const baseW = weightFor(e.code, input.codeTreatmentMap);
+          return (
+            tot +
+            (e.slot && e.slot !== "full_day" ? Math.min(0.5, baseW) : baseW)
+          );
+        }, 0);
+        const subOtherWeight = subDated
+          .filter((e) => {
+            const cat =
+              input.codeTreatmentMap?.[e.code]?.category ??
+              categoryOf(e.code);
+            return cat === "other";
+          })
+          .reduce((tot, e) => {
+            const baseW = weightFor(e.code, input.codeTreatmentMap);
+            return (
+              tot +
+              (e.slot && e.slot !== "full_day" ? Math.min(0.5, baseW) : baseW)
+            );
+          }, 0);
         const absentDays = Math.max(
           0,
-          round2(subScopedDays - subMarkedWeight + subSummary.other),
+          round2(subScopedDays - subMarkedWeight + subOtherWeight),
         );
 
         let excessCasual = 0;
@@ -871,13 +904,42 @@ export function computePayslip(input: {
     // day but must not count as worked. summary.other holds exactly that
     // marked-but-unpaid weight, so subtracting it back out of the marked total
     // converts "marked" into "marked and payable" without double-counting.
-    const markedWeight = input.approvedCodes.reduce(
-      (total, code) => total + weightFor(code, input.codeTreatmentMap),
-      0,
-    );
+    let markedWeight = 0;
+    let otherWeight = summary.other;
+
+    if (input.datedAttendance && input.datedAttendance.length > 0) {
+      markedWeight = input.datedAttendance.reduce((total, entry) => {
+        const baseW = weightFor(entry.code, input.codeTreatmentMap);
+        const w =
+          entry.slot && entry.slot !== "full_day"
+            ? Math.min(0.5, baseW)
+            : baseW;
+        return total + w;
+      }, 0);
+
+      otherWeight = input.datedAttendance
+        .filter((e) => {
+          const cat =
+            input.codeTreatmentMap?.[e.code]?.category ?? categoryOf(e.code);
+          return cat === "other";
+        })
+        .reduce((tot, e) => {
+          const baseW = weightFor(e.code, input.codeTreatmentMap);
+          return (
+            tot +
+            (e.slot && e.slot !== "full_day" ? Math.min(0.5, baseW) : baseW)
+          );
+        }, 0);
+    } else {
+      markedWeight = input.approvedCodes.reduce(
+        (total, code) => total + weightFor(code, input.codeTreatmentMap),
+        0,
+      );
+    }
+
     const absentDays = Math.max(
       0,
-      round2(input.scopedDays - markedWeight + summary.other),
+      round2(input.scopedDays - markedWeight + otherWeight),
     );
 
     // Use cumulative leave balance if available, otherwise monthly rule allowance
@@ -1033,6 +1095,14 @@ export function computePayslip(input: {
       basicWageMonthly: basicWage,
       hraMonthly: hra,
       employerNpsMonthly: input.taxProfile.employerNpsMonthly ?? 0,
+      currentDate:
+        input.taxProfile.currentDate ??
+        input.scopedPeriod?.end ??
+        (input.periodMonth
+          ? `2026-${String(input.periodMonth).padStart(2, "0")}-28`
+          : undefined),
+      cutoffDate: input.taxProfile.cutoffDate,
+      isPostCutoff: input.taxProfile.isPostCutoff,
     });
     autoTds = round2(projected.monthlyTds);
   }

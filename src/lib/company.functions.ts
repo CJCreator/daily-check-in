@@ -35,6 +35,7 @@ export type CompanyProfile = {
   display_aliases: Record<string, string>;
   // F40 (decision D5): configurable optional-holiday claim quota, default 2.
   optional_holiday_quota: number;
+  tax_verification_cutoff_date?: string | null;
   updated_at: string;
 };
 
@@ -83,6 +84,7 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
         show_comp_off: true,
         display_aliases: {},
         optional_holiday_quota: 2,
+        tax_verification_cutoff_date: "02-15",
         updated_at: new Date().toISOString(),
       } as CompanyProfile;
     }
@@ -90,6 +92,8 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
       ...data,
       logo_pdf_url: (data as any).logo_pdf_url ?? null,
       display_aliases: (data.display_aliases as Record<string, string>) ?? {},
+      tax_verification_cutoff_date:
+        (data as any).tax_verification_cutoff_date ?? "02-15",
     } as CompanyProfile;
   });
 
@@ -134,6 +138,9 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
         input.optional_holiday_quota !== null
           ? Math.max(0, Math.round(Number(input.optional_holiday_quota)))
           : 2,
+      tax_verification_cutoff_date: input.tax_verification_cutoff_date
+        ? String(input.tax_verification_cutoff_date).trim()
+        : null,
     };
   })
   .handler(async ({ data, context }) => {

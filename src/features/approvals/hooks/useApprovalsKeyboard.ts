@@ -81,6 +81,7 @@ interface UseApprovalsKeyboardInput {
     requestData: any,
     isOverride?: boolean,
     approveComment?: string | null,
+    convertToLwp?: boolean,
   ) => Promise<void>;
   nameById: Map<string, string>;
   setRejectDialogTarget: Setter<RejectDialogTarget | null>;

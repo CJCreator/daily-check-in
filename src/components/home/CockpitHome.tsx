@@ -18,7 +18,7 @@ import {
   Utensils,
   Zap,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { StatusChip } from "@/components/StatusChip";
@@ -30,7 +30,9 @@ import {
   formatDays,
   formatRollingDayCode,
   summarize,
+  type AttendanceSlot,
 } from "@/lib/attendance";
+import { cn } from "@/lib/utils";
 import { requestsAwaiting } from "@/lib/approval";
 import {
   punchAttendance,
@@ -81,6 +83,61 @@ import { requestRegularization } from "@/lib/regularization.functions";
 import { CorrectionDialog } from "@/features/attendance/CorrectionDialog";
 import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
 import { ScheduleRail } from "@/features/home/ScheduleRail";
+
+function SlotSelector({
+  selected,
+  onSelect,
+}: {
+  selected: AttendanceSlot;
+  onSelect: (slot: AttendanceSlot) => void;
+}) {
+  return (
+    <div
+      data-testid="slot-selector"
+      className="flex items-center justify-between gap-1 rounded-md border border-border/80 bg-muted/40 p-1"
+    >
+      <button
+        type="button"
+        data-testid="slot-btn-full-day"
+        onClick={() => onSelect("full_day")}
+        className={cn(
+          "flex-1 rounded py-1 text-center text-xs transition-colors",
+          selected === "full_day"
+            ? "bg-background text-foreground shadow-xs font-semibold"
+            : "text-muted-foreground hover:text-foreground font-medium",
+        )}
+      >
+        Full Day
+      </button>
+      <button
+        type="button"
+        data-testid="slot-btn-first-half"
+        onClick={() => onSelect("first_half")}
+        className={cn(
+          "flex-1 rounded py-1 text-center text-xs transition-colors",
+          selected === "first_half"
+            ? "bg-background text-foreground shadow-xs font-semibold"
+            : "text-muted-foreground hover:text-foreground font-medium",
+        )}
+      >
+        1st Half
+      </button>
+      <button
+        type="button"
+        data-testid="slot-btn-second-half"
+        onClick={() => onSelect("second_half")}
+        className={cn(
+          "flex-1 rounded py-1 text-center text-xs transition-colors",
+          selected === "second_half"
+            ? "bg-background text-foreground shadow-xs font-semibold"
+            : "text-muted-foreground hover:text-foreground font-medium",
+        )}
+      >
+        2nd Half
+      </button>
+    </div>
+  );
+}
 
 /**
  * CockpitHome: Canonical 1-action Start Day flow with split-shift support,
@@ -191,11 +248,31 @@ export function CockpitHome() {
     [month, monthEntries, today, isWeekOffDay],
   );
 
-  // Individual attendance entry for today
-  const myTodayEntry = useMemo(
-    () => monthEntries.find((e) => e.date === today) ?? null,
+  // Entries for today (supports slot-based half days)
+  const todayEntries = useMemo(
+    () => monthEntries.filter((e) => e.date === today),
     [monthEntries, today],
   );
+  // Individual attendance entry for today
+  const myTodayEntry = useMemo(
+    () => todayEntries[0] ?? null,
+    [todayEntries],
+  );
+
+  const [selectedSlot, setSelectedSlot] = useState<AttendanceSlot>("full_day");
+
+  // Intelligent default: check today's entries from monthEntries
+  useEffect(() => {
+    const hasFirst = todayEntries.some((e) => e.slot === "first_half");
+    const hasSecond = todayEntries.some((e) => e.slot === "second_half");
+    if (hasFirst && !hasSecond) {
+      setSelectedSlot("second_half");
+    } else if (hasSecond && !hasFirst) {
+      setSelectedSlot("first_half");
+    } else {
+      setSelectedSlot("full_day");
+    }
+  }, [todayEntries]);
 
   const sessionIds = useMemo(
     () => todaySessions.map((s) => s.id),
@@ -337,6 +414,7 @@ export function CockpitHome() {
           codeId: targetCode.id,
           mode,
           confirmCancelLeave: confirmedLeaveCollision,
+          slot: selectedSlot,
         },
       });
       refresh();
@@ -488,9 +566,7 @@ export function CockpitHome() {
                 Incomplete punch yesterday: Your shift was auto-closed.
               </div>
               <p className="text-foreground/90">
-                Incomplete punch yesterday: Your shift was auto-closed. Submit a
-                regularization request before payroll cutoff to avoid Loss of
-                Pay.
+                Incomplete punch yesterday: Your shift was auto-closed. Submit a regularization request before payroll cutoff to avoid Loss of Pay.
               </p>
             </div>
           </div>
@@ -544,16 +620,36 @@ export function CockpitHome() {
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Today's Workstream
               </span>
-              {myTodayEntry && (
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                    {activeCode?.label || "Present"}
-                  </span>
-                  {myTodayEntry.approval_state === "applied" && (
-                    <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                      Pending Approval
-                    </span>
-                  )}
+              {todayEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {todayEntries.map((entry) => {
+                    const code = codeById.get(entry.code_id);
+                    return (
+                      <div
+                        key={entry.id || `${entry.date}-${entry.slot}`}
+                        className="flex items-center gap-1.5"
+                      >
+                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                          {code?.label || "Present"}
+                        </span>
+                        {entry.slot && entry.slot !== "full_day" && (
+                          <span
+                            data-testid="workstream-slot-badge"
+                            className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-secondary-foreground"
+                          >
+                            {entry.slot === "first_half"
+                              ? "1st Half"
+                              : "2nd Half"}
+                          </span>
+                        )}
+                        {entry.approval_state === "applied" && (
+                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                            Pending Approval
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -621,6 +717,10 @@ export function CockpitHome() {
             ) : !myTodayEntry ||
               (!isSessionOpen && todaySessions.length === 0) ? (
               <div className="space-y-2">
+                <SlotSelector
+                  selected={selectedSlot}
+                  onSelect={setSelectedSlot}
+                />
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     onClick={() => handleStartDay("office")}
@@ -691,6 +791,10 @@ export function CockpitHome() {
                   ✓ Session {todaySessions.length} Concluded (
                   {formatMinutes(workedMins)} total logged)
                 </div>
+                <SlotSelector
+                  selected={selectedSlot}
+                  onSelect={setSelectedSlot}
+                />
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <Button
                     variant="outline"

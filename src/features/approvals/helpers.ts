@@ -19,6 +19,7 @@ export interface DeferredCommit {
   empName: string;
   date: string;
   comment?: string | null | undefined;
+  convertToLwp?: boolean | undefined;
   timeoutId: ReturnType<typeof setTimeout>;
 }
 

@@ -101,10 +101,12 @@ export function BatchApproveDialog({
   const [checkedIds, setCheckedIds] = useState<Set<string>>(
     () => new Set(selectedList.map((item) => item.request.id)),
   );
+  const [convertToLwp, setConvertToLwp] = useState(false);
 
   useEffect(() => {
     if (batchModalOpen) {
       setCheckedIds(new Set(selectedList.map((item) => item.request.id)));
+      setConvertToLwp(false);
     }
   }, [batchModalOpen, selectedList]);
 
@@ -283,6 +285,19 @@ export function BatchApproveDialog({
               className="h-8 text-xs"
             />
           </div>
+
+          <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              id="batch-convert-lwp"
+              checked={convertToLwp}
+              onChange={(e) => setConvertToLwp(e.target.checked)}
+              className="size-4 rounded border-input cursor-pointer accent-primary"
+            />
+            <span className="text-xs font-medium text-foreground">
+              Convert balance shortfall to Loss of Pay (LWP) for excess days
+            </span>
+          </label>
         </div>
 
         <DialogFooter>
@@ -301,6 +316,7 @@ export function BatchApproveDialog({
                 requestIds: Array.from(checkedIds),
                 action: "approve",
                 comment: batchApproveComment.trim() || null,
+                convertToLwp,
               });
               setBatchModalOpen(false);
             }}

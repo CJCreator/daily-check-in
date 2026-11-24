@@ -5,11 +5,11 @@ The employee tax declaration module transitions to a two-tier model distinguishi
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Extend `employee_tax_declarations` schema to store both `declared_amount` and `verified_amount` per section (80C, 80D, HRA, etc.) along with attached proof document IDs.
-- [ ] Self-service tax portal supports proof uploads; HR Admin tax review hub supports approving, rejecting, or adjusting verified amounts.
-- [ ] Add `tax_verification_cutoff_date` to company settings.
-- [ ] `calculateProjectedMonthlyTds` projects from `declared_amount` before cutoff and strictly from `verified_amount` after cutoff.
-- [ ] Monthly payroll recalculates TDS in Q4 to recover shortfalls smoothly across remaining months.
-- [ ] Unit tests verify provisional TDS calculation, proof verification status transitions, and post-cutoff shortfall recovery.
+- [x] Extend `employee_tax_declarations` schema to store both `declared_amount` and `verified_amount` per section (80C, 80D, HRA, etc.) along with attached proof document IDs.
+- [x] Self-service tax portal supports proof uploads; HR Admin tax review hub supports approving, rejecting, or adjusting verified amounts.
+- [x] Add `tax_verification_cutoff_date` to company settings.
+- [x] `calculateProjectedMonthlyTds` projects from `declared_amount` before cutoff and strictly from `verified_amount` after cutoff.
+- [x] Monthly payroll recalculates TDS in Q4 to recover shortfalls smoothly across remaining months.
+- [x] Unit tests verify provisional TDS calculation, proof verification status transitions, and post-cutoff shortfall recovery.

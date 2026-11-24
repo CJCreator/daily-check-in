@@ -55,6 +55,17 @@ function declarationFromRow(row: any): DeclarationFields {
     landlord_pan: row.landlord_pan ?? null,
     metro_city: Boolean(row.metro_city),
     other_exemptions: Number(row.other_exemptions ?? 0),
+    section_80c_verified: Number(row.section_80c_verified ?? 0),
+    section_80d_verified: Number(row.section_80d_verified ?? 0),
+    section_80ccd_1b_verified: Number(row.section_80ccd_1b_verified ?? 0),
+    section_80e_verified: Number(row.section_80e_verified ?? 0),
+    section_80g_verified: Number(row.section_80g_verified ?? 0),
+    section_80tta_verified: Number(row.section_80tta_verified ?? 0),
+    section_24b_verified: Number(row.section_24b_verified ?? 0),
+    annual_rent_paid_verified: Number(row.annual_rent_paid_verified ?? 0),
+    other_exemptions_verified: Number(row.other_exemptions_verified ?? 0),
+    proof_documents: row.proof_documents ?? [],
+    verification_status: row.verification_status ?? "pending",
   };
 }
 
@@ -130,6 +141,12 @@ export async function loadRunTaxInputs(
     run.id,
   );
 
+  const { data: profile } = await db
+    .from("company_profile")
+    .select("tax_verification_cutoff_date")
+    .maybeSingle();
+  const cutoffDate = (profile?.tax_verification_cutoff_date as string) || "02-15";
+
   const byEmployee = new Map<string, EmployeeTaxInput>();
   const missingDeclaration: RunTaxInputs["missingDeclaration"] = [];
   for (const employee of employees) {
@@ -143,6 +160,7 @@ export async function loadRunTaxInputs(
       declaration,
       ytd,
       periodEnd: run.period_end,
+      cutoffDate,
     });
     if (resolved.source === "default_new_regime")
       missingDeclaration.push({

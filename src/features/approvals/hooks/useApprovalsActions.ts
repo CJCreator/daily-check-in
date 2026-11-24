@@ -23,6 +23,7 @@ export interface PendingApproval {
   id: string;
   isOverride: boolean;
   comment: string | null;
+  convertToLwp?: boolean;
 }
 
 /** Root store; the hook uses `forUser(userId)` so records never cross users. */
@@ -81,14 +82,23 @@ export function useApprovalsActions({
     async (record: PendingApproval) => {
       inFlightRef.current.add(record.id);
       try {
-        const data = {
-          requestId: record.id,
-          action: "approve" as const,
-          comment: record.comment ?? null,
-        };
-        return await (record.isOverride
-          ? override({ data })
-          : decide({ data }));
+        if (record.isOverride) {
+          return await override({
+            data: {
+              requestId: record.id,
+              action: "approve" as const,
+              comment: record.comment ?? null,
+            },
+          });
+        }
+        return await decide({
+          data: {
+            requestId: record.id,
+            action: "approve" as const,
+            comment: record.comment ?? null,
+            convertToLwp: record.convertToLwp ?? false,
+          },
+        });
       } finally {
         inFlightRef.current.delete(record.id);
         pendingApprovals.remove(record.id);
@@ -101,6 +111,7 @@ export function useApprovalsActions({
     id: item.requestId,
     isOverride: item.isOverride,
     comment: item.comment ?? null,
+    convertToLwp: item.convertToLwp ?? false,
   });
 
   const rollbackHidden = useCallback(
@@ -222,6 +233,7 @@ export function useApprovalsActions({
       requestData: any,
       isOverride = false,
       approveComment?: string | null,
+      convertToLwp = false,
     ) => {
       // Commits any existing deferred commits immediately on subsequent action
       await flushAllPendingCommits();
@@ -244,6 +256,7 @@ export function useApprovalsActions({
         empName,
         date,
         comment: approveComment,
+        convertToLwp,
         timeoutId: setTimeout(() => {
           executeDeferredCommit(item);
         }, 5000),
@@ -287,12 +300,14 @@ export function useApprovalsActions({
       requestId: string;
       action: "approve" | "reject";
       comment?: string | null;
+      convertToLwp?: boolean;
     }) =>
       decide({
         data: {
           requestId: input.requestId,
           action: input.action,
           comment: input.comment ?? (comment.trim() || null),
+          convertToLwp: input.convertToLwp ?? false,
         },
       }),
     onMutate: async (input) => {
@@ -387,7 +402,16 @@ export function useApprovalsActions({
       requestIds: string[];
       action: "approve";
       comment?: string | null;
-    }) => batchDecide({ data: input }),
+      convertToLwp?: boolean;
+    }) =>
+      batchDecide({
+        data: {
+          requestIds: input.requestIds,
+          action: input.action,
+          comment: input.comment ?? null,
+          convertToLwp: input.convertToLwp ?? false,
+        },
+      }),
     onMutate: async (input) => {
       const queryKey = ["requests", "scope"];
       await queryClient.cancelQueries({ queryKey });

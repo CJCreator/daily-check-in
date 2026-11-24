@@ -1,5 +1,17 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  FileText,
+  ShieldCheck,
+  UploadCloud,
+} from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,7 +19,15 @@ import {
   normalizeDeclaration,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
-import { calculateProjectedMonthlyTds, type TaxDeclarations } from "@/lib/tax";
+import {
+  calculateProjectedMonthlyTds,
+  type TaxDeclarations,
+  type TaxProofDocument,
+} from "@/lib/tax";
+import {
+  uploadTaxProof,
+  verifyTaxDeclaration,
+} from "@/lib/tax.functions";
 
 type AmountKey =
   | "section_80c"
@@ -58,6 +78,17 @@ const AMOUNT_FIELDS: { key: AmountKey; label: string; hint: string }[] = [
   },
 ];
 
+const VERIFIED_KEYS: Record<AmountKey, keyof DeclarationFields> = {
+  section_80c: "section_80c_verified",
+  section_80d: "section_80d_verified",
+  section_80ccd_1b: "section_80ccd_1b_verified",
+  section_80e: "section_80e_verified",
+  section_80g: "section_80g_verified",
+  section_80tta: "section_80tta_verified",
+  section_24b: "section_24b_verified",
+  other_exemptions: "other_exemptions_verified",
+};
+
 const REGIMES = [
   ["new", "New regime", "Lower slab rates. No investment deductions."],
   ["old", "Old regime", "Higher slab rates. Claim the deductions below."],
@@ -68,15 +99,95 @@ interface Props {
   readOnly: boolean;
   saving: boolean;
   onSave: (declaration: DeclarationFields) => void;
+  financialYear?: string;
+  employeeId?: string;
+  isHr?: boolean;
 }
 
-export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
+export function DeclarationForm({
+  initial,
+  readOnly,
+  saving,
+  onSave,
+  financialYear,
+  employeeId,
+  isHr,
+}: Props) {
+  const queryClient = useQueryClient();
+  const uploadTaxProofFn = useServerFn(uploadTaxProof);
+  const verifyTaxDeclarationFn = useServerFn(verifyTaxDeclaration);
+
   const [form, setForm] = useState<Record<string, string | boolean | number>>(
-    () => ({ ...initial, landlord_pan: initial.landlord_pan ?? "" }),
+    () => ({
+      regime: initial.regime,
+      section_80c: initial.section_80c,
+      section_80d: initial.section_80d,
+      section_80ccd_1b: initial.section_80ccd_1b,
+      section_80e: initial.section_80e,
+      section_80g: initial.section_80g,
+      section_80tta: initial.section_80tta,
+      section_24b: initial.section_24b,
+      annual_rent_paid: initial.annual_rent_paid,
+      landlord_pan: initial.landlord_pan ?? "",
+      metro_city: initial.metro_city,
+      other_exemptions: initial.other_exemptions,
+    }),
   );
   const [error, setError] = useState<string | null>(null);
   const [simulatedSalary, setSimulatedSalary] = useState<string>("1200000");
   const old = form["regime"] === "old";
+
+  // Proof documents state
+  const [proofDocs, setProofDocs] = useState<TaxProofDocument[]>(
+    () => initial.proof_documents ?? [],
+  );
+  const [uploadSection, setUploadSection] = useState<string>("section_80c");
+  const [uploadAmount, setUploadAmount] = useState<string>("");
+  const [uploadFileName, setUploadFileName] = useState<string>("");
+  const [uploadFileUrl, setUploadFileUrl] = useState<string>("");
+  const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
+
+  // HR verification state
+  const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => ({
+    section_80c:
+      Number(initial.section_80c_verified ?? 0) > 0
+        ? Number(initial.section_80c_verified)
+        : Number(initial.section_80c ?? 0),
+    section_80d:
+      Number(initial.section_80d_verified ?? 0) > 0
+        ? Number(initial.section_80d_verified)
+        : Number(initial.section_80d ?? 0),
+    section_80ccd_1b:
+      Number(initial.section_80ccd_1b_verified ?? 0) > 0
+        ? Number(initial.section_80ccd_1b_verified)
+        : Number(initial.section_80ccd_1b ?? 0),
+    section_80e:
+      Number(initial.section_80e_verified ?? 0) > 0
+        ? Number(initial.section_80e_verified)
+        : Number(initial.section_80e ?? 0),
+    section_80g:
+      Number(initial.section_80g_verified ?? 0) > 0
+        ? Number(initial.section_80g_verified)
+        : Number(initial.section_80g ?? 0),
+    section_80tta:
+      Number(initial.section_80tta_verified ?? 0) > 0
+        ? Number(initial.section_80tta_verified)
+        : Number(initial.section_80tta ?? 0),
+    section_24b:
+      Number(initial.section_24b_verified ?? 0) > 0
+        ? Number(initial.section_24b_verified)
+        : Number(initial.section_24b ?? 0),
+    annual_rent_paid:
+      Number(initial.annual_rent_paid_verified ?? 0) > 0
+        ? Number(initial.annual_rent_paid_verified)
+        : Number(initial.annual_rent_paid ?? 0),
+    other_exemptions:
+      Number(initial.other_exemptions_verified ?? 0) > 0
+        ? Number(initial.other_exemptions_verified)
+        : Number(initial.other_exemptions ?? 0),
+  }));
+  const [hrNote, setHrNote] = useState<string>("");
+  const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
   function set(key: string, value: string | boolean) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -89,6 +200,95 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
       onSave(declaration);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the declaration.");
+    }
+  }
+
+  function handleFileSelection(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setUploadFileUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleUploadProof() {
+    if (!uploadFileName || !uploadFileUrl) {
+      toast.error("Please choose a proof document to attach.");
+      return;
+    }
+    setIsUploadingProof(true);
+    try {
+      const parsedAmount = Number(uploadAmount);
+      const hasAmount = Boolean(uploadAmount && !Number.isNaN(parsedAmount));
+      const res = await uploadTaxProofFn({
+        data: {
+          financialYear: financialYear || "2026-27",
+          section: uploadSection,
+          fileName: uploadFileName,
+          fileUrl: uploadFileUrl,
+          ...(hasAmount ? { amount: parsedAmount } : {}),
+        },
+      });
+      if (res.ok && res.document) {
+        setProofDocs((prev) => [...prev, res.document]);
+        setUploadFileName("");
+        setUploadFileUrl("");
+        setUploadAmount("");
+        toast.success("Investment proof attached successfully.");
+        queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to attach proof document.");
+    } finally {
+      setIsUploadingProof(false);
+    }
+  }
+
+  async function submitHrVerification(
+    status: "verified" | "partially_verified" | "rejected",
+  ) {
+    if (!employeeId || !financialYear) {
+      toast.error("Employee ID and financial year are required.");
+      return;
+    }
+    setIsVerifying(true);
+    try {
+      const amounts =
+        status === "rejected"
+          ? {
+              section_80c: 0,
+              section_80d: 0,
+              section_80ccd_1b: 0,
+              section_80e: 0,
+              section_80g: 0,
+              section_80tta: 0,
+              section_24b: 0,
+              annual_rent_paid: 0,
+              other_exemptions: 0,
+            }
+          : hrVerified;
+
+      const trimmedNote = hrNote.trim();
+      await verifyTaxDeclarationFn({
+        data: {
+          employeeId,
+          financialYear,
+          verifiedAmounts: amounts,
+          verificationStatus: status,
+          ...(trimmedNote ? { note: trimmedNote } : {}),
+        },
+      });
+      toast.success(
+        `Tax declaration ${status === "verified" ? "verified" : status === "partially_verified" ? "partially verified" : "rejected"} successfully.`,
+      );
+      queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update verification status.");
+    } finally {
+      setIsVerifying(false);
     }
   }
 
@@ -149,6 +349,46 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
         submit();
       }}
     >
+      {/* Verification Status Header Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-border/80 bg-muted/20 p-3.5">
+        <div className="space-y-0.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Tax Investment Verification Status
+          </span>
+          <p className="text-xs text-foreground font-medium">
+            {initial.verification_status === "verified"
+              ? "All investment proofs have been audited and approved by HR."
+              : initial.verification_status === "partially_verified"
+                ? "Some investment proofs have been audited. See approved amounts below."
+                : initial.verification_status === "rejected"
+                  ? "Submitted investment proofs were rejected by HR. Deductions drop to zero."
+                  : "Provisional planned declaration. Awaiting HR audit of investment proofs."}
+          </p>
+        </div>
+        <div className="self-start sm:self-auto shrink-0">
+          {initial.verification_status === "verified" ? (
+            <Badge className="border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 gap-1 font-medium">
+              <CheckCircle2 className="h-3 w-3" /> Verified by HR
+            </Badge>
+          ) : initial.verification_status === "partially_verified" ? (
+            <Badge className="border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 gap-1 font-medium">
+              <Clock className="h-3 w-3" /> Partially Verified
+            </Badge>
+          ) : initial.verification_status === "rejected" ? (
+            <Badge variant="destructive" className="gap-1 font-medium">
+              <AlertTriangle className="h-3 w-3" /> Proofs Rejected
+            </Badge>
+          ) : (
+            <Badge
+              variant="outline"
+              className="border-muted-foreground/30 gap-1 text-muted-foreground font-medium"
+            >
+              <Clock className="h-3 w-3" /> Pending HR Audit
+            </Badge>
+          )}
+        </div>
+      </div>
+
       {/* Real-time Side-by-Side Tax Regime Simulator (F-04 / E-01) */}
       <div className="rounded-md border border-border bg-card p-4 space-y-4 shadow-none">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/70">
@@ -351,6 +591,7 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
           )}
         </div>
       </div>
+
       <fieldset className="space-y-2" disabled={readOnly}>
         <legend className="text-sm font-semibold">Tax regime</legend>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -384,23 +625,44 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
             Investments and deductions for the year
           </legend>
           <div className="grid gap-4 sm:grid-cols-2">
-            {AMOUNT_FIELDS.map(({ key, label, hint }) => (
-              <div key={key} className="space-y-1">
-                <Label htmlFor={key}>{label}</Label>
-                <Input
-                  id={key}
-                  inputMode="decimal"
-                  value={String(form[key] ?? 0)}
-                  onChange={(e) => set(key, e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">{hint}</p>
-              </div>
-            ))}
+            {AMOUNT_FIELDS.map(({ key, label, hint }) => {
+              const verifiedKey = VERIFIED_KEYS[key];
+              const verifiedAmount = Number(initial[verifiedKey] ?? 0);
+              return (
+                <div key={key} className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor={key}>{label}</Label>
+                    {verifiedAmount > 0 && (
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                        Verified by HR: ₹{verifiedAmount.toLocaleString("en-IN")}
+                      </span>
+                    )}
+                  </div>
+                  <Input
+                    id={key}
+                    inputMode="decimal"
+                    value={String(form[key] ?? 0)}
+                    onChange={(e) => set(key, e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">{hint}</p>
+                </div>
+              );
+            })}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
+                {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
+                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    Verified by HR: ₹
+                    {Number(
+                      initial.annual_rent_paid_verified,
+                    ).toLocaleString("en-IN")}
+                  </span>
+                )}
+              </div>
               <Input
                 id="annual_rent_paid"
                 inputMode="decimal"
@@ -440,6 +702,278 @@ export function DeclarationForm({ initial, readOnly, saving, onSave }: Props) {
           The new regime allows the standard deduction only, so there is nothing
           else to declare.
         </p>
+      )}
+
+      {/* Proof Documents Section */}
+      <div className="rounded-md border border-border bg-card p-4 space-y-4">
+        <div className="border-b pb-2">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+            <FileText className="h-4 w-4 text-primary" />
+            Investment Proof Documents
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Attach documentary evidence (receipts, premium certificates, rent agreements) for HR audit.
+          </p>
+        </div>
+
+        {/* Existing Documents List */}
+        <div className="space-y-2">
+          {proofDocs.length === 0 ? (
+            <p className="text-xs text-muted-foreground italic py-1">
+              No proof documents attached yet.
+            </p>
+          ) : (
+            <div className="divide-y rounded-md border text-xs">
+              {proofDocs.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 gap-2"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-medium text-foreground flex items-center gap-1.5">
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase">
+                        {doc.section}
+                      </span>
+                      <span>{doc.fileName}</span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Uploaded:{" "}
+                      {new Date(doc.uploadedAt).toLocaleDateString("en-IN")}
+                      {doc.amount !== undefined && doc.amount > 0 && (
+                        <span className="ml-2 font-medium text-foreground">
+                          • Claimed: ₹{doc.amount.toLocaleString("en-IN")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {doc.fileUrl && (
+                    <a
+                      href={doc.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      download={doc.fileName}
+                      className="text-xs text-primary font-medium hover:underline flex items-center gap-1 shrink-0"
+                    >
+                      View / Download
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Proof Upload Form (allowed for own declaration) */}
+        {!readOnly && (
+          <div className="rounded-md border border-dashed border-border/80 bg-muted/20 p-3 space-y-3">
+            <h4 className="text-xs font-semibold text-foreground flex items-center gap-1">
+              <UploadCloud className="h-3.5 w-3.5 text-primary" /> Attach New
+              Investment Proof
+            </h4>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="proof-section" className="text-xs">
+                  Deduction Section
+                </Label>
+                <select
+                  id="proof-section"
+                  value={uploadSection}
+                  onChange={(e) => setUploadSection(e.target.value)}
+                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                >
+                  <option value="section_80c">Section 80C</option>
+                  <option value="section_80d">Section 80D</option>
+                  <option value="section_80ccd_1b">Section 80CCD(1B)</option>
+                  <option value="section_80e">Section 80E</option>
+                  <option value="section_80g">Section 80G</option>
+                  <option value="section_80tta">Section 80TTA</option>
+                  <option value="section_24b">Section 24(b)</option>
+                  <option value="annual_rent_paid">Rent / HRA</option>
+                  <option value="other_exemptions">Other Exemptions</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="proof-amount" className="text-xs">
+                  Claimed Amount (₹)
+                </Label>
+                <Input
+                  id="proof-amount"
+                  inputMode="decimal"
+                  placeholder="e.g. 50,000"
+                  className="h-8 text-xs"
+                  value={uploadAmount}
+                  onChange={(e) => setUploadAmount(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="proof-file" className="text-xs">
+                  Select Document File
+                </Label>
+                <Input
+                  id="proof-file"
+                  type="file"
+                  className="h-8 text-xs cursor-pointer file:cursor-pointer"
+                  onChange={handleFileSelection}
+                />
+              </div>
+            </div>
+            {uploadFileName && (
+              <p className="text-[11px] text-muted-foreground">
+                Selected:{" "}
+                <span className="font-medium text-foreground">
+                  {uploadFileName}
+                </span>
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isUploadingProof || !uploadFileName || !uploadFileUrl}
+              onClick={handleUploadProof}
+              className="text-xs h-8"
+            >
+              {isUploadingProof ? "Uploading..." : "Attach Proof"}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* HR Audit & Investment Verification Panel */}
+      {isHr && readOnly && (
+        <div className="rounded-md border border-primary/30 bg-primary/5 p-4 space-y-4">
+          <div className="border-b border-primary/20 pb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                HR Investment Proof Audit & Verification
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Audit uploaded receipts and approve verified deductions for TDS
+                shortfall recovery.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs self-start sm:self-auto"
+              onClick={() => {
+                setHrVerified({
+                  section_80c: Number(form["section_80c"] || 0),
+                  section_80d: Number(form["section_80d"] || 0),
+                  section_80ccd_1b: Number(form["section_80ccd_1b"] || 0),
+                  section_80e: Number(form["section_80e"] || 0),
+                  section_80g: Number(form["section_80g"] || 0),
+                  section_80tta: Number(form["section_80tta"] || 0),
+                  section_24b: Number(form["section_24b"] || 0),
+                  annual_rent_paid: Number(form["annual_rent_paid"] || 0),
+                  other_exemptions: Number(form["other_exemptions"] || 0),
+                });
+                toast.info("Populated with declared amounts");
+              }}
+            >
+              Copy Declared Amounts
+            </Button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            {AMOUNT_FIELDS.map(({ key, label }) => (
+              <div key={key} className="space-y-1">
+                <Label
+                  htmlFor={`hr-${key}`}
+                  className="text-xs flex justify-between"
+                >
+                  <span>{label} Verified:</span>
+                  <span className="text-muted-foreground font-normal">
+                    Decl: ₹{Number(form[key] || 0).toLocaleString("en-IN")}
+                  </span>
+                </Label>
+                <Input
+                  id={`hr-${key}`}
+                  inputMode="decimal"
+                  className="h-8 text-xs font-mono"
+                  value={String(hrVerified[key] ?? 0)}
+                  onChange={(e) =>
+                    setHrVerified((prev) => ({
+                      ...prev,
+                      [key]: Math.max(0, Number(e.target.value) || 0),
+                    }))
+                  }
+                />
+              </div>
+            ))}
+            <div className="space-y-1">
+              <Label htmlFor="hr-rent" className="text-xs flex justify-between">
+                <span>Rent Verified:</span>
+                <span className="text-muted-foreground font-normal">
+                  Decl: ₹
+                  {Number(form["annual_rent_paid"] || 0).toLocaleString(
+                    "en-IN",
+                  )}
+                </span>
+              </Label>
+              <Input
+                id="hr-rent"
+                inputMode="decimal"
+                className="h-8 text-xs font-mono"
+                value={String(hrVerified["annual_rent_paid"] ?? 0)}
+                onChange={(e) =>
+                  setHrVerified((prev) => ({
+                    ...prev,
+                    annual_rent_paid: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="hr-audit-note" className="text-xs">
+              Audit Note (Optional)
+            </Label>
+            <Input
+              id="hr-audit-note"
+              maxLength={300}
+              placeholder="e.g. Verified LIC receipt and health insurance statement."
+              className="h-8 text-xs"
+              value={hrNote}
+              onChange={(e) => setHrNote(e.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-primary/20">
+            <Button
+              type="button"
+              size="sm"
+              disabled={isVerifying}
+              onClick={() => submitHrVerification("verified")}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8"
+            >
+              {isVerifying ? "Saving..." : "Approve & Mark Verified"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isVerifying}
+              onClick={() => submitHrVerification("partially_verified")}
+              className="border-amber-500 text-amber-700 hover:bg-amber-50 dark:text-amber-400 text-xs h-8"
+            >
+              Partially Verify
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isVerifying}
+              onClick={() => submitHrVerification("rejected")}
+              className="text-xs h-8"
+            >
+              Reject Proofs
+            </Button>
+          </div>
+        </div>
       )}
 
       {error && (

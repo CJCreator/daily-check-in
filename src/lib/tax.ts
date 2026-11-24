@@ -38,6 +38,15 @@ export const SECTION_87A_LIMITS = {
   old: { maxTaxable: 500000, maxRebate: 12500 },
 } as const;
 
+export type TaxProofDocument = {
+  id: string;
+  section: string;
+  fileName: string;
+  fileUrl: string;
+  uploadedAt: string;
+  amount?: number | undefined;
+};
+
 export type TaxDeclarations = {
   regime: TaxRegime;
   section_80c: number; // Max 1,50,000
@@ -50,6 +59,22 @@ export type TaxDeclarations = {
   annual_rent_paid: number;
   metro_city: boolean;
   other_exemptions: number;
+  // Two-tier verified amounts (Ticket 11)
+  section_80c_verified?: number;
+  section_80d_verified?: number;
+  section_80ccd_1b_verified?: number;
+  section_80e_verified?: number;
+  section_80g_verified?: number;
+  section_80tta_verified?: number;
+  section_24b_verified?: number;
+  annual_rent_paid_verified?: number;
+  other_exemptions_verified?: number;
+  proof_documents?: TaxProofDocument[];
+  verification_status?:
+    | "pending"
+    | "verified"
+    | "rejected"
+    | "partially_verified";
 };
 
 export type TaxComputationResult = {
@@ -321,6 +346,9 @@ export function calculateProjectedMonthlyTds(params: {
   basicWageMonthly?: number | undefined;
   hraMonthly?: number | undefined;
   employerNpsMonthly?: number | undefined;
+  currentDate?: string | undefined;
+  cutoffDate?: string | undefined; // e.g. "02-15" or "YYYY-02-15"
+  isPostCutoff?: boolean | undefined;
 }): ProjectedTdsResult {
   const {
     ytdGross,
@@ -332,7 +360,48 @@ export function calculateProjectedMonthlyTds(params: {
     basicWageMonthly,
     hraMonthly,
     employerNpsMonthly = 0,
+    currentDate,
+    cutoffDate,
   } = params;
+
+  let isPostCutoff = params.isPostCutoff;
+  if (isPostCutoff === undefined && currentDate && cutoffDate) {
+    const rawCutoff = cutoffDate.includes("-") ? cutoffDate : "02-15";
+    const cutoffParts = rawCutoff.split("-");
+    const cutoffMonth = parseInt(cutoffParts[cutoffParts.length - 2] ?? "2", 10);
+    const cutoffDay = parseInt(cutoffParts[cutoffParts.length - 1] ?? "15", 10);
+    const curMonth = parseInt(currentDate.slice(5, 7), 10);
+    const curDay = parseInt(currentDate.slice(8, 10), 10);
+
+    if (curMonth === 3) {
+      isPostCutoff = true;
+    } else if (curMonth === cutoffMonth) {
+      isPostCutoff = curDay >= cutoffDay;
+    } else if (curMonth > cutoffMonth && curMonth <= 3) {
+      isPostCutoff = true;
+    } else {
+      isPostCutoff = false;
+    }
+  }
+
+  // Two-tier tax declaration (Ticket 11):
+  // Post-cutoff, switch from provisional declared amounts to HR-audited verified amounts.
+  // Any declared deductions without verified proofs automatically drop to zero.
+  let effectiveDeclarations = declarations;
+  if (isPostCutoff && declarations) {
+    effectiveDeclarations = {
+      ...declarations,
+      section_80c: Number(declarations.section_80c_verified ?? 0),
+      section_80d: Number(declarations.section_80d_verified ?? 0),
+      section_80ccd_1b: Number(declarations.section_80ccd_1b_verified ?? 0),
+      section_80e: Number(declarations.section_80e_verified ?? 0),
+      section_80g: Number(declarations.section_80g_verified ?? 0),
+      section_80tta: Number(declarations.section_80tta_verified ?? 0),
+      section_24b: Number(declarations.section_24b_verified ?? 0),
+      annual_rent_paid: Number(declarations.annual_rent_paid_verified ?? 0),
+      other_exemptions: Number(declarations.other_exemptions_verified ?? 0),
+    };
+  }
 
   // Months remaining in financial year including current month
   // E.g., for April (monthsCompleted = 0), monthsRemaining = 12
@@ -353,7 +422,7 @@ export function calculateProjectedMonthlyTds(params: {
   const annualTaxResult = calculateAnnualIncomeTax({
     grossSalary: projectedAnnualGross,
     regime,
-    declarations,
+    declarations: effectiveDeclarations,
     annualBasicWage: annualBasic,
     annualHra,
     employerNps: employerNpsMonthly * 12,

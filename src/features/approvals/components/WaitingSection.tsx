@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCheck, CheckSquare, Inbox } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { RequestHistory } from "@/components/RequestHistory";
 import { QueryState } from "@/components/QueryState";
@@ -8,7 +9,8 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { resolveVisibleStatus } from "@/lib/approval";
-import type { RequestWithEvents } from "@/lib/data";
+import { weightOf } from "@/lib/attendance";
+import { codesQuery, leaveBalancesQuery, type RequestWithEvents } from "@/lib/data";
 import { ROLE_LABEL } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +96,10 @@ export function WaitingSection({
   selectAllRoutine,
   deselectAll,
 }: WaitingSectionProps) {
+  const [convertToLwpById, setConvertToLwpById] = useState<Record<string, boolean>>({});
+  const { data: balances = [] } = useQuery(leaveBalancesQuery);
+  const { data: codes = [] } = useQuery(codesQuery);
+  const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const queueReady = !queueState.isPending && !queueState.isError;
   return (
     <>
@@ -214,6 +220,33 @@ export function WaitingSection({
                 const advisory = policyAdvisoryFor(request);
                 const isItemFocused = focusedIndex === index;
 
+                const code = codeById.get(request.code_id);
+                const weight =
+                  (request as any).slot && (request as any).slot !== "full_day"
+                    ? 0.5
+                    : code
+                      ? weightOf(code.short_code)
+                      : 1;
+                const year = parseInt(request.date.slice(0, 4), 10);
+                const balanceRow = balances.find(
+                  (b) =>
+                    b.employee_id === request.employee_id &&
+                    b.code_id === request.code_id &&
+                    b.year === year,
+                );
+                const closingBalance = balanceRow
+                  ? Number(balanceRow.carried_forward_days ?? 0) +
+                    Number(balanceRow.accrued_days ?? 0) -
+                    Number(balanceRow.used_days ?? 0)
+                  : 0;
+                const hasShortfall = Boolean(
+                  (request as any).allowShortfall ||
+                    (request as any).allow_shortfall ||
+                    (code?.requires_approval &&
+                      (balanceRow ? closingBalance < weight : false)) ||
+                    request.note?.toLowerCase().includes("shortfall"),
+                );
+
                 return (
                   <div
                     key={request.id}
@@ -287,12 +320,33 @@ export function WaitingSection({
                           {advisory}
                         </span>
                       )}
+                      {hasShortfall && (
+                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                          Balance Shortfall
+                        </span>
+                      )}
                       <span className="text-xs text-muted-foreground">
                         Step {stage.stage_order}:{" "}
                         {ROLE_LABEL[stage.approver_role]} review
                       </span>
                       {!bulkMode && (
-                        <div className="ml-auto flex gap-1.5">
+                        <div className="ml-auto flex items-center gap-1.5">
+                          <label className="flex items-center gap-1.5 text-xs cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={!!convertToLwpById[request.id]}
+                              onChange={(e) => {
+                                setConvertToLwpById((prev) => ({
+                                  ...prev,
+                                  [request.id]: e.target.checked,
+                                }));
+                              }}
+                              className="size-3.5 rounded border-input cursor-pointer accent-primary"
+                            />
+                            <span className="text-muted-foreground text-[11px]">
+                              Convert shortfall to LWP
+                            </span>
+                          </label>
                           <Button
                             variant="outline"
                             size="sm"
@@ -330,6 +384,8 @@ export function WaitingSection({
                                 request.id,
                                 request,
                                 false,
+                                undefined,
+                                !!convertToLwpById[request.id],
                               )
                             }
                             className="bg-primary hover:bg-primary/90 text-primary-foreground"

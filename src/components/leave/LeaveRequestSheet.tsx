@@ -38,6 +38,7 @@ import {
 import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
+import type { AttendanceSlot } from "@/lib/attendance";
 
 export type LeaveRequestSheetProps = {
   open: boolean;
@@ -92,6 +93,7 @@ export function LeaveRequestSheet({
 
   const [startDate, setStartDate] = useState(initialStartDate || today);
   const [endDate, setEndDate] = useState(initialEndDate || today);
+  const [selectedSlot, setSelectedSlot] = useState<AttendanceSlot>("full_day");
   const [selectedCodeId, setSelectedCodeId] = useState<string>(
     initialCodeId || leaveCodes[0]?.id || "",
   );
@@ -103,6 +105,7 @@ export function LeaveRequestSheet({
     if (!open) return;
     setStartDate(initialStartDate || today);
     setEndDate(initialEndDate || initialStartDate || today);
+    setSelectedSlot("full_day");
     setNote("");
     setActivePreset(null);
     setSelectedCodeId(initialCodeId || "");
@@ -160,9 +163,13 @@ export function LeaveRequestSheet({
   );
 
   // Balance projection
+  const effectiveRequestedDays =
+    startDate === endDate && selectedSlot !== "full_day"
+      ? 0.5
+      : validation.workingDays;
   const balancePreview = useMemo(
-    () => calculateProjectedBalance(codeBalance, validation.workingDays),
-    [codeBalance, validation.workingDays],
+    () => calculateProjectedBalance(codeBalance, effectiveRequestedDays),
+    [codeBalance, effectiveRequestedDays],
   );
 
   const handlePresetClick = (preset: LeavePreset) => {
@@ -189,12 +196,14 @@ export function LeaveRequestSheet({
 
     setSubmitting(true);
     try {
+      const slotToSubmit = startDate === endDate ? selectedSlot : "full_day";
       await applyRange({
         data: {
           startDate,
           endDate,
           codeId: selectedCodeId,
           note: note.trim() || null,
+          slot: slotToSubmit,
         },
       });
 
@@ -202,9 +211,13 @@ export function LeaveRequestSheet({
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
 
+      const daysCount =
+        startDate === endDate && selectedSlot !== "full_day"
+          ? 0.5
+          : validation.workingDays;
       toast.success(
-        `Leave request submitted for ${validation.workingDays} working day${
-          validation.workingDays === 1 ? "" : "s"
+        `Leave request submitted for ${daysCount} working day${
+          daysCount === 1 ? "" : "s"
         }!`,
       );
       onOpenChange(false);
@@ -329,6 +342,53 @@ export function LeaveRequestSheet({
             <p className="text-xs text-destructive font-medium">
               {validation.errors.workingDays}
             </p>
+          )}
+
+          {/* Slot Selector for Single-Day Requests */}
+          {startDate === endDate && (
+            <div className="space-y-1.5" data-testid="leave-slot-selector">
+              <Label className="text-xs font-semibold text-foreground">
+                Day Slot
+              </Label>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  data-testid="leave-slot-full-day"
+                  onClick={() => setSelectedSlot("full_day")}
+                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
+                    selectedSlot === "full_day"
+                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
+                      : "border-border/80 bg-background hover:bg-muted text-foreground"
+                  }`}
+                >
+                  Full Day
+                </button>
+                <button
+                  type="button"
+                  data-testid="leave-slot-first-half"
+                  onClick={() => setSelectedSlot("first_half")}
+                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
+                    selectedSlot === "first_half"
+                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
+                      : "border-border/80 bg-background hover:bg-muted text-foreground"
+                  }`}
+                >
+                  1st Half
+                </button>
+                <button
+                  type="button"
+                  data-testid="leave-slot-second-half"
+                  onClick={() => setSelectedSlot("second_half")}
+                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
+                    selectedSlot === "second_half"
+                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
+                      : "border-border/80 bg-background hover:bg-muted text-foreground"
+                  }`}
+                >
+                  2nd Half
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Leave Type Selector */}

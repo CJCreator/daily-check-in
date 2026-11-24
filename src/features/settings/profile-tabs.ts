@@ -27,6 +27,7 @@ export const PROFILE_TAB_FIELDS: Record<
     "show_late_arrivals",
     "show_comp_off",
     "optional_holiday_quota",
+    "tax_verification_cutoff_date",
   ],
   aliases: ["display_aliases"],
 };

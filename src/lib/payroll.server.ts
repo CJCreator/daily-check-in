@@ -27,6 +27,7 @@ import {
 import {
   PAYROLL_TREATMENTS,
   summarize,
+  type AttendanceSlot,
   type CodeTreatmentMap,
   type PayrollTreatment,
 } from "@/lib/attendance";
@@ -600,7 +601,7 @@ export async function calculatePayrollRunCore(
         }>((from, to) =>
           db
             .from("attendance_entries")
-            .select("employee_id, date, code_id, approval_state, updated_at")
+            .select("employee_id, date, code_id, approval_state, updated_at, slot")
             .in("employee_id", empIds)
             .gte("date", run.period_start)
             .lte("date", run.period_end)
@@ -935,7 +936,11 @@ export async function calculatePayrollRunCore(
       salaryHistory: empHistory,
     });
 
-    const empDatedAttendance: { date: string; code: string }[] = [];
+    const empDatedAttendance: {
+      date: string;
+      code: string;
+      slot?: AttendanceSlot;
+    }[] = [];
     for (const entry of entries) {
       if (
         entry.employee_id !== employee.id ||
@@ -943,7 +948,12 @@ export async function calculatePayrollRunCore(
       )
         continue;
       const code = shortById.get(entry.code_id);
-      if (code) empDatedAttendance.push({ date: entry.date, code });
+      if (code)
+        empDatedAttendance.push({
+          date: entry.date,
+          code,
+          slot: ((entry as any).slot ?? "full_day") as any,
+        });
     }
     for (const hDate of holidayDates) {
       if (hDate >= start && hDate <= countUntil && !markedDates.has(hDate)) {

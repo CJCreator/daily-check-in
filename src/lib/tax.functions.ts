@@ -47,6 +47,17 @@ function rowToDeclaration(row: any): DeclarationFields {
     landlord_pan: row.landlord_pan ?? null,
     metro_city: Boolean(row.metro_city),
     other_exemptions: Number(row.other_exemptions ?? 0),
+    section_80c_verified: Number(row.section_80c_verified ?? 0),
+    section_80d_verified: Number(row.section_80d_verified ?? 0),
+    section_80ccd_1b_verified: Number(row.section_80ccd_1b_verified ?? 0),
+    section_80e_verified: Number(row.section_80e_verified ?? 0),
+    section_80g_verified: Number(row.section_80g_verified ?? 0),
+    section_80tta_verified: Number(row.section_80tta_verified ?? 0),
+    section_24b_verified: Number(row.section_24b_verified ?? 0),
+    annual_rent_paid_verified: Number(row.annual_rent_paid_verified ?? 0),
+    other_exemptions_verified: Number(row.other_exemptions_verified ?? 0),
+    proof_documents: row.proof_documents ?? [],
+    verification_status: row.verification_status ?? "pending",
   };
 }
 
@@ -262,4 +273,232 @@ export const downloadForm16 = createServerFn({ method: "POST" })
       fileName: `Form16-${data.financialYear}-${employeeName.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
       base64: btoa(binary),
     };
+  });
+
+export async function handleUploadTaxProof(
+  db: any,
+  employeeId: string,
+  data: {
+    financialYear: string;
+    section: string;
+    fileName: string;
+    fileUrl: string;
+    amount?: number;
+  },
+) {
+  const { data: decl } = await db
+    .from("employee_tax_declarations")
+    .select("id, proof_documents")
+    .eq("employee_id", employeeId)
+    .eq("financial_year", data.financialYear)
+    .maybeSingle();
+
+  const existingDocs = Array.isArray(decl?.proof_documents)
+    ? (decl.proof_documents as any[])
+    : [];
+
+  const newDoc = {
+    id: crypto.randomUUID(),
+    section: data.section,
+    fileName: data.fileName,
+    fileUrl: data.fileUrl,
+    amount: data.amount,
+    uploadedAt: new Date().toISOString(),
+  };
+
+  const updatedDocs = [...existingDocs, newDoc];
+
+  if (decl) {
+    const { error } = await db
+      .from("employee_tax_declarations")
+      .update({
+        proof_documents: updatedDocs,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", decl.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await db.from("employee_tax_declarations").insert({
+      employee_id: employeeId,
+      financial_year: data.financialYear,
+      proof_documents: updatedDocs,
+      regime: "new",
+      status: "submitted",
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  return { ok: true as const, document: newDoc };
+}
+
+export async function handleVerifyTaxDeclaration(
+  db: any,
+  verifierEmployeeId: string,
+  verifierUserId: string,
+  data: {
+    employeeId: string;
+    financialYear: string;
+    verifiedAmounts: {
+      section_80c?: number;
+      section_80d?: number;
+      section_80ccd_1b?: number;
+      section_80e?: number;
+      section_80g?: number;
+      section_80tta?: number;
+      section_24b?: number;
+      annual_rent_paid?: number;
+      other_exemptions?: number;
+    };
+    verificationStatus: "verified" | "rejected" | "partially_verified";
+    note?: string | null;
+  },
+) {
+  const now = new Date().toISOString();
+
+  const { error } = await db
+    .from("employee_tax_declarations")
+    .update({
+      section_80c_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80c ?? 0),
+      ),
+      section_80d_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80d ?? 0),
+      ),
+      section_80ccd_1b_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80ccd_1b ?? 0),
+      ),
+      section_80e_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80e ?? 0),
+      ),
+      section_80g_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80g ?? 0),
+      ),
+      section_80tta_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_80tta ?? 0),
+      ),
+      section_24b_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.section_24b ?? 0),
+      ),
+      annual_rent_paid_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.annual_rent_paid ?? 0),
+      ),
+      other_exemptions_verified: Math.max(
+        0,
+        Number(data.verifiedAmounts.other_exemptions ?? 0),
+      ),
+      verification_status: data.verificationStatus,
+      verified_by: verifierEmployeeId,
+      verified_at: now,
+      updated_at: now,
+    })
+    .eq("employee_id", data.employeeId)
+    .eq("financial_year", data.financialYear);
+
+  if (error) throw new Error(error.message);
+
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: verifierUserId,
+      action: "verify_tax_declaration",
+      entityType: "employee_tax_declarations",
+      entityId: data.employeeId,
+      metadata: {
+        employeeId: data.employeeId,
+        financialYear: data.financialYear,
+        status: data.verificationStatus,
+        verifiedAmounts: data.verifiedAmounts,
+      },
+    },
+    { critical: true },
+  );
+
+  return { ok: true as const };
+}
+
+export const uploadTaxProof = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (input: {
+      financialYear: string;
+      section: string;
+      fileName: string;
+      fileUrl: string;
+      amount?: number;
+    }) => {
+      if (!input?.section) throw new Error("Section is required.");
+      if (!input?.fileName || !input?.fileUrl)
+        throw new Error("Proof document file is required.");
+      return {
+        financialYear: validateYear(input),
+        section: String(input.section),
+        fileName: String(input.fileName),
+        fileUrl: String(input.fileUrl),
+        amount: Number(input.amount ?? 0),
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const me = await myEmployee(context.supabase, context.userId);
+    const db = await admin();
+    return handleUploadTaxProof(db, me.id, data);
+  });
+
+export const verifyTaxDeclaration = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (input: {
+      employeeId: string;
+      financialYear: string;
+      verifiedAmounts: {
+        section_80c?: number;
+        section_80d?: number;
+        section_80ccd_1b?: number;
+        section_80e?: number;
+        section_80g?: number;
+        section_80tta?: number;
+        section_24b?: number;
+        annual_rent_paid?: number;
+        other_exemptions?: number;
+      };
+      verificationStatus: "verified" | "rejected" | "partially_verified";
+      note?: string;
+    }) => {
+      if (!input?.employeeId) throw new Error("Employee ID is required.");
+      if (
+        !input?.verificationStatus ||
+        !["verified", "rejected", "partially_verified"].includes(
+          input.verificationStatus,
+        )
+      ) {
+        throw new Error("Invalid verification status.");
+      }
+      return {
+        employeeId: String(input.employeeId),
+        financialYear: validateYear(input),
+        verifiedAmounts: input.verifiedAmounts ?? {},
+        verificationStatus: input.verificationStatus,
+        note: input.note ? String(input.note).slice(0, 300) : null,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(
+      context.supabase,
+      "salary.view",
+      "Only HR administrators can verify employee tax declarations.",
+    );
+
+    const db = await admin();
+    const me = await myEmployee(context.supabase, context.userId);
+    return handleVerifyTaxDeclaration(db, me.id, context.userId, data);
   });

@@ -190,6 +190,9 @@ export type ResolvedTds = {
     ytdTdsDeducted: number;
     monthsCompleted: number;
     declarations: Partial<TaxDeclarations>;
+    currentDate?: string;
+    cutoffDate?: string;
+    isPostCutoff?: boolean;
   };
 };
 
@@ -206,6 +209,8 @@ export function resolveTds(params: {
   declaration: DeclarationFields | null;
   ytd: YtdTotals;
   periodEnd: string;
+  cutoffDate?: string;
+  isPostCutoff?: boolean;
 }): ResolvedTds {
   const flat = Math.round(Number(params.flatMonthlyTds || 0) * 100) / 100;
   if (flat > 0) return { source: "hr_override", monthlyTds: flat };
@@ -220,6 +225,11 @@ export function resolveTds(params: {
       ytdTdsDeducted: params.ytd.tds,
       monthsCompleted: fiscalMonthIndex(params.periodEnd),
       declarations: declaration ?? {},
+      currentDate: params.periodEnd,
+      ...(params.cutoffDate ? { cutoffDate: params.cutoffDate } : {}),
+      ...(params.isPostCutoff !== undefined
+        ? { isPostCutoff: params.isPostCutoff }
+        : {}),
     },
   };
 }
