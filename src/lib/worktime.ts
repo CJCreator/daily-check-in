@@ -8,6 +8,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { summarize } from "@/lib/attendance";
 import type { RuleParams } from "@/lib/payroll";
+import { formatDateInIst } from "@/lib/timezone";
 
 export type ShiftSettings = {
   id: number;
@@ -155,7 +156,143 @@ export type DerivedWorkSession = {
   isOpen: boolean;
   isComplete: boolean;
   endAt: string | Date;
+  majorityDate: string;
+  minutesByDate: Record<string, number>;
+  isCrossMidnight: boolean;
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * End of a shift that starts on `date`. An end at or before the start means the shift
+ * runs past midnight, so it ends on the next calendar day.
+ * Attaches majority attribution date and worked minutes by calendar date (Ticket 06 / ADR 0031).
+ */
+export function shiftEndFor(
+  date: string,
+  startTime: string,
+  endTime: string,
+): Date & {
+  majorityDate: string;
+  minutesByDate: Record<string, number>;
+  isCrossMidnight: boolean;
+} {
+  const start = istInstant(date, startTime);
+  const end = istInstant(date, endTime);
+  const isPastMidnight = end.getTime() <= start.getTime();
+  const shiftEndDate = isPastMidnight ? new Date(end.getTime() + DAY_MS) : end;
+
+  const breakdown = getMajorityDateForSession(start, shiftEndDate, date);
+  const res = shiftEndDate as Date & {
+    majorityDate: string;
+    minutesByDate: Record<string, number>;
+    isCrossMidnight: boolean;
+  };
+  res.majorityDate = breakdown.majorityDate;
+  res.minutesByDate = breakdown.minutesByDate;
+  res.isCrossMidnight = breakdown.isCrossMidnight;
+  return res;
+}
+
+/**
+ * Determines worked minutes breakdown per calendar date and majority attribution date (IST).
+ * Cross-midnight shifts are attributed to whichever calendar date contains >50% of worked hours (Ticket 06 / ADR 0031).
+ */
+export function getMajorityDateForSession(
+  checkInAt: string | Date,
+  checkOutAt: string | Date,
+  fallbackDate?: string,
+): {
+  majorityDate: string;
+  startDate: string;
+  endDate: string;
+  startMinutes: number;
+  endMinutes: number;
+  minutesByDate: Record<string, number>;
+  isCrossMidnight: boolean;
+} {
+  const inDate = new Date(checkInAt);
+  const outDate = new Date(checkOutAt);
+
+  if (
+    isNaN(inDate.getTime()) ||
+    isNaN(outDate.getTime()) ||
+    outDate <= inDate
+  ) {
+    const d =
+      fallbackDate ?? (isNaN(inDate.getTime()) ? "" : formatDateInIst(inDate));
+    return {
+      majorityDate: d,
+      startDate: d,
+      endDate: d,
+      startMinutes: 0,
+      endMinutes: 0,
+      minutesByDate: d ? { [d]: 0 } : {},
+      isCrossMidnight: false,
+    };
+  }
+
+  const startDate = formatDateInIst(inDate);
+  const endDate = formatDateInIst(outDate);
+
+  if (startDate === endDate) {
+    const mins = Math.max(
+      0,
+      Math.floor((outDate.getTime() - inDate.getTime()) / 60000),
+    );
+    return {
+      majorityDate: startDate,
+      startDate,
+      endDate,
+      startMinutes: mins,
+      endMinutes: 0,
+      minutesByDate: { [startDate]: mins },
+      isCrossMidnight: false,
+    };
+  }
+
+  // Cross-midnight in IST: midnight is at 00:00:00 IST on endDate
+  const midnightMs = new Date(`${endDate}T00:00:00+05:30`).getTime();
+  const startMs = inDate.getTime();
+  const endMs = outDate.getTime();
+
+  const startMinutes = Math.max(0, Math.floor((midnightMs - startMs) / 60000));
+  const endMinutes = Math.max(0, Math.floor((endMs - midnightMs) / 60000));
+  const minutesByDate: Record<string, number> = {
+    [startDate]: startMinutes,
+    [endDate]: endMinutes,
+  };
+
+  // Attributed to the date containing the majority (>50%) of worked hours
+  const majorityDate = endMinutes > startMinutes ? endDate : startDate;
+
+  return {
+    majorityDate,
+    startDate,
+    endDate,
+    startMinutes,
+    endMinutes,
+    minutesByDate,
+    isCrossMidnight: true,
+  };
+}
+
+/**
+ * Returns the calendar date to which a work session belongs for reporting,
+ * overtime and comp-off evaluation.
+ */
+export function attributionDateForSession(session: {
+  date: string;
+  check_in_at: string | Date;
+  check_out_at?: string | Date | null;
+}): string {
+  if (!session.check_in_at || !session.check_out_at) return session.date;
+  return getMajorityDateForSession(
+    session.check_in_at,
+    session.check_out_at,
+    session.date,
+  ).majorityDate;
+}
 
 /**
  * One derivation for every screen that shows a Work Session's hours. A closed
@@ -170,30 +307,55 @@ export function deriveWorkSession(
   const endAt = session.check_out_at ?? now;
   const liveBreakMinutes = totalBreakMinutes(breaks, endAt);
   const complete = Boolean(session.check_out_at);
-  const base = {
+  const totalBreak =
+    complete && session.break_minutes != null
+      ? session.break_minutes
+      : liveBreakMinutes;
+  const totalNet =
+    complete && session.worked_minutes != null
+      ? Math.max(0, session.worked_minutes)
+      : cappedWorkedMinutes(
+          session.check_in_at,
+          endAt,
+          maxDailyHours,
+          liveBreakMinutes,
+        );
+
+  const breakdown = getMajorityDateForSession(
+    session.check_in_at,
+    endAt,
+    session.date,
+  );
+
+  let minutesByDate: Record<string, number>;
+  if (breakdown.isCrossMidnight) {
+    const grossTotal = breakdown.startMinutes + breakdown.endMinutes;
+    if (grossTotal > 0) {
+      const netPre = Math.round(
+        (totalNet * breakdown.startMinutes) / grossTotal,
+      );
+      const netPost = Math.max(0, totalNet - netPre);
+      minutesByDate = {
+        [breakdown.startDate]: netPre,
+        [breakdown.endDate]: netPost,
+      };
+    } else {
+      minutesByDate = { [breakdown.majorityDate]: totalNet };
+    }
+  } else {
+    minutesByDate = { [breakdown.majorityDate]: totalNet };
+  }
+
+  return {
     grossMinutes: grossMinutes(session.check_in_at, endAt),
     endAt,
     isOpen: !complete,
     isComplete: complete,
-  };
-
-  if (complete && session.worked_minutes != null) {
-    return {
-      ...base,
-      breakMinutes: session.break_minutes ?? liveBreakMinutes,
-      netMinutes: Math.max(0, session.worked_minutes),
-    };
-  }
-
-  return {
-    ...base,
-    breakMinutes: liveBreakMinutes,
-    netMinutes: cappedWorkedMinutes(
-      session.check_in_at,
-      endAt,
-      maxDailyHours,
-      liveBreakMinutes,
-    ),
+    breakMinutes: totalBreak,
+    netMinutes: totalNet,
+    majorityDate: breakdown.majorityDate,
+    minutesByDate,
+    isCrossMidnight: breakdown.isCrossMidnight,
   };
 }
 
@@ -456,9 +618,10 @@ export function computeOvertimeAndNightHours(
 
   const sessionsByDate = new Map<string, WorkSession[]>();
   for (const s of sessions) {
-    const list = sessionsByDate.get(s.date) ?? [];
+    const targetDate = attributionDateForSession(s);
+    const list = sessionsByDate.get(targetDate) ?? [];
     list.push(s);
-    sessionsByDate.set(s.date, list);
+    sessionsByDate.set(targetDate, list);
   }
 
   const sortedDates = Array.from(sessionsByDate.keys()).sort();
@@ -553,9 +716,10 @@ export function reconcileWorkSessionsAndAttendance(
 }> {
   const sessionsByDate = new Map<string, WorkSession[]>();
   for (const s of sessions) {
-    const list = sessionsByDate.get(s.date) ?? [];
+    const targetDate = attributionDateForSession(s);
+    const list = sessionsByDate.get(targetDate) ?? [];
     list.push(s);
-    sessionsByDate.set(s.date, list);
+    sessionsByDate.set(targetDate, list);
   }
 
   const entriesByDate = new Map<string, string>();

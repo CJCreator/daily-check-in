@@ -6,6 +6,7 @@
 
 import { prorateMonthlyAllowance } from "@/lib/leave-proration";
 import { holidaysForEmployee } from "@/lib/holidays";
+import { getMajorityDateForSession } from "@/lib/worktime";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -564,6 +565,9 @@ export async function creditCompOffIfEligible(
     employeeId: string;
     date: string;
     codeShortCode: string;
+    checkInAt?: string | null;
+    checkOutAt?: string | null;
+    majorityDate?: string | null;
   },
 ): Promise<{
   credited: boolean;
@@ -586,12 +590,46 @@ export async function creditCompOffIfEligible(
     .eq("id", params.employeeId)
     .maybeSingle();
 
-  // 1. Check if date is a mandatory company holiday
+  // Determine attribution date based on majority hours rule (Ticket 06 / ADR 0031)
+  let evaluationDate = params.majorityDate ?? null;
+  if (!evaluationDate && params.checkInAt && params.checkOutAt) {
+    evaluationDate = getMajorityDateForSession(
+      params.checkInAt,
+      params.checkOutAt,
+      params.date,
+    ).majorityDate;
+  }
+
+  const { data: sessions } = await db
+    .from("work_sessions")
+    .select("id, check_in_at, check_out_at, worked_minutes")
+    .eq("employee_id", params.employeeId)
+    .eq("date", params.date);
+
+  const sessionList = (sessions ?? []) as any[];
+  if (!evaluationDate) {
+    for (const s of sessionList) {
+      if (s.check_in_at && s.check_out_at) {
+        const maj = getMajorityDateForSession(
+          s.check_in_at,
+          s.check_out_at,
+          params.date,
+        );
+        if (maj.isCrossMidnight) {
+          evaluationDate = maj.majorityDate;
+          break;
+        }
+      }
+    }
+  }
+  evaluationDate = evaluationDate ?? params.date;
+
+  // 1. Check if evaluationDate is a mandatory company holiday
   // WP 6.8: the employee's own calendar (all-location rows plus their location).
   const { data: holidayRows } = await db
     .from("company_holidays")
     .select("id, name, is_optional, date, location_id")
-    .eq("date", params.date)
+    .eq("date", evaluationDate)
     .eq("is_optional", false);
   const holiday = holidaysForEmployee(
     (holidayRows ?? []) as any[],
@@ -627,7 +665,11 @@ export async function creditCompOffIfEligible(
     );
     const rule = ruleFor(snapshot, emp?.team_id ?? null);
     if (
-      isWeekOff(params.date, rule.week_off_pattern, rule.custom_week_off_days)
+      isWeekOff(
+        evaluationDate,
+        rule.week_off_pattern,
+        rule.custom_week_off_days,
+      )
     ) {
       isEligibleDay = true;
     }
@@ -649,15 +691,31 @@ export async function creditCompOffIfEligible(
   }
 
   // 3. Minimum worked hours on that date.
-  const { data: sessions } = await db
-    .from("work_sessions")
-    .select("worked_minutes")
-    .eq("employee_id", params.employeeId)
-    .eq("date", params.date);
-  const workedMinutes = ((sessions ?? []) as any[]).reduce(
-    (sum, s) => sum + Number(s.worked_minutes ?? 0),
-    0,
-  );
+  let workedMinutes = 0;
+  if (params.checkInAt && params.checkOutAt) {
+    const maj = getMajorityDateForSession(
+      params.checkInAt,
+      params.checkOutAt,
+      params.date,
+    );
+    workedMinutes = maj.startMinutes + maj.endMinutes;
+  }
+  if (workedMinutes === 0 && sessionList.length > 0) {
+    workedMinutes = sessionList.reduce(
+      (sum, s) => sum + Number(s.worked_minutes ?? 0),
+      0,
+    );
+  } else if (workedMinutes === 0) {
+    const { data: evalSessions } = await db
+      .from("work_sessions")
+      .select("worked_minutes")
+      .eq("employee_id", params.employeeId)
+      .eq("date", evaluationDate);
+    workedMinutes = ((evalSessions ?? []) as any[]).reduce(
+      (sum, s) => sum + Number(s.worked_minutes ?? 0),
+      0,
+    );
+  }
   if (workedMinutes < COMP_OFF_MIN_MINUTES) {
     return { credited: false, reason: "below_min_hours" };
   }
@@ -668,11 +726,11 @@ export async function creditCompOffIfEligible(
   const { error: claimError } = await db.from("comp_off_credits").insert({
     id: creditId,
     employee_id: params.employeeId,
-    date: params.date,
+    date: evaluationDate,
     code_id: compOffCodeId,
     status: "pending",
     worked_minutes: workedMinutes,
-    expires_on: addDaysToIsoDate(params.date, COMP_OFF_EXPIRY_DAYS),
+    expires_on: addDaysToIsoDate(evaluationDate, COMP_OFF_EXPIRY_DAYS),
   });
   if (claimError) {
     if ((claimError as any).code === "23505") {
