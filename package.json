@@ -25,7 +25,9 @@
     "seed": "bun scripts/seed-company.ts",
     "seed:verify": "bun scripts/seed-company.ts --verify",
     "seed:rollback": "bun scripts/seed-company.ts --rollback",
-    "seed:sql": "bun scripts/seed-company.ts --sql"
+    "seed:sql": "bun scripts/seed-company.ts --sql",
+    "db:migrate": "bun scripts/migrate-supabase.ts",
+    "db:migrate:prod": "bun --env-file=.env.production scripts/migrate-supabase.ts"
   },
   "overrides": {
     "rolldown": "1.2.1",
@@ -67,7 +69,6 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^9.32.0",
-    "@lovable.dev/vite-tanstack-config": "2.27.1",
     "@playwright/test": "^1.63.0",
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",

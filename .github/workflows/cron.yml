@@ -1,0 +1,57 @@
+name: Scheduled Cron Jobs
+
+# Triggers the 10 CheckInDaily cron endpoints on your deployed Vercel app.
+# Requires two GitHub repository secrets:
+#   APP_URL      - e.g. https://your-app.vercel.app (no trailing slash)
+#   CRON_SECRET  - matches CRON_SECRET in your Vercel environment variables
+
+on:
+  schedule:
+    # Hourly at :05 UTC for work-sessions (adjust or split schedules as needed)
+    - cron: "5 * * * *"
+    # Daily at 00:30 UTC (06:00 IST) for daily/monthly sweeps
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Optional single job name (leave empty to run all)"
+        required: false
+        default: ""
+
+jobs:
+  trigger-cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger cron endpoints
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          INPUT_JOB: ${{ github.event.inputs.job }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL or CRON_SECRET secret is not set; skipping."
+            exit 0
+          fi
+
+          if [ -n "$INPUT_JOB" ]; then
+            JOBS="$INPUT_JOB"
+          elif [ "$EVENT_SCHEDULE" = "5 * * * *" ]; then
+            JOBS="work-sessions"
+          else
+            JOBS="approval-timeouts leave-accrual leave-rollover document-expiry compoff-expiry alumni-expiry offboarding-advance probation-review retention"
+          fi
+
+          for job in $JOBS; do
+            echo "Triggering /api/public/cron/$job ..."
+            code=$(curl -sS -o /tmp/resp.txt -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              "$APP_URL/api/public/cron/$job")
+            cat /tmp/resp.txt
+            echo ""
+            if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+              echo "Job $job failed with HTTP $code"
+              exit 1
+            fi
+          done

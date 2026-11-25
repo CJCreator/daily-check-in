@@ -9,7 +9,6 @@ import {
   Home,
 } from "lucide-react";
 import { toast } from "sonner";
-import { reportLovableError } from "@/lib/lovable-error-reporting";
 import { Button } from "@/components/ui/button";
 
 export interface ErrorBoundaryProps {
@@ -60,14 +59,6 @@ export class ErrorBoundary extends Component<
     console.error(`[${boundaryName}] Uncaught runtime render error:`, {
       message: error.message,
       stack: error.stack,
-      componentStack: errorInfo.componentStack,
-      pathname,
-      timestamp,
-    });
-
-    // Report to Lovable telemetry & preview hook
-    reportLovableError(error, {
-      boundary: boundaryName,
       componentStack: errorInfo.componentStack,
       pathname,
       timestamp,

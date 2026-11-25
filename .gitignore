@@ -20,6 +20,12 @@ dist-ssr
 .wrangler/
 .dev.vars
 
+# Vercel
+.vercel/
+
+# Supabase CLI temp
+supabase/.temp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -48,3 +54,5 @@ backups/
 
 # Agent worktrees (git worktree checkouts, not part of this repository)
 .claude/worktrees/
+.vercel
+.env*

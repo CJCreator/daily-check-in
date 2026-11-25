@@ -185,7 +185,7 @@ export async function runCronJob(
     // to guard against unauthenticated DB query amplification (SEC-04).
     if (
       process.env["NODE_ENV"] === "production" &&
-      process.env["LOVABLE_CRON_SECRET"]
+      (process.env["CRON_SECRET"] || process.env["LOVABLE_CRON_SECRET"])
     ) {
       return new Response("Unauthorized", { status: 401 });
     }
