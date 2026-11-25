@@ -540,6 +540,13 @@
       "when": 1795155165471,
       "tag": "0076_onboarding_checklist_locations_holiday_calendars",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795583940874,
+      "tag": "0077_scope_reference_table_reads",
+      "breakpoints": true
     }
   ]
 }
