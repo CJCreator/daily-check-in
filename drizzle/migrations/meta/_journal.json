@@ -547,6 +547,13 @@
       "when": 1795583940874,
       "tag": "0077_scope_reference_table_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795584071077,
+      "tag": "0078_catch_up_0104_0112_schema",
+      "breakpoints": true
     }
   ]
 }

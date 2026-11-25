@@ -258,6 +258,7 @@ export type Database = {
           id: string
           leave_request_id: string | null
           note: string | null
+          slot: string
           updated_at: string
         }
         Insert: {
@@ -270,6 +271,7 @@ export type Database = {
           id?: string
           leave_request_id?: string | null
           note?: string | null
+          slot?: string
           updated_at?: string
         }
         Update: {
@@ -282,6 +284,7 @@ export type Database = {
           id?: string
           leave_request_id?: string | null
           note?: string | null
+          slot?: string
           updated_at?: string
         }
         Relationships: [
@@ -563,6 +566,7 @@ export type Database = {
           signatory_name: string | null
           state: string | null
           tan: string | null
+          tax_verification_cutoff_date: string | null
           updated_at: string
         }
         Insert: {
@@ -589,6 +593,7 @@ export type Database = {
           signatory_name?: string | null
           state?: string | null
           tan?: string | null
+          tax_verification_cutoff_date?: string | null
           updated_at?: string
         }
         Update: {
@@ -615,6 +620,7 @@ export type Database = {
           signatory_name?: string | null
           state?: string | null
           tan?: string | null
+          tax_verification_cutoff_date?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -898,6 +904,7 @@ export type Database = {
       employee_tax_declarations: {
         Row: {
           annual_rent_paid: number
+          annual_rent_paid_verified: number | null
           created_at: string
           employee_id: string
           financial_year: string
@@ -905,21 +912,32 @@ export type Database = {
           landlord_pan: string | null
           metro_city: boolean
           other_exemptions: number
+          other_exemptions_verified: number | null
+          proof_documents: Json | null
           regime: string
           section_24b: number
+          section_24b_verified: number | null
           section_80c: number
+          section_80c_verified: number | null
           section_80ccd_1b: number
+          section_80ccd_1b_verified: number | null
           section_80d: number
+          section_80d_verified: number | null
           section_80e: number
+          section_80e_verified: number | null
           section_80g: number
+          section_80g_verified: number | null
           section_80tta: number
+          section_80tta_verified: number | null
           status: string
           updated_at: string
+          verification_status: string | null
           verified_at: string | null
           verified_by: string | null
         }
         Insert: {
           annual_rent_paid?: number
+          annual_rent_paid_verified?: number | null
           created_at?: string
           employee_id: string
           financial_year: string
@@ -927,21 +945,32 @@ export type Database = {
           landlord_pan?: string | null
           metro_city?: boolean
           other_exemptions?: number
+          other_exemptions_verified?: number | null
+          proof_documents?: Json | null
           regime?: string
           section_24b?: number
+          section_24b_verified?: number | null
           section_80c?: number
+          section_80c_verified?: number | null
           section_80ccd_1b?: number
+          section_80ccd_1b_verified?: number | null
           section_80d?: number
+          section_80d_verified?: number | null
           section_80e?: number
+          section_80e_verified?: number | null
           section_80g?: number
+          section_80g_verified?: number | null
           section_80tta?: number
+          section_80tta_verified?: number | null
           status?: string
           updated_at?: string
+          verification_status?: string | null
           verified_at?: string | null
           verified_by?: string | null
         }
         Update: {
           annual_rent_paid?: number
+          annual_rent_paid_verified?: number | null
           created_at?: string
           employee_id?: string
           financial_year?: string
@@ -949,16 +978,26 @@ export type Database = {
           landlord_pan?: string | null
           metro_city?: boolean
           other_exemptions?: number
+          other_exemptions_verified?: number | null
+          proof_documents?: Json | null
           regime?: string
           section_24b?: number
+          section_24b_verified?: number | null
           section_80c?: number
+          section_80c_verified?: number | null
           section_80ccd_1b?: number
+          section_80ccd_1b_verified?: number | null
           section_80d?: number
+          section_80d_verified?: number | null
           section_80e?: number
+          section_80e_verified?: number | null
           section_80g?: number
+          section_80g_verified?: number | null
           section_80tta?: number
+          section_80tta_verified?: number | null
           status?: string
           updated_at?: string
+          verification_status?: string | null
           verified_at?: string | null
           verified_by?: string | null
         }
@@ -1713,6 +1752,7 @@ export type Database = {
           id: string
           note: string | null
           request_kind: string
+          slot: string
           stage_entered_at: string
           status: string
           updated_at: string
@@ -1730,6 +1770,7 @@ export type Database = {
           id?: string
           note?: string | null
           request_kind?: string
+          slot?: string
           stage_entered_at?: string
           status?: string
           updated_at?: string
@@ -1747,6 +1788,7 @@ export type Database = {
           id?: string
           note?: string | null
           request_kind?: string
+          slot?: string
           stage_entered_at?: string
           status?: string
           updated_at?: string
@@ -1793,6 +1835,7 @@ export type Database = {
           monthly_allowance: number
           policy_warning_threshold: number | null
           requires_balance_check: boolean
+          sandwich_rule_enabled: boolean
           team_id: string | null
           updated_at: string
         }
@@ -1805,6 +1848,7 @@ export type Database = {
           monthly_allowance?: number
           policy_warning_threshold?: number | null
           requires_balance_check?: boolean
+          sandwich_rule_enabled?: boolean
           team_id?: string | null
           updated_at?: string
         }
@@ -1817,6 +1861,7 @@ export type Database = {
           monthly_allowance?: number
           policy_warning_threshold?: number | null
           requires_balance_check?: boolean
+          sandwich_rule_enabled?: boolean
           team_id?: string | null
           updated_at?: string
         }
@@ -2556,6 +2601,7 @@ export type Database = {
           deduction_pt: number
           deduction_tds: number
           deductions: number
+          disbursement_channel: string
           employee_id: string
           employee_name: string
           esi_number: string | null
@@ -2567,10 +2613,12 @@ export type Database = {
           manual_deductions: Json | null
           net_pay: number
           on_duty_wfh_days: number
+          overtime_allowance: number | null
+          overtime_hours: number | null
           paid_holidays: number
           pan: string | null
           payable_days: number
-          payroll_run_id: string
+          payroll_run_id: string | null
           pdf_url: string | null
           period_end: string
           period_start: string
@@ -2592,6 +2640,7 @@ export type Database = {
           deduction_pt?: number
           deduction_tds?: number
           deductions?: number
+          disbursement_channel?: string
           employee_id: string
           employee_name?: string
           esi_number?: string | null
@@ -2603,10 +2652,12 @@ export type Database = {
           manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
+          overtime_allowance?: number | null
+          overtime_hours?: number | null
           paid_holidays?: number
           pan?: string | null
           payable_days?: number
-          payroll_run_id: string
+          payroll_run_id?: string | null
           pdf_url?: string | null
           period_end: string
           period_start: string
@@ -2628,6 +2679,7 @@ export type Database = {
           deduction_pt?: number
           deduction_tds?: number
           deductions?: number
+          disbursement_channel?: string
           employee_id?: string
           employee_name?: string
           esi_number?: string | null
@@ -2639,10 +2691,12 @@ export type Database = {
           manual_deductions?: Json | null
           net_pay?: number
           on_duty_wfh_days?: number
+          overtime_allowance?: number | null
+          overtime_hours?: number | null
           paid_holidays?: number
           pan?: string | null
           payable_days?: number
-          payroll_run_id?: string
+          payroll_run_id?: string | null
           pdf_url?: string | null
           period_end?: string
           period_start?: string
