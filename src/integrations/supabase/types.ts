@@ -2623,6 +2623,8 @@ export type Database = {
           period_end: string
           period_start: string
           present_days: number
+          reimbursement_items: Json
+          reimbursements: number
           special_allowance: number | null
           total_deductions: number
           uan: string | null
@@ -2662,6 +2664,8 @@ export type Database = {
           period_end: string
           period_start: string
           present_days?: number
+          reimbursement_items?: Json
+          reimbursements?: number
           special_allowance?: number | null
           total_deductions?: number
           uan?: string | null
@@ -2701,6 +2705,8 @@ export type Database = {
           period_end?: string
           period_start?: string
           present_days?: number
+          reimbursement_items?: Json
+          reimbursements?: number
           special_allowance?: number | null
           total_deductions?: number
           uan?: string | null
@@ -2763,6 +2769,181 @@ export type Database = {
             columns: ["employee_id"]
             isOneToOne: false
             referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reimbursement_categories: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          key: string
+          label: string
+          sort_order: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          key: string
+          label: string
+          sort_order?: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          key?: string
+          label?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      reimbursement_claims: {
+        Row: {
+          amount: number
+          category_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_comment: string | null
+          description: string
+          employee_id: string
+          expense_date: string
+          forced: boolean
+          id: string
+          paid_on: string | null
+          payroll_run_id: string | null
+          payslip_id: string | null
+          receipt_document_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount: number
+          category_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_comment?: string | null
+          description: string
+          employee_id: string
+          expense_date: string
+          forced?: boolean
+          id?: string
+          paid_on?: string | null
+          payroll_run_id?: string | null
+          payslip_id?: string | null
+          receipt_document_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          category_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_comment?: string | null
+          description?: string
+          employee_id?: string
+          expense_date?: string
+          forced?: boolean
+          id?: string
+          paid_on?: string | null
+          payroll_run_id?: string | null
+          payslip_id?: string | null
+          receipt_document_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reimbursement_claims_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "reimbursement_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_claims_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_claims_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_claims_payroll_run_id_fkey"
+            columns: ["payroll_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_claims_payslip_id_fkey"
+            columns: ["payslip_id"]
+            isOneToOne: false
+            referencedRelation: "payslips"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_claims_receipt_document_id_fkey"
+            columns: ["receipt_document_id"]
+            isOneToOne: false
+            referencedRelation: "employee_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reimbursement_events: {
+        Row: {
+          action: string
+          actor_employee_id: string | null
+          actor_role: Database["public"]["Enums"]["app_role"] | null
+          claim_id: string
+          comment: string | null
+          created_at: string
+          id: string
+        }
+        Insert: {
+          action: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          claim_id: string
+          comment?: string | null
+          created_at?: string
+          id?: string
+        }
+        Update: {
+          action?: string
+          actor_employee_id?: string | null
+          actor_role?: Database["public"]["Enums"]["app_role"] | null
+          claim_id?: string
+          comment?: string | null
+          created_at?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reimbursement_events_actor_employee_id_fkey"
+            columns: ["actor_employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reimbursement_events_claim_id_fkey"
+            columns: ["claim_id"]
+            isOneToOne: false
+            referencedRelation: "reimbursement_claims"
             referencedColumns: ["id"]
           },
         ]
@@ -3303,6 +3484,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      active_role_holder_count: {
+        Args: {
+          _except_user: string
+          _role: Database["public"]["Enums"]["app_role"]
+        }
+        Returns: number
+      }
       alumni_access_active: { Args: { _employee_id: string }; Returns: boolean }
       approve_comp_off_credit: {
         Args: { p_approver_user_id: string; p_credit_id: string }
@@ -3353,6 +3541,15 @@ export type Database = {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
           _user_id: string
+        }
+        Returns: boolean
+      }
+      is_active_employee_standing: {
+        Args: {
+          _active: boolean
+          _deleted_at: string
+          _is_archived: boolean
+          _offboarding_status: string
         }
         Returns: boolean
       }
@@ -3429,6 +3626,13 @@ export type Database = {
         Args: { _mode: string; _started_by: string }
         Returns: Json
       }
+      revoke_role_guarded: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
       run_is_published: { Args: { _run_id: string }; Returns: boolean }
       signup_open: { Args: never; Returns: boolean }
       skip_level_report_ids: { Args: never; Returns: string[] }
@@ -3442,6 +3646,10 @@ export type Database = {
       sync_asset_clearances: { Args: { _employee: string }; Returns: number }
       transition_cancellation: {
         Args: { _action: string; _comment: string; _request_id: string }
+        Returns: Json
+      }
+      transition_reimbursement: {
+        Args: { _action: string; _claim_id: string; _comment: string }
         Returns: Json
       }
       transition_request: {

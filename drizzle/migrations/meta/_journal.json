@@ -554,6 +554,34 @@
       "when": 1795584071077,
       "tag": "0078_catch_up_0104_0112_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795584225157,
+      "tag": "0079_reimbursements",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795584258517,
+      "tag": "0080_audit_logs_append_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795584297207,
+      "tag": "0081_revoke_role_guarded_and_shift_write",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795584361221,
+      "tag": "0082_last_admin_guard_unified",
+      "breakpoints": true
     }
   ]
 }
