@@ -93,21 +93,25 @@ export async function syncRequest(
     // F88: When approved, upsert attendance entry with approval_state = 'approved'
     const { data: req } = await db
       .from("leave_requests")
-      .select("employee_id, date, code_id, note")
+      .select("employee_id, date, slot, code_id, note")
       .eq("id", requestId)
       .maybeSingle();
     if (req) {
-      await db.from("attendance_entries").upsert(
+      // attendance_entries is unique per (employee_id, date, slot) since 0110;
+      // a full-day leave uses the "full_day" slot.
+      const { error } = await db.from("attendance_entries").upsert(
         {
           employee_id: req.employee_id,
           date: req.date,
+          slot: req.slot ?? "full_day",
           code_id: req.code_id,
           note: req.note,
           approval_state: "approved",
           leave_request_id: requestId,
         },
-        { onConflict: "employee_id,date" },
+        { onConflict: "employee_id,date,slot" },
       );
+      if (error) throw dbError(error, "Could not save attendance entry.");
     }
   } else {
     await db

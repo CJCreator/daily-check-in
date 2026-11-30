@@ -1437,31 +1437,31 @@ VALUES ('d0000000-0000-4000-8000-000000000012', 'c0000000-0000-4000-8000-0000000
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Office check-in (HR Ops)', NULL)
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Executive sync & sprint reviews', NULL)
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000011', '2026-09-21', '40000000-0000-4000-8000-000000000005', 'approved', 'Remote sprint planning', NULL)
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000101', '2026-09-21', '40000000-0000-4000-8000-000000000001', 'approved', 'Onsite feature implementation', NULL)
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000011', '20000000-0000-4000-8000-000000000102', '2026-09-26', '40000000-0000-4000-8000-000000000004', 'applied', 'Personal family commitment', 'c0000000-0000-4000-8000-000000000001')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000101', '2026-09-20', '40000000-0000-4000-8000-000000000004', 'approved', 'Attended family function', 'c0000000-0000-4000-8000-000000000006')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000013', '20000000-0000-4000-8000-000000000103', '2026-09-28', '40000000-0000-4000-8000-000000000004', 'rejected', 'Extended travel', 'c0000000-0000-4000-8000-000000000003')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000104', '2026-09-23', '40000000-0000-4000-8000-000000000004', 'withdrawn', 'Dentist appointment', 'c0000000-0000-4000-8000-000000000004')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)
 VALUES ('b0000000-0000-4000-8000-000000000015', '20000000-0000-4000-8000-000000000201', '2026-09-19', '40000000-0000-4000-8000-000000000004', 'applied', 'Urgent administrative work', 'c0000000-0000-4000-8000-000000000005')
-ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
+ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;
 
 -- 14. F&F Settings & Checkpoint Catalog
 INSERT INTO public.fnf_settings (id, default_notice_days, alumni_portal_days, encashment_divisor, encashment_wage_basis, gratuity_min_years, gratuity_statutory_cap, gratuity_days_multiplier, gratuity_month_divisor)

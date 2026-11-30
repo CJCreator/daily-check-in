@@ -61,6 +61,21 @@ export function getCurrentMonthInIst(): number {
 }
 
 /**
+ * The month a leave-accrual run at `at` credits: the IST calendar month that
+ * instant falls in. The scheduler fires at 00:10 IST on the 1st (18:40 UTC the
+ * day before), so this is the month that has just started. Year and month come
+ * from one instant, so a run at the turn of the year cannot pair December with
+ * the new year.
+ */
+export function accrualPeriodAt(at: Date = new Date()): {
+  year: number;
+  month: number;
+} {
+  const [y, m] = formatDateInIst(at).split("-").map(Number);
+  return { year: y ?? NaN, month: m ?? NaN };
+}
+
+/**
  * F67: Add `days` to a YYYY-MM-DD string without UTC parsing drift.
  * Treats the input as a date in Asia/Kolkata, increments it by the given
  * number of days and returns YYYY-MM-DD. Works correctly under any TZ env.

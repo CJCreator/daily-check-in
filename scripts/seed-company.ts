@@ -3168,7 +3168,7 @@ export function generateSqlScript(
     sql.push(
       `INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)`,
       `VALUES ('${att.id}', '${att.employee_id}', '${att.date}', '${att.code_id}', '${att.approval_state}', ${escapeStr(att.note)}, ${att.leave_request_id ? `'${att.leave_request_id}'` : "NULL"})`,
-      `ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;`,
+      `ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;`,
     );
   }
 
@@ -3446,7 +3446,7 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
       sqlInsertRow(
         "attendance_entries",
         a,
-        `ON CONFLICT (employee_id, date) DO NOTHING`,
+        `ON CONFLICT (employee_id, date, slot) DO NOTHING`,
         { where: sessionExists(data.workSessions[i]!.id) },
       ),
     );
@@ -3556,7 +3556,8 @@ export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedDa
   t.onboarding_tasks = byId(t.onboarding_tasks, data.onboardingTasks);
   t.work_sessions = byId(t.work_sessions, data.workSessions);
   t.work_breaks = byId(t.work_breaks, data.workBreaks);
-  // attendance_entries is unique per (employee_id, date) and the seed inserts with DO NOTHING:
+  // attendance_entries is unique per (employee_id, date, slot); seeded rows are all "full_day"
+  // (the default), so in effect one per day, and the seed inserts with DO NOTHING:
   // an entry that already exists for the day wins.
   const dayKey = (a: { employee_id: string; date: string }) => `${a.employee_id}|${a.date}`;
   const seededIds = new Set(data.sessionAttendance.map((a) => a.id));
@@ -3668,7 +3669,8 @@ export const UPSERT_CONFLICT_TARGETS: Record<string, string> = {
   leave_balances: "employee_id,code_id,year",
   leave_requests: "id",
   leave_request_events: "id",
-  attendance_entries: "employee_id,date",
+  // unique per (employee_id, date, slot) since 0110; seeded rows take the "full_day" default
+  attendance_entries: "employee_id,date,slot",
   fnf_settings: "id",
   clearance_checkpoints_catalog: "id",
   fnf_settlements: "id",

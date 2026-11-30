@@ -1319,16 +1319,26 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         .eq("date", data.date);
       if (error) throw dbError(error, "Could not delete attendance entry.");
     } else {
+      // An override sets the whole day: drop any half-day rows for the date,
+      // then write the "full_day" slot (unique key is employee_id,date,slot).
+      const { error: clearErr } = await db
+        .from("attendance_entries")
+        .delete()
+        .eq("employee_id", data.employeeId)
+        .eq("date", data.date)
+        .neq("slot", "full_day");
+      if (clearErr) throw dbError(clearErr, "Could not save attendance entry.");
       const { error } = await db.from("attendance_entries").upsert(
         {
           employee_id: data.employeeId,
           date: data.date,
+          slot: "full_day",
           code_id: data.codeId,
           approval_state: "approved",
           leave_request_id: null,
           created_by: employee.id,
         },
-        { onConflict: "employee_id,date" },
+        { onConflict: "employee_id,date,slot" },
       );
       if (error) throw dbError(error, "Could not save attendance entry.");
     }
@@ -1634,6 +1644,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       .map((e) => ({
         employee_id: e.employeeId,
         date: e.date,
+        slot: "full_day",
         code_id: e.codeId!,
         approval_state: "approved",
         leave_request_id: null,
@@ -1643,9 +1654,21 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const toDelete = changedCells.filter((e) => e.codeId === null);
 
     if (toUpsert.length > 0) {
+      // An override sets the whole day: drop any half-day rows for each
+      // overridden cell, then write the "full_day" slot.
+      for (const entry of toUpsert) {
+        const { error: clearErr } = await db
+          .from("attendance_entries")
+          .delete()
+          .eq("employee_id", entry.employee_id)
+          .eq("date", entry.date)
+          .neq("slot", "full_day");
+        if (clearErr)
+          throw dbError(clearErr, "Could not save attendance entry.");
+      }
       const { error: upsertErr } = await db
         .from("attendance_entries")
-        .upsert(toUpsert, { onConflict: "employee_id,date" });
+        .upsert(toUpsert, { onConflict: "employee_id,date,slot" });
       if (upsertErr)
         throw dbError(upsertErr, "Could not save attendance entry.");
 

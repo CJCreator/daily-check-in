@@ -515,7 +515,7 @@ describe("BE-001 upsert conflict targets (REQ-029 AC-2, ISS-01, ISS-03)", () => 
       "employee_id,code_id,year",
     );
     expect(byTable("attendance_entries")[0]?.options?.onConflict).toBe(
-      "employee_id,date",
+      "employee_id,date,slot",
     );
     // company_holidays: the date key is only a partial index since 0095, so the PK is the target
     expect(byTable("company_holidays")[0]?.options?.onConflict).toBe("id");

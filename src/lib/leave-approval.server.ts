@@ -155,6 +155,48 @@ async function debitBalanceChecked(
   );
 }
 
+/**
+ * Refuse a decision the caller may not make, before anything is written. Same rules as
+ * transition_request: the request must be pending; with no current stage only an org-wide approver
+ * (HR) may resolve it, and the resolution is forced; otherwise the caller must be able to act on the
+ * current stage (canEmployeeActOnStage, the same scope the SQL function applies). The function
+ * re-checks all of this. This check exists so the service-role writes in decide() (balance row
+ * initialisation, the LWP conversion) never run for a caller who is not an approver of the request.
+ */
+async function assertCanDecide(
+  db: Db,
+  request: {
+    employee_id: string;
+    status?: string | null;
+    chain_id: string | null;
+  },
+  stage: ChainStage | null,
+  actor: LeaveDecisionActor,
+): Promise<void> {
+  if (request.status && request.status !== "pending") {
+    throw new Error("This request is already resolved.");
+  }
+  if (!stage) {
+    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+      throw new Error(
+        request.chain_id
+          ? "This request's approval step no longer exists."
+          : "This request has no approval chain.",
+      );
+    }
+    return;
+  }
+  const { canEmployeeActOnStage } =
+    await import("@/lib/approval-authority.server");
+  const allowed = await canEmployeeActOnStage(
+    db,
+    stage,
+    { employeeId: actor.employeeId, roles: actor.roles },
+    request.employee_id,
+  );
+  if (!allowed) throw new Error("You can't act on this step.");
+}
+
 export async function decide(
   db: Db,
   flowFns: FlowFns,
@@ -169,7 +211,7 @@ export async function decide(
   const { data: request } = await db
     .from("leave_requests")
     .select(
-      "id, employee_id, date, chain_id, current_stage, request_kind, code_id, note",
+      "id, employee_id, date, status, chain_id, current_stage, request_kind, code_id, note",
     )
     .eq("id", requestId)
     .maybeSingle();
@@ -178,6 +220,24 @@ export async function decide(
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot approve or reject your own request.");
   }
+
+  let stages: ChainStage[] = [];
+  let currentStage: ChainStage | null = null;
+  if (request.chain_id) {
+    stages = await loadStages(db, request.chain_id);
+    currentStage =
+      stages.find((s) => s.stage_order === request.current_stage) ?? null;
+  }
+  const hasStage = currentStage !== null;
+
+  // Authority first: nothing below (balance reads that may create a row, the LWP conversion) runs
+  // for a caller who could not make this decision.
+  await assertCanDecide(db, request, currentStage, actor);
+
+  // Undo for the LWP conversion, run if the transition then fails (payroll lock, a concurrent
+  // decision, or the function's own authority check), so no half-converted request is left behind.
+  let undoConversion: (() => Promise<void>) | null = null;
+  let conversionAudit: (() => Promise<void>) | null = null;
 
   // Shortfall check and discretionary conversion to LWP (Ticket 07)
   if (action === "approve" && request.request_kind !== "regularization") {
@@ -200,40 +260,77 @@ export async function decide(
           .eq("short_code", "LWP")
           .maybeSingle();
         if (lwpCode) {
+          // The transition refuses a locked payroll month anyway, so refuse before converting.
+          await assertPayrollOpenForApproval(db, request);
+
+          const original = {
+            code_id: request.code_id as string,
+            note: (request.note ?? null) as string | null,
+          };
           const lwpNote =
             (request.note ? `${request.note} ` : "") +
             "[Converted to LWP due to balance shortfall]";
-          await db
+          const { data: converted, error: convertErr } = await db
             .from("leave_requests")
             .update({
               code_id: lwpCode.id,
               note: lwpNote,
             })
-            .eq("id", requestId);
+            .eq("id", requestId)
+            .eq("status", "pending")
+            .select("id");
+          if (convertErr)
+            throw dbError(convertErr, "Could not convert leave to LWP.");
+          if (!converted || converted.length === 0) {
+            throw new Error(
+              "Concurrent modification: this request was already decided or advanced by another user.",
+            );
+          }
 
-          await db
+          const restore = async () => {
+            await db
+              .from("leave_requests")
+              .update(original)
+              .eq("id", requestId)
+              .eq("status", "pending")
+              .eq("code_id", lwpCode.id);
+            await db
+              .from("attendance_entries")
+              .update(original)
+              .eq("leave_request_id", requestId)
+              .eq("code_id", lwpCode.id);
+          };
+          undoConversion = restore;
+
+          const { error: entryErr } = await db
             .from("attendance_entries")
             .update({
               code_id: lwpCode.id,
               note: lwpNote,
             })
             .eq("leave_request_id", requestId);
+          if (entryErr) {
+            await restore();
+            throw dbError(entryErr, "Could not convert leave to LWP.");
+          }
 
           request.code_id = lwpCode.id;
 
-          const { recordAuditLog } = await import("@/lib/security");
-          await recordAuditLog(db, {
-            actorUserId: actor.employeeId,
-            action: "convert_leave_shortfall_to_lwp",
-            entityType: "leave_requests",
-            entityId: requestId,
-            metadata: {
-              requestId,
-              employeeId: request.employee_id,
-              date: request.date,
-              convertedTo: "LWP",
-            },
-          });
+          conversionAudit = async () => {
+            const { recordAuditLog } = await import("@/lib/security");
+            await recordAuditLog(db, {
+              actorUserId: actor.employeeId,
+              action: "convert_leave_shortfall_to_lwp",
+              entityType: "leave_requests",
+              entityId: requestId,
+              metadata: {
+                requestId,
+                employeeId: request.employee_id,
+                date: request.date,
+                convertedTo: "LWP",
+              },
+            });
+          };
         }
       } else {
         const { data: emp } = await db
@@ -260,35 +357,34 @@ export async function decide(
     }
   }
 
-  let stages: ChainStage[] = [];
-  let hasStage = false;
-  if (request.chain_id) {
-    stages = await loadStages(db, request.chain_id);
-    hasStage = stages.some((s) => s.stage_order === request.current_stage);
-  }
-
-  // With no current stage, only HR / Admin can resolve the request, and the
+  // With no current stage, only HR / Admin can resolve the request (checked above), and the
   // resolution is forced. The function rechecks both rules.
   let rpcAction: string = action;
   let forced = false;
   if (!hasStage) {
-    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
-      throw new Error(
-        request.chain_id
-          ? "This request's approval step no longer exists."
-          : "This request has no approval chain.",
-      );
-    }
     forced = true;
     rpcAction = action === "approve" ? "force_approve" : "force_reject";
   }
 
-  const result = await callTransition(
-    actor.client ?? db,
-    requestId,
-    rpcAction,
-    comment,
-  );
+  let result;
+  try {
+    result = await callTransition(
+      actor.client ?? db,
+      requestId,
+      rpcAction,
+      comment,
+    );
+  } catch (err) {
+    if (undoConversion) {
+      try {
+        await undoConversion();
+      } catch {
+        // Keep the transition's error: it is the one the caller needs to see.
+      }
+    }
+    throw err;
+  }
+  if (conversionAudit) await conversionAudit();
   await notifyAfterTransition(db, request, stages, rpcAction, result, {
     forced,
     comment,

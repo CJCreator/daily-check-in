@@ -897,6 +897,8 @@ describe("BE-007 SQL mode and rollback", () => {
     expect(sql).toContain("ON CONFLICT (employee_id, template_key) DO NOTHING");
     expect(sql).toContain("INSERT INTO public.work_sessions");
     expect(sql).toContain("ON CONFLICT (employee_id, date) DO NOTHING");
+    // attendance_entries is unique per (employee_id, date, slot) since 0110
+    expect(sql).toContain("ON CONFLICT (employee_id, date, slot) DO NOTHING");
     expect(sql).toMatch(/INSERT INTO public\.work_breaks .* WHERE EXISTS \(SELECT 1 FROM public\.work_sessions WHERE id = /);
     expect(sql).toContain(`UPDATE public.employees SET probation_end_date = '2026-11-07'`);
     expect(sql).toContain(`location_id = '${SEED_IDS.phase6.locationChennai}'`);
