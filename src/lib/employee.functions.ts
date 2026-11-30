@@ -170,7 +170,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       if (!loc.active) throw new Error("That location is inactive.");
     }
 
-    const payload = {
+    const fullPayload = {
       name: data.name,
       email: data.email,
       team_id: data.team_id,
@@ -203,24 +203,48 @@ export const saveEmployee = createServerFn({ method: "POST" })
       tax_regime: data.tax_regime,
     };
 
+    // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
+    // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new
+    // bank account is held as pending until a second authorised person approves it.
+    const canEditSalary = await hasPermission(supabase, "salary.edit");
+    const bank = await import("@/lib/bank-detail-change.server");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    let bankChange: "none" | "pending" | "unavailable" = "none";
+    let ignoredFields: string[] = [];
+
     if (data.id) {
       // Which fields changed is recorded by name only: the master record holds bank, PAN and pay
       // details that must not be copied into the audit trail.
       const { data: before, error: beforeError } = await db
         .from("employees")
-        .select(Object.keys(payload).join(", "))
+        .select(Object.keys(fullPayload).join(", "))
         .eq("id", data.id)
         .maybeSingle();
       if (beforeError)
         throw dbError(beforeError, "Could not load employee details.");
       if (!before) throw new Error("Employee not found.");
+      const previous = before as unknown as Record<string, unknown>;
+      const plan = bank.planSalaryGuardedFields(fullPayload, {
+        canEditSalary,
+        before: previous,
+      });
+      ignoredFields = plan.ignoredFields;
+
+      // Checked before anything is written, so a refusal leaves the employee as it was.
+      if (plan.bankChange) {
+        const lookup = await bank.loadPendingBankDetailChange(db, data.id);
+        if (!lookup.available) bankChange = "unavailable";
+        else if (lookup.pending)
+          throw new Error(bank.BANK_CHANGE_ALREADY_PENDING_MESSAGE);
+        else bankChange = "pending";
+      }
+
+      const payload = plan.payload;
       const { error } = await db
         .from("employees")
         .update(payload)
         .eq("id", data.id);
       if (error) throw dbError(error, "Could not update employee details.");
-      const previous = before as unknown as Record<string, unknown>;
       const changedFields = Object.entries(payload)
         .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
         .map(([key]) => key);
@@ -229,9 +253,28 @@ export const saveEmployee = createServerFn({ method: "POST" })
         action: "employee_updated",
         entityType: "employees",
         entityId: data.id,
-        metadata: { employeeId: data.id, changedFields },
+        metadata: {
+          employeeId: data.id,
+          changedFields,
+          ...(ignoredFields.length > 0 ? { ignoredFields } : {}),
+          ...(bankChange !== "none" ? { bankChange } : {}),
+        },
       });
+
+      if (plan.bankChange && bankChange === "pending") {
+        await bank.requestBankDetailChange(db, {
+          employeeId: data.id,
+          values: plan.bankChange,
+          requestedBy: userId,
+        });
+      }
     } else {
+      const plan = bank.planSalaryGuardedFields(fullPayload, {
+        canEditSalary,
+        before: null,
+      });
+      ignoredFields = plan.ignoredFields;
+      const payload = plan.payload;
       const { data: created, error } = await db
         .from("employees")
         .insert(payload)
@@ -243,10 +286,81 @@ export const saveEmployee = createServerFn({ method: "POST" })
         action: "employee_created",
         entityType: "employees",
         entityId: created.id,
-        metadata: { employeeId: created.id, name: data.name },
+        metadata: {
+          employeeId: created.id,
+          name: data.name,
+          ...(ignoredFields.length > 0 ? { ignoredFields } : {}),
+        },
       });
     }
 
+    return { ok: true as const, bankChange, ignoredFields };
+  });
+
+/* ------------------------------------------------ bank detail change (approval) */
+
+/** Pending bank detail changes for one employee. Empty for a viewer without salary permission. */
+export const listBankDetailChanges = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ employeeId: fields.id("Employee ID") })))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    if (!(await hasPermission(supabase, "salary.edit"))) {
+      return { canReview: false, available: true, changes: [] };
+    }
+    const db = await admin();
+    const bank = await import("@/lib/bank-detail-change.server");
+    const result = await bank.listPendingBankDetailChanges(
+      db,
+      data.employeeId,
+      userId,
+    );
+    return { canReview: true, ...result };
+  });
+
+export const approveBankDetailChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ changeId: fields.id("Change ID") })))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only someone with salary permission can approve a bank detail change.",
+    );
+    const db = await admin();
+    const bank = await import("@/lib/bank-detail-change.server");
+    await bank.approveBankDetailChange(db, {
+      changeId: data.changeId,
+      approverUserId: userId,
+    });
+    return { ok: true as const };
+  });
+
+export const rejectBankDetailChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        changeId: fields.id("Change ID"),
+        note: z.string().max(500, "The note is too long.").optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only someone with salary permission can reject a bank detail change.",
+    );
+    const db = await admin();
+    const bank = await import("@/lib/bank-detail-change.server");
+    await bank.rejectBankDetailChange(db, {
+      changeId: data.changeId,
+      deciderUserId: userId,
+      note: data.note ?? null,
+    });
     return { ok: true as const };
   });
 

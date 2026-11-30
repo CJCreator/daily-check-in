@@ -138,16 +138,31 @@ export function useEmployeeMutations({
       const warnings = await applyRoleChanges(d);
       return { saved, warnings };
     },
-    onSuccess: ({ warnings }) => {
+    onSuccess: ({ saved, warnings }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
       queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       queryClient.invalidateQueries({
         queryKey: queryKeys.statutory.details(),
       });
+      queryClient.invalidateQueries({ queryKey: ["bank-detail-changes"] });
       queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
       queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       setDraft(null);
       toast.success("Employee saved");
+      if (saved?.bankChange === "pending") {
+        toast.info(
+          "New bank details are waiting for approval. Someone else with salary permission must approve them before they apply.",
+        );
+      } else if (saved?.bankChange === "unavailable") {
+        toast.warning(
+          "Bank details weren't changed: bank detail approvals aren't switched on yet. Other details were saved.",
+        );
+      }
+      if (saved?.ignoredFields && saved.ignoredFields.length > 0) {
+        toast.warning(
+          "PAN, monthly TDS and bank details weren't changed: that needs salary permission.",
+        );
+      }
       if (warnings.includes("last_hr_admin")) {
         toast.warning(
           "That was the last active HR user. Assign HR to someone.",

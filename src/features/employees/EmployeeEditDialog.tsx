@@ -18,6 +18,7 @@ import {
   roleShownChecked,
   roleToggleDisabledReason,
 } from "./employee-table-format";
+import { BankDetailChangesPanel } from "./BankDetailChangesPanel";
 import { ASSIGNEE_ROLES, type Draft } from "./types";
 
 export function EmployeeEditDialog({
@@ -364,6 +365,13 @@ export function EmployeeEditDialog({
               <p className="text-xs font-semibold text-foreground">
                 Direct Salary Bank Details
               </p>
+              {draft.id && <BankDetailChangesPanel employeeId={draft.id} />}
+              {draft.id && (
+                <p className="text-xs text-muted-foreground">
+                  New bank details need salary permission and apply only after
+                  someone else with salary permission approves them.
+                </p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="ebankname">Bank Name</Label>
