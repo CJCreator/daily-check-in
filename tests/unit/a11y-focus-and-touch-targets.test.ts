@@ -328,7 +328,8 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       };
       walk(srcDir);
       expect(offenders).toEqual([]);
-    });
+      // Reads every .tsx file under src/; give it more than the default 5 s on a slow disk.
+    }, 30_000);
   });
 
   describe("4. Logical Keyboard Navigation & Focus Accessibility", () => {

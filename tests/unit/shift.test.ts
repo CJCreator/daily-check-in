@@ -219,7 +219,8 @@ describe("saveShiftStandardsCore: save and audit", () => {
         { supabase: supabase as any, db: db as any, userId: "u1" },
         VALID,
       ),
-    ).rejects.toThrow(/boom/);
+      // REM-035: raw database text is logged server-side and replaced with a fixed message.
+    ).rejects.toThrow("Could not update work shift settings.");
     expect(db.state.audits).toHaveLength(0);
   });
 });

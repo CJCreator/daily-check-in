@@ -171,8 +171,9 @@ describe("advanceNoticePeriodEmployees", () => {
         return q;
       },
     };
+    // REM-035: raw database text is logged server-side and replaced with a fixed message.
     await expect(advanceNoticePeriodEmployees(broken, TODAY)).rejects.toThrow(
-      "disk full",
+      "Could not load employee details.",
     );
   });
 });

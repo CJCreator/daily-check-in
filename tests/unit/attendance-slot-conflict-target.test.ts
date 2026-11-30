@@ -49,7 +49,8 @@ describe("attendance_entries conflict target is slot-aware", () => {
     expect(defining[defining.length - 1]).toBe(
       "0117_transition_request_slot_conflict.sql",
     );
-  });
+    // Reads every migration file; give it more than the default 5 s on a slow disk.
+  }, 30_000);
 
   it("no app code upserts attendance_entries on (employee_id, date) alone", () => {
     const files = [

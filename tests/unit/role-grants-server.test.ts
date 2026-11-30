@@ -515,7 +515,8 @@ describe("supabaseRoleStore.revokeGuarded", () => {
     } as never;
     await expect(
       supabaseRoleStore(client).revokeGuarded("u-a", "admin"),
-    ).rejects.toThrow("connection lost");
+      // REM-035: raw database text is logged server-side and replaced with a fixed message.
+    ).rejects.toThrow("Could not process employee details.");
   });
 });
 

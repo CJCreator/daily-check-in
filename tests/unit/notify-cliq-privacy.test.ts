@@ -109,13 +109,33 @@ describe("S10: Zoho Cliq payloads never contain employee names, dates or free te
   });
 });
 
-/** A webhook that never answers and only settles when its abort signal fires. */
+/**
+ * A webhook that never answers and only settles when its abort signal fires.
+ * AbortSignal.timeout's timer does not keep the event loop alive, and a bare pending
+ * promise does not either, so on its own the test process stalls instead of waiting
+ * for the abort. The ref'd keep-alive timer (cleared on abort) keeps the loop running
+ * until the real 3 s timeout fires.
+ */
 function hangingFetch(_url: any, init: any): Promise<Response> {
   return new Promise((_resolve, reject) => {
-    init?.signal?.addEventListener("abort", () =>
-      reject(init.signal.reason ?? new Error("aborted")),
-    );
+    const keepAlive = setTimeout(() => {}, 60_000);
+    init?.signal?.addEventListener("abort", () => {
+      clearTimeout(keepAlive);
+      reject(init.signal.reason ?? new Error("aborted"));
+    });
   });
+}
+
+/**
+ * A database for the failure audit. Without one, sendZohoCliqEvent falls back to the
+ * service-role client, which logs a missing-env error of its own (or reaches the network).
+ */
+function auditDb() {
+  return {
+    from: () => ({
+      insert: () => Promise.resolve({ error: null }),
+    }),
+  };
 }
 
 describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
@@ -222,7 +242,11 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
       logged.push(args);
     };
 
-    const delivered = await sendZohoCliqEvent("generic", "Some title");
+    const delivered = await sendZohoCliqEvent(
+      "generic",
+      "Some title",
+      auditDb(),
+    );
 
     expect(delivered).toBe(false);
     expect(logged).toHaveLength(1);
@@ -241,7 +265,11 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
       logged.push(args);
     };
 
-    const delivered = await sendZohoCliqEvent("generic", "Some title");
+    const delivered = await sendZohoCliqEvent(
+      "generic",
+      "Some title",
+      auditDb(),
+    );
 
     expect(delivered).toBe(false);
     expect(logged).toHaveLength(1);
@@ -264,6 +292,7 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
     const delivered = await sendZohoCliqEvent(
       "approval_waiting",
       "Leave Approval Needed",
+      auditDb(),
     );
 
     expect(delivered).toBe(false);

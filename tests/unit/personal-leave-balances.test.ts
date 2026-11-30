@@ -139,9 +139,24 @@ describe("companyProfileQuery", () => {
   // The exported `supabase` is a get-only Proxy over a lazily created client, so assigning
   // `supabase.from` is a no-op. `SupabaseClient.from` delegates to `this.rest.from`, and `rest`
   // is the real PostgrestClient instance, so patching it there keeps the test off the network.
-  const rest = (supabase as any).rest as {
-    from: (...a: unknown[]) => unknown;
-  };
+  //
+  // The lazy client needs a URL and publishable key to be created. The test preload removes
+  // SUPABASE_URL, and a clean checkout has no .env, so supply inert placeholders just while the
+  // client is created (every call below is stubbed, nothing reaches the network), then put the
+  // environment back so no other test file sees them.
+  const ENV_KEYS = ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"] as const;
+  const savedEnv = ENV_KEYS.map((k) => [k, process.env[k]] as const);
+  process.env["SUPABASE_URL"] ||= "http://127.0.0.1:9";
+  process.env["SUPABASE_PUBLISHABLE_KEY"] ||= "test-publishable-key";
+  let rest: { from: (...a: unknown[]) => unknown };
+  try {
+    rest = (supabase as any).rest;
+  } finally {
+    for (const [k, v] of savedEnv) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
   const originalFrom = rest.from;
   afterEach(() => {
     rest.from = originalFrom;

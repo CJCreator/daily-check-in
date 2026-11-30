@@ -109,7 +109,10 @@ describe("createOnboardingChecklist", () => {
     expect(audits.map((a) => a["action"])).toEqual([
       "onboarding_checklist_failed",
     ]);
-    expect(audits[0]!["metadata"]).toEqual({ error: "boom" });
+    // REM-035: the audit row keeps the fixed message; the raw database text goes to the server log only.
+    expect(audits[0]!["metadata"]).toEqual({
+      error: "Could not load onboarding task templates.",
+    });
   });
 
   test("an invalid join date is a warning too", async () => {

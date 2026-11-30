@@ -604,7 +604,8 @@ test("Leave Balance: an adjustment surfaces a lock failure and leaves the balanc
           usedDays: 0,
         },
       ),
-    /lock timeout/,
+    // REM-035: the raw database text is logged server-side and replaced with a fixed message.
+    /Could not process leave balances\./,
   );
   assert.equal(db.tables.leave_balances[0].used_days, 1);
 });
