@@ -196,6 +196,9 @@ describe("restore: exclusions and canonical content (pure)", () => {
   });
 });
 
+// Intentionally NOT guarded by the CI skip-guard (tests/integration/skip-guard.ts). The drill needs
+// two separate loopback databases (a source and a restore target), which CI does not provision, so
+// on CI it skips quietly instead of failing the run. Run it locally with both drill URLs set.
 describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
   "real Postgres: restore drill (REM-010)",
   () => {
