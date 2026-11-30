@@ -177,39 +177,10 @@ export function filterDisbursablePayslips(payslips: Payslip[]): Payslip[] {
 }
 
 /** Download the bank payout batch for a run as an .xlsx workbook. */
-export async function exportBankPayoutBatch(
-  payslips: Payslip[],
-  statById: Map<string, any>,
-  period: string,
-) {
-  const header = [
-    "Employee Name",
-    "Beneficiary Account Holder",
-    "Bank Name",
-    "Account Number",
-    "IFSC Code",
-    "Disbursable Net Amount (INR)",
-    "Payment Narration",
-  ];
-  const eligiblePayslips = filterDisbursablePayslips(payslips);
-  const dataRows = eligiblePayslips.map((p) => {
-    const stat = statById.get(p.employee_id);
-    return [
-      p.employee_name,
-      stat?.bank_account_holder_name || p.employee_name,
-      stat?.bank_name || "N/A",
-      stat?.bank_account_number || "N/A",
-      stat?.bank_ifsc || "N/A",
-      p.net_pay,
-      `Salary for ${period}`,
-    ];
-  });
+export async function exportBankPayoutBatch(runId: string) {
   const { exportBankPayoutBatchXlsxFn } =
     await import("@/lib/exportPayrollXlsx.functions");
-  const filename = `bank_payout_${period}.xlsx`;
-  const res = await exportBankPayoutBatchXlsxFn({
-    data: { header, dataRows, filename },
-  });
+  const res = await exportBankPayoutBatchXlsxFn({ data: { runId } });
   await downloadWorkbook(res.base64, res.filename);
 }
 

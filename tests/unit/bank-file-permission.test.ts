@@ -8,11 +8,29 @@ import {
 const tables: Record<string, any[]> = {
   payroll_runs: [{ id: "run-1", period_start: "2026-10-01" }],
   payslips: [
-    { payroll_run_id: "run-1", employee_id: "e1", employee_name: "Asha", net_pay: 50000, disbursement_channel: "regular" },
-    { payroll_run_id: "run-1", employee_id: "e2", employee_name: "Ravi", net_pay: 40000, disbursement_channel: "off_cycle_settlement" },
+    {
+      payroll_run_id: "run-1",
+      employee_id: "e1",
+      employee_name: "Asha",
+      net_pay: 50000,
+      disbursement_channel: "regular",
+    },
+    {
+      payroll_run_id: "run-1",
+      employee_id: "e2",
+      employee_name: "Ravi",
+      net_pay: 40000,
+      disbursement_channel: "off_cycle_settlement",
+    },
   ],
   employees: [
-    { id: "e1", bank_account_holder_name: "Asha K", bank_name: "HDFC", bank_account_number: "111", bank_ifsc: "HDFC0001" },
+    {
+      id: "e1",
+      bank_account_holder_name: "Asha K",
+      bank_name: "HDFC",
+      bank_account_number: "111",
+      bank_ifsc: "HDFC0001",
+    },
   ],
 };
 
@@ -84,7 +102,15 @@ describe("bank payout file", () => {
     expect(res.filename).toBe("bank_payout_2026-10.xlsx");
     expect(calls[0].header[0]).toBe("Employee Name");
     expect(calls[0].rows).toEqual([
-      ["Asha", "Asha K", "HDFC", "111", "HDFC0001", 50000, "Salary for 2026-10"],
+      [
+        "Asha",
+        "Asha K",
+        "HDFC",
+        "111",
+        "HDFC0001",
+        50000,
+        "Salary for 2026-10",
+      ],
     ]);
   });
 
