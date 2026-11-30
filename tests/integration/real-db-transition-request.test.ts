@@ -18,6 +18,7 @@ import {
 } from "../fixtures/real-db";
 import { canActorActOnStage } from "../../src/lib/approval-authority";
 import type { Role } from "../../src/lib/roles";
+import { skipWithoutDb } from "./skip-guard";
 
 type Stage = [approverRole: string, timeoutDays: number | null];
 type Seed = (tx: any, f: Fixture) => Promise<void>;
@@ -159,7 +160,7 @@ class SavepointOutcome extends Error {
 /** Seed the owner's request on a chain for the authority matrix (see below). */
 const HR_STAGE_CHAIN: Stage[] = [["hr_admin", null]];
 
-describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: transition_request", () => {
   // ---- Authority -------------------------------------------------------------
 
   test("a team lead can approve their own team's team lead stage, and the request moves to the manager stage", async () => {
@@ -980,7 +981,7 @@ describe.skipIf(!testDbUrl)("real Postgres: transition_request", () => {
  * a finalized or published payroll run is refused. The leave is recorded as a payroll adjustment in
  * the next period. A draft run does not lock the date.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: transition_request payroll lock",
   () => {
     const REFUSAL =

@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const BUCKET = "employee-documents";
 
@@ -51,7 +52,7 @@ const seedWithRole =
     keep(await seedDocs(tx, f));
   };
 
-describe.skipIf(!testDbUrl)("real Postgres: employee documents", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: employee documents", () => {
   test("the seed has the ten document types (nine plus receipt from 0096) and contract requires an expiry", async () => {
     const rows = await asRole<{ key: string; requires_expiry: boolean }[]>(
       "owner",

@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { asRole, testDbUrl, type DbRole } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const APPEND_ONLY = /append-only|permission denied|row-level security/i;
 const APPEND_ONLY_TRIGGER = /append-only/i;
@@ -19,7 +20,7 @@ async function planted(tx: any): Promise<string> {
   return row.id as string;
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: audit_logs is append-only", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: audit_logs is append-only", () => {
   test("both triggers exist and are enabled", async () => {
     const rows = await asRole<
       { tgname: string; tgenabled: string; tgtype: number }[]

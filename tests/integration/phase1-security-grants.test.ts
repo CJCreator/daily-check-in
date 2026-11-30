@@ -10,8 +10,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
-describe.skipIf(!testDbUrl)("real Postgres: phase 1 security grants", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: phase 1 security grants", () => {
   test("an employee cannot INSERT a leave request directly (any status)", async () => {
     await expect(
       asRole(

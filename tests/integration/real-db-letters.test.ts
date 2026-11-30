@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const run = async (q: any) => {
   await q;
@@ -48,7 +49,7 @@ async function seedLetters(tx: any, f: Fixture) {
   };
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: HR letters (0093)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: HR letters (0093)", () => {
   test("the four default templates are seeded", async () => {
     const rows = await asRole<
       { key: string; enabled: boolean; body: string }[]

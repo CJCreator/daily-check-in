@@ -4,8 +4,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: no legacy hr_admin policies (0074)",
   () => {
     test("no live public policy mentions hr_admin or is_admin()", async () => {

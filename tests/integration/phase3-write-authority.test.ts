@@ -26,6 +26,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const PAST_DATE = "2026-09-07";
 
@@ -75,7 +76,7 @@ async function setCode(
   );
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: attendance write authority (0071, 0072, 0103)",
   () => {
     test("a skip-level manager's direct leave-code write is refused for the browser role", async () => {

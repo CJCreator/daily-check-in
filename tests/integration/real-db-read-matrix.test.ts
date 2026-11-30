@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Row = { table: string; sql: string } & Record<Persona, number>;
 
@@ -80,7 +81,7 @@ const MATRIX: Row[] = [
 
 const PERSONAS: Persona[] = ["employee", "team_lead", "manager", "hr_admin"];
 
-describe.skipIf(!testDbUrl)("real Postgres: who can see what", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: who can see what", () => {
   for (const row of MATRIX) {
     for (const persona of PERSONAS) {
       test(`${persona} sees ${row[persona]} row(s) of ${row.table}`, async () => {
@@ -101,7 +102,7 @@ describe.skipIf(!testDbUrl)("real Postgres: who can see what", () => {
  * REM-041 (DB-23): role_permissions shows the grant matrix only to roles.assign holders and to the roles the
  * caller holds. The permissions catalogue stays readable by every signed-in user.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: the role grant matrix is scoped",
   () => {
     test("an employee with no role sees no role_permissions rows, but still sees the permission catalogue", async () => {

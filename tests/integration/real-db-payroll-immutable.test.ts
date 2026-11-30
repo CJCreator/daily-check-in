@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
@@ -67,7 +68,7 @@ const lockedRun =
        WHERE id = ${f.payrollRunId}`;
   };
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: payroll finalized immutability (0082)",
   () => {
     // ---- Recording who prepared and who confirmed ------------------------------

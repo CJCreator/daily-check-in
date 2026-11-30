@@ -9,8 +9,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: one work session per employee per day",
   () => {
     test("the unique key refuses a second session for the same employee and day", async () => {

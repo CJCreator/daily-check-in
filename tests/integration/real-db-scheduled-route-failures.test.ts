@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const PATH = "/api/public/cron/leave-accrual";
 const failuresFor = (tx: any, job: string) =>
@@ -16,7 +17,7 @@ const setBaseUrl = (tx: any) =>
   tx`INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://app.example.test')
      ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: a skipped scheduled call is visible",
   () => {
     test("no base URL configured: a failed run is recorded that says so", async () => {

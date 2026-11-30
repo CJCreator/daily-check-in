@@ -12,13 +12,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Row = Record<string, unknown>;
 
 /** Functions an unauthenticated visitor legitimately calls (the sign-in page asks whether sign-up is open). */
 const ANON_ALLOWED = ["signup_open"];
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: function execute privileges",
   () => {
     // Functions that belong to an extension (btree_gist puts ~200 in public) are excluded: on a hosted

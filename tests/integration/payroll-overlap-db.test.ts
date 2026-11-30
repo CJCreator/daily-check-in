@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { skipWithoutDb } from "./skip-guard";
 
 const dir = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -69,7 +70,7 @@ const run = (
 ) =>
   `INSERT INTO payroll_runs(id,period_start,period_end,team_id,status,rule_snapshot) VALUES (${id},'${s}','${e}',${team ? `'${team}'` : "NULL"},'draft','{}');`;
 
-describe.skipIf(!live)("live database rejects double pay", () => {
+describe.skipIf(skipWithoutDb(live))("live database rejects double pay", () => {
   test("team run overlapping a company run is rejected", async () => {
     const r = await psql(
       setup + run(null) + run(T1, "2031-03-10", "2031-03-20"),

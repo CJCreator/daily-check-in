@@ -18,6 +18,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -141,7 +142,7 @@ function claimsSeed(out: {
 
 const personas: Persona[] = ["employee", "team_lead", "manager", "hr_admin"];
 
-describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: reimbursement claims", () => {
   // ---------------------------------------------------------------- read matrix
   test("an employee reads only their own claims and history", async () => {
     const ids: any = {};
@@ -978,7 +979,7 @@ describe.skipIf(!testDbUrl)("real Postgres: reimbursement claims", () => {
 });
 
 // ------------------------------------------------------------------ the race (committed rows)
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: two approvers racing one claim",
   () => {
     test("exactly one decision is recorded; the other approver is refused", async () => {

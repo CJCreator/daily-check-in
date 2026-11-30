@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const root = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -91,7 +92,7 @@ describe("migrations: sensitive tables are not open to every signed-in user", ()
   });
 });
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "live database: plain employee visibility (TEST_DATABASE_URL)",
   () => {
     test("tax identifiers are refused", async () => {
@@ -221,7 +222,7 @@ describe("migration 0102: F&F delete, holiday guard, payslips bucket", () => {
  * matrix the way the service role does. The 0102 triggers still run on that path, and they are
  * what these tests check.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "live database: holiday payroll guard (0102)",
   () => {
     const HOLIDAY_NAME = "Fixture Holiday";

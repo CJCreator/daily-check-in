@@ -13,6 +13,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 async function can(
   persona: Persona,
@@ -41,7 +42,7 @@ const employeeRole = async (tx: any, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
 };
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: phase 3 permission catalogue",
   () => {
     test("(a) hr_admin can payroll.run for any employee", async () => {

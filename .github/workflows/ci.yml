@@ -2,9 +2,9 @@ name: CI
 
 # Minimal gate for pushes and pull requests: lint, typecheck, unit tests, production build, and asset budgets.
 #
-# The test suites (unit, coverage, performance, real-Postgres, Playwright e2e and a11y) run
-# locally with `bun run test`, `bun run test:coverage`, `bun run test:integration` and
-# `bun run test:e2e`.
+# `bun run test` = unit + integration + perf. CI runs the same three suites: unit in `check`,
+# integration (against a throwaway Postgres) and perf in `database-tests`. Coverage, Playwright e2e
+# and a11y still run locally with `bun run test:coverage` and `bun run test:e2e`.
 #
 # NOTE: this file was removed twice (commits 7d0c7e0 and 7628560) because the token used to push
 # to GitHub lacked the `workflow` scope. Pushing changes to it again needs a token or GitHub App
@@ -38,8 +38,42 @@ jobs:
       - name: Typecheck tests
         run: bun run typecheck:tests
       - name: Unit tests
-        run: bun test tests/unit
+        run: bun run test:unit
       - name: Production build
         run: bun run build
       - name: Asset budgets
         run: bun run test:budgets
+
+  database-tests:
+    # Real-database tests: replays every migration onto an empty Supabase-flavoured Postgres, then
+    # runs the access/RLS suites against it. CI=true (set by GitHub) makes these tests fail instead
+    # of skipping if TEST_DATABASE_URL is ever missing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: supabase/postgres:17.6.1.178
+        env:
+          # Throwaway value for this job-local container only; it is not reachable from outside.
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supabase_admin -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://supabase_admin:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+      - run: bun install --frozen-lockfile
+      # apply-migrations.test.ts replays every migration onto the empty database. It cannot be
+      # repeated on the same database, and it sorts first, so it runs before the other suites.
+      - name: Integration tests (real Postgres)
+        run: bun run test:integration
+      - name: Performance tests
+        run: bun run test:perf

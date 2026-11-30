@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { alumniAccessUntil } from "../../src/lib/fnf";
+import { skipWithoutDb } from "./skip-guard";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAYSLIP_PERIOD = "2031-03-01"; // tags the rows this file plants
@@ -52,7 +53,7 @@ const payslipsSeen = (daysSinceSettlement: number) =>
     { persona: "employee", extraSeed: alumniWithPayslip(daysSinceSettlement) },
   );
 
-describe.skipIf(!testDbUrl)("real Postgres: alumni payslip window (D6)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: alumni payslip window (D6)", () => {
   test("the alumni window is 90 days from settlement", () => {
     const settled = "2031-01-01T10:00:00.000Z";
     const until = Date.parse(alumniAccessUntil(settled));

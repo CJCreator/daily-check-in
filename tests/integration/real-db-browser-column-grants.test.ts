@@ -21,6 +21,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Table = "employees" | "company_profile";
 const TABLES: readonly Table[] = ["employees", "company_profile"];
@@ -540,7 +541,7 @@ function columnAccess(): Promise<Map<string, ColumnAccess>> {
   return accessPromise;
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: browser column grants (0113)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: browser column grants (0113)", () => {
   for (const table of TABLES) {
     for (const column of GRANTED_BY_0099[table]) {
       test(`authenticated can read ${table}.${column}`, async () => {

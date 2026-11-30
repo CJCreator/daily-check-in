@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** Run a statement that must fail, inside a savepoint so the transaction stays usable. */
 async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
@@ -33,7 +34,7 @@ async function newLocation(tx: any, code: string, active = true) {
 
 const HOLIDAY_DATE = "2099-03-03";
 
-describe.skipIf(!testDbUrl)("real Postgres: locations (0095)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: locations (0095)", () => {
   describe("seed and backfill", () => {
     test("a default Head Office exists and no employee is without a location", async () => {
       const out = await asRole("service_role", async (tx) => ({
