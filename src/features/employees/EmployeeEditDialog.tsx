@@ -11,9 +11,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Employee, Team } from "@/lib/data";
 import { locationsQuery } from "@/lib/locations.queries";
+import { ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
 
-import type { Draft } from "./types";
+import {
+  roleShownChecked,
+  roleToggleDisabledReason,
+} from "./employee-table-format";
+import { ASSIGNEE_ROLES, type Draft } from "./types";
 
 export function EmployeeEditDialog({
   draft,
@@ -21,14 +26,24 @@ export function EmployeeEditDialog({
   teams,
   employees,
   saveEmployee,
+  assignableTeams = teams,
+  isHr = false,
+  isSoleActiveAdmin = () => false,
 }: {
   draft: Draft | null;
   setDraft: (d: Draft | null) => void;
   teams: Team[];
+  /** Teams the viewer may assign; a manager only gets the teams they manage. */
+  assignableTeams?: Team[];
   employees: Employee[];
   saveEmployee: { isPending: boolean; mutate: (d: Draft) => void };
+  isHr?: boolean;
+  isSoleActiveAdmin?: (empId?: string) => boolean;
 }) {
   const { data: locations = [] } = useQuery(locationsQuery);
+  // When the viewer cannot reassign, the (disabled) select still shows the
+  // real current team rather than falling back to "No team".
+  const teamOptions = draft?.can_edit_team ? assignableTeams : teams;
   return (
     <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
       <DialogContent className="sm:max-w-md">
@@ -67,19 +82,86 @@ export function EmployeeEditDialog({
               <select
                 id="eteam"
                 value={draft.team_id}
+                disabled={!draft.can_edit_team}
+                aria-describedby="eteam-help"
                 onChange={(e) =>
                   setDraft({ ...draft, team_id: e.target.value })
                 }
-                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <option value="">No team</option>
-                {teams.map((t) => (
+                {/* Clearing a team is HR-only: can_manage_team(NULL) is false for managers. */}
+                {(isHr || !draft.team_id) && <option value="">No team</option>}
+                {teamOptions.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
                 ))}
               </select>
+              <p id="eteam-help" className="text-xs text-muted-foreground">
+                {draft.can_edit_team
+                  ? "Applied when you save."
+                  : "Only HR or a manager of this person's team can reassign them."}
+              </p>
             </div>
+            {isHr && draft.id && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium leading-none">
+                  Roles
+                </legend>
+                {/* D6: a person may hold several roles at once. Changes are
+                    applied on Save through the guarded role-assignment path;
+                    HR-level changes ask for a reason. Employee is the base
+                    role everyone holds, so it always shows as held. */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1.5">
+                  {ASSIGNEE_ROLES.map((r) => {
+                    const checked = roleShownChecked(r, draft.roles);
+                    const reason = roleToggleDisabledReason({
+                      role: r,
+                      checked,
+                      hasUser: !!draft.user_id,
+                      soleHrAdmin:
+                        r === "hr_admin" && isSoleActiveAdmin(draft.id),
+                    });
+                    const id = `erole-${r}`;
+                    return (
+                      <label
+                        key={r}
+                        htmlFor={id}
+                        className="flex min-h-[24px] items-center gap-2 text-xs cursor-pointer"
+                        title={reason ?? undefined}
+                      >
+                        <input
+                          id={id}
+                          type="checkbox"
+                          className="size-4 cursor-pointer rounded border-border disabled:cursor-not-allowed"
+                          checked={checked}
+                          disabled={reason !== null}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              roles: e.target.checked
+                                ? [...draft.roles, r]
+                                : draft.roles.filter((x) => x !== r),
+                            })
+                          }
+                        />
+                        {ROLE_LABEL[r]}
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {!draft.user_id
+                    ? "Roles can be set once this person has signed in."
+                    : "Applied when you save. Everyone holds Employee; Admin is granted from Roles & access, not here."}
+                </p>
+                {draft.user_id && isSoleActiveAdmin(draft.id) && (
+                  <p className="text-xs text-muted-foreground">
+                    Sole HR Admin — assign another HR Admin before removing HR.
+                  </p>
+                )}
+              </fieldset>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="ejoin">Join date</Label>
               <Input

@@ -32,7 +32,7 @@ import { withdrawLeaveRequest } from "@/lib/approvals.functions";
 import {
   codesQuery,
   employeesQuery,
-  leaveBalancesQuery,
+  myLeaveBalancesQuery,
   meQuery,
   myRequestsQuery,
   ownCompOffCreditsQuery,
@@ -85,7 +85,8 @@ function RequestsPage() {
     [userId],
   );
   const { data: codes = [] } = useQuery(codesQuery);
-  const { data: balances = [] } = useQuery(leaveBalancesQuery);
+  // UIS-03: "Your leave balance" is the signed-in employee's rows only, not every row HR can read.
+  const { data: balances = [] } = useQuery(myLeaveBalancesQuery(employeeId));
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: compOffCredits = [] } = useQuery({
     ...ownCompOffCreditsQuery(employeeId),
@@ -321,6 +322,7 @@ function RequestsPage() {
     >
       <LeaveBalanceSummary
         balances={balances}
+        employeeId={employeeId ?? null}
         codes={codes}
         year={Number(getTodayInIst().slice(0, 4))}
         compOffCredits={compOffCredits}

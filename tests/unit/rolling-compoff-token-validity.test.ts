@@ -356,6 +356,7 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
         React.createElement(LeaveBalanceSummary, {
           balances: [
             {
+              employee_id: "emp-1",
               code_id: CL_CODE_ID,
               year: 2026,
               carried_forward_days: 0,

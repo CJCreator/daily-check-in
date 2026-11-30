@@ -171,8 +171,23 @@ Each seed run generates a new random demonstration password for all seeded accou
 | **Aishwarya Nair** | `employee` | `aishwarya.nair@kirotech.in` | `KRO-401` | ₹55,000 | PF Capped, ESI Exempt | Meenakshi S. |
 | **Rahul Deshmukh** | `employee` | `rahul.deshmukh@kirotech.in` | `KRO-402` | ₹45,000 | PF Capped, ESI Exempt | Meenakshi S. |
 | **Tanya Kapoor** | `employee` | `tanya.kapoor@kirotech.in` | `KRO-403` | ₹35,000 | PF Capped, ESI Exempt | Meenakshi S. |
-| **Harish Pillai** | `employee` | `harish.pillai@kirotech.in` | `KRO-404` | ₹32,000 | PF Capped, ESI Exempt | Meenakshi S. |
+| **Harish Pillai** | `employee` | `harish.pillai@kirotech.in` | `KRO-404` | ₹50,000 | PF Capped, ESI Exempt | Meenakshi S. |
 | **Neha Gokhale** | `employee` | `neha.gokhale@kirotech.in` | `KRO-405` | ₹19,000 | **PF Capped, ESI Eligible** | Meenakshi S. |
+
+### Optional test personas (`--with-test-personas`)
+
+Two extra kirotech.in accounts exist only when the seed is run with `--with-test-personas`. They make the two-person steps reachable: publishing payroll (migration 0082) and settling an F&F record (0084) both need a confirmer who is not the preparer, and the admin-only account exercises the admin role (`/access`, `/audit-log`, `/data-retention`, `/go-live`) without any HR permission.
+
+| Name | Role | Email | Code | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| **Imran Qureshi** | `admin` *(only)* | `imran.qureshi@kirotech.in` | `KRO-901` | Admin-only flows; second person for payroll publish |
+| **Priya Natarajan** | `hr_admin` | `priya.natarajan@kirotech.in` | `KRO-902` | Second HR: publishes the seeded June 2026 payroll run, confirms F&F settlements |
+
+Seeding them is idempotent (re-running with the flag changes nothing), and `bun run seed:rollback` always removes them, whether or not they were seeded.
+
+### Alumni window
+
+`fnf_settings.alumni_portal_days` is **90** (decision D6). Harish Pillai settled on 2026-06-30, so his alumni portal access closed on 2026-09-28; signing in as him today demonstrates the closed-window state, not a working alumni portal.
 
 ---
 
@@ -226,32 +241,54 @@ sequenceDiagram
   ```powershell
   bun --version
   ```
-- Environment configured in `.env` (optional for local mock/SQL generation, required for live Supabase sync):
-  ```env
-  SUPABASE_URL="https://your-project.supabase.co"
-  SUPABASE_SERVICE_ROLE_KEY="eyJhbGci..."
-  ```
+- A **local** Supabase stack (`supabase start`). The seed reads these variable names (values are never printed):
+  - `SUPABASE_URL` (or `VITE_SUPABASE_URL`) and `SUPABASE_SERVICE_ROLE_KEY` for **supabase_client** mode, the only mode that creates logins (`auth.users`). Preferred.
+  - `DATABASE_URL` (or `LOVABLE_DB_MIGRATION_URL`) for **postgres_direct** mode, which writes `public.*` only.
+  - `SUPABASE_PUBLISHABLE_KEY` (optional) for the sign-in probes; the service-role key is used when it is absent.
+
+> [!WARNING]
+> Bun loads `.env` automatically, so a hosted project URL in `.env` would be picked up. The seed, verify and rollback commands print the target host (`[Seed] Target (SUPABASE_URL): host=127.0.0.1 (local)`) and **refuse any non-local host** (anything but `localhost`, `127.x.x.x`, `::1`, `host.docker.internal`, `*.localhost`) unless `--allow-remote` is passed explicitly.
+
+### Execution modes
+
+| Mode | Picked when | Creates logins | Notes |
+| :--- | :--- | :---: | :--- |
+| `supabase_client` | `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` | Yes | Creates `auth.users`, upserts every table with its real unique key, then finalizes (and publishes) the demo payroll run by signing in as the acting personas and calling the transition RPCs. |
+| `postgres_direct` | `DATABASE_URL` only | No | Refuses with a clear message when any seeded persona has no `auth.users` row, instead of reporting success with no logins. Run `supabase_client` mode first. |
+| `sql_export` (`--sql`) | no credentials | No | Writes `drizzle/seed.sql`. The script starts with the same `auth.users` guard and aborts before any insert when logins are missing. |
+| `mock_in_memory` | `runSeed({ dbInstance })` | n/a | Unit tests and `seed:verify` without credentials. |
 
 ### CLI Command Reference
 
 ```powershell
-# 1. Execute Seed Process
+# 1. Execute Seed Process (idempotent: run it twice on a clean stack and nothing changes)
 # Automatically detects available database mode (Supabase Client, PostgreSQL Direct, or SQL Export)
-# Non-local targets (anything other than localhost) are refused unless ALLOW_SEED=1 is set.
+# Non-local targets (anything other than localhost) are refused unless ALLOW_SEED=1 is set
+# and --allow-remote is passed.
 bun run seed
 
-# 2. Run Comprehensive Verification Suite
-# Validates all 11 integrity checks: company profile, headcount, roles, hierarchy, ESI, rules, balances
+# 1b. Also seed the admin-only and second-HR test personas (needed to publish the demo payroll run)
+bun scripts/seed-company.ts --with-test-personas
+
+# 2. Run the verification suite: 32 checks = 20 core checks (incl. exact role counts
+#    employee=20, team_lead=4, manager=1, hr_admin=1, plus hr_admin=2 / admin=1 when the
+#    test personas are present, and a password sign-in probe for every seeded persona)
+#    + 12 Phase 6 checks (see "Phase 6 seed data" below).
 bun run seed:verify
 
-# 3. Clean Rollback
-# Safely tears down seeded demo data in reverse foreign-key order without touching pre-existing accounts
+# 3. Clean Rollback (base personas and test personas, their roles, data and logins).
+#    With DATABASE_URL set it runs with triggers suppressed so the locked payroll/F&F rows go too;
+#    through the API alone those rows cannot be deleted and the command reports which steps failed.
 bun run seed:rollback
 
-# 4. Generate Standalone SQL File
-# Exports complete idempotent SQL script to drizzle/seed.sql for direct pasting into Supabase SQL Editor
+# 4. Generate Standalone SQL File (drizzle/seed.sql); add --with-test-personas to include them
 bun run seed:sql
+
+# Targeting anything other than the local stack needs an explicit opt-in:
+bun run seed -- --allow-remote
 ```
+
+The demo password is generated per seed run and printed once by the seed (`Demo Password (shown once)`); it is never written to the generated SQL. The sign-in probe of `seed:verify` uses it only when `SEED_DEMO_PASSWORD` is set to that value; otherwise the probe reports the password as unknown.
 
 ---
 
@@ -295,16 +332,45 @@ Follow this 5-step script to showcase the onboarding and daily operational workf
    - **Tushar Kulkarni** (Gross ₹20,000): Reflects ₹1,200 PF, **₹150 ESI (0.75%)**, and ₹200 PT.
    - **Deepika Raman** (Lead, Gross ₹1,00,000): Reflects **₹6,000 uncapped PF (12% of 50k Basic)** and exempt ESI.
    - **Vikramaditya** (Manager, Gross ₹1,80,000): Reflects **₹1,800 capped PF**, ₹22,000 TDS, and ₹200 PT.
-6. Click **Publish Payslips** (2-step verification with `PUBLISH` confirmation). Payslips are locked permanently with database-level immutability.
+6. Click **Finalize**, then sign in as the second HR (`priya.natarajan@kirotech.in`, test personas) or the admin (`imran.qureshi@kirotech.in`) and click **Publish Payslips** (2-step verification with `PUBLISH` confirmation). The preparer cannot publish their own run; payslips are then locked permanently with database-level immutability.
+
+### Seeded payroll history (June 2026)
+
+The seed inserts the June 2026 run as a **draft**, adds Harish Pillai's payslip (gross ₹50,000; deductions ₹3,800 = PF ₹1,800 + PT ₹200 + welfare ₹1,800; net ₹46,200), and only then moves the run through the allowed transitions: Kavita Rao finalizes it; with `--with-test-personas`, Priya Natarajan publishes it. Without the test personas no second publisher exists, so the run stays **finalized** (the payslip is not yet visible to the employee).
+
+### Phase 6 seed data (ISS-07)
+
+The seed also fills the Phase 6 tables so their flows have data on a fresh stack. Rows are keyed by fixed ids (families `e1`–`ed`). Rows keyed by a date (work sessions, tax years) take their id from that date. Dates that a flow reads as "today" are relative to the **seed day** (IST): work sessions, claims, notifications, onboarding due dates, the probation end date, the contract expiry and the tax year. Everything else uses fixed dates.
+
+| Dataset | What is seeded | Flows |
+| :--- | :--- | :--- |
+| Departments | `teams.department`: Frontend Platform, Backend Infrastructure, DevOps & QA → *Engineering*; Product & Design → *Product & Design* | F-HR-01 |
+| Second location | **Chennai Development Centre** (`CHN`, Tamil Nadu) with 4 location holidays (Pongal 15 Jan, Thiruvalluvar Day 16 Jan, Tamil New Year 14 Apr, Ayudha Pooja 19 Oct 2026); Divya Menon and Amitav Das work there; everyone else stays on Head Office | F-HR-20 |
+| Document types | All 10 categories of 0090/0096 (ID proof … contract, other, receipt). The migration rows keep their ids; the seed resolves them by key | F-HR-13 |
+| Employee documents | 11 documents, at least one of every type: Rohan Joshi (Aadhaar, rental agreement, degree, appointment letter), Ananya Sharma (offer letter, experience certificate), Tushar Kulkarni (internship contract, **expiring in 21 days**), Harish Pillai (relieving letter), Tanya Kapoor (no-dues declaration), two claim receipts. In `supabase_client` mode a small placeholder PDF is stored in the `employee-documents` bucket so each downloads; SQL mode writes the rows only | F-EMP-13, F-HR-13 |
+| Assets | 3 assets. Rohan Joshi's MacBook (`KIRO-LT-0101`) and **Tanya Kapoor's Dell Latitude 7440** (`KIRO-LT-0403`) are assigned; a spare monitor is in store. Tanya's assignment gives her open settlement a pending "Return Dell Latitude 7440" checkpoint (trigger of 0091), so her clearance and settlement stay blocked until the laptop is returned | F-HR-15 |
+| HR letter | Rohan Joshi's appointment letter **APP/2024/0001**, filed as his appointment-letter document. `letter_counters` (appointment, 2024) is raised to at least 1 so a new letter never reuses the number | F-EMP-13, F-HR-14 |
+| Reimbursements | The 6 categories of 0096. **Submitted**: Ananya Sharma, Travel ₹1,850 (expense 3 days before the seed day), waiting for Arjun Mehta. **Approved**: Karthik Nair, Internet and phone ₹999 (12 days before), approved by Arjun Mehta and unpaid, so the next payroll run pays it. Each claim has its receipt and history events | F-EMP-14, F-HR-16 |
+| Tax declarations | For the financial year of the seed day: Vikramaditya Singhania (old regime, verified by Kavita Rao), Deepika Raman (old regime with rent, submitted), Rohan Joshi (new regime, submitted) | F-EMP-12 |
+| Onboarding & probation | Meenakshi Sundaram: the 7 checklist tasks of 0094 (3 done, 1 waived, 1 overdue, 2 upcoming) and `probation_end_date` = seed day + 7 (`on_probation`), inside the 7-day review window, so the probation-review job notifies Vikramaditya Singhania | F-TL-09, F-HR-19, F-MGR-08 |
+| Work sessions | Frontend Platform (Arjun Mehta + 5 members), the **last 5 working days before the seed day** (weekends and mandatory holidays skipped). Each day has an office check-in around 09:10–09:40 IST, a lunch break and a check-out around 18:15–18:55, plus the matching `P` attendance entry. The seed day itself is left open so check-in can be tested. A day the person is on leave is skipped (Rohan Joshi's approved leave). A day that already has a real session keeps that session | Work Hours, F-TL-*, F-HR-* |
+| Notifications | 6 recent bell items: approval waiting for Arjun Mehta and Vikramaditya Singhania, Karthik Nair's rejection, Rohan Joshi's approval, Arjun's claim to review, Karthik's approved claim | F-EMP-16 |
+| Salary history | 52 rows: for each of the 26 employees, the joining salary (from the join date) and the April 2026 annual revision to today's salary | ISS-18 (history API) |
+
+**Idempotency.** On a re-run, catalogue and master rows (location, departments, probation, document types, categories) are upserted. Lifecycle rows (documents, letters, assignments, claims, events, declarations, tasks, sessions, notifications, salary history) are insert-only (`ON CONFLICT DO NOTHING`), so a re-run never undoes what a flow changed. An asset assignment that already exists is never re-inserted, because the 0091 guard would refuse it. On a later day a re-run adds that day's work sessions, and the rows written earlier keep their original dates. For a baseline that matches the current day, rebuild the stack and seed again.
+
+**Rollback.** With `DATABASE_URL`, `seed:rollback` deletes the Phase 6 rows of the seeded people (claims and their history, letters, assignments, documents and their stored files, tasks, declarations, salary history, sessions, notifications), the seeded assets, and the Chennai location with its holidays. Through the API alone, the append-only claim history and the approved claim cannot be deleted (0096), so that path reports those steps as failed.
 
 ---
 
 ## 8. Verification & Idempotency Safeguards
 
 The seed process includes multi-layered safeguards:
-- **Idempotency**: All records are keyed by deterministic UUIDs and utilize `ON CONFLICT (...) DO UPDATE / DO NOTHING` clauses. Re-running the seed command will not duplicate rows or corrupt hierarchy links.
-- **Rollback Safety**: `bun run seed:rollback` strictly filters by the `@kirotech.in` domain and deterministic UUID sets, guaranteeing that pre-existing users or production records are never touched.
-- **Target Guard**: `bun run seed`, `seed:rollback` and dry runs refuse any non-local `DATABASE_URL` or `SUPABASE_URL` unless `ALLOW_SEED=1` is set exactly. Set it only for a throwaway database. The production migration URL is never read.
-- **Random Demo Password**: a new password is generated per run and printed once. It is never committed to the repository or written to `drizzle/seed.sql`.
-- **Automated Test Coverage**: Run `bun test tests/unit/seed-company.test.ts` to execute 158 automated assertions validating schema constraints, Indian statutory rates, and hierarchy integrity.
+- **Idempotency**: All records are keyed by deterministic UUIDs. Every upsert names its table's real unique key (`user_roles (user_id, role)`, `manager_teams (manager_employee_id, team_id)`, `leave_balances (employee_id, code_id, year)`, `payslips (payroll_run_id, employee_id)`, `attendance_entries (employee_id, date)`, primary keys elsewhere), GoTrue's "already been registered" answer counts as success, and locked rows (finalized/published payroll, settled F&F) are never rewritten. Seeding twice on a clean stack is a no-op the second time.
+- **Clean-stack safety**: on an empty database the bootstrap trigger (migration 0022) grants `hr_admin` to the first login; the seed makes that login Kavita Rao and removes any stray bootstrap grant from non-HR personas, so role counts stay exact.
+- **Target Guard**: `bun run seed`, `seed:rollback`, `seed:verify` and dry runs print the target host and refuse any non-local `DATABASE_URL` or `SUPABASE_URL` unless `ALLOW_SEED=1` is set exactly **and** `--allow-remote` is passed. Use both only for a throwaway database. The production migration URL is never read.
+- **Random Demo Password**: a new password is generated per run and printed once. It is never committed to the repository or written to `drizzle/seed.sql`. Accounts that already existed keep their previous password.
+- **Rollback Safety**: `bun run seed:rollback` filters by the deterministic UUID sets (base and test personas), so pre-existing users or production records are never touched.
+- **Automated Test Coverage**: `bun test tests/unit/seed-company.test.ts` covers the target guards, the random demo password, the upsert conflict targets, the payroll insert order and deductions, the already-registered handling, the test personas, the 90-day alumni window and the verify sign-in probe. `bun test tests/unit/seed-phase6-data.test.ts` checks the Phase 6 rows against the schema read from the migrations (NOT NULL, enums, column types, foreign keys by id). It also covers the dates relative to the seed day, insert-only client and SQL modes, the 12 Phase 6 verify checks, and rollback.
+- **Phase 6 verify checks** (`seed:verify`): team departments; the CHN location with 4 holidays and 2 employees; 10 document types; 11 documents covering every type; 3 assets, 2 open assignments and Tanya Kapoor's pending asset checkpoint; the issued letter and its document; 1 submitted and 1 approved claim, each with a receipt and history; declarations for 3 employees; Meenakshi Sundaram's 7 tasks and probation date; Frontend Platform sessions over at least 5 days for 6 people, each closed with a break; 6 notifications; 52 salary history rows.
 $$

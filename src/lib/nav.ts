@@ -1,10 +1,21 @@
 /**
- * Single source of truth for role → navigation and role → home screen.
- * Every screen and the header read from here rather than testing roles inline.
+ * Single source of truth for navigation (spec 4.1 principle 5).
+ *
+ * One registry, `NAV_ROUTES`, lists every authenticated screen with the permission that opens it,
+ * where it is listed (primary bar, a Manage hub, or nowhere), its alumni label and its content width.
+ * The header (`getPrimaryNav`), the mobile bar (`getMobileBarNav`), the Manage hubs
+ * (`getManageHubs`), the command palette (`getAllowedRoutesForRoles` in command-palette.ts), the
+ * route guard (`canReachPath`, `resolveGuardRedirect`) and the shell width (`getContentLayout`) are all
+ * projections of it, so they cannot disagree about who reaches what.
  */
 
 import type { Role } from "@/lib/roles";
-import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
+import {
+  holdsAtLeast,
+  roleGrantsAtLeast,
+  type PermissionKey,
+  type Scope,
+} from "@/lib/permissions";
 
 export type NavPath =
   | "/home"
@@ -23,6 +34,7 @@ export type NavPath =
   | "/codes"
   | "/employees"
   | "/employees/bulk-salaries"
+  | "/employees/bulk-upload"
   | "/employees/offboarding"
   | "/assets"
   | "/onboard"
@@ -46,6 +58,392 @@ export type NavPath =
 export type NavSubItem = { to: NavPath; label: string };
 export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
 
+export type HubId = "team" | "people" | "payroll" | "policies" | "admin" | "me";
+
+/** Desktop content width: `wide` uses the full shell width (as the header), `narrow` a reading column. */
+export type ContentLayout = "wide" | "narrow";
+
+/** A permission at a minimum scope. */
+export type NavGrant = readonly [PermissionKey, Scope];
+
+export type NavRoute = {
+  path: NavPath;
+  /** Label in the header, hubs and drawer. */
+  label: string;
+  /** Longer label for the command palette, where there is no surrounding context. */
+  paletteLabel?: string;
+  /** Extra words the command palette matches on. */
+  keywords?: readonly string[];
+  /**
+   * Who opens the route: any one of the grants, or every signed-in person who is not alumni.
+   * Alumni never pass this; they open only routes with an `alumniLabel`.
+   */
+  requires: "signed-in" | readonly NavGrant[];
+  /** Skip-level managers open it without the grant (their approvals inbox). */
+  skipLevel?: boolean;
+  /** Listed in the primary bar, in one Manage hub, or nowhere (reached from another screen). */
+  placement: "primary" | HubId | "unlisted";
+  /** Label in the alumni nav. Without one, settled alumni cannot open the route. */
+  alumniLabel?: string;
+  layout: ContentLayout;
+};
+
+export type NavOptions = {
+  skipLevelOverride?: boolean;
+  isSettledAlumni?: boolean;
+};
+
+const SELF = (perm: PermissionKey): readonly NavGrant[] => [[perm, "self"]];
+const ORG = (perm: PermissionKey): readonly NavGrant[] => [[perm, "org"]];
+
+/**
+ * The registry. Array order is display order inside the primary bar and inside each hub.
+ * Grants follow spec 4.3 and `ROLE_PERMISSIONS`; never name a role here.
+ */
+export const NAV_ROUTES: readonly NavRoute[] = [
+  // Primary bar: daily destinations.
+  {
+    path: "/home",
+    label: "Home",
+    keywords: ["dashboard", "cockpit", "check in", "start day"],
+    requires: "signed-in",
+    placement: "primary",
+    alumniLabel: "Alumni Vault",
+    layout: "wide",
+  },
+  {
+    path: "/mark",
+    label: "Attendance",
+    keywords: ["calendar", "mark attendance"],
+    requires: SELF("attendance.mark"),
+    placement: "primary",
+    layout: "narrow",
+  },
+  {
+    path: "/requests",
+    label: "Requests",
+    paletteLabel: "My Requests",
+    keywords: ["leave", "regularization", "correction"],
+    requires: SELF("leave.apply"),
+    placement: "primary",
+    layout: "wide",
+  },
+  {
+    path: "/approvals",
+    label: "Approvals",
+    keywords: ["approval inbox", "approve"],
+    requires: [["request.approve", "team"]],
+    skipLevel: true,
+    placement: "primary",
+    layout: "narrow",
+  },
+  {
+    path: "/my-payslips",
+    label: "Payslips",
+    paletteLabel: "My Payslips",
+    keywords: ["salary slip", "pay"],
+    requires: SELF("payslip.view"),
+    placement: "primary",
+    alumniLabel: "My Payslips",
+    layout: "wide",
+  },
+  {
+    path: "/my-documents",
+    label: "Documents",
+    paletteLabel: "My Documents",
+    keywords: ["exit letter", "files"],
+    requires: SELF("documents.view"),
+    placement: "primary",
+    alumniLabel: "My Documents",
+    layout: "wide",
+  },
+
+  // Me hub: the rest of self-service.
+  {
+    path: "/tax-declaration",
+    label: "Tax Declaration",
+    keywords: ["tds", "regime", "form 16"],
+    requires: SELF("payslip.view"),
+    placement: "me",
+    layout: "narrow",
+  },
+  {
+    path: "/reimbursements",
+    label: "Reimbursements",
+    keywords: ["claims", "expenses"],
+    requires: SELF("reimbursement.claim"),
+    placement: "me",
+    layout: "narrow",
+  },
+  {
+    path: "/holidays",
+    label: "Holidays",
+    keywords: ["company holidays", "calendar"],
+    requires: "signed-in",
+    placement: "me",
+    layout: "wide",
+  },
+  {
+    path: "/profile",
+    label: "My Profile",
+    requires: "signed-in",
+    placement: "me",
+    alumniLabel: "My Profile",
+    layout: "narrow",
+  },
+
+  // Team hub: approvers' views of the people they look after.
+  {
+    path: "/report",
+    label: "Attendance Report",
+    keywords: ["matrix", "month report"],
+    requires: [["reports.attendance", "team"]],
+    placement: "team",
+    layout: "wide",
+  },
+  {
+    path: "/work-hours",
+    label: "Work Hours",
+    keywords: ["shifts", "daily hours"],
+    requires: [["worktime.view", "team"]],
+    placement: "team",
+    layout: "wide",
+  },
+  {
+    path: "/onboarding-checklist",
+    label: "Onboarding Checklist",
+    keywords: ["probation", "tasks"],
+    requires: [["people.view", "team"]],
+    placement: "team",
+    layout: "wide",
+  },
+
+  // People hub.
+  {
+    path: "/employees",
+    label: "People & Teams",
+    keywords: ["directory", "employees", "find employee"],
+    requires: [["people.view", "managed"]],
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/onboard",
+    label: "Onboard Employee",
+    keywords: ["invite", "new joiner"],
+    requires: [["people.onboard", "managed"]],
+    placement: "people",
+    layout: "narrow",
+  },
+  {
+    path: "/employees/bulk-upload",
+    label: "Bulk Onboarding",
+    requires: [["people.onboard", "managed"]],
+    placement: "unlisted",
+    layout: "wide",
+  },
+  {
+    path: "/balances-import",
+    label: "Opening Leave Balances",
+    requires: ORG("leave.balance.adjust"),
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/employees/offboarding",
+    label: "Offboarding & F&F",
+    keywords: ["exit", "full and final", "settlement"],
+    requires: ORG("people.offboard"),
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/assets",
+    label: "Assets",
+    requires: ORG("assets.manage"),
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/documents",
+    label: "Employee Documents",
+    requires: ORG("documents.manage"),
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/letters",
+    label: "HR Letters",
+    requires: ORG("letters.issue"),
+    placement: "people",
+    layout: "wide",
+  },
+  {
+    path: "/hr-reports",
+    label: "HR Reports",
+    keywords: ["headcount", "attrition"],
+    requires: ORG("reports.hr"),
+    placement: "people",
+    layout: "wide",
+  },
+
+  // Payroll hub.
+  {
+    path: "/payroll-runs",
+    label: "Payroll Runs",
+    keywords: ["payroll draft", "publish"],
+    requires: ORG("payroll.run"),
+    placement: "payroll",
+    layout: "wide",
+  },
+  {
+    path: "/employees/bulk-salaries",
+    label: "Bulk Salaries",
+    requires: ORG("salary.edit"),
+    placement: "payroll",
+    layout: "wide",
+  },
+  {
+    path: "/pilot-reconciliation",
+    label: "Pilot Reconciliation",
+    requires: ORG("payroll.run"),
+    placement: "payroll",
+    layout: "wide",
+  },
+
+  // Policies hub.
+  {
+    path: "/policies",
+    label: "Shifts, Leave & Exit Policy",
+    keywords: ["policies", "leave rules", "shifts", "exit policy"],
+    requires: ORG("policies.manage"),
+    placement: "policies",
+    layout: "wide",
+  },
+  {
+    path: "/chains",
+    label: "Approval Chains",
+    requires: ORG("policies.manage"),
+    placement: "policies",
+    layout: "wide",
+  },
+  {
+    path: "/locations",
+    label: "Locations",
+    requires: ORG("policies.manage"),
+    placement: "policies",
+    layout: "wide",
+  },
+  {
+    path: "/codes",
+    label: "Attendance Codes",
+    requires: ORG("policies.manage"),
+    placement: "policies",
+    layout: "wide",
+  },
+  {
+    path: "/salary-rules",
+    label: "Salary Rules",
+    keywords: ["tax", "pf", "esi"],
+    requires: ORG("salary.edit"),
+    placement: "policies",
+    layout: "narrow",
+  },
+
+  // Admin hub (spec 6: roles & access, organization, data retention, system health, audit log).
+  {
+    path: "/access",
+    label: "Roles & access",
+    keywords: ["permissions", "roles", "manager teams"],
+    requires: [
+      ["roles.assign", "org"],
+      ["teams.manage", "org"],
+    ],
+    placement: "admin",
+    layout: "wide",
+  },
+  {
+    path: "/settings/organization",
+    label: "Organization Settings",
+    keywords: ["company profile", "payslip template", "email templates"],
+    requires: ORG("settings.manage"),
+    placement: "admin",
+    layout: "narrow",
+  },
+  {
+    path: "/data-retention",
+    label: "Data Retention",
+    keywords: ["purge"],
+    requires: ORG("settings.manage"),
+    placement: "admin",
+    layout: "wide",
+  },
+  {
+    path: "/system-health",
+    label: "System Health",
+    keywords: ["sweeps", "diagnostics", "jobs"],
+    requires: ORG("system.health"),
+    placement: "admin",
+    layout: "wide",
+  },
+  {
+    path: "/audit-log",
+    label: "Audit log",
+    requires: ORG("audit.view"),
+    placement: "admin",
+    layout: "wide",
+  },
+  {
+    path: "/go-live",
+    label: "Go-live readiness",
+    keywords: ["checklist", "cutover"],
+    requires: ORG("system.health"),
+    placement: "admin",
+    layout: "narrow",
+  },
+];
+
+const HUB_META: Record<HubId, { label: string; description: string }> = {
+  team: {
+    label: "Team",
+    description:
+      "Attendance report, working hours and onboarding tasks for the people you look after.",
+  },
+  people: {
+    label: "People",
+    description:
+      "Directory, onboarding, departures, documents, assets, letters and HR reports.",
+  },
+  payroll: {
+    label: "Payroll",
+    description: "Payroll runs, bulk salary updates and pilot reconciliation.",
+  },
+  policies: {
+    label: "Policies",
+    description:
+      "Shifts, leave rules, exit policy, approval chains, locations, attendance codes and salary rules.",
+  },
+  admin: {
+    label: "Admin",
+    description:
+      "Roles and access, organization settings, data retention, system health, audit log and go-live readiness.",
+  },
+  me: {
+    label: "Me",
+    description: "Tax declaration, reimbursements, holidays and your profile.",
+  },
+};
+
+/** Hub display order in the Manage launcher, the drawer and grouped nav. */
+export const HUB_ORDER: readonly HubId[] = [
+  "team",
+  "people",
+  "payroll",
+  "policies",
+  "admin",
+  "me",
+];
+
 export const ROLE_RANK: Record<Role, number> = {
   employee: 0,
   team_lead: 1,
@@ -68,115 +466,37 @@ export const LEGACY_REDIRECTS: Record<string, NavPath> = {
   "/settings": "/settings/organization",
 };
 
-const BASE: NavItem[] = [
-  { to: "/home", label: "Home" },
-  { to: "/mark", label: "Attendance" },
-  { to: "/requests", label: "Requests" },
-  { to: "/my-payslips", label: "Payslips" },
-  { to: "/tax-declaration", label: "Tax Declaration" },
-  { to: "/my-documents", label: "Documents" },
-  { to: "/reimbursements", label: "Reimbursements" },
-  { to: "/profile", label: "My Profile" },
-  { to: "/holidays", label: "Holidays" },
-];
+/** True when the person (roles plus alumni and skip-level state) may open the registry entry. */
+function opens(route: NavRoute, roles: Role[], opts?: NavOptions): boolean {
+  if (opts?.isSettledAlumni) return route.alumniLabel !== undefined;
+  if (route.skipLevel && opts?.skipLevelOverride) return true;
+  if (route.requires === "signed-in") return true;
+  return route.requires.some(([perm, scope]) =>
+    holdsAtLeast(roles, perm, scope),
+  );
+}
 
-const APPROVER: NavItem[] = [
-  { to: "/approvals", label: "Approvals" },
-  { to: "/report", label: "Report" },
-  { to: "/work-hours", label: "Work Hours" },
-];
+function labelFor(route: NavRoute, opts?: NavOptions): string {
+  return opts?.isSettledAlumni && route.alumniLabel
+    ? route.alumniLabel
+    : route.label;
+}
 
-const MANAGER: NavItem[] = [{ to: "/employees", label: "People & Teams" }];
+/** Every registry entry the person may open, in registry order (listed and unlisted). */
+export function getReachableRoutes(
+  roles: Role[],
+  opts?: NavOptions,
+): NavRoute[] {
+  return NAV_ROUTES.filter((route) => opens(route, roles, opts));
+}
 
-// Tasks and probation reviews for the people a lead or manager looks after (people.view in scope).
-const ONBOARDING_CHECKLIST: NavItem = {
-  to: "/onboarding-checklist",
-  label: "Onboarding",
-};
-
-const HR_POLICIES: NavItem = {
-  to: "/policies",
-  label: "Policies",
-  children: [
-    { to: "/policies", label: "Shifts, Leave & Exit Policy" },
-    { to: "/chains", label: "Approval Chains" },
-    { to: "/holidays", label: "Holidays" },
-    { to: "/locations", label: "Locations" },
-    { to: "/codes", label: "Attendance Codes" },
-    { to: "/salary-rules", label: "Salary Rules" },
-  ],
-};
-
-const HR_SETTINGS: NavItem = {
-  to: "/settings/organization",
-  label: "Settings",
-  children: [
-    { to: "/settings/organization", label: "Organization & Payslips" },
-    { to: "/data-retention", label: "Data Retention" },
-    { to: "/system-health", label: "System Health" },
-  ],
-};
-
-const HR_PEOPLE: NavItem = {
-  to: "/employees",
-  label: "People",
-  children: [
-    { to: "/employees", label: "Directory & Teams" },
-    { to: "/work-hours", label: "Daily Hours Dashboard" },
-    { to: "/balances-import", label: "Opening Leave Balances" },
-    { to: "/onboard", label: "Onboard Employee" },
-    { to: "/onboarding-checklist", label: "Onboarding Checklist" },
-    { to: "/employees/offboarding", label: "Offboarding & F&F" },
-    { to: "/assets", label: "Assets" },
-    { to: "/documents", label: "Employee Documents" },
-    { to: "/letters", label: "HR Letters" },
-  ],
-};
-
-const HR_WORKSPACES: NavItem[] = [
-  HR_PEOPLE,
-  {
-    to: "/payroll-runs",
-    label: "Payroll",
-    children: [
-      { to: "/payroll-runs", label: "Payroll Runs" },
-      { to: "/pilot-reconciliation", label: "Pilot Reconciliation" },
-    ],
-  },
-  { to: "/hr-reports", label: "Reports" },
-  HR_POLICIES,
-  HR_SETTINGS,
-];
-
-// Admin area: who holds which role, manager teams, grant history. Listed only for holders of
-// `roles.assign` or `teams.manage` at org scope (see canOpenAccess).
-const ADMIN_ACCESS: NavItem = { to: "/access", label: "Roles & access" };
-
-// Audit log viewer: listed only for holders of `audit.view` at org scope (see canViewAuditLog).
-const ADMIN_AUDIT: NavItem = { to: "/audit-log", label: "Audit log" };
-
-// Go-live readiness checklist: listed only for holders of `system.health` at org scope (see canViewGoLive).
-const ADMIN_GO_LIVE: NavItem = { to: "/go-live", label: "Go-live readiness" };
-
-const BASE_HR = BASE.filter((item) => item.to !== "/holidays");
-
-const NAV_BY_ROLE: Record<Role, NavItem[]> = {
-  employee: BASE,
-  team_lead: [...BASE, ...APPROVER, ONBOARDING_CHECKLIST],
-  manager: [...BASE, ...APPROVER, ...MANAGER, ONBOARDING_CHECKLIST],
-  hr_admin: [
-    ...BASE_HR,
-    ...APPROVER,
-    ...HR_WORKSPACES,
-    ADMIN_ACCESS,
-    ADMIN_AUDIT,
-    ADMIN_GO_LIVE,
-  ],
-  admin: [...BASE, ADMIN_ACCESS, ADMIN_AUDIT, ADMIN_GO_LIVE],
-};
+/** The paths settled alumni may open: exactly the alumni nav (Alumni Vault, payslips, documents, profile). */
+export const ALUMNI_PATHS: readonly NavPath[] = NAV_ROUTES.filter(
+  (route) => route.alumniLabel !== undefined,
+).map((route) => route.path);
 
 export type ManageHub = {
-  id: "people" | "payroll" | "policies" | "settings";
+  id: HubId;
   label: string;
   description: string;
   primaryAction: { to: NavPath; label: string };
@@ -184,218 +504,91 @@ export type ManageHub = {
 };
 
 /**
- * Returns the five daily primary navigation destinations:
- * Home, Attendance, Requests, Approvals (where applicable), and Payslips.
+ * The primary bar: Home, Attendance, Requests, Approvals (when the person approves) and the
+ * personal Payslips and Documents. Settled alumni get the four alumni items instead.
  */
-export function getPrimaryNav(
-  roles: Role[],
-  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
-): NavItem[] {
-  if (opts?.isSettledAlumni) {
-    return [
-      { to: "/home", label: "Alumni Vault" },
-      { to: "/my-payslips", label: "My Payslips" },
-      { to: "/my-documents", label: "My Documents" },
-      { to: "/profile", label: "My Profile" },
-    ];
-  }
+export function getPrimaryNav(roles: Role[], opts?: NavOptions): NavItem[] {
+  return getReachableRoutes(roles, opts)
+    .filter(
+      (route) =>
+        route.placement === "primary" ||
+        // Alumni see their four items as one flat bar, whatever their usual placement.
+        Boolean(opts?.isSettledAlumni),
+    )
+    .map((route) => ({ to: route.path, label: labelFor(route, opts) }));
+}
 
-  const items: NavItem[] = [
-    { to: "/home", label: "Home" },
-    { to: "/mark", label: "Attendance" },
-    { to: "/requests", label: "Requests" },
-  ];
-
-  const canApprove =
-    roleGrantsAtLeast(roles, "team_lead", "request.approve", "team") ||
-    roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
-    holdsAtLeast(roles, "request.approve", "org") ||
-    Boolean(opts?.skipLevelOverride);
-
-  if (canApprove) {
-    items.push({ to: "/approvals", label: "Approvals" });
-  }
-
-  items.push({ to: "/my-payslips", label: "Payslips" });
-  items.push({ to: "/my-documents", label: "Documents" });
-
-  return items;
+/** The mobile bottom bar: the first four primary items (alumni: their four items). */
+export function getMobileBarNav(roles: Role[], opts?: NavOptions): NavItem[] {
+  return getPrimaryNav(roles, opts).slice(0, 4);
 }
 
 /**
- * Returns the Manage Launcher hubs: People, Payroll, Policies, Settings.
- * Displayed for roles with management, report, or HR responsibilities.
+ * The Manage launcher hubs, built from the registry: Team, People, Payroll, Policies, Admin and Me.
+ * A hub appears when the person opens at least one of its links. Alumni get none.
  */
-export function getManageHubs(roles: Role[]): ManageHub[] {
-  const isHr = holdsAtLeast(roles, "people.edit", "org");
-  const isManager = roleGrantsAtLeast(
-    roles,
-    "manager",
-    "people.onboard",
-    "managed",
-  );
-  const isLead = roleGrantsAtLeast(
-    roles,
-    "team_lead",
-    "request.approve",
-    "team",
-  );
-
-  if (!isHr && !isManager && !isLead) return [];
-
+export function getManageHubs(roles: Role[], opts?: NavOptions): ManageHub[] {
+  if (opts?.isSettledAlumni) return [];
+  const reachable = getReachableRoutes(roles, opts);
   const hubs: ManageHub[] = [];
-
-  // 1. People Hub
-  if (isHr || isManager) {
-    const peopleLinks: { to: NavPath; label: string }[] = [
-      { to: "/employees", label: "Directory & Teams" },
-      { to: "/work-hours", label: "Daily Hours Dashboard" },
-      { to: "/onboard", label: "Onboard Employee" },
-    ];
-    peopleLinks.push({
-      to: "/onboarding-checklist",
-      label: "Onboarding Checklist",
-    });
-    if (holdsAtLeast(roles, "reports.hr", "org")) {
-      peopleLinks.push({ to: "/hr-reports", label: "HR Reports" });
-    }
-    if (holdsAtLeast(roles, "documents.manage", "org")) {
-      peopleLinks.push({ to: "/documents", label: "Employee Documents" });
-    }
-    if (holdsAtLeast(roles, "letters.issue", "org")) {
-      peopleLinks.push({ to: "/letters", label: "HR Letters" });
-    }
-    if (isHr) {
-      peopleLinks.push({
-        to: "/employees/offboarding",
-        label: "Offboarding & F&F",
-      });
-    }
+  for (const id of HUB_ORDER) {
+    const links = reachable
+      .filter((route) => route.placement === id)
+      .map((route) => ({ to: route.path, label: route.label }));
+    const first = links[0];
+    if (!first) continue;
     hubs.push({
-      id: "people",
-      label: "People",
-      description:
-        "Employee directory, attendance overview, onboarding and departures.",
-      primaryAction: { to: "/employees", label: "Directory & Teams" },
-      links: peopleLinks,
+      id,
+      label: HUB_META[id].label,
+      description: HUB_META[id].description,
+      primaryAction: first,
+      links,
     });
   }
-
-  // 2. Payroll Hub
-  if (isHr || isManager || isLead) {
-    const payrollLinks: { to: NavPath; label: string }[] = [];
-    if (isHr) {
-      payrollLinks.push({ to: "/payroll-runs", label: "Payroll Runs" });
-      payrollLinks.push({
-        to: "/employees/bulk-salaries",
-        label: "Bulk Salaries",
-      });
-    }
-    if (holdsAtLeast(roles, "payroll.run", "org")) {
-      payrollLinks.push({
-        to: "/pilot-reconciliation",
-        label: "Pilot Reconciliation",
-      });
-    }
-    payrollLinks.push({ to: "/report", label: "Organization Report" });
-
-    hubs.push({
-      id: "payroll",
-      label: "Payroll",
-      description:
-        "Payroll cycles, salary configurations, and full-month attendance reports.",
-      primaryAction: isHr
-        ? { to: "/payroll-runs", label: "Payroll Runs" }
-        : { to: "/report", label: "Organization Report" },
-      links: payrollLinks,
-    });
-  }
-
-  // 3. Policies Hub (HR)
-  if (isHr) {
-    hubs.push({
-      id: "policies",
-      label: "Policies",
-      description:
-        "Shifts, leave rules, exit policy, balance adjustments, approval chains, holidays, codes, and salary rules.",
-      primaryAction: { to: "/policies", label: "Shifts, Leave & Exit Policy" },
-      links: [
-        { to: "/policies", label: "Shifts, Leave & Exit Policy" },
-        { to: "/chains", label: "Approval Chains" },
-        { to: "/holidays", label: "Company Holidays" },
-        { to: "/locations", label: "Locations" },
-        { to: "/codes", label: "Attendance Codes" },
-        { to: "/salary-rules", label: "Salary Rules" },
-      ],
-    });
-  }
-
-  // 4. Settings Hub (HR)
-  if (isHr) {
-    hubs.push({
-      id: "settings",
-      label: "Settings",
-      description:
-        "Company branding, statutory compliance, and system health monitors.",
-      primaryAction: { to: "/settings/organization", label: "Organization" },
-      links: [
-        { to: "/settings/organization", label: "Organization & Payslips" },
-        { to: "/data-retention", label: "Data Retention" },
-        { to: "/system-health", label: "System Health" },
-      ],
-    });
-  }
-
   return hubs;
 }
 
+/** Whether the launcher holds management hubs ("Manage") or only self-service ("More"). */
+export function getLauncherLabel(hubs: ManageHub[]): "Manage" | "More" {
+  return hubs.some((hub) => hub.id !== "me") ? "Manage" : "More";
+}
+
 /**
- * Multi-role union navigation: accumulates unique items across all assigned roles.
+ * Every listed destination the person may open, in display order: the primary items, then each
+ * hub's links. A hub's first link stands for the hub (hub label, all hub links as `children`) so
+ * callers that walk the grouped shape still see it; the other hub links are listed flat as well.
  */
-export function getNavForRole(
-  roles: Role[],
-  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
-): NavItem[] {
-  if (opts?.isSettledAlumni) {
-    return [
-      { to: "/home", label: "Alumni Vault" },
-      { to: "/my-payslips", label: "My Payslips" },
-      { to: "/my-documents", label: "My Documents" },
-      { to: "/profile", label: "My Profile" },
-    ];
+export function getNavForRole(roles: Role[], opts?: NavOptions): NavItem[] {
+  const items: NavItem[] = [...getPrimaryNav(roles, opts)];
+  for (const hub of getManageHubs(roles, opts)) {
+    hub.links.forEach((link, i) => {
+      items.push(
+        i === 0
+          ? { to: link.to, label: hub.label, children: hub.links }
+          : { to: link.to, label: link.label },
+      );
+    });
   }
+  return items;
+}
 
-  const items: NavItem[] = [];
-  const seen = new Set<string>();
+/** Normalises a location: drops the query string and a trailing slash. */
+function cleanPathOf(path: string): string {
+  return (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
+}
 
-  for (const r of roles) {
-    const roleItems = NAV_BY_ROLE[r] ?? [];
-    for (const item of roleItems) {
-      if (!seen.has(item.to)) {
-        seen.add(item.to);
-        items.push(item);
-      }
+/** The most specific registry entry for a path: an exact match, else the longest parent path. */
+export function findNavRoute(path: string): NavRoute | undefined {
+  const clean = cleanPathOf(path);
+  let best: NavRoute | undefined;
+  for (const route of NAV_ROUTES) {
+    const matches =
+      clean === route.path || clean.startsWith(`${route.path}/`);
+    if (matches && (!best || route.path.length > best.path.length)) {
+      best = route;
     }
   }
-
-  if (opts?.skipLevelOverride && !seen.has("/approvals")) {
-    items.push({ to: "/approvals", label: "Approvals" });
-  }
-
-  return items
-    .filter((item) => item.to !== "/access" || canOpenAccess(roles))
-    .filter((item) => item.to !== "/audit-log" || canViewAuditLog(roles))
-    .filter((item) => item.to !== "/go-live" || canViewGoLive(roles))
-    .map((item) =>
-      item.children && !canViewPilotReconciliation(roles)
-        ? {
-            ...item,
-            children: item.children.filter(
-              (c) => c.to !== "/pilot-reconciliation",
-            ),
-          }
-        : item,
-    );
+  return best;
 }
 
 /** Pilot reconciliation and its server function need `payroll.run` at org scope. */
@@ -432,120 +625,47 @@ export function canViewHrReports(roles: Role[]): boolean {
   return holdsAtLeast(roles, "reports.hr", "org");
 }
 
+/**
+ * The guard's question: may this person open this path? Answered from the registry entry for the
+ * path (nested paths inherit from the most specific parent). Unknown paths are denied.
+ */
 export function canReachPath(
   roles: Role[],
   path: string,
-  opts?: { skipLevelOverride?: boolean; isSettledAlumni?: boolean },
+  opts?: NavOptions,
 ): boolean {
-  const cleanPath = (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
-  if (cleanPath === "" || cleanPath === "/" || cleanPath === "/profile")
-    return true;
+  const cleanPath = cleanPathOf(path);
+  if (cleanPath === "/") return true;
 
-  // Handle legacy redirects
-  if (LEGACY_REDIRECTS[cleanPath]) {
-    return canReachPath(roles, LEGACY_REDIRECTS[cleanPath], opts);
-  }
+  const legacy = LEGACY_REDIRECTS[cleanPath];
+  if (legacy) return canReachPath(roles, legacy, opts);
 
-  // Holidays is accessible to all authenticated non-alumni employees (linked from Attendance & Policies)
-  if (!opts?.isSettledAlumni && cleanPath === "/holidays") {
-    return true;
-  }
+  const route = findNavRoute(cleanPath);
+  // Deny-by-default: any authenticated path not in the registry is blocked.
+  if (!route) return false;
+  return opens(route, roles, opts);
+}
 
-  // Derive allowed routes directly from the nav model
-  const nav = getNavForRole(roles, opts);
-  const reachable = new Set<string>();
-  for (const item of nav) {
-    reachable.add(item.to);
-    if (item.children) {
-      for (const sub of item.children) {
-        reachable.add(sub.to);
-      }
-    }
-  }
+/**
+ * The route guard's decision: where to send the person instead, or null to let them in.
+ * `/home` is always reachable for a signed-in person, so the redirect cannot loop.
+ */
+export function resolveGuardRedirect(
+  roles: Role[],
+  pathname: string,
+  opts?: NavOptions,
+): NavPath | null {
+  const legacy = LEGACY_REDIRECTS[cleanPathOf(pathname)];
+  if (legacy) return legacy;
+  return canReachPath(roles, pathname, opts) ? null : "/home";
+}
 
-  // HR reports need `reports.hr` at org scope, whatever the nav says.
-  if (cleanPath === "/hr-reports" && !canViewHrReports(roles)) return false;
-
-  // Employee document management needs `documents.manage` at org scope.
-  if (
-    cleanPath === "/documents" &&
-    !holdsAtLeast(roles, "documents.manage", "org")
-  )
-    return false;
-
-  // Locations are managed with `policies.manage` at org scope.
-  if (
-    cleanPath === "/locations" &&
-    !holdsAtLeast(roles, "policies.manage", "org")
-  )
-    return false;
-
-  // HR letters need `letters.issue` at org scope.
-  if (cleanPath === "/letters" && !holdsAtLeast(roles, "letters.issue", "org"))
-    return false;
-
-  // Pilot reconciliation needs `payroll.run` at org scope.
-  if (
-    cleanPath === "/pilot-reconciliation" &&
-    !canViewPilotReconciliation(roles)
-  )
-    return false;
-
-  // Loading opening leave balances needs `leave.balance.adjust` at org scope.
-  if (
-    cleanPath === "/balances-import" &&
-    !holdsAtLeast(roles, "leave.balance.adjust", "org")
-  )
-    return false;
-
-  // Roles & access needs `roles.assign` or `teams.manage` at org scope.
-  if (cleanPath === "/access" && !canOpenAccess(roles)) return false;
-
-  // The audit log needs `audit.view` at org scope.
-  if (cleanPath === "/audit-log" && !canViewAuditLog(roles)) return false;
-
-  // Go-live readiness needs `system.health` at org scope.
-  if (cleanPath === "/go-live" && !canViewGoLive(roles)) return false;
-
-  const canOffboard = holdsAtLeast(roles, "people.offboard", "org");
-
-  // Related auxiliary / deep-link routes reachable when parent section is accessible
-  if (reachable.has("/employees")) {
-    reachable.add("/employees/bulk-upload");
-    // D4: managers may still onboard employees/leads into teams they manage,
-    // but only HR/Admin may offboard (F54) — don't grant it just because
-    // /employees is reachable via the manager's "People & Teams" nav item.
-    reachable.add("/onboard");
-    if (canOffboard) {
-      reachable.add("/employees/offboarding");
-    }
-  }
-  if (reachable.has("/payroll-runs")) {
-    reachable.add("/employees/bulk-salaries");
-  }
-
-  // F54: HR-only, even though it nests under the manager-reachable
-  // "/employees" base path — deny before the generic prefix match below
-  // would otherwise wave through any "/employees/*" path.
-  if (
-    !canOffboard &&
-    (cleanPath === "/employees/offboarding" ||
-      cleanPath.startsWith("/employees/offboarding/"))
-  ) {
-    return false;
-  }
-
-  if (reachable.has(cleanPath)) return true;
-
-  // Check prefix match for nested / parameterized paths (e.g. /employees/123)
-  for (const r of reachable) {
-    if (r !== "/" && cleanPath.startsWith(`${r}/`)) {
-      return true;
-    }
-  }
-
-  // Deny-by-default: any authenticated path not explicitly classified above is blocked.
-  return false;
+/**
+ * Desktop content width for a path, decided here rather than per screen: table-heavy screens use
+ * the full shell width, form screens keep the narrow reading column. Unknown paths stay narrow.
+ */
+export function getContentLayout(path: string): ContentLayout {
+  return findNavRoute(path)?.layout ?? "narrow";
 }
 
 /** Team leads, managers, and HR edit attendance reports in their respective scopes. */

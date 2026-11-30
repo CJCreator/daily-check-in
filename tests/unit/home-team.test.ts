@@ -51,6 +51,12 @@ describe("buildBulkMarkPlan", () => {
       { employeeId: "b", date: "2026-10-30", codeId: "p" },
     ]);
   });
+  it("writes nothing for the default (empty) selection", () => {
+    expect(buildBulkMarkPlan(unmarked, new Set(), "2026-10-30", "p")).toEqual({
+      entries: [],
+      people: [],
+    });
+  });
   it("is empty without a code or selection", () => {
     expect(
       buildBulkMarkPlan(unmarked, new Set(["a"]), "d", null).entries,

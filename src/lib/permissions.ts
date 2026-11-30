@@ -1,8 +1,9 @@
 /**
  * Single source of truth for the HRMS permission matrix.
  *
- * The database seed in drizzle/migrations/0068_permissions_catalogue.sql must match
- * this file exactly. tests/unit/permissions-matrix.test.ts fails if they drift.
+ * The database grants (the seed in drizzle/migrations/0068_permissions_catalogue.sql plus the
+ * later role_permissions migrations, such as 0082 and 0114) must match this file exactly.
+ * tests/unit/permissions-matrix.test.ts fails if they drift.
  */
 
 export const ROLE_KEYS = [
@@ -126,8 +127,14 @@ export const ROLE_PERMISSIONS: Record<
     "system.health": "org",
     "audit.view": "org",
   },
+  // Spec 4.3: self-service like everyone, plus system administration. payroll.publish (0082) and
+  // fnf.settle (0114) are held to confirm as the second person; the database refuses a confirmer
+  // who is also the preparer.
   admin: {
+    ...SELF_PERMISSIONS,
     "announcements.send": "org",
+    "payroll.publish": "org",
+    "fnf.settle": "org",
     "roles.assign": "org",
     "settings.manage": "org",
     "system.health": "org",

@@ -21,6 +21,11 @@ import {
   filterAndSortEmployees,
   type EmployeesSearchParams,
 } from "@/features/employees/employee-filter";
+import {
+  formatDirectorySummary,
+  notifyDisabledReason,
+  summarizeDirectory,
+} from "@/features/employees/employee-table-format";
 import type { Draft } from "@/features/employees/types";
 import { useEmployeeMutations } from "@/features/employees/useEmployeeMutations";
 import {
@@ -207,17 +212,23 @@ function EmployeesPage() {
   const {
     saveSalary,
     saveEmployee,
-    toggleRole,
     addTeam,
     updateTeamDepartment,
     setTeamLead,
-    assignTeam,
   } = useEmployeeMutations({
     setDraft,
     setSalaryDraft,
     setTeamName,
     setTeamDepartment,
   });
+
+  // UIS-11: the header counts the teams people actually sit in, with
+  // "no team" counted separately, so it matches the rows below.
+  const directorySummary = useMemo(
+    () => formatDirectorySummary(summarizeDirectory(employees, teams)),
+    [employees, teams],
+  );
+  const notifyReason = notifyDisabledReason(selected.length);
 
   const filteredEmployees = useMemo(
     () =>
@@ -257,16 +268,31 @@ function EmployeesPage() {
       wide
       title="People & Teams"
       actions={
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={selected.length === 0}
-            onClick={() => setNotifyOpen(true)}
-          >
-            <Mail className="mr-1.5 size-4" /> Notify
-            {selected.length ? ` (${selected.length})` : ""}
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {notifyReason && (
+            // A disabled button gets no hover or focus, so the reason is
+            // shown as visible text and tied to the button for screen readers.
+            <span
+              id="notify-disabled-reason"
+              className="text-xs text-muted-foreground"
+            >
+              {notifyReason}
+            </span>
+          )}
+          <span title={notifyReason ?? undefined}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={notifyReason !== null}
+              aria-describedby={
+                notifyReason ? "notify-disabled-reason" : undefined
+              }
+              onClick={() => setNotifyOpen(true)}
+            >
+              <Mail className="mr-1.5 size-4" /> Notify
+              {selected.length ? ` (${selected.length})` : ""}
+            </Button>
+          </span>
           <Button size="sm" variant="outline" asChild>
             <Link to="/employees/bulk-upload">
               <Upload className="mr-1.5 size-4" /> Bulk upload
@@ -303,9 +329,7 @@ function EmployeesPage() {
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-foreground font-medium">
-                  {employees.length} Active Member
-                  {employees.length === 1 ? "" : "s"} across {teams.length}{" "}
-                  Teams
+                  {directorySummary}
                 </span>
               </div>
             </div>
@@ -332,10 +356,6 @@ function EmployeesPage() {
               rolesByUser={rolesByUser}
               myRoles={myRoles}
               managedTeamIds={managedTeamIds}
-              assignTeam={assignTeam}
-              toggleRole={toggleRole}
-              isSoleActiveAdmin={isSoleActiveAdmin}
-              assignableTeams={assignableTeams}
               teamById={teamById}
               managerByEmployee={managerByEmployee}
               salaryByEmployee={salaryByEmployee}
@@ -363,8 +383,11 @@ function EmployeesPage() {
         draft={draft}
         setDraft={setDraft}
         teams={teams}
+        assignableTeams={assignableTeams}
         employees={employees}
         saveEmployee={saveEmployee}
+        isHr={isHr}
+        isSoleActiveAdmin={isSoleActiveAdmin}
       />
 
       <SalaryDialog

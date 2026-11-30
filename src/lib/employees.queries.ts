@@ -132,13 +132,16 @@ export const companyProfileQuery = queryOptions({
   queryFn: async () => {
     // Statutory identifiers (GSTIN, PAN, CIN) are not readable from the browser role, so a
     // `select("*")` would fail — HR reads the full row through the company server function.
-    const { data } = await supabase
+    // UIS-01: a failed read must surface as a query error (so screens can show it), never as a
+    // silent `null` that blanks the brand name, logo and display aliases app-wide.
+    const { data, error } = await supabase
       .from("company_profile")
       .select(
         "id, legal_name, brand_name, address_line1, address_line2, city, state, pincode, signatory_name, signatory_designation, logo_url, logo_pdf_url, payslip_title, other_deductions_label, payslip_disclaimer, show_late_arrivals, show_comp_off, display_aliases, updated_at",
       )
       .eq("id", 1)
       .maybeSingle();
+    if (error) throw dbError(error, "Could not load the company profile.");
     return data ?? null;
   },
   staleTime: 5 * 60 * 1000,

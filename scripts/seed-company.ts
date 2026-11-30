@@ -18,6 +18,10 @@
  * 7. Central Holiday Calendar 2026 (Mandatory National & Gazetted, Optional Floating)
  * 8. F&F Clearance Checkpoints Catalog & Settings
  * 9. Interactive Sample Attendance & Leave Requests for Live UI Demo
+ * 10. Phase 6 data (ISS-07): documents (one per type), assets and assignments, an issued
+ *     HR letter, reimbursement claims, tax declarations, onboarding tasks and probation,
+ *     work sessions, notifications, salary history, team departments, a second location
+ *     with its holiday calendar. Dates that flows read as 'today' are relative to the seed day.
  *
  * Safety: seed, rollback and dry-run only touch localhost targets unless
  * ALLOW_SEED=1 is set. A random demo password is generated per run and printed
@@ -25,10 +29,18 @@
  *
  * Usage:
  *   bun scripts/seed-company.ts              # Seed database (Supabase API / Postgres / Mock)
- *   bun scripts/seed-company.ts --verify     # Validate hierarchy, rules, and balances
- *   bun scripts/seed-company.ts --rollback   # Cleanly rollback demo data
+ *   bun scripts/seed-company.ts --verify     # Validate hierarchy, rules, balances and sign-ins
+ *   bun scripts/seed-company.ts --rollback   # Cleanly rollback demo data (incl. test personas)
  *   bun scripts/seed-company.ts --sql        # Export raw SQL script to drizzle/seed.sql
  *   bun scripts/seed-company.ts --dry-run    # Simulate execution and output report
+ *
+ * Flags:
+ *   --with-test-personas   Also seed an admin-only user and a second HR user (for the
+ *                          two-person payroll publish and F&F settle steps).
+ *   --allow-remote         Required to target anything other than a local stack. The seed
+ *                          prints the target host and refuses non-local hosts otherwise.
+ *
+ * The demo password is a constant in this file and is never printed.
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -36,6 +48,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomInt } from "node:crypto";
 import { validateChain } from "../src/lib/approval";
+import { buildDocumentPath } from "../src/lib/documents";
+import {
+  formatLetterDate,
+  formatLetterNumber,
+  LETTER_TYPE_INFO,
+} from "../src/lib/letters";
+import { formatClaimAmount } from "../src/lib/reimbursements";
+import { financialYearOf } from "../src/lib/tax-declarations";
 
 // =============================================================================
 // 0. SAFETY GUARDS & PASSWORD GENERATION
@@ -256,6 +276,58 @@ export const SEED_IDS = {
     escalated: "c0000000-0000-4000-8000-000000000005",
     approvedRohan: "c0000000-0000-4000-8000-000000000006",
   },
+
+  payroll: {
+    juneRun: "a0000000-0000-4000-8000-000000000001",
+    junePayslipHarish: "a0000000-0000-4000-8000-000000000002",
+  },
+
+  // Optional test personas (--with-test-personas). Same id families as the base personas,
+  // numbered 9xx so they never collide with departments 1xx-4xx.
+  testPersonas: {
+    users: {
+      adminOnly: "30000000-0000-4000-8000-000000000901",
+      hrSecond: "30000000-0000-4000-8000-000000000902",
+    },
+    employees: {
+      adminOnly: "20000000-0000-4000-8000-000000000901",
+      hrSecond: "20000000-0000-4000-8000-000000000902",
+    },
+  },
+
+  // Phase 6 data (ISS-07). One id family per table (e1..ed) so nothing collides with the
+  // families above. Rows keyed by a date (work sessions, tax years) derive their id from the
+  // date instead, so a re-seed on another day adds rows rather than colliding (phase6RowId).
+  phase6: {
+    locationChennai: "e1000000-0000-4000-8000-000000000001",
+    documents: {
+      rohanIdProof: "e3000000-0000-4000-8000-000000000001",
+      rohanAddressProof: "e3000000-0000-4000-8000-000000000002",
+      rohanDegree: "e3000000-0000-4000-8000-000000000003",
+      ananyaExperience: "e3000000-0000-4000-8000-000000000004",
+      ananyaOffer: "e3000000-0000-4000-8000-000000000005",
+      rohanAppointmentLetter: "e3000000-0000-4000-8000-000000000006",
+      harishRelieving: "e3000000-0000-4000-8000-000000000007",
+      tusharContract: "e3000000-0000-4000-8000-000000000008",
+      tanyaNoDues: "e3000000-0000-4000-8000-000000000009",
+      receiptSubmittedClaim: "e3000000-0000-4000-8000-000000000010",
+      receiptApprovedClaim: "e3000000-0000-4000-8000-000000000011",
+    },
+    assets: {
+      rohanLaptop: "e4000000-0000-4000-8000-000000000001",
+      tanyaLaptop: "e4000000-0000-4000-8000-000000000002",
+      spareMonitor: "e4000000-0000-4000-8000-000000000003",
+    },
+    assetAssignments: {
+      rohanLaptop: "e4100000-0000-4000-8000-000000000001",
+      tanyaLaptop: "e4100000-0000-4000-8000-000000000002",
+    },
+    letterRohanAppointment: "e5000000-0000-4000-8000-000000000001",
+    claims: {
+      submitted: "e6100000-0000-4000-8000-000000000001",
+      approved: "e6100000-0000-4000-8000-000000000002",
+    },
+  },
 };
 
 // =============================================================================
@@ -292,27 +364,32 @@ export function getCompanyProfileData() {
   };
 }
 
+/** Teams with their department (teams.department, 0043); departments match src/lib/departments.ts. */
 export function getTeamsData() {
   return [
     {
       id: SEED_IDS.teams.frontend,
       name: "Frontend Platform",
       lead_employee_id: SEED_IDS.employees.tlFrontend,
+      department: "Engineering",
     },
     {
       id: SEED_IDS.teams.backend,
       name: "Backend Infrastructure",
       lead_employee_id: SEED_IDS.employees.tlBackend,
+      department: "Engineering",
     },
     {
       id: SEED_IDS.teams.devops,
       name: "DevOps & QA",
       lead_employee_id: SEED_IDS.employees.tlDevops,
+      department: "Engineering",
     },
     {
       id: SEED_IDS.teams.product,
       name: "Product & Design",
       lead_employee_id: SEED_IDS.employees.tlProduct,
+      department: "Product & Design",
     },
   ];
 }
@@ -442,7 +519,7 @@ export interface EmployeeSeedSpec {
   name: string;
   email: string;
   employeeCode: string;
-  role: "hr_admin" | "manager" | "team_lead" | "employee";
+  role: "hr_admin" | "manager" | "team_lead" | "employee" | "admin";
   teamId: string | null;
   reportingManagerId: string | null;
   skipLevelManagerId: string | null;
@@ -1146,6 +1223,73 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
   ];
 }
 
+/**
+ * Optional test personas (--with-test-personas): an admin-only user (role `admin`, no HR
+ * role) and a second HR user. They make the two-person steps reachable: payroll publish
+ * (0082) and F&F settle (0084) both require a confirmer different from the preparer.
+ * Both live in the kirotech.in domain and reuse the deterministic id families.
+ */
+export function getTestPersonaSeedSpecs(): EmployeeSeedSpec[] {
+  const hrId = SEED_IDS.employees.hrAdmin;
+  return [
+    {
+      id: SEED_IDS.testPersonas.employees.adminOnly,
+      userId: SEED_IDS.testPersonas.users.adminOnly,
+      name: "Imran Qureshi",
+      email: "imran.qureshi@kirotech.in",
+      employeeCode: "KRO-901",
+      role: "admin",
+      teamId: null,
+      reportingManagerId: hrId,
+      skipLevelManagerId: null,
+      hrContactId: hrId,
+      joinDate: "2024-09-02",
+      baseSalary: 110000,
+      isPfEligible: true,
+      pfCapped: true,
+      isEsiEligible: false,
+      monthlyTds: 9000,
+      pan: "AQTPQ9011M",
+      uan: "101004561901",
+      esiNumber: null,
+      phoneNumber: "+91 9845012901",
+      designation: "Systems Administrator",
+    },
+    {
+      id: SEED_IDS.testPersonas.employees.hrSecond,
+      userId: SEED_IDS.testPersonas.users.hrSecond,
+      name: "Priya Natarajan",
+      email: "priya.natarajan@kirotech.in",
+      employeeCode: "KRO-902",
+      role: "hr_admin",
+      teamId: null,
+      reportingManagerId: hrId,
+      skipLevelManagerId: null,
+      hrContactId: hrId,
+      joinDate: "2024-10-01",
+      baseSalary: 85000,
+      isPfEligible: true,
+      pfCapped: true,
+      isEsiEligible: false,
+      monthlyTds: 4500,
+      pan: "BRTPN9022N",
+      uan: "101004561902",
+      esiNumber: null,
+      phoneNumber: "+91 9845012902",
+      designation: "HR Business Partner",
+    },
+  ];
+}
+
+/** Base personas plus, when requested, the test personas. */
+export function getAllPersonaSpecs(
+  withTestPersonas: boolean,
+): EmployeeSeedSpec[] {
+  return withTestPersonas
+    ? [...getEmployeesSeedSpecs(), ...getTestPersonaSeedSpecs()]
+    : getEmployeesSeedSpecs();
+}
+
 // =============================================================================
 // 4. SALARY RULES & LEAVE RULES SPECIFICATION
 // =============================================================================
@@ -1801,7 +1945,7 @@ export function getFnfSettingsData() {
   return {
     id: 1,
     default_notice_days: 60,
-    alumni_portal_days: 180,
+    alumni_portal_days: 90, // D6: 90-day alumni portal window
     encashment_divisor: "fixed_30_days",
     encashment_wage_basis: "basic_only",
     gratuity_min_years: 5.0,
@@ -2056,9 +2200,16 @@ export function getFnfClearancesData() {
   return rows;
 }
 
+/**
+ * Demo payroll: the June 2026 run is inserted as a DRAFT, then its payslips (with the
+ * NOT NULL `deductions` and the itemised components), and only then is the run moved
+ * through the allowed transitions (0082): draft -> finalized (preparer) -> published
+ * (a different confirmer holding payroll.publish). Inserting a published run first makes
+ * the payslip trigger refuse every payslip (ISS-02).
+ */
 export function getDemoPayrollData() {
-  const runId = "a0000000-0000-4000-8000-000000000001";
-  const payslipId = "a0000000-0000-4000-8000-000000000002";
+  const runId = SEED_IDS.payroll.juneRun;
+  const payslipId = SEED_IDS.payroll.junePayslipHarish;
   const harishId = SEED_IDS.employees.pdMembers[3];
 
   const payrollRuns = [
@@ -2066,14 +2217,26 @@ export function getDemoPayrollData() {
       id: runId,
       period_start: "2026-06-01",
       period_end: "2026-06-30",
-      status: "published" as const,
+      status: "draft" as const,
       rule_snapshot: {},
       created_by: SEED_IDS.employees.hrAdmin,
       created_at: "2026-07-01T08:00:00Z",
-      finalized_at: "2026-07-01T09:00:00Z",
-      published_at: "2026-07-01T10:00:00Z",
     },
   ];
+
+  // 50,000 gross = 25,000 basic (50%) + 10,000 HRA + 15,000 special allowance.
+  // Deductions 3,800 = PF 1,800 (capped) + PT 200 + welfare 1,800; net 46,200.
+  const deduction_pf = 1800;
+  const deduction_esi = 0;
+  const deduction_pt = 200;
+  const deduction_tds = 0;
+  const deduction_other = 1800;
+  const total_deductions =
+    deduction_pf +
+    deduction_esi +
+    deduction_pt +
+    deduction_tds +
+    deduction_other;
 
   const payslips = [
     {
@@ -2093,31 +2256,664 @@ export function getDemoPayrollData() {
       loss_of_pay_days: 0,
       payable_days: 30,
       base_salary: 50000,
+      basic_wage: 25000,
+      hra: 10000,
+      special_allowance: 15000,
       gross_pay: 50000,
-      net_pay: 46200,
+      pan: "YMDHP8901K",
+      uan: "101004561404",
+      esi_number: null,
+      deduction_pf,
+      deduction_esi,
+      deduction_pt,
+      deduction_tds,
+      deduction_other,
+      total_deductions,
+      deductions: total_deductions,
+      net_pay: 50000 - total_deductions,
     },
   ];
 
   return { payrollRuns, payslips };
 }
 
+export interface PayrollTransition {
+  runId: string;
+  from: "draft" | "finalized";
+  to: "finalized" | "published";
+  /** The signed-in user the transition runs as (auth.uid()). */
+  actorUserId: string;
+  at: string;
+}
+
+/**
+ * The allowed status transitions for the demo run. Finalize runs as the HR admin. Publish
+ * needs a *different* user holding payroll.publish (0082), so it is only emitted when a
+ * second HR user is seeded (--with-test-personas); otherwise the run stays finalized.
+ */
+export function getDemoPayrollTransitions(options: {
+  withTestPersonas: boolean;
+}): PayrollTransition[] {
+  const runId = SEED_IDS.payroll.juneRun;
+  const transitions: PayrollTransition[] = [
+    {
+      runId,
+      from: "draft",
+      to: "finalized",
+      actorUserId: SEED_IDS.users.hrAdmin,
+      at: "2026-07-01T09:00:00Z",
+    },
+  ];
+  if (options.withTestPersonas) {
+    transitions.push({
+      runId,
+      from: "finalized",
+      to: "published",
+      actorUserId: SEED_IDS.testPersonas.users.hrSecond,
+      at: "2026-07-01T10:00:00Z",
+    });
+  }
+  return transitions;
+}
+
+/** The status the demo run ends in after the allowed transitions. */
+export function getDemoPayrollTargetStatus(options: {
+  withTestPersonas: boolean;
+}): "finalized" | "published" {
+  const transitions = getDemoPayrollTransitions(options);
+  return transitions[transitions.length - 1]!.to;
+}
+
+// =============================================================================
+// 7b. PHASE 6 DATA (ISS-07): documents, assets, letters, claims, tax declarations,
+//     onboarding and probation, work sessions, notifications, salary history,
+//     a second location with its holiday calendar
+// =============================================================================
+
+/** Private bucket of migration 0090; objects live at <employee_id>/<uuid>-<filename>. */
+export const DOCUMENT_BUCKET = "employee-documents";
+
+/** Today in India Standard Time (YYYY-MM-DD), the clock every 'today' flow reads. */
+export function seedTodayIst(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+    new Date(),
+  );
+}
+
+function addDaysToIso(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(y!, m! - 1, d!));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** 0 = Sunday ... 6 = Saturday, for a calendar date. */
+function weekdayOfIso(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay();
+}
+
+/** A wall-clock time in IST on `iso` as a UTC timestamp ("2026-10-30T03:50:00.000Z"). */
+function istTimestamp(iso: string, hhmm: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const [hh, mm] = hhmm.split(":").map(Number);
+  return new Date(
+    Date.UTC(y!, m! - 1, d!, hh!, mm!) - 330 * 60_000,
+  ).toISOString();
+}
+
+function minutesToHhmm(total: number): string {
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Deterministic id for a row keyed by a date or a year: the family prefix (8 hex digits) plus a
+ * 12-digit tail such as <person 2><yyyymmdd 8><seq 2>. Same row, same id, on every run.
+ */
+export function phase6RowId(family: string, tail: string): string {
+  if (!/^[0-9a-f]{8}$/.test(family) || !/^[0-9]{12}$/.test(tail)) {
+    throw new Error(`[Seed] Bad phase 6 id parts: ${family} / ${tail}`);
+  }
+  return `${family}-0000-4000-8000-${tail}`;
+}
+
+/**
+ * The document type catalogue of migrations 0090 and 0096, one type per category. The ids are
+ * fallbacks only: on a migrated stack the rows already exist and keep their own ids, which the
+ * seed resolves by key.
+ */
+export function getDocumentTypesData() {
+  return [
+    { key: "id_proof", label: "ID proof", requires_expiry: false, sort_order: 10 },
+    { key: "address_proof", label: "Address proof", requires_expiry: false, sort_order: 20 },
+    { key: "education_certificate", label: "Education certificate", requires_expiry: false, sort_order: 30 },
+    { key: "experience_certificate", label: "Experience certificate", requires_expiry: false, sort_order: 40 },
+    { key: "offer_letter", label: "Offer letter", requires_expiry: false, sort_order: 50 },
+    { key: "appointment_letter", label: "Appointment letter", requires_expiry: false, sort_order: 60 },
+    { key: "relieving_letter", label: "Relieving letter", requires_expiry: false, sort_order: 70 },
+    { key: "contract", label: "Contract", requires_expiry: true, sort_order: 80 },
+    { key: "other", label: "Other", requires_expiry: false, sort_order: 90 },
+    { key: "receipt", label: "Receipt", requires_expiry: false, sort_order: 95 },
+  ].map((t, i) => ({
+    id: phase6RowId("e2000000", String(i + 1).padStart(12, "0")),
+    ...t,
+  }));
+}
+
+/** Reimbursement categories of migration 0096 (same fallback-id rule as document types). */
+export function getReimbursementCategoriesData() {
+  return [
+    { key: "travel", label: "Travel", sort_order: 10 },
+    { key: "meals", label: "Meals", sort_order: 20 },
+    { key: "internet_phone", label: "Internet and phone", sort_order: 30 },
+    { key: "medical", label: "Medical", sort_order: 40 },
+    { key: "office_supplies", label: "Office supplies", sort_order: 50 },
+    { key: "other", label: "Other", sort_order: 90 },
+  ].map((c, i) => ({
+    id: phase6RowId("e6000000", String(i + 1).padStart(12, "0")),
+    ...c,
+  }));
+}
+
+/** The second office (0095). Everyone else stays on the default Head Office (HO). */
+export function getSecondLocationData() {
+  return {
+    id: SEED_IDS.phase6.locationChennai,
+    name: "Chennai Development Centre",
+    code: "CHN",
+    city: "Chennai",
+    state: "Tamil Nadu",
+    active: true,
+  };
+}
+
+/** Holidays that apply to the Chennai office only (company_holidays.location_id = CHN). */
+export function getLocationHolidaysData() {
+  const locationId = SEED_IDS.phase6.locationChennai;
+  return [
+    { name: "Pongal", date: "2026-01-15" },
+    { name: "Thiruvalluvar Day", date: "2026-01-16" },
+    { name: "Tamil New Year (Puthandu)", date: "2026-04-14" },
+    { name: "Ayudha Pooja", date: "2026-10-19" },
+  ].map((h, i) => ({
+    id: phase6RowId("e1100000", String(i + 1).padStart(12, "0")),
+    name: h.name,
+    date: h.date,
+    is_optional: false,
+    year: 2026,
+    location_id: locationId,
+  }));
+}
+
+/** Divya Menon and Amitav Das (Backend Infrastructure) work from the Chennai office. */
+export const SECOND_LOCATION_EMPLOYEE_IDS = [
+  SEED_IDS.employees.beMembers[3],
+  SEED_IDS.employees.beMembers[4],
+];
+
+/** Onboarding templates of migration 0094, in their sort order. */
+const ONBOARDING_TEMPLATES = [
+  { key: "email_and_system_accounts", title: "Create email and system accounts", category: "accounts", owner: "hr" },
+  { key: "laptop_and_access_card", title: "Issue laptop and access card", category: "equipment", owner: "hr" },
+  { key: "id_proof_upload", title: "Upload your ID proof", category: "documents", owner: "employee" },
+  { key: "bank_details", title: "Share your bank details", category: "documents", owner: "employee" },
+  { key: "induction_meeting", title: "Hold the induction meeting", category: "induction", owner: "manager" },
+  { key: "policy_acknowledgement", title: "Read and acknowledge company policies", category: "induction", owner: "employee" },
+  { key: "thirty_day_check_in", title: "30-day check-in", category: "induction", owner: "manager" },
+] as const;
+
+/**
+ * A small, valid one-page PDF (ASCII only, so its byte length is its string length). The seed
+ * stores it in the bucket so a seeded document downloads like an uploaded one.
+ */
+export function buildPlaceholderPdf(lines: string[]): Uint8Array {
+  const escapePdf = (s: string) =>
+    s.replace(/[^\x20-\x7e]/g, "?").replace(/([\\()])/g, "\\$1");
+  const content = lines
+    .map(
+      (line, i) =>
+        `BT /F1 ${i === 0 ? 16 : 11} Tf 72 ${770 - i * 24} Td (${escapePdf(line)}) Tj ET`,
+    )
+    .join("\n");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefAt = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
+/** The working days before `today` (Mon-Fri, not a mandatory all-location holiday), newest first. */
+export function lastWorkingDays(today: string, count: number): string[] {
+  const holidays = new Set(
+    getCompanyHolidaysData()
+      .filter((h) => !h.is_optional)
+      .map((h) => h.date),
+  );
+  const days: string[] = [];
+  for (let back = 1; days.length < count && back <= 60; back++) {
+    const day = addDaysToIso(today, -back);
+    const dow = weekdayOfIso(day);
+    if (dow === 0 || dow === 6 || holidays.has(day)) continue;
+    days.push(day);
+  }
+  return days;
+}
+
+/**
+ * Every Phase 6 row the seed writes, as plain table rows (real columns only). Pure: the same
+ * `today` gives the same rows. Dates that a flow reads as 'today' or 'recent' are relative to
+ * `today` (work sessions, claims, notifications, onboarding due dates, probation end, the
+ * contract expiry, the tax year); everything else is fixed.
+ */
+export function getPhase6SeedData(todayStr?: string) {
+  const today = todayStr || seedTodayIst();
+  const day = (n: number) => addDaysToIso(today, n);
+  const E = SEED_IDS.employees;
+  const U = SEED_IDS.users;
+  const P = SEED_IDS.phase6;
+  const D = P.documents;
+  const specs = new Map(getEmployeesSeedSpecs().map((e) => [e.id, e]));
+  const spec = (id: string) => specs.get(id)!;
+  const company = getCompanyProfileData();
+  const hrUser = U.hrAdmin;
+
+  // --- document types and categories (fallback ids; resolved by key at seed time)
+  const documentTypes = getDocumentTypesData();
+  const typeId = (key: string) => documentTypes.find((t) => t.key === key)!.id;
+  const reimbursementCategories = getReimbursementCategoriesData();
+  const categoryId = (key: string) =>
+    reimbursementCategories.find((c) => c.key === key)!.id;
+
+  // --- claims (relative): one pending in the approver's queue, one approved and unpaid
+  const submittedClaimCreated = istTimestamp(day(-2), "10:15");
+  const submittedExpense = day(-3);
+  const approvedClaimCreated = istTimestamp(day(-10), "09:40");
+  const approvedExpense = day(-12);
+  const approvedDecidedAt = istTimestamp(day(-8), "11:30");
+  const approvalComment = "Within the monthly internet allowance.";
+
+  // --- the issued HR letter: Rohan Joshi's appointment letter, numbered in its own year
+  const rohan = spec(E.feMembers[0]);
+  const letterYear = Number(rohan.joinDate.slice(0, 4));
+  const letterNumber = formatLetterNumber("appointment", letterYear, 1);
+  const letterInfo = LETTER_TYPE_INFO.appointment;
+
+  // --- documents: at least one per document type
+  type DocSpec = {
+    id: string;
+    employeeId: string;
+    typeKey: string;
+    title: string;
+    fileName: string;
+    issuedOn: string | null;
+    expiresOn: string | null;
+    uploadedBy: string;
+    createdAt: string;
+  };
+  const docSpecs: DocSpec[] = [
+    { id: D.rohanIdProof, employeeId: rohan.id, typeKey: "id_proof", title: "Aadhaar card", fileName: "aadhaar-card.pdf", issuedOn: "2016-03-14", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:00") },
+    { id: D.rohanAddressProof, employeeId: rohan.id, typeKey: "address_proof", title: "Rental agreement (Indiranagar)", fileName: "rental-agreement.pdf", issuedOn: "2025-06-01", expiresOn: null, uploadedBy: U.feMembers[0], createdAt: istTimestamp("2025-06-03", "18:20") },
+    { id: D.rohanDegree, employeeId: rohan.id, typeKey: "education_certificate", title: "B.E. Computer Science degree certificate", fileName: "be-degree-certificate.pdf", issuedOn: "2019-07-15", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:05") },
+    { id: D.ananyaExperience, employeeId: E.feMembers[1], typeKey: "experience_certificate", title: "Experience certificate (previous employer)", fileName: "experience-certificate.pdf", issuedOn: "2024-02-09", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2024-02-15", "11:00") },
+    { id: D.ananyaOffer, employeeId: E.feMembers[1], typeKey: "offer_letter", title: "Offer letter", fileName: "offer-letter.pdf", issuedOn: "2024-01-22", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2024-01-22", "16:00") },
+    { id: D.rohanAppointmentLetter, employeeId: rohan.id, typeKey: letterInfo.documentTypeKey, title: `${letterInfo.label} ${letterNumber}`, fileName: `${letterNumber.replace(/\//g, "-")}.pdf`, issuedOn: rohan.joinDate, expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:00") },
+    { id: D.harishRelieving, employeeId: E.pdMembers[3], typeKey: "relieving_letter", title: "Relieving letter", fileName: "relieving-letter.pdf", issuedOn: "2026-06-30", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2026-06-30", "17:30") },
+    // A contract inside the 30-day reminder window, so /documents shows it as expiring soon.
+    { id: D.tusharContract, employeeId: E.feMembers[4], typeKey: "contract", title: "Graduate internship contract", fileName: "internship-contract.pdf", issuedOn: "2024-06-01", expiresOn: day(21), uploadedBy: hrUser, createdAt: istTimestamp("2024-06-01", "10:30") },
+    { id: D.tanyaNoDues, employeeId: E.pdMembers[2], typeKey: "other", title: "No-dues declaration", fileName: "no-dues-declaration.pdf", issuedOn: "2026-09-10", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2026-09-10", "15:00") },
+    { id: D.receiptSubmittedClaim, employeeId: E.feMembers[1], typeKey: "receipt", title: `Receipt: Travel ${submittedExpense}`, fileName: "cab-receipt.pdf", issuedOn: submittedExpense, expiresOn: null, uploadedBy: U.feMembers[1], createdAt: submittedClaimCreated },
+    { id: D.receiptApprovedClaim, employeeId: E.feMembers[2], typeKey: "receipt", title: `Receipt: Internet and phone ${approvedExpense}`, fileName: "broadband-bill.pdf", issuedOn: approvedExpense, expiresOn: null, uploadedBy: U.feMembers[2], createdAt: approvedClaimCreated },
+  ];
+  const documentFiles = docSpecs.map((d) => {
+    const owner = spec(d.employeeId);
+    const bytes = buildPlaceholderPdf([
+      company.legal_name,
+      d.title,
+      `Employee: ${owner.name} (${owner.employeeCode})`,
+      "Seeded demonstration document. Not a real record.",
+    ]);
+    return {
+      document_id: d.id,
+      storage_path: buildDocumentPath(d.employeeId, d.id, d.fileName),
+      content_type: "application/pdf" as const,
+      bytes,
+    };
+  });
+  const documents = docSpecs.map((d, i) => ({
+    id: d.id,
+    employee_id: d.employeeId,
+    type_id: typeId(d.typeKey),
+    title: d.title,
+    file_name: d.fileName,
+    storage_path: documentFiles[i]!.storage_path,
+    content_type: documentFiles[i]!.content_type,
+    size_bytes: documentFiles[i]!.bytes.byteLength,
+    issued_on: d.issuedOn,
+    expires_on: d.expiresOn,
+    uploaded_by: d.uploadedBy,
+    created_at: d.createdAt,
+  }));
+
+  const letterCounters = [
+    { letter_type: "appointment", year: letterYear, last_number: 1 },
+  ];
+  const issuedLetters = [
+    {
+      id: P.letterRohanAppointment,
+      employee_id: rohan.id,
+      template_key: "appointment",
+      letter_number: letterNumber,
+      // The appointment template's placeholders (0093); never salary values.
+      variables: {
+        employee_name: rohan.name,
+        designation: rohan.designation,
+        company_name: company.legal_name,
+        join_date: formatLetterDate(rohan.joinDate),
+        employee_code: rohan.employeeCode,
+        signatory_name: company.signatory_name,
+        signatory_designation: company.signatory_designation,
+      },
+      salary_included: false,
+      document_id: D.rohanAppointmentLetter,
+      issued_by: hrUser,
+      issued_at: istTimestamp(rohan.joinDate, "11:00"),
+    },
+  ];
+
+  // --- assets: Rohan's laptop and Tanya Kapoor's laptop are out; a spare monitor is in store.
+  // Rows go in as 'available'; the assignment trigger (0091) marks them assigned and gives
+  // Tanya's open F&F settlement a "Return <asset>" clearance checkpoint.
+  const assets = [
+    { id: P.assets.rohanLaptop, tag: "KIRO-LT-0101", name: "MacBook Pro 14 (M3 Pro)", category: "laptop", serial_number: "C02ZK1ABMD6T", purchase_date: "2024-01-05", status: "available", notes: "Engineering laptop, 18 GB / 512 GB." },
+    { id: P.assets.tanyaLaptop, tag: "KIRO-LT-0403", name: "Dell Latitude 7440", category: "laptop", serial_number: "5CG3420K7Q", purchase_date: "2024-03-01", status: "available", notes: "Design laptop with calibrated display." },
+    { id: P.assets.spareMonitor, tag: "KIRO-MN-0017", name: "LG 27UP850 27-inch monitor", category: "monitor", serial_number: "LG27UP850-0017", purchase_date: "2025-02-12", status: "available", notes: "Spare monitor in the Bengaluru IT store." },
+  ];
+  const assetAssignments = [
+    { id: P.assetAssignments.rohanLaptop, asset_id: P.assets.rohanLaptop, employee_id: rohan.id, assigned_on: rohan.joinDate, assigned_by: hrUser, notes: "Issued on joining." },
+    { id: P.assetAssignments.tanyaLaptop, asset_id: P.assets.tanyaLaptop, employee_id: E.pdMembers[2], assigned_on: spec(E.pdMembers[2]).joinDate, assigned_by: hrUser, notes: "Issued on joining. Must come back before the F&F settles." },
+  ];
+
+  const reimbursementClaims = [
+    { id: P.claims.submitted, employee_id: E.feMembers[1], category_id: categoryId("travel"), amount: 1850, expense_date: submittedExpense, description: "Cab fare to the client design workshop at Whitefield", receipt_document_id: D.receiptSubmittedClaim, status: "pending", decided_by: null, decided_at: null, decision_comment: null, forced: false, created_at: submittedClaimCreated },
+    { id: P.claims.approved, employee_id: E.feMembers[2], category_id: categoryId("internet_phone"), amount: 999, expense_date: approvedExpense, description: "Home broadband for the on-call week", receipt_document_id: D.receiptApprovedClaim, status: "approved", decided_by: E.tlFrontend, decided_at: approvedDecidedAt, decision_comment: approvalComment, forced: false, created_at: approvedClaimCreated },
+  ];
+  // The filing trigger (0096) only writes the 'submitted' event for a claim filed in the last
+  // five minutes, so the seeded (older) claims carry their history explicitly.
+  const reimbursementEvents = [
+    { id: phase6RowId("e6200000", "000000000001"), claim_id: P.claims.submitted, action: "submitted", actor_employee_id: E.feMembers[1], actor_role: null, comment: null, created_at: submittedClaimCreated },
+    { id: phase6RowId("e6200000", "000000000002"), claim_id: P.claims.approved, action: "submitted", actor_employee_id: E.feMembers[2], actor_role: null, comment: null, created_at: approvedClaimCreated },
+    { id: phase6RowId("e6200000", "000000000003"), claim_id: P.claims.approved, action: "approved", actor_employee_id: E.tlFrontend, actor_role: "team_lead", comment: approvalComment, created_at: approvedDecidedAt },
+  ];
+
+  // --- tax declarations for the financial year that contains `today` (id carries the year)
+  const financialYear = financialYearOf(today);
+  const fyStart = financialYear.slice(0, 4);
+  const taxRow = (n: number, row: Record<string, unknown>) => ({
+    id: phase6RowId("ea000000", `${String(n).padStart(4, "0")}${fyStart}0000`),
+    financial_year: financialYear,
+    section_80c: 0,
+    section_80d: 0,
+    section_80ccd_1b: 0,
+    section_80e: 0,
+    section_80g: 0,
+    section_80tta: 0,
+    section_24b: 0,
+    annual_rent_paid: 0,
+    landlord_pan: null,
+    metro_city: false,
+    other_exemptions: 0,
+    verified_by: null,
+    verified_at: null,
+    ...row,
+  });
+  const taxDeclarations = [
+    taxRow(1, { employee_id: E.manager, regime: "old", section_80c: 150000, section_80d: 25000, section_80ccd_1b: 50000, section_24b: 200000, status: "verified", verified_by: E.hrAdmin, verified_at: istTimestamp(day(-5), "15:00") }),
+    taxRow(2, { employee_id: E.tlBackend, regime: "old", section_80c: 120000, section_80d: 15000, annual_rent_paid: 300000, landlord_pan: "AQKPR4821L", status: "submitted" }),
+    taxRow(3, { employee_id: rohan.id, regime: "new", status: "submitted" }),
+  ];
+
+  // --- onboarding checklist and probation for Meenakshi Sundaram (relative due dates)
+  const meenakshi = E.tlProduct;
+  const taskPlan: Record<string, { due: number; status: "pending" | "done" | "waived"; by?: string; at?: number; note?: string }> = {
+    email_and_system_accounts: { due: -6, status: "done", by: hrUser, at: -6 },
+    laptop_and_access_card: { due: -6, status: "done", by: hrUser, at: -5 },
+    id_proof_upload: { due: -3, status: "pending" },
+    bank_details: { due: -3, status: "waived", by: hrUser, at: -2, note: "Bank details already on file from the payroll migration." },
+    induction_meeting: { due: -5, status: "done", by: U.manager, at: -5 },
+    policy_acknowledgement: { due: 1, status: "pending" },
+    thirty_day_check_in: { due: 24, status: "pending" },
+  };
+  const onboardingTasks = ONBOARDING_TEMPLATES.map((t, i) => {
+    const plan = taskPlan[t.key]!;
+    return {
+      id: phase6RowId("eb000000", String(i + 1).padStart(12, "0")),
+      employee_id: meenakshi,
+      template_key: t.key,
+      title: t.title,
+      category: t.category,
+      owner: t.owner,
+      due_on: day(plan.due),
+      required: true,
+      status: plan.status,
+      completed_by: plan.status === "pending" ? null : (plan.by ?? null),
+      completed_at:
+        plan.status === "pending" ? null : istTimestamp(day(plan.at ?? 0), "12:00"),
+      note: plan.note ?? null,
+    };
+  });
+  const probation = {
+    employee_id: meenakshi,
+    probation_end_date: day(7),
+    probation_status: "on_probation",
+    probation_confirmed_on: null,
+  };
+
+  // --- work sessions: Frontend Platform, the last 5 working days, office check-in, a lunch
+  // break and check-out. Days the person is on leave (or has a demo entry) are skipped.
+  const demoOps = getDemoAttendanceAndRequests(today);
+  const busy = new Set<string>([
+    ...demoOps.attendanceEntries.map((a) => `${a.employee_id}|${a.date}`),
+    ...demoOps.leaveRequests
+      .filter((r) => r.status === "pending" || r.status === "approved")
+      .map((r) => `${r.employee_id}|${r.date}`),
+  ]);
+  const frontendTeam = [E.tlFrontend, ...E.feMembers];
+  const workingDays = lastWorkingDays(today, 5);
+  const workSessions: any[] = [];
+  const workBreaks: any[] = [];
+  const sessionAttendance: any[] = [];
+  frontendTeam.forEach((employeeId, i) => {
+    workingDays.forEach((date, k) => {
+      if (busy.has(`${employeeId}|${date}`)) return;
+      const tail = `${String(i + 1).padStart(2, "0")}${date.replace(/-/g, "")}00`;
+      const checkIn = 9 * 60 + 10 + ((i * 7 + k * 11) % 30);
+      const breakStart = 13 * 60 + ((i * 5 + k * 3) % 20);
+      const breakMinutes = 30 + ((i + k) % 3) * 10;
+      const checkOut = 18 * 60 + 15 + ((i * 13 + k * 7) % 40);
+      const sessionId = phase6RowId("e7000000", tail);
+      workSessions.push({
+        id: sessionId,
+        employee_id: employeeId,
+        date,
+        check_in_at: istTimestamp(date, minutesToHhmm(checkIn)),
+        check_out_at: istTimestamp(date, minutesToHhmm(checkOut)),
+        auto_checked_out: false,
+        worked_minutes: checkOut - checkIn - breakMinutes,
+        break_minutes: breakMinutes,
+        note: null,
+      });
+      workBreaks.push({
+        id: phase6RowId("e8000000", tail),
+        session_id: sessionId,
+        employee_id: employeeId,
+        kind: "lunch",
+        started_at: istTimestamp(date, minutesToHhmm(breakStart)),
+        ended_at: istTimestamp(date, minutesToHhmm(breakStart + breakMinutes)),
+        minutes: breakMinutes,
+        note: null,
+      });
+      sessionAttendance.push({
+        id: phase6RowId("e9000000", tail),
+        employee_id: employeeId,
+        date,
+        code_id: SEED_IDS.codes.present,
+        approval_state: "approved",
+        leave_request_id: null,
+        note: "Office check-in",
+      });
+    });
+  });
+
+  // --- notifications (recent): the bell for an approver, a manager and the employees
+  const R = SEED_IDS.requests;
+  const rejectionComment =
+    demoOps.leaveRequestEvents.find(
+      (ev) => ev.request_id === R.rejected && ev.action === "rejected",
+    )?.comment ?? "";
+  const notification = (n: number, row: Record<string, unknown>) => ({
+    id: phase6RowId("ec000000", String(n).padStart(12, "0")),
+    read_at: null,
+    ...row,
+  });
+  const notifications = [
+    notification(1, { user_id: U.tlFrontend, type: "approval_waiting", related_entity_type: "leave_request", related_entity_id: R.pendingLead, message: `A leave request for ${day(5)} is waiting for your decision.`, created_at: istTimestamp(day(-1), "14:31") }),
+    notification(2, { user_id: U.manager, type: "approval_waiting", related_entity_type: "leave_request", related_entity_id: R.pendingMgr, message: `A leave request for ${day(5)} is waiting for your decision.`, created_at: istTimestamp(day(-1), "16:31") }),
+    notification(3, { user_id: U.feMembers[2], type: "request_rejected", related_entity_type: "leave_request", related_entity_id: R.rejected, message: `Your leave request for ${day(7)} was rejected: ${rejectionComment}`, read_at: istTimestamp(day(-2), "18:00"), created_at: istTimestamp(day(-2), "15:35") }),
+    notification(4, { user_id: U.feMembers[0], type: "request_approved", related_entity_type: "leave_request", related_entity_id: R.approvedRohan, message: `Your leave request for ${day(-1)} was approved.`, read_at: istTimestamp(day(-1), "19:00"), created_at: istTimestamp(day(-1), "17:31") }),
+    notification(5, { user_id: U.tlFrontend, type: "reimbursement_submitted", related_entity_type: "reimbursement_claim", related_entity_id: P.claims.submitted, message: `${spec(E.feMembers[1]).name} submitted a reimbursement claim of ${formatClaimAmount(1850)}. Review it in Approvals.`, created_at: submittedClaimCreated }),
+    notification(6, { user_id: U.feMembers[2], type: "reimbursement_approved", related_entity_type: "reimbursement_claim", related_entity_id: P.claims.approved, message: `Your reimbursement claim of ${formatClaimAmount(999)} was approved. It will be paid in the next payroll run.`, created_at: approvedDecidedAt }),
+  ];
+
+  // --- salary history: joining salary, then the April 2026 annual revision to today's salary
+  const revisionDate = "2026-04-01";
+  const salaryHistory = getEmployeesSeedSpecs().flatMap((e) => {
+    const tail = e.id.slice(-12);
+    return [
+      {
+        id: phase6RowId("ed000000", tail),
+        employee_id: e.id,
+        effective_from: e.joinDate,
+        effective_to: revisionDate,
+        base_salary: Math.round((e.baseSalary * 0.9) / 500) * 500,
+        reason: "Joining salary",
+        revised_by: E.hrAdmin,
+      },
+      {
+        id: phase6RowId("ed100000", tail),
+        employee_id: e.id,
+        effective_from: revisionDate,
+        effective_to: null,
+        base_salary: e.baseSalary,
+        reason: "Annual Revision",
+        revised_by: E.hrAdmin,
+      },
+    ];
+  });
+
+  return {
+    today,
+    teams: getTeamsData(),
+    locations: [getSecondLocationData()],
+    locationHolidays: getLocationHolidaysData(),
+    locationEmployeeIds: SECOND_LOCATION_EMPLOYEE_IDS,
+    probation,
+    documentTypes,
+    documents,
+    documentFiles,
+    letterCounters,
+    issuedLetters,
+    assets,
+    assetAssignments,
+    reimbursementCategories,
+    reimbursementClaims,
+    reimbursementEvents,
+    taxDeclarations,
+    onboardingTasks,
+    workSessions,
+    workBreaks,
+    sessionAttendance,
+    notifications,
+    salaryHistory,
+  };
+}
+
+export type Phase6SeedData = ReturnType<typeof getPhase6SeedData>;
+
+/** Row counts the seed writes and seed:verify expects (REQ-029, ISS-07). */
+export function expectedPhase6Counts() {
+  return {
+    teamsWithDepartment: getTeamsData().length,
+    locationHolidays: getLocationHolidaysData().length,
+    locationEmployees: SECOND_LOCATION_EMPLOYEE_IDS.length,
+    documentTypes: getDocumentTypesData().length,
+    documents: Object.keys(SEED_IDS.phase6.documents).length,
+    assets: Object.keys(SEED_IDS.phase6.assets).length,
+    openAssignments: Object.keys(SEED_IDS.phase6.assetAssignments).length,
+    issuedLetters: 1,
+    reimbursementCategories: getReimbursementCategoriesData().length,
+    claims: Object.keys(SEED_IDS.phase6.claims).length,
+    taxDeclarationEmployees: 3,
+    onboardingTasks: ONBOARDING_TEMPLATES.length,
+    workSessionDays: 5,
+    workSessionPeople: 1 + SEED_IDS.employees.feMembers.length,
+    notifications: 6,
+    salaryHistory: getEmployeesSeedSpecs().length * 2,
+  };
+}
+
+/** Counts actually generated for one seed day (work sessions skip leave days). */
+export function phase6Counts(data: Phase6SeedData) {
+  return {
+    locations: data.locations.length,
+    locationHolidays: data.locationHolidays.length,
+    documents: data.documents.length,
+    assets: data.assets.length,
+    assetAssignments: data.assetAssignments.length,
+    issuedLetters: data.issuedLetters.length,
+    reimbursementClaims: data.reimbursementClaims.length,
+    taxDeclarations: data.taxDeclarations.length,
+    onboardingTasks: data.onboardingTasks.length,
+    workSessions: data.workSessions.length,
+    notifications: data.notifications.length,
+    salaryHistory: data.salaryHistory.length,
+  };
+}
+
 // =============================================================================
 // 8. SQL SCRIPT GENERATOR (FOR DIRECT PSQL OR SUPABASE SQL EDITOR)
 // =============================================================================
 
-export function generateSqlScript(): string {
+export function generateSqlScript(
+  options: { withTestPersonas?: boolean } = {},
+): string {
+  const withTestPersonas = options.withTestPersonas === true;
   const comp = getCompanyProfileData();
   const teams = getTeamsData();
   const codes = getAttendanceCodesData();
-  const employees = getEmployeesSeedSpecs();
+  const employees = getAllPersonaSpecs(withTestPersonas);
+  const baseEmployees = getEmployeesSeedSpecs();
   const sRules = getSalaryRulesData();
   const lRules = getLeaveRulesData();
   const chains = getApprovalChainsData();
   const stages = getApprovalChainStagesData();
   const holidays = getCompanyHolidaysData();
-  const balances = getLeaveBalancesData(employees);
+  const balances = getLeaveBalancesData(baseEmployees);
   const demoOps = getDemoAttendanceAndRequests();
   const demoPayroll = getDemoPayrollData();
+  const payrollTransitions = getDemoPayrollTransitions({ withTestPersonas });
 
   const escapeStr = (val: string | null | undefined) =>
     val === null || val === undefined ? "NULL" : `'${val.replace(/'/g, "''")}'`;
@@ -2130,6 +2926,22 @@ export function generateSqlScript(): string {
     `-- Generated automatically by scripts/seed-company.ts`,
     `-- =============================================================================`,
     `BEGIN;`,
+    ``,
+    `-- 0. Guard: this script writes public.* only. It cannot create logins (auth.users), so it`,
+    `--    refuses to run unless every seeded persona already has its auth.users row (ISS-04).`,
+    `--    Create the logins first with: bun run seed (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).`,
+    `DO $$`,
+    `DECLARE`,
+    `  v_expected uuid[] := ARRAY[${employees.map((e) => `'${e.userId}'::uuid`).join(", ")}];`,
+    `  v_missing integer;`,
+    `BEGIN`,
+    `  SELECT count(*) INTO v_missing`,
+    `  FROM unnest(v_expected) AS want(id)`,
+    `  WHERE NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = want.id);`,
+    `  IF v_missing > 0 THEN`,
+    `    RAISE EXCEPTION 'Seed refused: % of % seeded personas have no auth.users row, so nobody could sign in. Run "bun run seed" against the local Supabase API (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY) first.', v_missing, array_length(v_expected, 1);`,
+    `  END IF;`,
+    `END $$;`,
     ``,
     `-- 1. Company Profile (Singleton id = 1)`,
     `INSERT INTO public.company_profile (`,
@@ -2171,12 +2983,15 @@ export function generateSqlScript(): string {
     );
   }
 
-  sql.push(``, `-- 3. Departments / Teams (lead_employee_id deferred)`);
+  sql.push(
+    ``,
+    `-- 3. Departments / Teams (lead_employee_id deferred; teams.department from 0043)`,
+  );
   for (const t of teams) {
     sql.push(
-      `INSERT INTO public.teams (id, name, lead_employee_id)`,
-      `VALUES ('${t.id}', ${escapeStr(t.name)}, NULL)`,
-      `ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;`,
+      `INSERT INTO public.teams (id, name, lead_employee_id, department)`,
+      `VALUES ('${t.id}', ${escapeStr(t.name)}, NULL, ${escapeStr(t.department)})`,
+      `ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, department = EXCLUDED.department;`,
     );
   }
 
@@ -2311,12 +3126,15 @@ export function generateSqlScript(): string {
     );
   }
 
-  sql.push(``, `-- 11. Company Holidays (2026)`);
+  sql.push(
+    ``,
+    `-- 11. Company Holidays (2026). Keyed by id: the date key is a partial index since 0095.`,
+  );
   for (const h of holidays) {
     sql.push(
       `INSERT INTO public.company_holidays (id, name, date, is_optional, year)`,
       `VALUES ('${h.id}', ${escapeStr(h.name)}, '${h.date}', ${h.is_optional}, ${h.year})`,
-      `ON CONFLICT (date) DO UPDATE SET name = EXCLUDED.name, is_optional = EXCLUDED.is_optional;`,
+      `ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, is_optional = EXCLUDED.is_optional;`,
     );
   }
 
@@ -2325,7 +3143,7 @@ export function generateSqlScript(): string {
     sql.push(
       `INSERT INTO public.leave_balances (id, employee_id, year, carried_forward_days, accrued_days, used_days, code_id)`,
       `VALUES ('${b.id}', '${b.employee_id}', ${b.year}, ${b.carried_forward_days}, ${b.accrued_days}, ${b.used_days}, '${b.code_id}')`,
-      `ON CONFLICT (id) DO UPDATE SET carried_forward_days = EXCLUDED.carried_forward_days, accrued_days = EXCLUDED.accrued_days, used_days = EXCLUDED.used_days;`,
+      `ON CONFLICT (employee_id, code_id, year) DO UPDATE SET carried_forward_days = EXCLUDED.carried_forward_days, accrued_days = EXCLUDED.accrued_days, used_days = EXCLUDED.used_days;`,
     );
   }
 
@@ -2363,7 +3181,7 @@ export function generateSqlScript(): string {
   sql.push(
     `INSERT INTO public.fnf_settings (id, default_notice_days, alumni_portal_days, encashment_divisor, encashment_wage_basis, gratuity_min_years, gratuity_statutory_cap, gratuity_days_multiplier, gratuity_month_divisor)`,
     `VALUES (${fnfSettings.id}, ${fnfSettings.default_notice_days}, ${fnfSettings.alumni_portal_days}, '${fnfSettings.encashment_divisor}', '${fnfSettings.encashment_wage_basis}', ${fnfSettings.gratuity_min_years}, ${fnfSettings.gratuity_statutory_cap}, ${fnfSettings.gratuity_days_multiplier}, ${fnfSettings.gratuity_month_divisor})`,
-    `ON CONFLICT (id) DO UPDATE SET default_notice_days = EXCLUDED.default_notice_days, encashment_divisor = EXCLUDED.encashment_divisor;`,
+    `ON CONFLICT (id) DO UPDATE SET default_notice_days = EXCLUDED.default_notice_days, alumni_portal_days = EXCLUDED.alumni_portal_days, encashment_divisor = EXCLUDED.encashment_divisor;`,
   );
 
   for (const c of catalog) {
@@ -2401,25 +3219,248 @@ export function generateSqlScript(): string {
     );
   }
 
-  sql.push(``, `-- 16. Demo Payroll Runs & Payslips`);
+  sql.push(
+    ``,
+    `-- 16. Demo Payroll: run inserted as DRAFT, then payslips, then allowed transitions (0082).`,
+    `--     Locked (finalized/published) rows are never rewritten: DO NOTHING on conflict.`,
+  );
   for (const pr of demoPayroll.payrollRuns) {
     sql.push(
-      `INSERT INTO public.payroll_runs (id, period_start, period_end, status, rule_snapshot, created_by, created_at, finalized_at, published_at)`,
-      `VALUES ('${pr.id}', '${pr.period_start}', '${pr.period_end}', '${pr.status}', ${jsonStr(pr.rule_snapshot)}, '${pr.created_by}', '${pr.created_at}', '${pr.finalized_at}', '${pr.published_at}')`,
-      `ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status;`,
+      `INSERT INTO public.payroll_runs (id, period_start, period_end, status, rule_snapshot, created_by, created_at)`,
+      `VALUES ('${pr.id}', '${pr.period_start}', '${pr.period_end}', '${pr.status}', ${jsonStr(pr.rule_snapshot)}, '${pr.created_by}', '${pr.created_at}')`,
+      `ON CONFLICT (id) DO NOTHING;`,
     );
   }
 
   for (const ps of demoPayroll.payslips) {
     sql.push(
-      `INSERT INTO public.payslips (id, payroll_run_id, employee_id, employee_name, period_start, period_end, present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days, casual_leave_days, late_arrivals, loss_of_pay_days, payable_days, base_salary, gross_pay, net_pay)`,
-      `VALUES ('${ps.id}', '${ps.payroll_run_id}', '${ps.employee_id}', ${escapeStr(ps.employee_name)}, '${ps.period_start}', '${ps.period_end}', ${ps.present_days}, ${ps.paid_holidays}, ${ps.week_offs}, ${ps.on_duty_wfh_days}, ${ps.comp_off_days}, ${ps.casual_leave_days}, ${ps.late_arrivals}, ${ps.loss_of_pay_days}, ${ps.payable_days}, ${ps.base_salary}, ${ps.gross_pay}, ${ps.net_pay})`,
-      `ON CONFLICT (id) DO UPDATE SET net_pay = EXCLUDED.net_pay;`,
+      `INSERT INTO public.payslips (`,
+      `  id, payroll_run_id, employee_id, employee_name, period_start, period_end,`,
+      `  present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days, casual_leave_days,`,
+      `  late_arrivals, loss_of_pay_days, payable_days, base_salary, basic_wage, hra, special_allowance, gross_pay,`,
+      `  pan, uan, esi_number, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other,`,
+      `  total_deductions, deductions, net_pay`,
+      `) SELECT`,
+      `  '${ps.id}', '${ps.payroll_run_id}', '${ps.employee_id}', ${escapeStr(ps.employee_name)}, '${ps.period_start}', '${ps.period_end}',`,
+      `  ${ps.present_days}, ${ps.paid_holidays}, ${ps.week_offs}, ${ps.on_duty_wfh_days}, ${ps.comp_off_days}, ${ps.casual_leave_days},`,
+      `  ${ps.late_arrivals}, ${ps.loss_of_pay_days}, ${ps.payable_days}, ${ps.base_salary}, ${ps.basic_wage}, ${ps.hra}, ${ps.special_allowance}, ${ps.gross_pay},`,
+      `  ${escapeStr(ps.pan)}, ${escapeStr(ps.uan)}, ${escapeStr(ps.esi_number)}, ${ps.deduction_pf}, ${ps.deduction_esi}, ${ps.deduction_pt}, ${ps.deduction_tds}, ${ps.deduction_other},`,
+      `  ${ps.total_deductions}, ${ps.deductions}, ${ps.net_pay}`,
+      `WHERE (SELECT status FROM public.payroll_runs WHERE id = '${ps.payroll_run_id}') = 'draft'`,
+      `ON CONFLICT (payroll_run_id, employee_id) DO NOTHING;`,
     );
   }
 
+  // Transitions run as the acting user: auth.uid() reads request.jwt.claims / request.jwt.claim.sub,
+  // which the guard trigger (0082) checks for payroll.run / payroll.publish and the two-person rule.
+  sql.push(`DO $$`, `DECLARE`, `  v_status text;`, `BEGIN`);
+  for (const t of payrollTransitions) {
+    const claims = JSON.stringify({
+      sub: t.actorUserId,
+      role: "authenticated",
+    });
+    const extraCol = t.to === "finalized" ? "finalized_at" : "published_at";
+    sql.push(
+      `  SELECT status INTO v_status FROM public.payroll_runs WHERE id = '${t.runId}';`,
+      `  IF v_status = '${t.from}' THEN`,
+      `    PERFORM set_config('request.jwt.claims', ${escapeStr(claims)}, true);`,
+      `    PERFORM set_config('request.jwt.claim.sub', '${t.actorUserId}', true);`,
+      `    UPDATE public.payroll_runs SET status = '${t.to}', ${extraCol} = '${t.at}' WHERE id = '${t.runId}';`,
+      `  END IF;`,
+    );
+  }
+  sql.push(
+    `  PERFORM set_config('request.jwt.claims', '', true);`,
+    `  PERFORM set_config('request.jwt.claim.sub', '', true);`,
+    `END $$;`,
+  );
+
+  sql.push(...generatePhase6Sql(getPhase6SeedData()));
+
   sql.push(``, `COMMIT;`, ``);
   return sql.join("\n");
+}
+
+/** A SQL literal for a seed value (strings quoted, objects as jsonb). Seed data only. */
+function sqlLiteral(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") return `'${value.replace(/'/g, "''")}'`;
+  return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
+}
+
+/**
+ * INSERT for one row. `raw` replaces a column's literal with a SQL expression (a lookup by key);
+ * `where` turns it into INSERT ... SELECT ... WHERE, so a row whose parent is missing (or that
+ * exists already, where a BEFORE INSERT guard would refuse it) is simply not inserted.
+ */
+function sqlInsertRow(
+  table: string,
+  row: Record<string, unknown>,
+  tail: string,
+  options: { raw?: Record<string, string>; where?: string } = {},
+): string {
+  const cols = Object.keys(row);
+  const values = cols.map((c) => options.raw?.[c] ?? sqlLiteral(row[c]));
+  const head = `INSERT INTO public.${table} (${cols.join(", ")})`;
+  return options.where
+    ? `${head} SELECT ${values.join(", ")} WHERE ${options.where} ${tail};`
+    : `${head} VALUES (${values.join(", ")}) ${tail};`;
+}
+
+/**
+ * Phase 6 section of the SQL script (ISS-07). Lifecycle rows (claims, letters, assignments,
+ * sessions, notifications, history) are insert-only: ON CONFLICT DO NOTHING, so a re-run never
+ * rewrites what a user or a flow changed since. Catalogue rows are resolved by key.
+ * Files are not uploaded in SQL mode; only supabase_client mode stores the placeholder PDFs.
+ */
+export function generatePhase6Sql(data: Phase6SeedData): string[] {
+  const out: string[] = [
+    ``,
+    `-- 17. Phase 6 data (ISS-07). Relative dates are computed for seed day ${data.today} (IST).`,
+    `-- 17a. Second location, its holiday calendar, who works there; probation for Meenakshi Sundaram`,
+  ];
+  for (const loc of data.locations) {
+    out.push(
+      sqlInsertRow(
+        "locations",
+        loc,
+        `ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, city = EXCLUDED.city, state = EXCLUDED.state`,
+      ),
+    );
+  }
+  for (const h of data.locationHolidays) {
+    out.push(sqlInsertRow("company_holidays", h, `ON CONFLICT (id) DO NOTHING`));
+  }
+  out.push(
+    `UPDATE public.employees SET location_id = ${sqlLiteral(data.locations[0]!.id)} WHERE id IN (${data.locationEmployeeIds.map(sqlLiteral).join(", ")});`,
+    `UPDATE public.employees SET probation_end_date = ${sqlLiteral(data.probation.probation_end_date)}, probation_status = ${sqlLiteral(data.probation.probation_status)}, probation_confirmed_on = NULL WHERE id = ${sqlLiteral(data.probation.employee_id)};`,
+    ``,
+    `-- 17b. Document types (one per category; the 0090/0096 rows win) and employee documents`,
+  );
+  const typeKeyById = new Map(data.documentTypes.map((t) => [t.id, t.key]));
+  for (const t of data.documentTypes) {
+    out.push(sqlInsertRow("document_types", t, `ON CONFLICT (key) DO NOTHING`));
+  }
+  for (const d of data.documents) {
+    out.push(
+      sqlInsertRow("employee_documents", d, `ON CONFLICT (id) DO NOTHING`, {
+        raw: {
+          type_id: `(SELECT id FROM public.document_types WHERE key = ${sqlLiteral(typeKeyById.get(d.type_id))})`,
+        },
+      }),
+    );
+  }
+  out.push(``, `-- 17c. Issued HR letter; its number is reserved in letter_counters`);
+  for (const c of data.letterCounters) {
+    out.push(
+      sqlInsertRow(
+        "letter_counters",
+        c,
+        `ON CONFLICT (letter_type, year) DO UPDATE SET last_number = GREATEST(public.letter_counters.last_number, EXCLUDED.last_number)`,
+      ),
+    );
+  }
+  for (const l of data.issuedLetters) {
+    out.push(sqlInsertRow("issued_letters", l, `ON CONFLICT (id) DO NOTHING`));
+  }
+  out.push(
+    ``,
+    `-- 17d. Assets. The assignment guard (0091) refuses an asset that is already out, so an`,
+    `--      assignment is inserted only when it does not exist yet.`,
+  );
+  for (const a of data.assets) {
+    out.push(sqlInsertRow("assets", a, `ON CONFLICT (id) DO NOTHING`));
+  }
+  for (const a of data.assetAssignments) {
+    out.push(
+      sqlInsertRow("asset_assignments", a, `ON CONFLICT (id) DO NOTHING`, {
+        where: `NOT EXISTS (SELECT 1 FROM public.asset_assignments WHERE id = ${sqlLiteral(a.id)})`,
+      }),
+    );
+  }
+  out.push(``, `-- 17e. Reimbursement categories, claims and their history`);
+  const categoryKeyById = new Map(
+    data.reimbursementCategories.map((c) => [c.id, c.key]),
+  );
+  for (const c of data.reimbursementCategories) {
+    out.push(
+      sqlInsertRow("reimbursement_categories", c, `ON CONFLICT (key) DO NOTHING`),
+    );
+  }
+  for (const c of data.reimbursementClaims) {
+    out.push(
+      sqlInsertRow("reimbursement_claims", c, `ON CONFLICT (id) DO NOTHING`, {
+        raw: {
+          category_id: `(SELECT id FROM public.reimbursement_categories WHERE key = ${sqlLiteral(categoryKeyById.get(c.category_id))})`,
+        },
+      }),
+    );
+  }
+  for (const ev of data.reimbursementEvents) {
+    out.push(
+      sqlInsertRow("reimbursement_events", ev, `ON CONFLICT (id) DO NOTHING`),
+    );
+  }
+  out.push(``, `-- 17f. Tax declarations and the onboarding checklist`);
+  for (const t of data.taxDeclarations) {
+    out.push(
+      sqlInsertRow(
+        "employee_tax_declarations",
+        t,
+        `ON CONFLICT (employee_id, financial_year) DO NOTHING`,
+      ),
+    );
+  }
+  for (const t of data.onboardingTasks) {
+    out.push(
+      sqlInsertRow(
+        "onboarding_tasks",
+        t,
+        `ON CONFLICT (employee_id, template_key) DO NOTHING`,
+      ),
+    );
+  }
+  out.push(
+    ``,
+    `-- 17g. Work sessions (Frontend Platform, last 5 working days). A day that already has a`,
+    `--      session keeps it; breaks and attendance follow only the seeded sessions.`,
+  );
+  for (const s of data.workSessions) {
+    out.push(
+      sqlInsertRow("work_sessions", s, `ON CONFLICT (employee_id, date) DO NOTHING`),
+    );
+  }
+  const sessionExists = (id: string) =>
+    `EXISTS (SELECT 1 FROM public.work_sessions WHERE id = ${sqlLiteral(id)})`;
+  for (const b of data.workBreaks) {
+    out.push(
+      sqlInsertRow("work_breaks", b, `ON CONFLICT (id) DO NOTHING`, {
+        where: sessionExists(b.session_id),
+      }),
+    );
+  }
+  data.sessionAttendance.forEach((a, i) => {
+    out.push(
+      sqlInsertRow(
+        "attendance_entries",
+        a,
+        `ON CONFLICT (employee_id, date) DO NOTHING`,
+        { where: sessionExists(data.workSessions[i]!.id) },
+      ),
+    );
+  });
+  out.push(``, `-- 17h. Notifications and salary history`);
+  for (const n of data.notifications) {
+    out.push(sqlInsertRow("notifications", n, `ON CONFLICT (id) DO NOTHING`));
+  }
+  for (const h of data.salaryHistory) {
+    out.push(
+      sqlInsertRow("employee_salary_history", h, `ON CONFLICT (id) DO NOTHING`),
+    );
+  }
+  return out;
 }
 
 // =============================================================================
@@ -2434,20 +3475,268 @@ export interface SeedResult {
   leaveRulesCreated: number;
   holidaysCreated: number;
   balancesCreated: number;
+  /** Phase 6 rows written (ISS-07); absent for dry runs and SQL export. */
+  phase6?: ReturnType<typeof phase6Counts>;
   mode: "supabase_client" | "postgres_direct" | "mock_in_memory" | "sql_export";
   message: string;
   /** Set only for supabase_client runs; shown once by the CLI, never stored. */
   demoPassword?: string;
 }
 
-export async function runSeed(
-  options: {
-    dbInstance?: any;
-    dryRun?: boolean;
-    exportSql?: boolean;
-  } = {},
-): Promise<SeedResult> {
-  const sql = generateSqlScript();
+export interface SeedOptions {
+  dbInstance?: any;
+  dryRun?: boolean;
+  exportSql?: boolean;
+  /** Also seed the admin-only and second-HR test personas (idempotent). */
+  withTestPersonas?: boolean;
+  /** Allow a non-local target host. Without it the seed refuses remote hosts (ISS-09). */
+  allowRemote?: boolean | undefined;
+  /** Test hook: the seed day for relative Phase 6 dates (defaults to today in IST). */
+  today?: string | undefined;
+}
+
+/**
+ * Writes the Phase 6 rows into the in-memory stand-in and plays the database's part: the asset
+ * assignment trigger (0091) marks assets assigned and gives Tanya Kapoor's open settlement its
+ * "Return <asset>" checkpoint, and the employee columns (location, probation) are set.
+ */
+export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedData {
+  const t = db.tables;
+  const byId = <T extends { id: string }>(existing: T[] | undefined, rows: T[]) => {
+    const ids = new Set(rows.map((r) => r.id));
+    return [...(existing ?? []).filter((r) => !ids.has(r.id)), ...rows.map((r) => ({ ...r }))];
+  };
+
+  t.locations = byId(t.locations, data.locations);
+  t.company_holidays = byId(t.company_holidays, data.locationHolidays);
+  const locationEmployees = new Set(data.locationEmployeeIds);
+  for (const e of t.employees ?? []) {
+    if (locationEmployees.has(e.id)) e.location_id = data.locations[0]!.id;
+    if (e.id === data.probation.employee_id) {
+      e.probation_end_date = data.probation.probation_end_date;
+      e.probation_status = data.probation.probation_status;
+      e.probation_confirmed_on = data.probation.probation_confirmed_on;
+    }
+  }
+
+  t.document_types = byId(t.document_types, data.documentTypes);
+  t.employee_documents = byId(t.employee_documents, data.documents);
+  t.letter_counters = data.letterCounters.map((c) => ({ ...c }));
+  t.issued_letters = byId(t.issued_letters, data.issuedLetters);
+
+  t.assets = byId(t.assets, data.assets);
+  t.asset_assignments = byId(t.asset_assignments, data.assetAssignments);
+  const settlements: any[] = t.fnf_settlements ?? [];
+  t.fnf_clearances = t.fnf_clearances ?? [];
+  data.assetAssignments.forEach((a, i) => {
+    const asset = t.assets.find((x: any) => x.id === a.asset_id);
+    if (asset) asset.status = "assigned";
+    const open = settlements.find(
+      (s) => s.employee_id === a.employee_id && s.status !== "settled",
+    );
+    const linked = t.fnf_clearances.some((c: any) => c.asset_assignment_id === a.id);
+    if (open && asset && !linked) {
+      t.fnf_clearances.push({
+        id: phase6RowId("e4200000", String(i + 1).padStart(12, "0")),
+        settlement_id: open.id,
+        checkpoint_name: `Return ${asset.name}`,
+        department: "Assets",
+        status: "pending",
+        recovery_amount: 0,
+        notes: null,
+        asset_assignment_id: a.id,
+      });
+    }
+  });
+
+  t.reimbursement_categories = byId(t.reimbursement_categories, data.reimbursementCategories);
+  t.reimbursement_claims = byId(t.reimbursement_claims, data.reimbursementClaims);
+  t.reimbursement_events = byId(t.reimbursement_events, data.reimbursementEvents);
+  t.employee_tax_declarations = byId(t.employee_tax_declarations, data.taxDeclarations);
+  t.onboarding_tasks = byId(t.onboarding_tasks, data.onboardingTasks);
+  t.work_sessions = byId(t.work_sessions, data.workSessions);
+  t.work_breaks = byId(t.work_breaks, data.workBreaks);
+  // attendance_entries is unique per (employee_id, date) and the seed inserts with DO NOTHING:
+  // an entry that already exists for the day wins.
+  const dayKey = (a: { employee_id: string; date: string }) => `${a.employee_id}|${a.date}`;
+  const seededIds = new Set(data.sessionAttendance.map((a) => a.id));
+  const existing = (t.attendance_entries ?? []).filter((a: any) => !seededIds.has(a.id));
+  const taken = new Set(existing.map(dayKey));
+  t.attendance_entries = [
+    ...existing,
+    ...data.sessionAttendance.filter((a) => !taken.has(dayKey(a))).map((a) => ({ ...a })),
+  ];
+  t.notifications = byId(t.notifications, data.notifications);
+  t.employee_salary_history = byId(t.employee_salary_history, data.salaryHistory);
+  return data;
+}
+
+// -----------------------------------------------------------------------------
+// Target guard (ISS-09): print where we are about to write and refuse remote hosts.
+// -----------------------------------------------------------------------------
+
+const LOCAL_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+  "0.0.0.0",
+  "host.docker.internal",
+]);
+
+/** Hostname of a URL (http(s) or postgres connection string), never the credentials. */
+export function targetHostOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase() || null;
+  } catch {
+    // postgres://user:pw@host:port/db forms that URL() refuses (e.g. socket paths)
+    const match = url.match(/@([^/:?]+)/);
+    return match?.[1]?.toLowerCase() ?? null;
+  }
+}
+
+export function isLocalHost(host: string | null): boolean {
+  if (!host) return false;
+  const h = host.replace(/^\[|\]$/g, "");
+  if (LOCAL_HOSTS.has(h)) return true;
+  if (h.endsWith(".localhost")) return true;
+  if (/^127\.\d+\.\d+\.\d+$/.test(h)) return true;
+  return false;
+}
+
+/**
+ * Prints the target host and refuses a non-local one unless `allowRemote` is set.
+ * Returns the host so callers can log it. Throws with a clear message otherwise.
+ */
+export function assertLocalTarget(
+  label: string,
+  url: string | undefined,
+  options: { allowRemote?: boolean | undefined } = {},
+): string {
+  const host = targetHostOf(url);
+  if (!host) {
+    throw new Error(
+      `[Seed] ${label}: could not determine the target host from the connection setting.`,
+    );
+  }
+  const local = isLocalHost(host);
+  console.log(
+    `[Seed] Target (${label}): host=${host} (${local ? "local" : "REMOTE"})`,
+  );
+  if (!local && !options.allowRemote) {
+    throw new Error(
+      `[Seed] Refusing to touch non-local host "${host}" via ${label}. ` +
+        `Point ${label} at the local stack, or pass --allow-remote if you really mean it.`,
+    );
+  }
+  return host;
+}
+
+/** Environment lookups by variable name only (values are never logged). */
+function readEnvTargets() {
+  return {
+    // Only DATABASE_URL: the production migration URL is never read (REM-014).
+    dbUrl: process.env.DATABASE_URL,
+    dbUrlVar: "DATABASE_URL",
+    supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL,
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    // Password sign-in probes work with the publishable/anon key; the service key also works.
+    signInKey:
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+}
+
+// -----------------------------------------------------------------------------
+// Upsert conflict targets (REQ-029 AC-2). Every client-mode upsert goes through
+// upsertRows() and so always carries the table's real unique key.
+// -----------------------------------------------------------------------------
+
+export const UPSERT_CONFLICT_TARGETS: Record<string, string> = {
+  company_profile: "id",
+  teams: "id",
+  employees: "id",
+  manager_teams: "manager_employee_id,team_id",
+  user_roles: "user_id,role",
+  // date is only a partial unique index since 0095, so the primary key is the stable target
+  company_holidays: "id",
+  leave_balances: "employee_id,code_id,year",
+  leave_requests: "id",
+  leave_request_events: "id",
+  attendance_entries: "employee_id,date",
+  fnf_settings: "id",
+  clearance_checkpoints_catalog: "id",
+  fnf_settlements: "id",
+  fnf_clearances: "id",
+  payroll_runs: "id",
+  payslips: "payroll_run_id,employee_id",
+  // Phase 6 (ISS-07)
+  locations: "id",
+  document_types: "key",
+  employee_documents: "id",
+  letter_counters: "letter_type,year",
+  issued_letters: "id",
+  assets: "id",
+  asset_assignments: "id",
+  reimbursement_categories: "key",
+  reimbursement_claims: "id",
+  reimbursement_events: "id",
+  employee_tax_declarations: "employee_id,financial_year",
+  onboarding_tasks: "employee_id,template_key",
+  work_sessions: "employee_id,date",
+  work_breaks: "id",
+  notifications: "id",
+  employee_salary_history: "id",
+};
+
+function assertOkResult(operation: string, res: { error: any }) {
+  if (res.error) {
+    throw new Error(
+      `[Seed Failed] ${operation}: ${res.error.message || JSON.stringify(res.error)}`,
+    );
+  }
+}
+
+export async function upsertRows(
+  supabase: any,
+  table: string,
+  rows: any[] | any,
+  options: { ignoreDuplicates?: boolean } = {},
+) {
+  const onConflict = UPSERT_CONFLICT_TARGETS[table];
+  if (!onConflict) {
+    throw new Error(
+      `[Seed] No onConflict target registered for table "${table}". Add it to UPSERT_CONFLICT_TARGETS.`,
+    );
+  }
+  const res = await supabase
+    .from(table)
+    .upsert(rows, { onConflict, ignoreDuplicates: options.ignoreDuplicates });
+  assertOkResult(table, res);
+  return res;
+}
+
+/** GoTrue wording varies by version; all of these mean "this login already exists". */
+export function isAlreadyRegisteredError(message: string | undefined): boolean {
+  if (!message) return false;
+  const m = message.toLowerCase();
+  return (
+    m.includes("already registered") ||
+    m.includes("already been registered") ||
+    m.includes("already exists") ||
+    m.includes("duplicate")
+  );
+}
+
+export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
+  const withTestPersonas = options.withTestPersonas === true;
+  const sql = generateSqlScript({ withTestPersonas });
+  const personaCount = getAllPersonaSpecs(withTestPersonas).length;
 
   if (options.exportSql) {
     const outPath = path.resolve(process.cwd(), "drizzle", "seed.sql");
@@ -2456,7 +3745,7 @@ export async function runSeed(
     if (!options.dryRun && !options.dbInstance) {
       return {
         success: true,
-        employeesCreated: 26,
+        employeesCreated: personaCount,
         teamsCreated: 4,
         salaryRulesCreated: 2,
         leaveRulesCreated: 5,
@@ -2472,7 +3761,7 @@ export async function runSeed(
   if (options.dbInstance && options.dbInstance.tables) {
     console.log("[Seed] Executing against in-memory test database...");
     const db = options.dbInstance;
-    const employees = getEmployeesSeedSpecs();
+    const employees = getAllPersonaSpecs(withTestPersonas);
     const teams = getTeamsData();
     const codes = getAttendanceCodesData();
     const salaryRules = getSalaryRulesData();
@@ -2480,8 +3769,8 @@ export async function runSeed(
     const approvalChains = getApprovalChainsData();
     const approvalChainStages = getApprovalChainStagesData();
     const holidays = getCompanyHolidaysData();
-    const leaveBalances = getLeaveBalancesData(employees);
-    const demoOps = getDemoAttendanceAndRequests();
+    const leaveBalances = getLeaveBalancesData(getEmployeesSeedSpecs());
+    const demoOps = getDemoAttendanceAndRequests(options.today);
 
     db.tables.company_profile = [getCompanyProfileData()];
     db.tables.teams = teams;
@@ -2546,9 +3835,27 @@ export async function runSeed(
       getClearanceCheckpointsCatalogData();
     db.tables.fnf_settlements = getFnfSettlementsData();
     db.tables.fnf_clearances = getFnfClearancesData();
+
+    // Payroll: draft run first, then payslips, then the allowed transitions (same order as
+    // the real database so the lifecycle rules of 0082 hold in the stand-in too).
     const demoPayroll = getDemoPayrollData();
-    db.tables.payroll_runs = demoPayroll.payrollRuns;
-    db.tables.payslips = demoPayroll.payslips;
+    db.tables.payroll_runs = demoPayroll.payrollRuns.map((r) => ({ ...r }));
+    db.tables.payslips = demoPayroll.payslips.map((p) => ({ ...p }));
+    for (const t of getDemoPayrollTransitions({ withTestPersonas })) {
+      const run = db.tables.payroll_runs.find((r: any) => r.id === t.runId);
+      if (run && run.status === t.from) {
+        run.status = t.to;
+        if (t.to === "finalized") {
+          run.finalized_at = t.at;
+          run.prepared_by_user_id = t.actorUserId;
+        } else {
+          run.published_at = t.at;
+          run.confirmed_by_user_id = t.actorUserId;
+        }
+      }
+    }
+
+    const phase6 = applyPhase6InMemory(db, getPhase6SeedData(options.today));
 
     return {
       success: true,
@@ -2558,6 +3865,7 @@ export async function runSeed(
       leaveRulesCreated: leaveRules.length,
       holidaysCreated: holidays.length,
       balancesCreated: leaveBalances.length,
+      phase6: phase6Counts(phase6),
       mode: "mock_in_memory",
       message: "Seeded into in-memory test database successfully.",
     };
@@ -2566,24 +3874,64 @@ export async function runSeed(
   // Every remote target must be local, or ALLOW_SEED=1 must be set explicitly.
   assertSeedTargetAllowed();
 
-  // 2. Direct PostgreSQL Execution (via DATABASE_URL)
-  const dbUrl = process.env.DATABASE_URL;
-  if (dbUrl) {
+  const env = readEnvTargets();
+
+  // 2. Supabase Client Execution (preferred when available: it is the only mode that can
+  //    create the auth.users logins). The target host is printed and must be local.
+  if (env.supabaseUrl && env.serviceRoleKey) {
+    assertSeedTargetAllowed();
+    assertLocalTarget("SUPABASE_URL", env.supabaseUrl, {
+      allowRemote: options.allowRemote,
+    });
+    console.log("[Seed] Connecting via Supabase Service Role client...");
+    const supabase = createClient(env.supabaseUrl, env.serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    if (options.dryRun) {
+      console.log("[Seed] Dry-run enabled with Supabase Service Role.");
+      return {
+        success: true,
+        employeesCreated: personaCount,
+        teamsCreated: 4,
+        salaryRulesCreated: 2,
+        leaveRulesCreated: 5,
+        holidaysCreated: 11,
+        balancesCreated: 26,
+        mode: "supabase_client",
+        message: "Dry run completed for Supabase client.",
+      };
+    }
+
+    return seedWithSupabaseClient(supabase, {
+      withTestPersonas,
+      supabaseUrl: env.supabaseUrl,
+      signInKey: env.signInKey,
+    });
+  }
+
+  // 3. Direct PostgreSQL Execution (via DATABASE_URL).
+  //    Writes public.* only; refuses when the seeded logins do not exist (ISS-04).
+  if (env.dbUrl) {
+    assertSeedTargetAllowed();
+    assertLocalTarget(env.dbUrlVar, env.dbUrl, {
+      allowRemote: options.allowRemote,
+    });
     console.log(
       "[Seed] Connecting to PostgreSQL directly via connection string...",
     );
     const postgresMod = await import("postgres");
-    const sqlClient = postgresMod.default(dbUrl, { max: 1 });
+    const sqlClient = postgresMod.default(env.dbUrl, { max: 1 });
 
     try {
       if (options.dryRun) {
         console.log(
           "[Seed] Dry-run enabled — verifying connection without mutating.",
         );
-        const res = await sqlClient`SELECT 1 as connected`;
+        await sqlClient`SELECT 1 as connected`;
         return {
           success: true,
-          employeesCreated: 26,
+          employeesCreated: personaCount,
           teamsCreated: 4,
           salaryRulesCreated: 2,
           leaveRulesCreated: 5,
@@ -2594,6 +3942,20 @@ export async function runSeed(
         };
       }
 
+      const expectedUserIds = getAllPersonaSpecs(withTestPersonas).map(
+        (e) => e.userId,
+      );
+      const present = await sqlClient<{ id: string }[]>`
+        SELECT id FROM auth.users WHERE id = ANY(${expectedUserIds}::uuid[])`;
+      const missing = expectedUserIds.length - present.length;
+      if (missing > 0) {
+        throw new Error(
+          `[Seed] Refused: ${missing} of ${expectedUserIds.length} seeded personas have no auth.users row, ` +
+            `so nobody could sign in afterwards. postgres_direct mode writes public.* only. ` +
+            `Run "bun run seed" with SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY set (supabase_client mode) first.`,
+        );
+      }
+
       await sqlClient.unsafe(sql);
       console.log(
         "[Seed] PostgreSQL transactional seed completed successfully.",
@@ -2601,7 +3963,7 @@ export async function runSeed(
 
       return {
         success: true,
-        employeesCreated: 26,
+        employeesCreated: personaCount,
         teamsCreated: 4,
         salaryRulesCreated: 2,
         leaveRulesCreated: 5,
@@ -2615,44 +3977,118 @@ export async function runSeed(
     }
   }
 
-  // 3. Supabase Client Execution (via SUPABASE_SERVICE_ROLE_KEY)
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Fallback: Always generate SQL script and explain connection options
+  const outPath = path.resolve(process.cwd(), "drizzle", "seed.sql");
+  fs.writeFileSync(outPath, sql, "utf-8");
+  console.log(
+    `\n [Notice] Neither SUPABASE_SERVICE_ROLE_KEY nor DATABASE_URL was provided in environment.`,
+  );
+  console.log(` [Notice] Generated full idempotent SQL script: ${outPath}`);
+  console.log(
+    ` You can execute this file directly in Supabase SQL Editor or via: psql <connection-string> -f drizzle/seed.sql`,
+  );
 
-  if (supabaseUrl && serviceRoleKey) {
-    console.log("[Seed] Connecting via Supabase Service Role client...");
-    const supabase = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+  return {
+    success: true,
+    employeesCreated: personaCount,
+    teamsCreated: 4,
+    salaryRulesCreated: 2,
+    leaveRulesCreated: 5,
+    holidaysCreated: 11,
+    balancesCreated: 26,
+    mode: "sql_export",
+    message: `Generated SQL file at ${outPath}`,
+  };
+}
 
-    if (options.dryRun) {
-      console.log("[Seed] Dry-run enabled with Supabase Service Role.");
-      return {
-        success: true,
-        employeesCreated: 26,
-        teamsCreated: 4,
-        salaryRulesCreated: 2,
-        leaveRulesCreated: 5,
-        holidaysCreated: 11,
-        balancesCreated: 26,
-        mode: "supabase_client",
-        message: "Dry run completed for Supabase client.",
-      };
+/** Sign in as a persona and return a client bound to that user's session (never logs the password). */
+async function signInPersonaClient(
+  supabaseUrl: string,
+  apiKey: string,
+  email: string,
+  password: string,
+): Promise<{ client: any; userId: string } | { error: string }> {
+  const authClient = createClient(supabaseUrl, apiKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await authClient.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error || !data.session) {
+    return { error: error?.message ?? "no session returned" };
+  }
+  const token = data.session.access_token;
+  const client = createClient(supabaseUrl, apiKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  return { client, userId: data.user?.id ?? "" };
+}
+
+/**
+ * Moves the demo run through its allowed transitions by calling the transition RPCs as the
+ * acting persona (finalize_payroll_run / publish_payroll_run, 0082). Idempotent: a run that is
+ * already past a transition is left alone.
+ */
+async function applyPayrollTransitionsViaApi(
+  supabase: any,
+  transitions: PayrollTransition[],
+  personas: EmployeeSeedSpec[],
+  signIn: (email: string) => Promise<{ client: any } | { error: string }>,
+) {
+  for (const t of transitions) {
+    const { data: run, error } = await supabase
+      .from("payroll_runs")
+      .select("id, status")
+      .eq("id", t.runId)
+      .maybeSingle();
+    assertOkResult("select payroll_run", { error });
+    if (!run || run.status !== t.from) continue;
+
+    const actor = personas.find((p) => p.userId === t.actorUserId);
+    if (!actor) {
+      throw new Error(
+        `[Seed] Payroll transition ${t.from} -> ${t.to} needs persona ${t.actorUserId}, which is not seeded.`,
+      );
     }
+    const session = await signIn(actor.email);
+    if ("error" in session) {
+      throw new Error(
+        `[Seed] Could not sign in as ${actor.email} to ${t.to === "finalized" ? "finalize" : "publish"} the demo payroll run: ${session.error}`,
+      );
+    }
+    const rpc =
+      t.to === "finalized" ? "finalize_payroll_run" : "publish_payroll_run";
+    const { error: rpcErr } = await session.client.rpc(rpc, {
+      _run_id: t.runId,
+    });
+    assertOkResult(`${rpc} as ${actor.email}`, { error: rpcErr });
+  }
+}
 
-    const assertOk = (operation: string, res: { error: any }) => {
-      if (res.error) {
-        throw new Error(
-          `[Seed Failed] ${operation}: ${res.error.message || JSON.stringify(res.error)}`,
-        );
-      }
-    };
-
+/**
+ * Client-mode seeding. Exported so the unit tests can drive it with a recording client and
+ * assert that every upsert carries its table's onConflict target (REQ-029 AC-2).
+ */
+export async function seedWithSupabaseClient(
+  supabase: any,
+  options: {
+    withTestPersonas: boolean;
+    /** Needed for the payroll transitions (sign-in as the acting persona). */
+    supabaseUrl?: string;
+    signInKey?: string | undefined;
+    /** Test hook: replaces the real password sign-in. */
+    signIn?: (email: string) => Promise<{ client: any } | { error: string }>;
+    /** Test hook: the seed day for relative Phase 6 dates (defaults to today in IST). */
+    today?: string | undefined;
+  },
+): Promise<SeedResult> {
+  const withTestPersonas = options.withTestPersonas;
+  const assertOk = assertOkResult;
+  {
     // 1. Upsert company profile
-    assertOk(
-      "company_profile",
-      await supabase.from("company_profile").upsert(getCompanyProfileData()),
-    );
+    await upsertRows(supabase, "company_profile", getCompanyProfileData());
 
     // 2. Attendance codes: short_code is unique, so any pre-existing code wins its id.
     // Everything downstream is remapped onto the surviving ids.
@@ -2666,7 +4102,7 @@ export async function runSeed(
     );
     const codeIdMap = new Map<string, string>();
     for (const code of seedCodes) {
-      const existingId = byShortCode.get(code.short_code);
+      const existingId = byShortCode.get(code.short_code) as string | undefined;
       if (existingId) {
         codeIdMap.set(code.id, existingId);
         assertOk(
@@ -2696,15 +4132,14 @@ export async function runSeed(
       ...t,
       lead_employee_id: null,
     }));
-    assertOk(
-      "teams (initial)",
-      await supabase.from("teams").upsert(initialTeams),
-    );
+    await upsertRows(supabase, "teams", initialTeams);
 
     // 4. Pre-provision employees with pending status and user_id = null
     // This allows migration 0022 handle_new_user() trigger to link without "Sign-ups are closed" error
     // and ensures HR Admin employee gets the fixed deterministic seed id.
-    const employees = getEmployeesSeedSpecs();
+    // On a re-run the rows already carry their user_id; only new rows are inserted (ignoreDuplicates),
+    // so a re-run never clears user_id or resets status to pending.
+    const employees = getAllPersonaSpecs(withTestPersonas);
     const preEmployees = employees.map((e) => ({
       id: e.id,
       user_id: null,
@@ -2715,14 +4150,13 @@ export async function runSeed(
       join_date: e.joinDate,
       team_id: e.teamId,
     }));
-    assertOk(
-      "pre-provision employees",
-      await supabase
-        .from("employees")
-        .upsert(preEmployees, { onConflict: "id" }),
-    );
+    await upsertRows(supabase, "employees", preEmployees, {
+      ignoreDuplicates: true,
+    });
 
-    // 5. Provision auth users so every demo persona can immediately log in
+    // 5. Provision auth users so every demo persona can immediately log in.
+    //    GoTrue reports an existing login as "A user with this email address has already been
+    //    registered" (wording varies by version); every such form counts as already-exists.
     console.log("[Seed] Provisioning auth accounts...");
     const demoPassword = generateDemoPassword();
     for (const emp of employees) {
@@ -2734,20 +4168,13 @@ export async function runSeed(
           email_confirm: true,
           user_metadata: { name: emp.name },
         });
-        if (
-          error &&
-          !error.message.includes("already registered") &&
-          !error.message.includes("duplicate")
-        ) {
+        if (error && !isAlreadyRegisteredError(error.message)) {
           throw new Error(
             `Failed to create auth user ${emp.email}: ${error.message}`,
           );
         }
       } catch (err: any) {
-        if (
-          !err.message?.includes("already registered") &&
-          !err.message?.includes("duplicate")
-        ) {
+        if (!isAlreadyRegisteredError(err?.message)) {
           throw err;
         }
       }
@@ -2787,10 +4214,7 @@ export async function runSeed(
           ? e.firstLoginAt
           : new Date().toISOString(),
     }));
-    assertOk(
-      "employees (full)",
-      await supabase.from("employees").upsert(employeeRows),
-    );
+    await upsertRows(supabase, "employees", employeeRows);
 
     // 7. Link leads to teams
     for (const t of getTeamsData()) {
@@ -2808,19 +4232,34 @@ export async function runSeed(
       manager_employee_id: SEED_IDS.employees.manager,
       team_id: t.id,
     }));
-    assertOk(
-      "manager_teams",
-      await supabase.from("manager_teams").upsert(managerTeams),
-    );
+    await upsertRows(supabase, "manager_teams", managerTeams, {
+      ignoreDuplicates: true,
+    });
 
-    // 9. User Roles
+    // 9. User Roles. UNIQUE (user_id, role): on a clean stack the bootstrap trigger (0022) has
+    //    already inserted (first user, hr_admin), so the conflict target must be the pair (ISS-01).
     const userRoleRows = employees.map((e) => ({
       user_id: e.userId,
       role: e.role,
     }));
+    await upsertRows(supabase, "user_roles", userRoleRows, {
+      ignoreDuplicates: true,
+    });
+    // The bootstrap trigger grants hr_admin to whichever login was created first. Only the
+    // seeded HR users may hold it; drop it from anyone else so the role counts stay exact.
+    const hrUserIds = employees
+      .filter((e) => e.role === "hr_admin")
+      .map((e) => e.userId);
+    const nonHrSeedUserIds = employees
+      .filter((e) => !hrUserIds.includes(e.userId))
+      .map((e) => e.userId);
     assertOk(
-      "user_roles",
-      await supabase.from("user_roles").upsert(userRoleRows),
+      "user_roles (strip bootstrap hr_admin)",
+      await supabase
+        .from("user_roles")
+        .delete()
+        .eq("role", "hr_admin")
+        .in("user_id", nonHrSeedUserIds),
     );
 
     // 10. Rules & Policies
@@ -2907,48 +4346,37 @@ export async function runSeed(
         .from("approval_chain_stages")
         .insert(remapChain(getApprovalChainStagesData() as any[])),
     );
-    assertOk(
-      "company_holidays",
-      await supabase.from("company_holidays").upsert(getCompanyHolidaysData()),
-    );
-    assertOk(
+    await upsertRows(supabase, "company_holidays", getCompanyHolidaysData());
+    await upsertRows(
+      supabase,
       "leave_balances",
-      await supabase
-        .from("leave_balances")
-        .upsert(remapCode(getLeaveBalancesData(employees) as any[])),
+      remapCode(getLeaveBalancesData(getEmployeesSeedSpecs()) as any[]),
     );
 
     // 11. Requests, Events, and Attendance (Requests inserted before Attendance for FK integrity)
-    const demoOps = getDemoAttendanceAndRequests();
-    assertOk(
+    const demoOps = getDemoAttendanceAndRequests(options.today);
+    await upsertRows(
+      supabase,
       "leave_requests",
-      await supabase
-        .from("leave_requests")
-        .upsert(remapChain(remapCode(demoOps.leaveRequests as any[]))),
+      remapChain(remapCode(demoOps.leaveRequests as any[])),
     );
-    assertOk(
+    await upsertRows(
+      supabase,
       "leave_request_events",
-      await supabase
-        .from("leave_request_events")
-        .upsert(demoOps.leaveRequestEvents),
+      demoOps.leaveRequestEvents,
     );
-    assertOk(
+    await upsertRows(
+      supabase,
       "attendance_entries",
-      await supabase
-        .from("attendance_entries")
-        .upsert(remapCode(demoOps.attendanceEntries as any[])),
+      remapCode(demoOps.attendanceEntries as any[]),
     );
 
     // 12. F&F Settings, Catalog, Settlements and Clearances
-    assertOk(
-      "fnf_settings",
-      await supabase.from("fnf_settings").upsert(getFnfSettingsData()),
-    );
-    assertOk(
+    await upsertRows(supabase, "fnf_settings", getFnfSettingsData());
+    await upsertRows(
+      supabase,
       "clearance_checkpoints_catalog",
-      await supabase
-        .from("clearance_checkpoints_catalog")
-        .upsert(getClearanceCheckpointsCatalogData()),
+      getClearanceCheckpointsCatalogData(),
     );
     for (const settlement of getFnfSettlementsData()) {
       // Settled records are permanently locked by DB trigger; never re-write them.
@@ -2960,29 +4388,90 @@ export async function runSeed(
         .maybeSingle();
       assertOk("check locked settlement", { error: sLockErr });
       if (!locked) {
-        assertOk(
-          "upsert fnf_settlement",
-          await supabase
-            .from("fnf_settlements")
-            .upsert(settlement as Record<string, unknown>),
+        await upsertRows(supabase, "fnf_settlements", settlement);
+      }
+    }
+    // Clearances of a settled record are locked with it; only unsettled ones are re-written.
+    const settledIds = new Set<string>();
+    for (const settlement of getFnfSettlementsData()) {
+      const { data: settledRow, error: settledErr } = await supabase
+        .from("fnf_settlements")
+        .select("id, status")
+        .eq("id", settlement.id)
+        .maybeSingle();
+      assertOk("check settled settlement", { error: settledErr });
+      if (settledRow?.status === "settled") settledIds.add(settlement.id);
+    }
+    const { data: existingClearances, error: clErr } = await supabase
+      .from("fnf_clearances")
+      .select("id")
+      .in(
+        "id",
+        getFnfClearancesData().map((c) => c.id),
+      );
+    assertOk("select fnf_clearances", { error: clErr });
+    const existingClearanceIds = new Set(
+      (existingClearances ?? []).map((c: any) => c.id),
+    );
+    const clearanceRows = getFnfClearancesData().filter(
+      (c) =>
+        !(settledIds.has(c.settlement_id) && existingClearanceIds.has(c.id)),
+    );
+    if (clearanceRows.length > 0) {
+      await upsertRows(supabase, "fnf_clearances", clearanceRows);
+    }
+
+    // 13. Demo Payroll: draft run, then payslips (with deductions), then allowed transitions.
+    //     Runs that already left draft are immutable (0082): never re-upsert them or their payslips.
+    const demoPayroll = getDemoPayrollData();
+    for (const run of demoPayroll.payrollRuns) {
+      const { data: existingRun, error: runErr } = await supabase
+        .from("payroll_runs")
+        .select("id, status")
+        .eq("id", run.id)
+        .maybeSingle();
+      assertOk("select payroll_run", { error: runErr });
+      if (!existingRun) {
+        await upsertRows(supabase, "payroll_runs", run, {
+          ignoreDuplicates: true,
+        });
+      }
+      const status = existingRun?.status ?? "draft";
+      if (status === "draft") {
+        await upsertRows(
+          supabase,
+          "payslips",
+          demoPayroll.payslips.filter((p) => p.payroll_run_id === run.id),
         );
       }
     }
-    assertOk(
-      "fnf_clearances",
-      await supabase.from("fnf_clearances").upsert(getFnfClearancesData()),
+
+    const transitions = getDemoPayrollTransitions({ withTestPersonas });
+    const signIn =
+      options.signIn ??
+      (async (email: string) => {
+        if (!options.supabaseUrl || !options.signInKey) {
+          return { error: "SUPABASE_URL / API key not available for sign-in" };
+        }
+        return signInPersonaClient(
+          options.supabaseUrl,
+          options.signInKey,
+          email,
+          demoPassword,
+        );
+      });
+    await applyPayrollTransitionsViaApi(
+      supabase,
+      transitions,
+      employees,
+      signIn,
     );
 
-    // 13. Demo Payroll Runs and Payslips
-    const demoPayroll = getDemoPayrollData();
-    assertOk(
-      "payroll_runs",
-      await supabase.from("payroll_runs").upsert(demoPayroll.payrollRuns),
-    );
-    assertOk(
-      "payslips",
-      await supabase.from("payslips").upsert(demoPayroll.payslips),
-    );
+    // 14. Phase 6 data (ISS-07). Last, so the settlements, requests and codes it points at exist.
+    const phase6 = await seedPhase6WithSupabaseClient(supabase, {
+      today: options.today,
+      remapCode,
+    });
 
     return {
       success: true,
@@ -2991,36 +4480,236 @@ export async function runSeed(
       salaryRulesCreated: getSalaryRulesData().length,
       leaveRulesCreated: getLeaveRulesData().length,
       holidaysCreated: getCompanyHolidaysData().length,
-      balancesCreated: employees.length,
+      balancesCreated: getEmployeesSeedSpecs().length,
+      phase6: phase6Counts(phase6),
       mode: "supabase_client",
-      message:
-        "Seeded into Supabase successfully with auth accounts. Accounts that already existed keep their previous password.",
+      message: `Seeded into Supabase successfully with ${employees.length} auth accounts${withTestPersonas ? " (incl. test personas)" : ""}. Accounts that already existed keep their previous password.`,
       demoPassword,
     };
   }
+}
 
-  // Fallback: Always generate SQL script and explain connection options
-  const outPath = path.resolve(process.cwd(), "drizzle", "seed.sql");
-  fs.writeFileSync(outPath, sql, "utf-8");
-  console.log(
-    `\n [Notice] Neither SUPABASE_SERVICE_ROLE_KEY nor DATABASE_URL was provided in environment.`,
+/** Live ids of catalogue rows (document types, categories) by key; seed id -> live id. */
+async function resolveIdsByKey(
+  supabase: any,
+  table: string,
+  rows: { id: string; key: string }[],
+): Promise<Map<string, string>> {
+  const { data, error } = await supabase
+    .from(table)
+    .select("id, key")
+    .in(
+      "key",
+      rows.map((r) => r.key),
+    );
+  assertOkResult(`select ${table}`, { error });
+  const liveByKey = new Map<string, string>(
+    (data ?? []).map((r: any) => [r.key, r.id]),
   );
-  console.log(` [Notice] Generated full idempotent SQL script: ${outPath}`);
-  console.log(
-    ` You can execute this file directly in Supabase SQL Editor or via: psql <connection-string> -f drizzle/seed.sql`,
+  return new Map(rows.map((r) => [r.id, liveByKey.get(r.key) ?? r.id]));
+}
+
+/**
+ * Stores the placeholder PDFs in the private bucket (service role). Skipped when the client has
+ * no storage API (the unit-test recording client); the rows are written either way.
+ */
+async function uploadDocumentFiles(
+  supabase: any,
+  files: Phase6SeedData["documentFiles"],
+): Promise<number> {
+  const storage = supabase?.storage;
+  if (!storage || typeof storage.from !== "function") return 0;
+  for (const f of files) {
+    const { error } = await storage
+      .from(DOCUMENT_BUCKET)
+      .upload(f.storage_path, f.bytes, {
+        contentType: f.content_type,
+        upsert: true,
+      });
+    assertOkResult(`upload ${DOCUMENT_BUCKET}/${f.storage_path}`, { error });
+  }
+  return files.length;
+}
+
+/**
+ * Client-mode Phase 6 seeding (ISS-07). Catalogue and master rows are upserted; lifecycle rows
+ * (documents, letters, assignments, claims, events, declarations, tasks, sessions, notifications,
+ * salary history) are insert-only (ignoreDuplicates), so a re-run never rewrites what a flow or a
+ * user changed since. Exported for the unit tests (recording client).
+ */
+export async function seedPhase6WithSupabaseClient(
+  supabase: any,
+  options: {
+    today?: string | undefined;
+    remapCode?: <T extends { code_id?: string | null }>(rows: T[]) => T[];
+  } = {},
+): Promise<Phase6SeedData> {
+  const data = getPhase6SeedData(options.today);
+  const remapCode = options.remapCode ?? (<T>(rows: T[]) => rows);
+
+  // 1. Second location, its holidays, and the two people who work there.
+  await upsertRows(supabase, "locations", data.locations);
+  await upsertRows(supabase, "company_holidays", data.locationHolidays, {
+    ignoreDuplicates: true,
+  });
+  assertOkResult(
+    "employees (location)",
+    await supabase
+      .from("employees")
+      .update({ location_id: data.locations[0]!.id })
+      .in("id", data.locationEmployeeIds),
   );
 
-  return {
-    success: true,
-    employeesCreated: 26,
-    teamsCreated: 4,
-    salaryRulesCreated: 2,
-    leaveRulesCreated: 5,
-    holidaysCreated: 11,
-    balancesCreated: 26,
-    mode: "sql_export",
-    message: `Generated SQL file at ${outPath}`,
-  };
+  // 2. Probation end date for Meenakshi Sundaram (relative to the seed day).
+  assertOkResult(
+    "employees (probation)",
+    await supabase
+      .from("employees")
+      .update({
+        probation_end_date: data.probation.probation_end_date,
+        probation_status: data.probation.probation_status,
+        probation_confirmed_on: data.probation.probation_confirmed_on,
+      })
+      .eq("id", data.probation.employee_id),
+  );
+
+  // 3. Document types (the migration rows win, resolved by key), documents, files.
+  await upsertRows(supabase, "document_types", data.documentTypes, {
+    ignoreDuplicates: true,
+  });
+  const typeIds = await resolveIdsByKey(
+    supabase,
+    "document_types",
+    data.documentTypes,
+  );
+  await upsertRows(
+    supabase,
+    "employee_documents",
+    data.documents.map((d) => ({
+      ...d,
+      type_id: typeIds.get(d.type_id) ?? d.type_id,
+    })),
+    { ignoreDuplicates: true },
+  );
+  await uploadDocumentFiles(supabase, data.documentFiles);
+
+  // 4. The issued letter. Its number is reserved first, never lowering a counter already past it.
+  for (const counter of data.letterCounters) {
+    const { data: live, error } = await supabase
+      .from("letter_counters")
+      .select("last_number")
+      .eq("letter_type", counter.letter_type)
+      .eq("year", counter.year)
+      .maybeSingle();
+    assertOkResult("select letter_counters", { error });
+    if (!live || Number(live.last_number) < counter.last_number) {
+      await upsertRows(supabase, "letter_counters", counter);
+    }
+  }
+  await upsertRows(supabase, "issued_letters", data.issuedLetters, {
+    ignoreDuplicates: true,
+  });
+
+  // 5. Assets, then assignments. The guard (0091) refuses an asset that is already out even when
+  //    the row would be skipped as a duplicate, so only missing assignments are inserted.
+  await upsertRows(supabase, "assets", data.assets, { ignoreDuplicates: true });
+  const { data: liveAssignments, error: assignErr } = await supabase
+    .from("asset_assignments")
+    .select("id")
+    .in(
+      "id",
+      data.assetAssignments.map((a) => a.id),
+    );
+  assertOkResult("select asset_assignments", { error: assignErr });
+  const assigned = new Set((liveAssignments ?? []).map((a: any) => a.id));
+  const newAssignments = data.assetAssignments.filter(
+    (a) => !assigned.has(a.id),
+  );
+  if (newAssignments.length > 0) {
+    await upsertRows(supabase, "asset_assignments", newAssignments, {
+      ignoreDuplicates: true,
+    });
+  }
+
+  // 6. Reimbursement categories (resolved by key), claims and their history.
+  await upsertRows(
+    supabase,
+    "reimbursement_categories",
+    data.reimbursementCategories,
+    { ignoreDuplicates: true },
+  );
+  const categoryIds = await resolveIdsByKey(
+    supabase,
+    "reimbursement_categories",
+    data.reimbursementCategories,
+  );
+  await upsertRows(
+    supabase,
+    "reimbursement_claims",
+    data.reimbursementClaims.map((c) => ({
+      ...c,
+      category_id: categoryIds.get(c.category_id) ?? c.category_id,
+    })),
+    { ignoreDuplicates: true },
+  );
+  await upsertRows(supabase, "reimbursement_events", data.reimbursementEvents, {
+    ignoreDuplicates: true,
+  });
+
+  // 7. Tax declarations and the onboarding checklist.
+  await upsertRows(supabase, "employee_tax_declarations", data.taxDeclarations, {
+    ignoreDuplicates: true,
+  });
+  await upsertRows(supabase, "onboarding_tasks", data.onboardingTasks, {
+    ignoreDuplicates: true,
+  });
+
+  // 8. Work sessions. A day that already has a session (a real check-in) keeps it; breaks and
+  //    attendance are written only for the seeded sessions.
+  const sessionKey = (r: { employee_id: string; date: string }) =>
+    `${r.employee_id}|${r.date}`;
+  const { data: liveSessions, error: sessErr } = await supabase
+    .from("work_sessions")
+    .select("id, employee_id, date")
+    .in("employee_id", [...new Set(data.workSessions.map((s) => s.employee_id))])
+    .in("date", [...new Set(data.workSessions.map((s) => s.date))]);
+  assertOkResult("select work_sessions", { error: sessErr });
+  const liveByKey = new Map<string, string>(
+    (liveSessions ?? []).map((s: any) => [sessionKey(s), s.id]),
+  );
+  const sessions = data.workSessions.filter((s) => {
+    const liveId = liveByKey.get(sessionKey(s));
+    return liveId === undefined || liveId === s.id;
+  });
+  const sessionIds = new Set(sessions.map((s) => s.id));
+  const sessionKeys = new Set(sessions.map(sessionKey));
+  if (sessions.length > 0) {
+    await upsertRows(supabase, "work_sessions", sessions, {
+      ignoreDuplicates: true,
+    });
+    await upsertRows(
+      supabase,
+      "work_breaks",
+      data.workBreaks.filter((b) => sessionIds.has(b.session_id)),
+      { ignoreDuplicates: true },
+    );
+    await upsertRows(
+      supabase,
+      "attendance_entries",
+      remapCode(data.sessionAttendance.filter((a) => sessionKeys.has(sessionKey(a)))),
+      { ignoreDuplicates: true },
+    );
+  }
+
+  // 9. Notifications and salary history.
+  await upsertRows(supabase, "notifications", data.notifications, {
+    ignoreDuplicates: true,
+  });
+  await upsertRows(supabase, "employee_salary_history", data.salaryHistory, {
+    ignoreDuplicates: true,
+  });
+
+  return data;
 }
 
 // =============================================================================
@@ -3032,22 +4721,82 @@ export interface VerificationResult {
   checks: { name: string; passed: boolean; details?: string }[];
 }
 
+export type SignInProbe = (
+  email: string,
+) => Promise<{ ok: boolean; error?: string }>;
+
+export interface VerifyOptions {
+  allowRemote?: boolean | undefined;
+  /** Replaces the real password sign-in probe (tests, in-memory mode). */
+  signInProbe?: SignInProbe;
+}
+
+/** Expected role counts (REQ-004 AC-2): base personas plus the test personas when present. */
+export function expectedRoleCounts(withTestPersonas: boolean) {
+  return {
+    employee: 20,
+    team_lead: 4,
+    manager: 1,
+    hr_admin: withTestPersonas ? 2 : 1,
+    admin: withTestPersonas ? 1 : 0,
+  };
+}
+
+/** Password sign-in probe against GoTrue. Reports success or the error text, never the password. */
+export function makeSupabaseSignInProbe(
+  supabaseUrl: string,
+  apiKey: string,
+  password: string | undefined,
+): SignInProbe {
+  return async (email: string) => {
+    if (!password) {
+      return {
+        ok: false,
+        error:
+          "demo password unknown: set SEED_DEMO_PASSWORD to the password printed by the seed run",
+      };
+    }
+    const client = createClient(supabaseUrl, apiKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error || !data.session) {
+      return { ok: false, error: error?.message ?? "no session" };
+    }
+    await client.auth.signOut().catch(() => undefined);
+    return { ok: true };
+  };
+}
+
 export async function verifyCompanyData(
   dbInstance?: any,
+  options: VerifyOptions = {},
 ): Promise<VerificationResult> {
   const checks: { name: string; passed: boolean; details?: string }[] = [];
-  const employees = getEmployeesSeedSpecs();
+  const baseEmployees = getEmployeesSeedSpecs();
+  const testPersonaSpecs = getTestPersonaSeedSpecs();
 
   // Helper reader across in-memory vs Supabase / Postgres
   let readTable: (table: string) => Promise<any[]>;
+  let signInProbe: SignInProbe | undefined = options.signInProbe;
 
   if (dbInstance && dbInstance.tables) {
     readTable = async (table: string) => dbInstance.tables[table] || [];
+    // The stand-in has no GoTrue: a persona "signs in" when its employee row carries its user id.
+    signInProbe ??= async (email: string) => {
+      const row = (dbInstance.tables.employees || []).find(
+        (e: any) => e.email === email,
+      );
+      return row?.user_id
+        ? { ok: true }
+        : { ok: false, error: "no linked login" };
+    };
   } else {
-    const supabaseUrl =
-      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!supabaseUrl || !serviceRoleKey) {
+    const env = readEnvTargets();
+    if (!env.supabaseUrl || !env.serviceRoleKey) {
       console.warn(
         "Verification requires SUPABASE_SERVICE_ROLE_KEY or an in-memory test db.",
       );
@@ -3062,11 +4811,23 @@ export async function verifyCompanyData(
         ],
       };
     }
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
+    assertSeedTargetAllowed();
+    assertLocalTarget("SUPABASE_URL", env.supabaseUrl, {
+      allowRemote: options.allowRemote,
+    });
+    const supabase = createClient(env.supabaseUrl, env.serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
     readTable = async (table: string) => {
       const { data } = await supabase.from(table).select("*");
       return data || [];
     };
+    // The password is random per seed run (REM-014); the run prints it once.
+    signInProbe ??= makeSupabaseSignInProbe(
+      env.supabaseUrl,
+      env.signInKey!,
+      process.env.SEED_DEMO_PASSWORD,
+    );
   }
 
   // 1. Check Company Profile
@@ -3090,36 +4851,46 @@ export async function verifyCompanyData(
     details: teams.map((t: any) => t.name).join(", "),
   });
 
-  // 3. Check Employee Count (Exactly 26)
+  // 3. Check Employee Count (Exactly 26 base personas, by deterministic id)
   const empRows = await readTable("employees");
-  const seededEmps = empRows.filter((e: any) =>
-    e.email?.endsWith("@kirotech.in"),
-  );
+  const baseIds = new Set(baseEmployees.map((e) => e.id));
+  const testIds = new Set(testPersonaSpecs.map((e) => e.id));
+  const seededEmps = empRows.filter((e: any) => baseIds.has(e.id));
+  const presentTestPersonas = empRows.filter((e: any) => testIds.has(e.id));
+  const withTestPersonas = presentTestPersonas.length > 0;
   checks.push({
     name: "Total Headcount (1 HR + 1 Mgr + 4 TLs + 20 Members = 26)",
     passed: seededEmps.length === 26,
-    details: `Found ${seededEmps.length} seeded employees`,
+    details: `Found ${seededEmps.length} seeded employees${withTestPersonas ? ` + ${presentTestPersonas.length} test persona(s)` : ""}`,
   });
 
-  // 4. Check Roles Distribution
+  // 4. Check Roles Distribution (REQ-004 AC-2): exact counts, test personas included when present
   const roles = await readTable("user_roles");
-  const hrCount = seededEmps.filter((e) =>
-    roles.some((r: any) => r.user_id === e.user_id && r.role === "hr_admin"),
-  ).length;
-  const mgrCount = seededEmps.filter((e) =>
-    roles.some((r: any) => r.user_id === e.user_id && r.role === "manager"),
-  ).length;
-  const tlCount = seededEmps.filter((e) =>
-    roles.some((r: any) => r.user_id === e.user_id && r.role === "team_lead"),
-  ).length;
-  const memCount = seededEmps.filter((e) =>
-    roles.some((r: any) => r.user_id === e.user_id && r.role === "employee"),
-  ).length;
-
+  const allSeeded = [...seededEmps, ...presentTestPersonas];
+  const countRole = (role: string) =>
+    allSeeded.filter((e: any) =>
+      roles.some((r: any) => r.user_id === e.user_id && r.role === role),
+    ).length;
+  const expected = expectedRoleCounts(withTestPersonas);
+  const actual = {
+    employee: countRole("employee"),
+    team_lead: countRole("team_lead"),
+    manager: countRole("manager"),
+    hr_admin: countRole("hr_admin"),
+    admin: countRole("admin"),
+  };
+  const testPersonasComplete =
+    !withTestPersonas || presentTestPersonas.length === testPersonaSpecs.length;
   checks.push({
-    name: "Role Distribution (1 HR Admin, 1 Manager, 4 Team Leads, 20 Members)",
-    passed: hrCount === 1 && mgrCount === 1 && tlCount === 4 && memCount === 20,
-    details: `HR: ${hrCount}, Mgr: ${mgrCount}, TL: ${tlCount}, Member: ${memCount}`,
+    name: `Role Distribution (employee=${expected.employee}, team_lead=${expected.team_lead}, manager=${expected.manager}, hr_admin=${expected.hr_admin}, admin=${expected.admin})`,
+    passed:
+      testPersonasComplete &&
+      actual.employee === expected.employee &&
+      actual.team_lead === expected.team_lead &&
+      actual.manager === expected.manager &&
+      actual.hr_admin === expected.hr_admin &&
+      actual.admin === expected.admin,
+    details: `employee=${actual.employee}, team_lead=${actual.team_lead}, manager=${actual.manager}, hr_admin=${actual.hr_admin}, admin=${actual.admin}${withTestPersonas ? " (test personas present)" : ""}`,
   });
 
   // 5. Check Reporting Hierarchy
@@ -3335,8 +5106,12 @@ export async function verifyCompanyData(
       : "No attendance entries found with leave_request_id set",
   });
 
-  // 16. Check Offboarding Checkpoint Clearances (All 4 Leavers have 5 Checkpoints = 20 Rows)
-  const clearances = await readTable("fnf_clearances");
+  // 16. Check Offboarding Checkpoint Clearances (All 4 Leavers have 5 Checkpoints = 20 Rows).
+  //     Catalogue checkpoints only: "Return <asset>" rows added by the asset trigger (0091) for an
+  //     open assignment (Tanya Kapoor's laptop, ISS-07) are checked by verifyPhase6Data.
+  const clearances = (await readTable("fnf_clearances")).filter(
+    (c: any) => !c.asset_assignment_id,
+  );
   const allFourLeaversHaveClearances =
     settlements.length >= 4 &&
     settlements.every((s: any) => {
@@ -3349,23 +5124,44 @@ export async function verifyCompanyData(
     details: `${clearances.length} clearance rows across ${settlements.length} leavers`,
   });
 
-  // 17. Check Demo Payroll Run & Alumnus Payslip Published (Harish Pillai)
+  // 17. Check Demo Payroll Run reached its seeded status through allowed transitions, and the
+  //     alumnus payslip (Harish Pillai) carries deductions whose components add up (ISS-02).
   const payrollRuns = await readTable("payroll_runs");
   const payslips = await readTable("payslips");
-  const hasPublishedRun = payrollRuns.some(
-    (r: any) => r.status === "published",
+  const juneRun = payrollRuns.find(
+    (r: any) => r.id === SEED_IDS.payroll.juneRun,
   );
+  const expectedRunStatus = getDemoPayrollTargetStatus({ withTestPersonas });
   const harishPayslip = payslips.find(
     (p: any) =>
       p.employee_id === SEED_IDS.employees.pdMembers[3] &&
       p.period_start === "2026-06-01",
   );
+  const componentSum = harishPayslip
+    ? [
+        "deduction_pf",
+        "deduction_esi",
+        "deduction_pt",
+        "deduction_tds",
+        "deduction_other",
+      ]
+        .map((k) => Number(harishPayslip[k] ?? 0))
+        .reduce((a, b) => a + b, 0)
+    : 0;
+  const payslipDeductionsOk =
+    !!harishPayslip &&
+    Number(harishPayslip.deductions) > 0 &&
+    Number(harishPayslip.deductions) ===
+      Number(harishPayslip.total_deductions) &&
+    componentSum === Number(harishPayslip.deductions) &&
+    Number(harishPayslip.gross_pay) - Number(harishPayslip.deductions) ===
+      Number(harishPayslip.net_pay);
   checks.push({
-    name: "Demo Payroll Run & Alumnus Payslip Published (Harish Pillai)",
-    passed: hasPublishedRun && !!harishPayslip,
-    details: harishPayslip
-      ? `Run published for June 2026, payslip net pay ₹${harishPayslip.net_pay}`
-      : "Missing published payroll run or Harish Pillai payslip",
+    name: `Demo Payroll Run (June 2026) is ${expectedRunStatus}; alumnus payslip carries itemised deductions`,
+    passed: juneRun?.status === expectedRunStatus && payslipDeductionsOk,
+    details: juneRun
+      ? `Run status ${juneRun.status}; ${harishPayslip ? `Harish Pillai payslip deductions ₹${harishPayslip.deductions} (components ₹${componentSum}), net pay ₹${harishPayslip.net_pay}` : "Harish Pillai payslip missing"}`
+      : "Missing June 2026 payroll run",
   });
 
   // 18. Check Approval Chains Validity (All chains satisfy validateChain)
@@ -3396,21 +5192,425 @@ export async function verifyCompanyData(
       : invalidReason,
   });
 
+  // 19. Alumni portal window is 90 days (D6, ISS-06)
+  const fnfSettingsRows = await readTable("fnf_settings");
+  const fnfSettings = fnfSettingsRows.find((s: any) => s.id === 1);
+  checks.push({
+    name: "Alumni Portal Window (fnf_settings.alumni_portal_days = 90)",
+    passed: Number(fnfSettings?.alumni_portal_days) === 90,
+    details: fnfSettings
+      ? `alumni_portal_days = ${fnfSettings.alumni_portal_days}`
+      : "fnf_settings row missing",
+  });
+
+  // 20. Sign-in probe for every seeded persona (REQ-004 AC-2). Only emails and outcomes are
+  //     reported; the password never appears in the output.
+  const personasToProbe = withTestPersonas
+    ? [...baseEmployees, ...testPersonaSpecs]
+    : baseEmployees;
+  const failures: string[] = [];
+  for (const persona of personasToProbe) {
+    const result = await signInProbe!(persona.email);
+    if (!result.ok) {
+      failures.push(`${persona.email} (${result.error ?? "failed"})`);
+    }
+  }
+  checks.push({
+    name: `Sign-in Probe (${personasToProbe.length} personas can sign in)`,
+    passed: failures.length === 0,
+    details:
+      failures.length === 0
+        ? `${personasToProbe.length}/${personasToProbe.length} personas signed in`
+        : `${failures.length} failed: ${failures.join("; ")}`,
+  });
+
   const allPassed = checks.every((c) => c.passed);
   return { passed: allPassed, checks };
+}
+
+/**
+ * Phase 6 checks for seed:verify (ISS-07): the counts the seed writes, by fixed id where the id is
+ * fixed and by shape where it is derived from the seed day, so a verify on a later day still holds.
+ */
+export async function verifyPhase6Data(
+  dbInstance?: any,
+  options: { allowRemote?: boolean | undefined } = {},
+): Promise<VerificationResult> {
+  let readTable: (table: string) => Promise<any[]>;
+  if (dbInstance && dbInstance.tables) {
+    readTable = async (table: string) => dbInstance.tables[table] || [];
+  } else {
+    const env = readEnvTargets();
+    if (!env.supabaseUrl || !env.serviceRoleKey) {
+      return {
+        passed: false,
+        checks: [
+          {
+            name: "Phase 6 Database Access",
+            passed: false,
+            details: "Missing SUPABASE_SERVICE_ROLE_KEY",
+          },
+        ],
+      };
+    }
+    assertSeedTargetAllowed();
+    assertLocalTarget("SUPABASE_URL", env.supabaseUrl, {
+      allowRemote: options.allowRemote,
+    });
+    const supabase = createClient(env.supabaseUrl, env.serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    readTable = async (table: string) => {
+      const { data } = await supabase.from(table).select("*");
+      return data || [];
+    };
+  }
+
+  const expected = expectedPhase6Counts();
+  const P = SEED_IDS.phase6;
+  const E = SEED_IDS.employees;
+  const checks: { name: string; passed: boolean; details?: string }[] = [];
+  const idSet = (ids: Record<string, string>) => new Set(Object.values(ids));
+
+  // 1. teams.department for all four teams
+  const teams = await readTable("teams");
+  const deptMismatches = getTeamsData().filter(
+    (t) => teams.find((x: any) => x.id === t.id)?.department !== t.department,
+  );
+  checks.push({
+    name: `Team Departments (${expected.teamsWithDepartment} teams carry teams.department)`,
+    passed: deptMismatches.length === 0,
+    details:
+      deptMismatches.length === 0
+        ? getTeamsData()
+            .map((t) => `${t.name}: ${t.department}`)
+            .join(", ")
+        : `Missing or wrong: ${deptMismatches.map((t) => t.name).join(", ")}`,
+  });
+
+  // 2. Second location, its calendar, and who works there
+  const locations = await readTable("locations");
+  const chennai = locations.find((l: any) => l.id === P.locationChennai);
+  const holidays = (await readTable("company_holidays")).filter(
+    (h: any) => h.location_id === P.locationChennai,
+  );
+  const employees = await readTable("employees");
+  const atChennai = employees.filter(
+    (e: any) =>
+      e.location_id === P.locationChennai &&
+      SECOND_LOCATION_EMPLOYEE_IDS.includes(e.id),
+  );
+  checks.push({
+    name: `Second Location (CHN) with its holiday calendar (${expected.locationHolidays} holidays, ${expected.locationEmployees} employees)`,
+    passed:
+      !!chennai &&
+      chennai.active !== false &&
+      holidays.length >= expected.locationHolidays &&
+      atChennai.length === expected.locationEmployees,
+    details: chennai
+      ? `${chennai.name}: ${holidays.length} location holidays, ${atChennai.length} employees assigned`
+      : "Chennai location missing",
+  });
+
+  // 3-4. Document types (one per category) and documents of every type
+  const docTypes = await readTable("document_types");
+  const missingTypes = getDocumentTypesData().filter(
+    (t) => !docTypes.some((x: any) => x.key === t.key),
+  );
+  checks.push({
+    name: `Document Types (${expected.documentTypes} types, one per category)`,
+    passed: missingTypes.length === 0,
+    details:
+      missingTypes.length === 0
+        ? `${docTypes.length} document types present`
+        : `Missing: ${missingTypes.map((t) => t.key).join(", ")}`,
+  });
+  const seededDocIds = idSet(P.documents);
+  const docs = (await readTable("employee_documents")).filter((d: any) =>
+    seededDocIds.has(d.id),
+  );
+  const keyOfType = new Map(docTypes.map((t: any) => [t.id, t.key]));
+  const typesUsed = new Set(docs.map((d: any) => keyOfType.get(d.type_id)));
+  const unusedTypes = getDocumentTypesData().filter(
+    (t) => !typesUsed.has(t.key),
+  );
+  checks.push({
+    name: `Employee Documents (${expected.documents} seeded, every document type used)`,
+    passed: docs.length === expected.documents && unusedTypes.length === 0,
+    details: `${docs.length} seeded documents across ${typesUsed.size} types${unusedTypes.length ? `; no document of type ${unusedTypes.map((t) => t.key).join(", ")}` : ""}`,
+  });
+
+  // 5. Assets: two open assignments; Tanya Kapoor's open laptop blocks her clearance
+  const assets = (await readTable("assets")).filter((a: any) =>
+    idSet(P.assets).has(a.id),
+  );
+  const openAssignments = (await readTable("asset_assignments")).filter(
+    (a: any) =>
+      idSet(P.assetAssignments).has(a.id) && !a.returned_on && !a.recovered_on,
+  );
+  const tanyaCheckpoint = (await readTable("fnf_clearances")).find(
+    (c: any) =>
+      c.asset_assignment_id === P.assetAssignments.tanyaLaptop &&
+      c.settlement_id === SEED_IDS.fnf.settlementClearance &&
+      c.status === "pending",
+  );
+  checks.push({
+    name: `Asset Register (${expected.assets} assets, ${expected.openAssignments} open assignments, Tanya Kapoor's laptop blocks her clearance)`,
+    passed:
+      assets.length === expected.assets &&
+      openAssignments.length === expected.openAssignments &&
+      !!tanyaCheckpoint,
+    details: `${assets.length} assets, ${openAssignments.length} open assignments, Tanya's asset checkpoint ${tanyaCheckpoint ? `"${tanyaCheckpoint.checkpoint_name}" pending` : "missing"}`,
+  });
+
+  // 6. Issued HR letter with its filed document
+  const letter = (await readTable("issued_letters")).find(
+    (l: any) => l.id === P.letterRohanAppointment,
+  );
+  const letterDoc = letter
+    ? docs.find((d: any) => d.id === letter.document_id)
+    : undefined;
+  checks.push({
+    name: `HR Letters (${expected.issuedLetters} issued appointment letter with its filed document)`,
+    passed: !!letter && !!letterDoc,
+    details: letter
+      ? `${letter.letter_number} for Rohan Joshi${letterDoc ? "" : " (document missing)"}`
+      : "Issued letter missing",
+  });
+
+  // 7. Reimbursement categories, one submitted and one approved claim with receipts and history
+  const categories = await readTable("reimbursement_categories");
+  const claims = (await readTable("reimbursement_claims")).filter((c: any) =>
+    idSet(P.claims).has(c.id),
+  );
+  const events = await readTable("reimbursement_events");
+  const submitted = claims.find(
+    (c: any) => c.id === P.claims.submitted && c.status === "pending",
+  );
+  const approved = claims.find(
+    (c: any) => c.id === P.claims.approved && c.status === "approved",
+  );
+  const withReceipt = claims.filter((c: any) =>
+    docs.some((d: any) => d.id === c.receipt_document_id),
+  );
+  const hasHistory = (id: string, n: number) =>
+    events.filter((e: any) => e.claim_id === id).length >= n;
+  checks.push({
+    name: `Reimbursement Claims (${expected.reimbursementCategories} categories; 1 submitted + 1 approved, each with a receipt and history)`,
+    passed:
+      categories.length >= expected.reimbursementCategories &&
+      !!submitted &&
+      !!approved &&
+      withReceipt.length === expected.claims &&
+      hasHistory(P.claims.submitted, 1) &&
+      hasHistory(P.claims.approved, 2),
+    details: `${categories.length} categories; submitted ${submitted ? "present" : "missing"}, approved ${approved ? "present" : "missing"}, ${withReceipt.length} with receipts`,
+  });
+
+  // 8. Tax declarations for at least two employees (three are seeded)
+  const declarants = new Set(
+    (await readTable("employee_tax_declarations"))
+      .filter((d: any) =>
+        [E.manager, E.tlBackend, E.feMembers[0]].includes(d.employee_id),
+      )
+      .map((d: any) => d.employee_id),
+  );
+  checks.push({
+    name: `Tax Declarations (${expected.taxDeclarationEmployees} employees declared)`,
+    passed: declarants.size === expected.taxDeclarationEmployees,
+    details: `${declarants.size} seeded employees have a declaration`,
+  });
+
+  // 9. Onboarding checklist and probation for Meenakshi Sundaram
+  const tasks = (await readTable("onboarding_tasks")).filter(
+    (t: any) => t.employee_id === E.tlProduct,
+  );
+  const taskKeys = new Set(tasks.map((t: any) => t.template_key));
+  const meenakshi = employees.find((e: any) => e.id === E.tlProduct);
+  const onProbation =
+    !!meenakshi?.probation_end_date &&
+    ["on_probation", "extended"].includes(meenakshi?.probation_status);
+  checks.push({
+    name: `Onboarding Checklist (${expected.onboardingTasks} tasks and a probation end date for Meenakshi Sundaram)`,
+    passed:
+      ONBOARDING_TEMPLATES.every((t) => taskKeys.has(t.key)) && onProbation,
+    details: `${tasks.length} tasks; probation ends ${meenakshi?.probation_end_date ?? "(not set)"} (${meenakshi?.probation_status ?? "?"})`,
+  });
+
+  // 10. Work sessions: Frontend Platform, check-in/out with a break, over 5 working days
+  const frontend = new Set<string>([E.tlFrontend, ...E.feMembers]);
+  const sessions = (await readTable("work_sessions")).filter(
+    (s: any) => s.id.startsWith("e7000000-") && frontend.has(s.employee_id),
+  );
+  const breaks = await readTable("work_breaks");
+  const complete = sessions.filter(
+    (s: any) =>
+      !!s.check_out_at &&
+      Number(s.worked_minutes) > 0 &&
+      breaks.some((b: any) => b.session_id === s.id && !!b.ended_at),
+  );
+  const days = new Set(sessions.map((s: any) => s.date));
+  const people = new Set(sessions.map((s: any) => s.employee_id));
+  checks.push({
+    name: `Work Sessions (Frontend Platform, last ${expected.workSessionDays} working days, check-in/out with a break)`,
+    passed:
+      sessions.length > 0 &&
+      complete.length === sessions.length &&
+      days.size >= expected.workSessionDays &&
+      people.size === expected.workSessionPeople,
+    details: `${sessions.length} sessions over ${days.size} days for ${people.size} people; ${complete.length} closed with a break`,
+  });
+
+  // 11. Notifications
+  const seededNotifications = (await readTable("notifications")).filter(
+    (n: any) => n.id.startsWith("ec000000-"),
+  );
+  checks.push({
+    name: `Notifications (${expected.notifications} seeded)`,
+    passed: seededNotifications.length === expected.notifications,
+    details: `${seededNotifications.length} seeded notifications`,
+  });
+
+  // 12. Salary history: joining salary and the April 2026 revision for every employee
+  const history = (await readTable("employee_salary_history")).filter(
+    (h: any) => h.id.startsWith("ed000000-") || h.id.startsWith("ed100000-"),
+  );
+  checks.push({
+    name: `Salary History (${expected.salaryHistory} rows, 2 per employee)`,
+    passed: history.length === expected.salaryHistory,
+    details: `${history.length} seeded salary history rows`,
+  });
+
+  return { passed: checks.every((c) => c.passed), checks };
 }
 
 // =============================================================================
 // 11. ROLLBACK & CLEANUP HANDLER (--rollback)
 // =============================================================================
 
-export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
+/**
+ * SQL rollback for a direct (local) Postgres connection. Runs with triggers suppressed so the
+ * locked demo rows (finalized/published payroll run, settled F&F record) can go too, and
+ * removes the auth.users logins of every seeded persona, test personas included.
+ */
+export function generateRollbackSql(): string {
+  const personas = getAllPersonaSpecs(true);
+  const empIds = personas.map((e) => `'${e.id}'::uuid`).join(", ");
+  const userIds = personas.map((e) => `'${e.userId}'::uuid`).join(", ");
+  const teamIds = Object.values(SEED_IDS.teams)
+    .map((id) => `'${id}'::uuid`)
+    .join(", ");
+  const runIds = getDemoPayrollData()
+    .payrollRuns.map((r) => `'${r.id}'::uuid`)
+    .join(", ");
+  const settlementIds = getFnfSettlementsData()
+    .map((s) => `'${s.id}'::uuid`)
+    .join(", ");
+  const catalogIds = Object.values(SEED_IDS.fnf)
+    .map((id) => `'${id}'::uuid`)
+    .join(", ");
+  const uuidList = (ids: string[]) => ids.map((id) => `'${id}'::uuid`).join(", ");
+  const assetIds = uuidList(Object.values(SEED_IDS.phase6.assets));
+  const locationIds = uuidList([SEED_IDS.phase6.locationChennai]);
+  const locationHolidayIds = uuidList(getLocationHolidaysData().map((h) => h.id));
+  const empFolders = personas.map((e) => `'${e.id}'`).join(", ");
+  // Replica mode suppresses triggers, including ON DELETE CASCADE, so every child table of a
+  // seeded employee is cleared explicitly (Phase 6 tables first, ISS-07).
+  const phase6 = [
+    `DELETE FROM public.reimbursement_events WHERE claim_id IN (SELECT id FROM public.reimbursement_claims WHERE employee_id IN (${empIds}));`,
+    `DELETE FROM public.reimbursement_claims WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.issued_letters WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.asset_assignments WHERE employee_id IN (${empIds}) OR asset_id IN (${assetIds});`,
+    `DELETE FROM public.assets WHERE id IN (${assetIds});`,
+    `DELETE FROM public.document_expiry_notices WHERE document_id IN (SELECT id FROM public.employee_documents WHERE employee_id IN (${empIds}));`,
+    `DELETE FROM public.employee_documents WHERE employee_id IN (${empIds});`,
+    `DO $$ BEGIN IF to_regclass('storage.objects') IS NOT NULL THEN DELETE FROM storage.objects WHERE bucket_id = '${DOCUMENT_BUCKET}' AND split_part(name, '/', 1) IN (${empFolders}); END IF; END $$;`,
+    `DELETE FROM public.onboarding_task_reminders WHERE task_id IN (SELECT id FROM public.onboarding_tasks WHERE employee_id IN (${empIds}));`,
+    `DELETE FROM public.onboarding_tasks WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.probation_review_notices WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.employee_tax_declarations WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.employee_salary_history WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.work_session_corrections WHERE session_id IN (SELECT id FROM public.work_sessions WHERE employee_id IN (${empIds}));`,
+    `DELETE FROM public.work_breaks WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.work_sessions WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.notifications WHERE user_id IN (${userIds});`,
+    `DELETE FROM public.company_holidays WHERE id IN (${locationHolidayIds}) OR location_id IN (${locationIds});`,
+  ];
+  return [
+    `BEGIN;`,
+    `SET LOCAL session_replication_role = replica;`,
+    ...phase6,
+    `DELETE FROM public.payslips WHERE payroll_run_id IN (${runIds});`,
+    `DELETE FROM public.payroll_runs WHERE id IN (${runIds});`,
+    `DELETE FROM public.fnf_clearances WHERE settlement_id IN (${settlementIds});`,
+    `DELETE FROM public.fnf_settlements WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.clearance_checkpoints_catalog WHERE id IN (${catalogIds});`,
+    `DELETE FROM public.leave_request_events WHERE request_id IN (SELECT id FROM public.leave_requests WHERE employee_id IN (${empIds}));`,
+    `DELETE FROM public.leave_requests WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.attendance_entries WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.leave_balances WHERE employee_id IN (${empIds});`,
+    `DELETE FROM public.manager_teams WHERE team_id IN (${teamIds});`,
+    `UPDATE public.teams SET lead_employee_id = NULL WHERE id IN (${teamIds});`,
+    `DELETE FROM public.employees WHERE id IN (${empIds});`,
+    `DELETE FROM public.user_roles WHERE user_id IN (${userIds});`,
+    `DELETE FROM public.teams WHERE id IN (${teamIds});`,
+    `DELETE FROM public.locations l WHERE l.id IN (${locationIds}) AND NOT EXISTS (SELECT 1 FROM public.employees e WHERE e.location_id = l.id);`,
+    `DELETE FROM auth.users WHERE id IN (${userIds});`,
+    `COMMIT;`,
+    ``,
+  ].join("\n");
+}
+
+export async function rollbackCompanyData(
+  dbInstance?: any,
+  options: { allowRemote?: boolean | undefined } = {},
+): Promise<boolean> {
   console.log("[Rollback] Cleaning up seeded demo company records...");
+  // Test personas are always part of the rollback set, whether or not they were seeded.
+  const allPersonas = getAllPersonaSpecs(true);
 
   if (dbInstance && dbInstance.tables) {
-    const demoEmpIds = new Set(getEmployeesSeedSpecs().map((e) => e.id));
-    const demoUserIds = new Set(getEmployeesSeedSpecs().map((e) => e.userId));
+    const demoEmpIds = new Set(allPersonas.map((e) => e.id));
+    const demoUserIds = new Set(allPersonas.map((e) => e.userId));
     const demoTeamIds = new Set(Object.values(SEED_IDS.teams));
+
+    // Phase 6 (ISS-07): rows of the seeded people, and the seeded assets and location.
+    const t = dbInstance.tables;
+    const notDemo =
+      (field: string) =>
+      (r: any): boolean =>
+        !demoEmpIds.has(r[field]);
+    const seededClaimIds = new Set(
+      (t.reimbursement_claims ?? [])
+        .filter((c: any) => demoEmpIds.has(c.employee_id))
+        .map((c: any) => c.id),
+    );
+    const seededAssetIds = new Set(Object.values(SEED_IDS.phase6.assets));
+    const chennai = SEED_IDS.phase6.locationChennai;
+    t.reimbursement_events = (t.reimbursement_events ?? []).filter(
+      (e: any) => !seededClaimIds.has(e.claim_id),
+    );
+    for (const [table, field] of [
+      ["reimbursement_claims", "employee_id"],
+      ["issued_letters", "employee_id"],
+      ["asset_assignments", "employee_id"],
+      ["employee_documents", "employee_id"],
+      ["onboarding_tasks", "employee_id"],
+      ["employee_tax_declarations", "employee_id"],
+      ["employee_salary_history", "employee_id"],
+      ["work_breaks", "employee_id"],
+      ["work_sessions", "employee_id"],
+    ] as const) {
+      t[table] = (t[table] ?? []).filter(notDemo(field));
+    }
+    t.assets = (t.assets ?? []).filter((a: any) => !seededAssetIds.has(a.id));
+    t.notifications = (t.notifications ?? []).filter(
+      (n: any) => !demoUserIds.has(n.user_id),
+    );
+    t.company_holidays = (t.company_holidays ?? []).filter(
+      (h: any) => h.location_id !== chennai,
+    );
+    t.locations = (t.locations ?? []).filter((l: any) => l.id !== chennai);
 
     dbInstance.tables.payslips = [];
     dbInstance.tables.payroll_runs = [];
@@ -3440,73 +5640,199 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
     return true;
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const env = readEnvTargets();
 
-  if (supabaseUrl && serviceRoleKey) {
+  // Preferred: direct local Postgres. The locked demo rows (finalized/published payroll run,
+  // settled F&F record) can only be removed with triggers suppressed, which the API cannot do.
+  if (env.dbUrl) {
+    assertSeedTargetAllowed();
+    assertLocalTarget(env.dbUrlVar, env.dbUrl, {
+      allowRemote: options.allowRemote,
+    });
+    const postgresMod = await import("postgres");
+    const sqlClient = postgresMod.default(env.dbUrl, { max: 1 });
+    try {
+      await sqlClient.unsafe(generateRollbackSql());
+      console.log(
+        "[Rollback] Deleted demo employees, teams, payroll, F&F and auth logins (incl. test personas) via PostgreSQL.",
+      );
+      return true;
+    } finally {
+      await sqlClient.end();
+    }
+  }
+
+  if (env.supabaseUrl && env.serviceRoleKey) {
     // Rollback deletes records, so it is held to the same target guard as seeding.
     assertSeedTargetAllowed();
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
-    const employees = getEmployeesSeedSpecs();
-    const demoEmpIds = employees.map((e) => e.id);
-    const demoUserIds = employees.map((e) => e.userId);
+    assertLocalTarget("SUPABASE_URL", env.supabaseUrl, {
+      allowRemote: options.allowRemote,
+    });
+    const supabase = createClient(env.supabaseUrl, env.serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const demoEmpIds = allPersonas.map((e) => e.id);
+    const demoUserIds = allPersonas.map((e) => e.userId);
     const demoTeamIds = Object.values(SEED_IDS.teams);
+    const problems: string[] = [];
+    const step = async (label: string, promise: PromiseLike<{ error: any }>) => {
+      const { error } = await promise;
+      if (error) problems.push(`${label}: ${error.message ?? String(error)}`);
+    };
 
-    // Delete in reverse foreign key order
+    // Delete in reverse foreign key order. Errors are collected, not hidden.
+    // Phase 6 first (ISS-07). Reimbursement history is append-only and an approved claim cannot
+    // be deleted (0096), so through the API those steps report a failure; use DATABASE_URL.
+    const phase6Ids = SEED_IDS.phase6;
+    await step(
+      "reimbursement_events",
+      supabase
+        .from("reimbursement_events")
+        .delete()
+        .in("claim_id", Object.values(phase6Ids.claims)),
+    );
+    for (const [table, field] of [
+      ["reimbursement_claims", "employee_id"],
+      ["issued_letters", "employee_id"],
+      ["asset_assignments", "employee_id"],
+    ] as const) {
+      await step(table, supabase.from(table).delete().in(field, demoEmpIds));
+    }
+    await step(
+      "assets",
+      supabase.from("assets").delete().in("id", Object.values(phase6Ids.assets)),
+    );
+    await step(
+      "employee_documents",
+      supabase.from("employee_documents").delete().in("employee_id", demoEmpIds),
+    );
+    const seededPaths = getPhase6SeedData().documentFiles.map(
+      (f) => f.storage_path,
+    );
+    const { error: removeErr } = await supabase.storage
+      .from(DOCUMENT_BUCKET)
+      .remove(seededPaths);
+    if (removeErr)
+      problems.push(`storage ${DOCUMENT_BUCKET}: ${removeErr.message}`);
+    for (const [table, field] of [
+      ["onboarding_tasks", "employee_id"],
+      ["employee_tax_declarations", "employee_id"],
+      ["employee_salary_history", "employee_id"],
+      ["work_sessions", "employee_id"],
+    ] as const) {
+      await step(table, supabase.from(table).delete().in(field, demoEmpIds));
+    }
+    await step(
+      "notifications",
+      supabase.from("notifications").delete().in("user_id", demoUserIds),
+    );
+    await step(
+      "company_holidays (location)",
+      supabase
+        .from("company_holidays")
+        .delete()
+        .eq("location_id", phase6Ids.locationChennai),
+    );
+
     const demoPayroll = getDemoPayrollData();
     const runIds = demoPayroll.payrollRuns.map((r) => r.id);
-    await supabase.from("payslips").delete().in("payroll_run_id", runIds);
-    await supabase.from("payroll_runs").delete().in("id", runIds);
+    await step(
+      "payslips",
+      supabase.from("payslips").delete().in("payroll_run_id", runIds),
+    );
+    await step(
+      "payroll_runs",
+      supabase.from("payroll_runs").delete().in("id", runIds),
+    );
 
     const allSettlementIds = getFnfSettlementsData().map((s) => s.id);
-    await supabase
-      .from("fnf_clearances")
-      .delete()
-      .in("settlement_id", allSettlementIds);
-    await supabase
-      .from("fnf_settlements")
-      .delete()
-      .in("employee_id", demoEmpIds);
-    await supabase
-      .from("clearance_checkpoints_catalog")
-      .delete()
-      .in("id", Object.values(SEED_IDS.fnf));
-    await supabase
-      .from("leave_request_events")
-      .delete()
-      .in("actor_employee_id", demoEmpIds);
-    await supabase
-      .from("leave_requests")
-      .delete()
-      .in("employee_id", demoEmpIds);
-    await supabase
-      .from("attendance_entries")
-      .delete()
-      .in("employee_id", demoEmpIds);
-    await supabase
-      .from("leave_balances")
-      .delete()
-      .in("employee_id", demoEmpIds);
-    await supabase.from("manager_teams").delete().in("team_id", demoTeamIds);
-    await supabase
-      .from("teams")
-      .update({ lead_employee_id: null })
-      .in("id", demoTeamIds);
-    await supabase.from("employees").delete().in("id", demoEmpIds);
-    await supabase.from("user_roles").delete().in("user_id", demoUserIds);
-    await supabase.from("teams").delete().in("id", demoTeamIds);
+    await step(
+      "fnf_clearances",
+      supabase
+        .from("fnf_clearances")
+        .delete()
+        .in("settlement_id", allSettlementIds),
+    );
+    await step(
+      "fnf_settlements",
+      supabase.from("fnf_settlements").delete().in("employee_id", demoEmpIds),
+    );
+    await step(
+      "clearance_checkpoints_catalog",
+      supabase
+        .from("clearance_checkpoints_catalog")
+        .delete()
+        .in("id", Object.values(SEED_IDS.fnf)),
+    );
+    await step(
+      "leave_request_events",
+      supabase
+        .from("leave_request_events")
+        .delete()
+        .in("request_id", Object.values(SEED_IDS.requests)),
+    );
+    await step(
+      "leave_requests",
+      supabase.from("leave_requests").delete().in("employee_id", demoEmpIds),
+    );
+    await step(
+      "attendance_entries",
+      supabase
+        .from("attendance_entries")
+        .delete()
+        .in("employee_id", demoEmpIds),
+    );
+    await step(
+      "leave_balances",
+      supabase.from("leave_balances").delete().in("employee_id", demoEmpIds),
+    );
+    await step(
+      "manager_teams",
+      supabase.from("manager_teams").delete().in("team_id", demoTeamIds),
+    );
+    await step(
+      "teams (unlink leads)",
+      supabase
+        .from("teams")
+        .update({ lead_employee_id: null })
+        .in("id", demoTeamIds),
+    );
+    await step(
+      "employees",
+      supabase.from("employees").delete().in("id", demoEmpIds),
+    );
+    await step(
+      "user_roles",
+      supabase.from("user_roles").delete().in("user_id", demoUserIds),
+    );
+    await step("teams", supabase.from("teams").delete().in("id", demoTeamIds));
+    await step(
+      "locations",
+      supabase
+        .from("locations")
+        .delete()
+        .eq("id", SEED_IDS.phase6.locationChennai),
+    );
 
-    // Delete auth users
+    // Delete auth users (test personas included); "not found" is fine.
     for (const uid of demoUserIds) {
-      try {
-        await supabase.auth.admin.deleteUser(uid);
-      } catch (err) {
-        // Ignore
+      const { error } = await supabase.auth.admin.deleteUser(uid);
+      if (error && !/not found/i.test(error.message ?? "")) {
+        problems.push(`auth user ${uid}: ${error.message}`);
       }
     }
 
+    if (problems.length > 0) {
+      console.error(
+        `[Rollback] ${problems.length} step(s) failed. Locked rows (finalized/published payroll, settled F&F) ` +
+          `cannot be deleted through the API; set DATABASE_URL to the local stack or run "supabase db reset".`,
+      );
+      for (const p of problems) console.error(`  - ${p}`);
+      return false;
+    }
+
     console.log(
-      "[Rollback] Successfully deleted demo employees, teams, and auth accounts.",
+      "[Rollback] Successfully deleted demo employees, teams, and auth accounts (incl. test personas).",
     );
     return true;
   }
@@ -3521,12 +5847,19 @@ export async function rollbackCompanyData(dbInstance?: any): Promise<boolean> {
 // 12. CLI ENTRYPOINT
 // =============================================================================
 
+export function parseCliArgs(args: string[]) {
+  return {
+    isVerify: args.includes("--verify"),
+    isRollback: args.includes("--rollback") || args.includes("--clean"),
+    isDryRun: args.includes("--dry-run"),
+    isSqlOnly: args.includes("--sql"),
+    withTestPersonas: args.includes("--with-test-personas"),
+    allowRemote: args.includes("--allow-remote"),
+  };
+}
+
 async function main() {
-  const args = process.argv.slice(2);
-  const isVerify = args.includes("--verify");
-  const isRollback = args.includes("--rollback") || args.includes("--clean");
-  const isDryRun = args.includes("--dry-run");
-  const isSqlOnly = args.includes("--sql");
+  const flags = parseCliArgs(process.argv.slice(2));
 
   console.log(
     "====================================================================",
@@ -3536,30 +5869,43 @@ async function main() {
     "====================================================================",
   );
 
-  if (isRollback) {
-    await rollbackCompanyData();
-    process.exit(0);
+  if (flags.isRollback) {
+    const ok = await rollbackCompanyData(undefined, {
+      allowRemote: flags.allowRemote,
+    });
+    process.exit(ok ? 0 : 1);
   }
 
-  if (isVerify) {
+  if (flags.isVerify) {
     console.log("[CLI] Running verification suite...\n");
     let testDb: any;
-    const supabaseUrl =
-      process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const dbUrl = process.env.DATABASE_URL;
+    const env = readEnvTargets();
 
-    if (!serviceRoleKey && !dbUrl) {
+    if (!env.serviceRoleKey) {
       console.log(
-        "[CLI] No remote database credentials (SUPABASE_SERVICE_ROLE_KEY / DATABASE_URL) — initializing in-memory test database for validation...",
+        "[CLI] No SUPABASE_SERVICE_ROLE_KEY — initializing in-memory test database for validation...",
       );
       const { InMemoryTestDatabase } =
         await import("../tests/fixtures/test-db");
       testDb = new InMemoryTestDatabase();
-      await runSeed({ dbInstance: testDb });
+      await runSeed({
+        dbInstance: testDb,
+        withTestPersonas: flags.withTestPersonas,
+      });
     }
 
-    const result = await verifyCompanyData(testDb);
+    const core = await verifyCompanyData(testDb, {
+      allowRemote: flags.allowRemote,
+    });
+    // Phase 6 data (ISS-07): documents, assets, letters, claims, tax, onboarding, work
+    // sessions, notifications, salary history, departments and the second location.
+    const phase6 = await verifyPhase6Data(testDb, {
+      allowRemote: flags.allowRemote,
+    });
+    const result = {
+      passed: core.passed && phase6.passed,
+      checks: [...core.checks, ...phase6.checks],
+    };
     for (const check of result.checks) {
       const mark = check.passed ? "✓ PASS" : "✗ FAIL";
       console.log(
@@ -3568,6 +5914,9 @@ async function main() {
     }
     console.log(
       "\n--------------------------------------------------------------------",
+    );
+    console.log(
+      ` ${result.checks.length} checks (${core.checks.length} core + ${phase6.checks.length} Phase 6)`,
     );
     if (result.passed) {
       console.log(" All verification checks PASSED successfully.");
@@ -3578,7 +5927,12 @@ async function main() {
     }
   }
 
-  const result = await runSeed({ dryRun: isDryRun, exportSql: isSqlOnly });
+  const result = await runSeed({
+    dryRun: flags.isDryRun,
+    exportSql: flags.isSqlOnly,
+    withTestPersonas: flags.withTestPersonas,
+    allowRemote: flags.allowRemote,
+  });
   console.log(
     "\n--------------------------------------------------------------------",
   );
@@ -3590,6 +5944,16 @@ async function main() {
   console.log(` Leave Rules Configured: ${result.leaveRulesCreated}`);
   console.log(` Balances Initialized: ${result.balancesCreated}`);
   console.log(` Gazetted Holidays: ${result.holidaysCreated}`);
+  if (result.phase6) {
+    console.log(
+      ` Phase 6 Data: ${Object.entries(result.phase6)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ")}`,
+    );
+  }
+  console.log(
+    ` Test Personas: ${flags.withTestPersonas ? "seeded (admin-only + second HR)" : "not seeded (pass --with-test-personas)"}`,
+  );
   console.log(
     "--------------------------------------------------------------------",
   );
@@ -3601,6 +5965,10 @@ async function main() {
   console.log(`Manager Login:  vikram.singhania@kirotech.in`);
   console.log(`Lead Login:     arjun.mehta@kirotech.in`);
   console.log(`Member Login:   rohan.joshi@kirotech.in`);
+  if (flags.withTestPersonas) {
+    console.log(`Admin Login:    imran.qureshi@kirotech.in`);
+    console.log(`HR #2 Login:    priya.natarajan@kirotech.in`);
+  }
   console.log(
     "====================================================================\n",
   );

@@ -216,6 +216,7 @@ export type LeaveBalance = {
   updated_at?: string | null;
 };
 
+/** Every employee's balances. HR-only screens (Policies > Leave balances) use this; it relies on RLS. */
 export const leaveBalancesQuery = queryOptions({
   queryKey: queryKeys.leaveBalances.all(),
   queryFn: async (): Promise<LeaveBalance[]> => {
@@ -236,7 +237,33 @@ export const leaveBalancesQuery = queryOptions({
 });
 
 /**
- * Balances for one employee only.
+ * Keep only `employeeId`'s rows, one per leave type and year (the most recently updated wins).
+ *
+ * UIS-03: HR can read every employee's balances, so an unscoped list rendered under "Your leave
+ * balance" showed all employees' rows as HR's own, with duplicate React keys per leave type.
+ * Pure, so the scoping can be unit-tested without a database.
+ */
+export function scopeLeaveBalancesToEmployee<
+  T extends Pick<LeaveBalance, "employee_id" | "code_id" | "year"> & {
+    updated_at?: string | null;
+  },
+>(rows: readonly T[], employeeId: string | null | undefined): T[] {
+  if (!employeeId) return [];
+  const byTypeAndYear = new Map<string, T>();
+  for (const row of rows) {
+    if (row.employee_id !== employeeId) continue;
+    const key = `${row.code_id ?? ""}:${row.year}`;
+    const existing = byTypeAndYear.get(key);
+    if (!existing || (row.updated_at ?? "") > (existing.updated_at ?? "")) {
+      byTypeAndYear.set(key, row);
+    }
+  }
+  return [...byTypeAndYear.values()];
+}
+
+/**
+ * The signed-in user's own balances, one row per leave type and year; `[]` until the employee is
+ * known.
  */
 export function ownLeaveBalancesQuery(employeeId?: string | null) {
   return queryOptions({
@@ -249,10 +276,16 @@ export function ownLeaveBalancesQuery(employeeId?: string | null) {
         .eq("employee_id", employeeId)
         .order("year", { ascending: false });
       if (error) throw dbError(error, "Could not load leave balances.");
-      return (data ?? []) as LeaveBalance[];
+      return scopeLeaveBalancesToEmployee(
+        (data ?? []) as LeaveBalance[],
+        employeeId,
+      );
     },
   });
 }
+
+/** Same query as `ownLeaveBalancesQuery`; the name screens used before the query modules split. */
+export const myLeaveBalancesQuery = ownLeaveBalancesQuery;
 
 export type CompOffCreditRow = {
   id: string;

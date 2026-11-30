@@ -1,15 +1,26 @@
 import { StatusChip, type StatusIntent } from "@/components/StatusChip";
+import { scopeLeaveBalancesToEmployee } from "@/lib/data";
 import {
   summarizeLeaveBalances,
   type LeaveBalanceLine,
 } from "@/lib/leave-balance-summary";
 import type { CompOffCreditRow } from "@/lib/data";
 
+type BalanceRow = Parameters<typeof summarizeLeaveBalances>[0][number] & {
+  employee_id: string;
+  updated_at?: string | null;
+};
+
 type Props = {
-  balances: Parameters<typeof summarizeLeaveBalances>[0];
+  balances: BalanceRow[];
   codes: Parameters<typeof summarizeLeaveBalances>[1];
   year: number;
   compOffCredits?: CompOffCreditRow[] | undefined;
+  /**
+   * When given, only this employee's rows are summarised (UIS-03). Callers that already use
+   * `myLeaveBalancesQuery` may omit it; it is a guard against an unscoped list being passed in.
+   */
+  employeeId?: string | null;
 };
 
 function chipFor(line: LeaveBalanceLine): {
@@ -37,8 +48,14 @@ export function LeaveBalanceSummary({
   codes,
   year,
   compOffCredits,
+  employeeId,
 }: Props) {
-  const lines = summarizeLeaveBalances(balances, codes, year);
+  // `employeeId === undefined` means "already scoped by the caller"; null means "not known yet".
+  const own =
+    employeeId === undefined
+      ? balances
+      : scopeLeaveBalancesToEmployee(balances, employeeId);
+  const lines = summarizeLeaveBalances(own, codes, year);
   const tokens = compOffCredits ?? [];
 
   if (lines.length === 0 && tokens.length === 0) return null;

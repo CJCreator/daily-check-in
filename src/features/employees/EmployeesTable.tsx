@@ -1,22 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Users } from "lucide-react";
+import { MoreHorizontal, Users } from "lucide-react";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { Employee, Team } from "@/lib/data";
+import type { Employee } from "@/lib/data";
 import type { listStatutoryDetails } from "@/lib/employee.functions";
 import { canManageTeam } from "@/lib/nav";
 import { formatMoney } from "@/lib/payroll";
-import { hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
+import type { Role } from "@/lib/roles";
 
 import type { EmployeesSearchParams } from "./employee-filter";
-import { ASSIGNEE_ROLES, type Draft } from "./types";
+import {
+  formatJoinDate,
+  formatRoles,
+  formatTeamName,
+} from "./employee-table-format";
+import type { Draft } from "./types";
 
 type StatutoryRow = Awaited<ReturnType<typeof listStatutoryDetails>>[number];
 
+/**
+ * UIS-11: rows are read-only. Team and roles are edited in the Edit dialog
+ * and applied on an explicit save; Offboard lives in the row's overflow menu
+ * so a destructive link is not one click away on every row.
+ */
 export function EmployeesTable({
   employees,
   filteredEmployees,
@@ -29,10 +45,6 @@ export function EmployeesTable({
   rolesByUser,
   myRoles,
   managedTeamIds,
-  assignTeam,
-  toggleRole,
-  isSoleActiveAdmin,
-  assignableTeams,
   teamById,
   managerByEmployee,
   salaryByEmployee,
@@ -51,15 +63,6 @@ export function EmployeesTable({
   rolesByUser: Map<string, Role[]>;
   myRoles: Role[];
   managedTeamIds: Set<string>;
-  assignTeam: {
-    mutate: (v: { employeeId: string; teamId: string | null }) => void;
-  };
-  toggleRole: {
-    isPending: boolean;
-    mutate: (v: { employee: Employee; role: Role; checked: boolean }) => void;
-  };
-  isSoleActiveAdmin: (empId?: string) => boolean;
-  assignableTeams: Team[];
   teamById: Map<string, string>;
   managerByEmployee: Map<string, string>;
   salaryByEmployee: Map<string, number>;
@@ -129,8 +132,10 @@ export function EmployeesTable({
 
   return (
     <DataTableFrame className="rounded-md border border-border/80 bg-card text-card-foreground shadow-xs">
+      {/* Every cell is nowrap so a row stays on one line at 1440px; the
+          frame scrolls horizontally below that instead of wrapping. */}
       <div ref={containerRef} className="max-h-[70vh] overflow-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm whitespace-nowrap">
           <thead className="sticky top-0 z-10 bg-muted text-xs">
             <tr>
               <th className="px-3 py-2 text-left font-medium">
@@ -232,6 +237,8 @@ export function EmployeesTable({
                     teamId: employee.team_id,
                     managedTeamIds,
                   });
+                  const teamName = formatTeamName(employee.team_id, teamById);
+                  const reportsTo = managerByEmployee.get(employee.id) ?? "—";
                   return (
                     <tr
                       key={employee.id}
@@ -265,101 +272,34 @@ export function EmployeesTable({
                         </button>
                       </td>
                       <td className="px-3 py-2 text-muted-foreground">
-                        {employee.email}
+                        <span
+                          className="block max-w-[16rem] truncate"
+                          title={employee.email}
+                        >
+                          {employee.email}
+                        </span>
                       </td>
                       <td className="px-3 py-2 text-xs font-mono text-muted-foreground">
                         {employee.employee_code ?? "—"}
                       </td>
-                      <td className="px-3 py-2">
-                        {canAssignTeam ? (
-                          <select
-                            aria-label={`Team for ${employee.name}`}
-                            value={employee.team_id ?? ""}
-                            onChange={(e) =>
-                              assignTeam.mutate({
-                                employeeId: employee.id,
-                                teamId: e.target.value || null,
-                              })
-                            }
-                            className="h-8 rounded-md border bg-background px-2 text-xs"
-                          >
-                            {/* Clearing a team is HR-only: can_manage_team(NULL) is false for managers. */}
-                            {isHr && <option value="">No team</option>}
-                            {assignableTeams.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span
-                            className="text-xs text-muted-foreground"
-                            title="Only HR or a manager of this employee's team can reassign them"
-                          >
-                            {employee.team_id
-                              ? (teamById.get(employee.team_id) ?? "—")
-                              : "No team"}
-                          </span>
-                        )}
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        <span
+                          className="block max-w-[11rem] truncate"
+                          title={teamName}
+                        >
+                          {teamName}
+                        </span>
                       </td>
-                      <td className="px-3 py-2">
-                        {isHr ? (
-                          <div className="flex flex-col gap-1">
-                            {/* D6: checkbox-style multi-role assignment — a
-                                person may hold several roles at once. */}
-                            <div className="flex flex-col gap-0.5">
-                              {ASSIGNEE_ROLES.map((r) => {
-                                const checked = hasRole(roles, r);
-                                const lastRole = checked && roles.length === 1;
-                                const soleAdmin =
-                                  r === "hr_admin" &&
-                                  checked &&
-                                  isSoleActiveAdmin(employee.id);
-                                const disabled =
-                                  toggleRole.isPending ||
-                                  !employee.user_id ||
-                                  (checked && (lastRole || soleAdmin));
-                                return (
-                                  <label
-                                    key={r}
-                                    className="flex items-center gap-1.5 text-xs min-h-[24px] cursor-pointer"
-                                    title={
-                                      soleAdmin
-                                        ? "Sole HR Admin — assign another HR Admin first"
-                                        : lastRole
-                                          ? "This person's only role — assign another first"
-                                          : undefined
-                                    }
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      className="size-4 cursor-pointer rounded border-border"
-                                      aria-label={`${ROLE_LABEL[r]} for ${employee.name}`}
-                                      checked={checked}
-                                      disabled={disabled}
-                                      onChange={(e) =>
-                                        toggleRole.mutate({
-                                          employee,
-                                          role: r,
-                                          checked: e.target.checked,
-                                        })
-                                      }
-                                    />
-                                    {ROLE_LABEL[r]}
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            {roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") ||
-                              "Employee"}
-                          </span>
-                        )}
+                      <td className="px-3 py-2 text-xs text-muted-foreground">
+                        {formatRoles(roles)}
                       </td>
                       <td className="px-3 py-2 text-xs">
-                        {managerByEmployee.get(employee.id) ?? "—"}
+                        <span
+                          className="block max-w-[11rem] truncate"
+                          title={reportsTo}
+                        >
+                          {reportsTo}
+                        </span>
                       </td>
                       <td className="px-3 py-2">
                         <StatusChip
@@ -385,20 +325,26 @@ export function EmployeesTable({
                           )}
                         </td>
                       )}
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {employee.join_date}
+                      <td className="px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                        {formatJoinDate(employee.join_date)}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="outline"
                             size="sm"
+                            aria-label={`Edit ${employee.name}`}
                             onClick={() =>
                               setDraft({
                                 id: employee.id,
+                                user_id: employee.user_id ?? null,
+                                initial_roles: roles,
+                                roles,
+                                can_edit_team: canAssignTeam,
                                 name: employee.name,
                                 email: employee.email,
                                 team_id: employee.team_id ?? "",
+                                initial_team_id: employee.team_id ?? "",
                                 join_date: employee.join_date,
                                 phone_number: employee.phone_number ?? "",
                                 employee_code: employee.employee_code ?? "",
@@ -439,15 +385,29 @@ export function EmployeesTable({
                             Edit
                           </Button>
                           {isHr && employee.active && (
-                            // L11: one offboarding path, the settlement flow.
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              asChild
-                              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-                            >
-                              <Link to="/employees/offboarding">Offboard</Link>
-                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-8"
+                                  aria-label={`More actions for ${employee.name}`}
+                                >
+                                  <MoreHorizontal className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {/* L11: one offboarding path, the settlement flow. */}
+                                <DropdownMenuItem
+                                  asChild
+                                  className="text-destructive-text focus:bg-destructive/10 focus:text-destructive-text"
+                                >
+                                  <Link to="/employees/offboarding">
+                                    Offboard…
+                                  </Link>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           )}
                         </div>
                       </td>

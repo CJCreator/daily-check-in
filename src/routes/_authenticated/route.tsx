@@ -3,7 +3,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { HealthGate } from "@/components/HealthGate";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
-import { canReachPath, LEGACY_REDIRECTS } from "@/lib/nav";
+import { LEGACY_REDIRECTS, resolveGuardRedirect } from "@/lib/nav";
 
 // Note on ssr: false:
 // Supabase auth sessions in this app are stored client-side in localStorage (and brokered
@@ -32,15 +32,14 @@ export const Route = createFileRoute("/_authenticated")({
     const employee = me.employee;
     const isSettledAlumni = isArchivedStatus(employee?.offboarding_status);
 
-    // Alumni may only access three pages — enforce before role-based guard.
-    const ALUMNI_ALLOWED = ["/home", "/my-payslips", "/profile"];
-    if (
-      isSettledAlumni &&
-      !ALUMNI_ALLOWED.some(
-        (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
-      )
-    ) {
-      throw redirect({ to: "/home" });
+    // Settled alumni open only the alumni nav (ALUMNI_PATHS in nav.ts): Alumni Vault, payslips,
+    // documents and profile. Decided before the skip-level probe, which alumni never need.
+    if (isSettledAlumni) {
+      const to = resolveGuardRedirect(roles, location.pathname, {
+        isSettledAlumni,
+      });
+      if (to) throw redirect({ to });
+      return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
     }
 
     // Check if user is a skip-level manager for anyone (which unblocks /approvals)
@@ -48,9 +47,11 @@ export const Route = createFileRoute("/_authenticated")({
       isSkipLevelOverriderQuery(employee?.id),
     );
 
-    if (!canReachPath(roles, location.pathname, { skipLevelOverride })) {
-      throw redirect({ to: "/home" });
-    }
+    // The same registry feeds the header, the Manage hubs and the command palette.
+    const to = resolveGuardRedirect(roles, location.pathname, {
+      skipLevelOverride,
+    });
+    if (to) throw redirect({ to });
 
     return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
   },
