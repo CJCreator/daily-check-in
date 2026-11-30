@@ -356,6 +356,13 @@ export async function handleVerifyTaxDeclaration(
     note?: string | null;
   },
 ) {
+  // Separation of duties: nobody verifies their own declaration. Checked before any write.
+  if (verifierEmployeeId === data.employeeId) {
+    throw new Error(
+      "You can't verify your own tax declaration. Ask another HR person.",
+    );
+  }
+
   const now = new Date().toISOString();
 
   const { error } = await db
