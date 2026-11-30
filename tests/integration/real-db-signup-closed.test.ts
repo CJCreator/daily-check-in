@@ -18,10 +18,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const SIGN_UP_SAVEPOINT = "sign_up_attempt";
 
-describe.skipIf(!testDbUrl)("real Postgres: account creation trigger", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: account creation trigger", () => {
   test("a stranger cannot create an account while roles exist", async () => {
     await expect(
       asRole(

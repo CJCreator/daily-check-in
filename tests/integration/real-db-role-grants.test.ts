@@ -20,6 +20,7 @@ import { buildMatrix } from "../../src/features/access/matrix";
 import { ROLE_PERMISSIONS, ROLE_KEYS } from "../../src/lib/permissions";
 import { supabaseRoleStore } from "../../src/lib/role-grants.server";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const suffix = () => Math.random().toString(36).slice(2, 10);
 const jitter = () => new Promise((r) => setTimeout(r, Math.random() * 6));
@@ -45,7 +46,7 @@ describe("role_permissions reads go through the server", () => {
   });
 });
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: permission catalogue for the matrix",
   () => {
     // REM-041 (DB-23): every signed-in user reads the catalogue. The grant rows are scoped to
@@ -157,7 +158,7 @@ async function otherActiveAdmins(pool: any, users: string[]): Promise<number> {
   return n as number;
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: revoke_role_guarded (last-Admin guard)",
   () => {
     test("two Admins revoking each other at once: exactly one succeeds, never zero Admins", async () => {
@@ -532,7 +533,7 @@ async function activeHolderCount(tx: any, userIds: string[]): Promise<number> {
   return n as number;
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: last-admin guard covers admin and hr_admin (REM-016)",
   () => {
     for (const actor of ["owner", "service_role"] as const) {

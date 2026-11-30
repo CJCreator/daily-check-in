@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** Salary, statutory identifiers (0029) and the personal/bank/tax data added by 0047 and 0048. */
 const SENSITIVE_COLUMNS = [
@@ -28,7 +29,7 @@ const SENSITIVE_COLUMNS = [
   "tax_regime",
 ] as const;
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: salary and statutory identifiers on employees",
   () => {
     for (const column of SENSITIVE_COLUMNS) {
@@ -103,7 +104,7 @@ describe.skipIf(!testDbUrl)(
   },
 );
 
-describe.skipIf(!testDbUrl)("real Postgres: audit_logs", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: audit_logs", () => {
   test("a signed-in employee sees no audit rows", async () => {
     const rows = await asRole("authenticated", async (tx) => {
       // Write the entry as the connection owner, then read it back as the employee.

@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const YEAR = 2026;
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
@@ -86,7 +87,7 @@ async function accrue(
   return row.credited === true;
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: accrue_leave_slot (L9)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: accrue_leave_slot (L9)", () => {
   test("credits a month once, and a repeat call for the same month is a no-op", async () => {
     await inTx(
       "service_role",
@@ -166,7 +167,7 @@ describe.skipIf(!testDbUrl)("real Postgres: accrue_leave_slot (L9)", () => {
   });
 });
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: approve_comp_off_credit (WP 4.7)",
   () => {
     async function seedCredit(

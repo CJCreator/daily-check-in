@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -28,7 +29,7 @@ const routes = readdirSync(routesDir)
   .filter((f) => f.endsWith(".ts"))
   .map((f) => f.replace(/\.ts$/, ""));
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: scheduled jobs are wired up",
   () => {
     test("the scan sees the cron routes (it is not vacuous)", () => {

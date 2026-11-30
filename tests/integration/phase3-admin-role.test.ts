@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 async function canAsAdmin(perm: string): Promise<boolean> {
   return asRole(
@@ -23,7 +24,7 @@ async function canAsAdmin(perm: string): Promise<boolean> {
   );
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: admin role (0068, 0073)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: admin role (0068, 0073)", () => {
   test("app_role includes admin", async () => {
     await asRole("owner", async (tx) => {
       const rows =

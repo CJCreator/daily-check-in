@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { ROLE_PERMISSIONS } from "../../src/lib/permissions";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const SELF_SERVICE = [
   "attendance.mark",
@@ -106,7 +107,7 @@ async function readSettlement(tx: any, ids: Ids) {
   };
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: admin role per spec 4.3 (0114)",
   () => {
     test("the database admin grants are exactly the spec 4.3 set and equal ROLE_PERMISSIONS.admin", async () => {

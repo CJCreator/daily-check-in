@@ -24,6 +24,7 @@ import {
   tableDigests,
 } from "../../scripts/dr-drill";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -34,7 +35,7 @@ const drillTargetUrl = process.env["DRILL_TARGET_DB_URL"];
 /** Tables deliberately left out of backups. Add here only with a reason. */
 const NOT_BACKED_UP: Record<string, string> = {};
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: backup and restore cover every table",
   () => {
     const publicTables = () =>

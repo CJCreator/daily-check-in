@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** The fixture request as approved on 2026-09-01: attendance entry and one day used. */
 async function approvedLeave(tx: any, f: Fixture, ownerId: string) {
@@ -75,7 +76,7 @@ async function cancelOpen(tx: any, id: string): Promise<boolean> {
   });
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: payroll lock scope (migration 0087)",
   () => {
     test("a cancellation is refused when a finalized run covers the date and pays another employee", async () => {

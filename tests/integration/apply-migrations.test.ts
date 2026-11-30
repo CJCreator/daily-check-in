@@ -11,6 +11,7 @@
 import { describe, it, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { skipWithoutDb } from "./skip-guard";
 
 const root = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -151,7 +152,7 @@ describe("Database Migrations Integrity (drizzle/migrations)", () => {
 // never fall back to a general DATABASE_URL that could point at a real database.
 const testDbUrl = process.env["TEST_DATABASE_URL"];
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "Live Migration Execution (TEST_DATABASE_URL)",
   () => {
     it("applies all migrations sequentially without errors", async () => {

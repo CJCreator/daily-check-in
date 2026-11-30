@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Stage = [approverRole: string, timeoutDays: number | null];
 
@@ -137,7 +138,7 @@ async function eventActions(tx: any, id: string) {
   });
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: leave cancellation (WP 4.2)",
   () => {
     test("the employee cannot withdraw an approved leave directly, and nothing changes", async () => {

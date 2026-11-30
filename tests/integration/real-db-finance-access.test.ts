@@ -13,6 +13,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -37,7 +38,7 @@ async function visibleRows(persona: Persona, table: string) {
 
 const NOT_HR: Persona[] = ["employee", "team_lead", "manager"];
 
-describe.skipIf(!testDbUrl)("real Postgres: finance tables are HR-only", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: finance tables are HR-only", () => {
   test("company-wide payroll access is true for an HR admin and false for a manager", async () => {
     const check = (persona: Persona) =>
       asRole(

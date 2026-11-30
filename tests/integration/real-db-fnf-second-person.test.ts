@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const SETTLEMENT_ID = "00000000-0000-4000-8000-00000000f0c1";
 const SECOND_HR = "00000000-0000-4000-8000-00000000f0c2";
@@ -119,7 +120,7 @@ async function readRow(tx: any) {
   };
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: F&F second-person confirm (0084)",
   () => {
     describe("browser role is refused every write (REM-041)", () => {
@@ -288,7 +289,7 @@ describe.skipIf(!testDbUrl)(
  * requireOrgPermission (has_org_permission), not requirePermission (can with no employee), because
  * the write that follows runs as the service role, where the database cannot re-check the scope.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: fnf.settle is checked at org scope on the server path",
   () => {
     test("an employee without fnf.settle cannot prepare a settlement", async () => {
