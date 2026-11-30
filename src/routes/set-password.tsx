@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,9 +10,11 @@ import logoMark from "@/assets/logo-mark-cropped.png";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabase } from "@/integrations/supabase/client";
 import {
   MIN_PASSWORD_LENGTH,
+  recordAuditLog,
   validatePasswordComplexity,
 } from "@/lib/security";
 
@@ -42,12 +45,46 @@ export const Route = createFileRoute("/set-password")({
 
 type LinkKind = "invite" | "recovery" | "unknown";
 
-const PASSWORD_RULES = [
-  `At least ${MIN_PASSWORD_LENGTH} characters`,
-  "One uppercase letter (A-Z)",
-  "One lowercase letter (a-z)",
-  "One number (0-9)",
-];
+/**
+ * The checklist shown on this screen. Each `key` matches one rule enforced by
+ * validatePasswordComplexity in src/lib/security.ts (tested in
+ * tests/unit/set-password-rules.test.ts).
+ */
+export const PASSWORD_RULES = [
+  { key: "length", label: `At least ${MIN_PASSWORD_LENGTH} characters` },
+  { key: "uppercase", label: "One uppercase letter (A-Z)" },
+  { key: "lowercase", label: "One lowercase letter (a-z)" },
+  { key: "number", label: "One number (0-9)" },
+  {
+    key: "special",
+    label: "One special character, such as ! @ # $ % & *",
+  },
+] as const;
+
+/**
+ * Writes an audit entry when mark_first_login fails. The browser can't write to
+ * audit_logs directly (only the server can), so this runs on the server.
+ */
+const reportFirstLoginFailure = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { message: string }) => ({
+    message: String(input?.message ?? "").slice(0, 300),
+  }))
+  .handler(async ({ data, context }) => {
+    const mod = await import("@/integrations/supabase/client.server");
+    await recordAuditLog(
+      mod.supabaseAdmin,
+      {
+        actorUserId: context.userId,
+        action: "first_login_mark_failed",
+        entityType: "auth_user",
+        entityId: context.userId,
+        metadata: { reason: data.message },
+      },
+      { critical: true },
+    );
+    return { ok: true };
+  });
 
 /** Reads what Supabase put in the URL: link type and any link error (expired, used). */
 function readLinkParams(): { kind: LinkKind; linkError: boolean } {
@@ -126,8 +163,19 @@ function SetPasswordPage() {
       const { error: markError } = await supabase.rpc("mark_first_login");
       if (markError) {
         console.error("mark_first_login failed:", markError.message);
+        try {
+          await reportFirstLoginFailure({
+            data: { message: markError.message },
+          });
+        } catch (auditErr) {
+          console.error("Could not record first-login failure:", auditErr);
+        }
+        toast.error(
+          "Your password is saved, but we could not finish setting up your account. Please tell HR so they can check it.",
+        );
+      } else {
+        toast.success(isReset ? "Password updated." : "Password set. Welcome!");
       }
-      toast.success(isReset ? "Password updated." : "Password set. Welcome!");
       navigate({ to: "/home", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
@@ -222,7 +270,7 @@ function SetPasswordPage() {
               <p className="font-medium text-foreground">Your password needs</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
                 {PASSWORD_RULES.map((rule) => (
-                  <li key={rule}>{rule}</li>
+                  <li key={rule.key}>{rule.label}</li>
                 ))}
               </ul>
             </div>
