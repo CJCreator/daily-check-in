@@ -11,6 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Employee, Team } from "@/lib/data";
 import { locationsQuery } from "@/lib/locations.queries";
+import {
+  ARCHIVED_EMPLOYEE_MESSAGE,
+  isEmployeeArchived,
+  validateStatutoryFields,
+} from "@/lib/employee.functions";
 import { ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
 
@@ -45,6 +50,27 @@ export function EmployeeEditDialog({
   // When the viewer cannot reassign, the (disabled) select still shows the
   // real current team rather than falling back to "No team".
   const teamOptions = draft?.can_edit_team ? assignableTeams : teams;
+  // Archived (alumni) employees are read-only: saving is disabled and the server refuses too.
+  const stored = draft?.id
+    ? employees.find((e) => e.id === draft.id)
+    : undefined;
+  const archived = isEmployeeArchived(
+    stored as Parameters<typeof isEmployeeArchived>[0],
+  );
+  const errors = draft
+    ? validateStatutoryFields({
+        pan: draft.pan,
+        bank_ifsc: draft.bank_ifsc,
+        bank_account_number: draft.bank_account_number,
+      })
+    : {};
+  const hasErrors = Object.keys(errors).length > 0;
+  const fieldError = (id: string, message: string | undefined) =>
+    message ? (
+      <p id={id} role="alert" className="text-xs text-destructive">
+        {message}
+      </p>
+    ) : null;
   return (
     <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
       <DialogContent className="sm:max-w-md">
@@ -57,8 +83,13 @@ export function EmployeeEditDialog({
             the Onboard screen.
           </DialogDescription>
         </DialogHeader>
+        {draft && archived && (
+          <p role="alert" className="text-sm text-destructive">
+            {ARCHIVED_EMPLOYEE_MESSAGE}
+          </p>
+        )}
         {draft && (
-          <div className="space-y-3">
+          <fieldset disabled={archived} className="min-w-0 space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="ename">Name</Label>
               <Input
@@ -267,6 +298,8 @@ export function EmployeeEditDialog({
                   <Label htmlFor="epan">PAN</Label>
                   <Input
                     id="epan"
+                    aria-invalid={errors.pan ? true : undefined}
+                    aria-describedby={errors.pan ? "epan-error" : undefined}
                     value={draft.pan}
                     maxLength={10}
                     placeholder="ABCDE1234F"
@@ -277,6 +310,7 @@ export function EmployeeEditDialog({
                       })
                     }
                   />
+                  {fieldError("epan-error", errors.pan)}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="euan">UAN</Label>
@@ -409,6 +443,10 @@ export function EmployeeEditDialog({
                   <Label htmlFor="ebankacc">Bank Account Number</Label>
                   <Input
                     id="ebankacc"
+                    aria-invalid={errors.bank_account_number ? true : undefined}
+                    aria-describedby={
+                      errors.bank_account_number ? "ebankacc-error" : undefined
+                    }
                     value={draft.bank_account_number}
                     placeholder="Account number"
                     onChange={(e) =>
@@ -418,11 +456,16 @@ export function EmployeeEditDialog({
                       })
                     }
                   />
+                  {fieldError("ebankacc-error", errors.bank_account_number)}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ebankifsc">IFSC Code</Label>
                   <Input
                     id="ebankifsc"
+                    aria-invalid={errors.bank_ifsc ? true : undefined}
+                    aria-describedby={
+                      errors.bank_ifsc ? "ebankifsc-error" : undefined
+                    }
                     value={draft.bank_ifsc}
                     maxLength={11}
                     placeholder="e.g. HDFC0001234"
@@ -433,10 +476,11 @@ export function EmployeeEditDialog({
                       })
                     }
                   />
+                  {fieldError("ebankifsc-error", errors.bank_ifsc)}
                 </div>
               </div>
             </div>
-          </div>
+          </fieldset>
         )}
 
         <DialogFooter>
@@ -445,7 +489,7 @@ export function EmployeeEditDialog({
           </Button>
           <Button
             onClick={() => draft && saveEmployee.mutate(draft)}
-            disabled={saveEmployee.isPending}
+            disabled={saveEmployee.isPending || archived || hasErrors}
           >
             Save
           </Button>

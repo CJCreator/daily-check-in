@@ -16,6 +16,87 @@ async function admin(): Promise<AdminClient> {
 import { hasPermission, requirePermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/user-message";
+import { isArchivedStatus } from "@/lib/fnf";
+
+/* ---------------------------------------------------------- save guards */
+
+// Same PAN shape tax-declarations.ts checks for a landlord PAN (it is written inline there and
+// not exported, so it is repeated here).
+export const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+export const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+export const ACCOUNT_NUMBER_PATTERN = /^[0-9]{9,18}$/;
+
+export const PAN_MESSAGE = "PAN must look like ABCDE1234F.";
+export const IFSC_MESSAGE =
+  "IFSC must be 11 characters: 4 letters, a zero, then 6 letters or digits (for example HDFC0001234).";
+export const ACCOUNT_NUMBER_MESSAGE =
+  "Account number must be 9 to 18 digits, with no spaces or letters.";
+export const ARCHIVED_EMPLOYEE_MESSAGE =
+  "This employee is archived (alumni), so their details can't be edited.";
+
+export type StatutoryErrors = Partial<
+  Record<"pan" | "bank_ifsc" | "bank_account_number", string>
+>;
+
+/** Checks PAN, IFSC and account number. A blank value is allowed; a filled one must be well formed. */
+export function validateStatutoryFields(v: {
+  pan?: string | null | undefined;
+  bank_ifsc?: string | null | undefined;
+  bank_account_number?: string | null | undefined;
+}): StatutoryErrors {
+  const errors: StatutoryErrors = {};
+  const pan = (v.pan ?? "").trim().toUpperCase();
+  const ifsc = (v.bank_ifsc ?? "").trim().toUpperCase();
+  const account = (v.bank_account_number ?? "").trim();
+  if (pan && !PAN_PATTERN.test(pan)) errors.pan = PAN_MESSAGE;
+  if (ifsc && !IFSC_PATTERN.test(ifsc)) errors.bank_ifsc = IFSC_MESSAGE;
+  if (account && !ACCOUNT_NUMBER_PATTERN.test(account))
+    errors.bank_account_number = ACCOUNT_NUMBER_MESSAGE;
+  return errors;
+}
+
+/** True for an archived, deleted or settled (alumni) employee row. */
+export function isEmployeeArchived(
+  row:
+    | {
+        is_archived?: boolean | null;
+        deleted_at?: string | null;
+        offboarding_status?: string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!row) return false;
+  return (
+    row.is_archived === true ||
+    !!row.deleted_at ||
+    isArchivedStatus(row.offboarding_status)
+  );
+}
+
+/**
+ * On an edit, a blank PAN or bank value is never written over a stored one: the form can't tell
+ * "never loaded" from "cleared", so blank means "leave it". Returns the payload without them.
+ */
+export function withoutBlankStatutory<P extends Record<string, unknown>>(
+  payload: P,
+): P {
+  const out: Record<string, unknown> = { ...payload };
+  for (const key of [
+    "pan",
+    "bank_name",
+    "bank_account_number",
+    "bank_ifsc",
+    "bank_account_holder_name",
+  ]) {
+    if (
+      key in out &&
+      (out[key] === null || out[key] === undefined || out[key] === "")
+    )
+      delete out[key];
+  }
+  return out as P;
+}
 
 /* ------------------------------------------------------------- save employee */
 
@@ -34,7 +115,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       skip_level_manager_id?: string | null;
       hr_contact_id?: string | null;
       location_id?: string | null;
-      pan?: string | null;
+      pan?: string | null | undefined;
       uan?: string | null;
       esi_number?: string | null;
       is_pf_eligible?: boolean;
@@ -66,6 +147,14 @@ export const saveEmployee = createServerFn({ method: "POST" })
         throw new Error("Valid join date required.");
       if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
         throw new Error("Valid date of birth required (YYYY-MM-DD).");
+
+      const statutoryErrors = validateStatutoryFields({
+        pan: input?.pan,
+        bank_ifsc: input?.bank_ifsc,
+        bank_account_number: input?.bank_account_number,
+      });
+      const firstStatutoryError = Object.values(statutoryErrors)[0];
+      if (firstStatutoryError) throw new Error(firstStatutoryError);
 
       const allowedClassifications = [
         "full_time",
@@ -117,7 +206,11 @@ export const saveEmployee = createServerFn({ method: "POST" })
         is_pf_eligible: input.is_pf_eligible ?? true,
         pf_capped: input.pf_capped ?? true,
         is_esi_eligible: input.is_esi_eligible ?? true,
-        monthly_tds: Math.max(0, Number(input.monthly_tds ?? 0)),
+        // Left undefined when not sent, so an edit keeps the stored value.
+        monthly_tds:
+          input.monthly_tds === undefined || input.monthly_tds === null
+            ? undefined
+            : Math.max(0, Number(input.monthly_tds)),
         bank_name: input.bank_name ? String(input.bank_name).trim() : null,
         bank_account_number: input.bank_account_number
           ? String(input.bank_account_number).trim()
@@ -170,7 +263,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       if (!loc.active) throw new Error("That location is inactive.");
     }
 
-    const fullPayload = {
+    const fullPayloadRaw = {
       name: data.name,
       email: data.email,
       team_id: data.team_id,
@@ -187,7 +280,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       is_pf_eligible: data.is_pf_eligible,
       pf_capped: data.pf_capped,
       is_esi_eligible: data.is_esi_eligible,
-      monthly_tds: data.monthly_tds,
+      monthly_tds: data.monthly_tds ?? 0,
       bank_name: data.bank_name,
       bank_account_number: data.bank_account_number,
       bank_ifsc: data.bank_ifsc,
@@ -202,6 +295,16 @@ export const saveEmployee = createServerFn({ method: "POST" })
       pay_frequency: data.pay_frequency,
       tax_regime: data.tax_regime,
     };
+    // Only fields actually sent are written; a blank PAN or bank value never overwrites a stored one.
+    const fullPayload = Object.fromEntries(
+      Object.entries(
+        data.id ? withoutBlankStatutory(fullPayloadRaw) : fullPayloadRaw,
+      ).filter(
+        ([key, value]) =>
+          value !== undefined &&
+          !(key === "monthly_tds" && data.id && data.monthly_tds === undefined),
+      ),
+    ) as typeof fullPayloadRaw;
 
     // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
     // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new
@@ -217,13 +320,22 @@ export const saveEmployee = createServerFn({ method: "POST" })
       // details that must not be copied into the audit trail.
       const { data: before, error: beforeError } = await db
         .from("employees")
-        .select(Object.keys(fullPayload).join(", "))
+        .select(
+          [
+            ...Object.keys(fullPayload),
+            "is_archived",
+            "deleted_at",
+            "offboarding_status",
+          ].join(", "),
+        )
         .eq("id", data.id)
         .maybeSingle();
       if (beforeError)
         throw dbError(beforeError, "Could not load employee details.");
       if (!before) throw new Error("Employee not found.");
       const previous = before as unknown as Record<string, unknown>;
+      if (isEmployeeArchived(previous as never))
+        throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
       const plan = bank.planSalaryGuardedFields(fullPayload, {
         canEditSalary,
         before: previous,
