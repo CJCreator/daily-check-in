@@ -3,7 +3,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import type { PayrollRun, Payslip } from "@/lib/payroll";
-import { listStatutoryDetails } from "@/lib/employee.functions";
 import {
   exportEpfEcrFn,
   exportEsicReturnFn,
@@ -21,7 +20,6 @@ export function usePayrollExports(
   selected: PayrollRun | null,
   payslips: Payslip[],
 ) {
-  const listStatutory = useServerFn(listStatutoryDetails);
   const exportEpf = useServerFn(exportEpfEcrFn);
   const exportEsic = useServerFn(exportEsicReturnFn);
   const exportPt = useServerFn(exportPtReturnFn);
@@ -81,10 +79,7 @@ export function usePayrollExports(
     if (!selected) return;
     try {
       setIsExportingBank(true);
-      const statutoryDetails = await listStatutory();
-      const statById = new Map(statutoryDetails.map((s) => [s.id, s]));
-      const period = selected.period_start.slice(0, 7);
-      await exportBankPayoutBatch(payslips, statById, period);
+      await exportBankPayoutBatch(selected.id);
       toast.success("Bank payout batch file generated");
     } catch (err: any) {
       toast.error(`Could not export bank payout: ${err.message}`);
