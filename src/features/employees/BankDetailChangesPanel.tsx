@@ -29,7 +29,15 @@ function formatIstDateTime(iso: string): string {
  * Reject. Shown only to people with salary permission. The person who asked for a change can't
  * approve it; they can reject (withdraw) it.
  */
-export function BankDetailChangesPanel({ employeeId }: { employeeId: string }) {
+export function BankDetailChangesPanel({
+  employeeId,
+  onDecided,
+}: {
+  employeeId: string;
+  /** Called after an approve or reject. The edit dialog closes, because its form still holds
+   *  the bank details from when it opened, and saving it would ask to change them back. */
+  onDecided?: () => void;
+}) {
   const queryClient = useQueryClient();
   const listFn = useServerFn(listBankDetailChanges);
   const approveFn = useServerFn(approveBankDetailChange);
@@ -43,6 +51,7 @@ export function BankDetailChangesPanel({ employeeId }: { employeeId: string }) {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["bank-detail-changes"] });
     queryClient.invalidateQueries({ queryKey: queryKeys.statutory.details() });
+    onDecided?.();
   };
 
   const approve = useMutation({

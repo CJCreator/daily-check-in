@@ -365,7 +365,12 @@ export function EmployeeEditDialog({
               <p className="text-xs font-semibold text-foreground">
                 Direct Salary Bank Details
               </p>
-              {draft.id && <BankDetailChangesPanel employeeId={draft.id} />}
+              {draft.id && (
+                <BankDetailChangesPanel
+                  employeeId={draft.id}
+                  onDecided={() => setDraft(null)}
+                />
+              )}
               {draft.id && (
                 <p className="text-xs text-muted-foreground">
                   New bank details need salary permission and apply only after
