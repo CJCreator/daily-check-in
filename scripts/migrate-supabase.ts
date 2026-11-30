@@ -42,6 +42,9 @@ const REQUIRED_BUCKETS: Array<{ name: string; public: boolean }> = [
   { name: "payslips", public: false },
 ];
 
+/** `--dry-run`: report pending migrations and scheduled-job health, change nothing. */
+const DRY_RUN = process.argv.includes("--dry-run");
+
 async function applyMigrations(databaseUrl: string) {
   const migrationsDir = join(process.cwd(), "drizzle", "migrations");
   const files = readdirSync(migrationsDir)
@@ -60,8 +63,54 @@ async function applyMigrations(databaseUrl: string) {
     files.splice(newIdx0095 + 1, 0, m0077!);
   }
 
-  const sql = postgres(databaseUrl, { max: 1 });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   try {
+    const [{ tracked, populated }] = await sql<
+      { tracked: boolean; populated: boolean }[]
+    >`
+      SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS tracked,
+             to_regclass('public.employees') IS NOT NULL AS populated
+    `;
+    const existing = tracked
+      ? await sql<{ hash: string }[]>`SELECT hash FROM drizzle.__drizzle_migrations`
+      : [];
+    const appliedHashes = new Set(existing.map((r) => r.hash));
+
+    // A file is identified by the SHA-256 of its exact bytes. A checkout with different line
+    // endings changes those bytes, so also accept the LF and CRLF forms; otherwise an
+    // already-applied migration would run a second time against live data.
+    const plan = files.map((file) => {
+      const content = readFileSync(join(migrationsDir, file), "utf8");
+      const hash = createHash("sha256").update(content).digest("hex");
+      const lf = content.replace(/\r\n/g, "\n");
+      const variants = [lf, lf.replace(/\n/g, "\r\n")].map((c) =>
+        createHash("sha256").update(c).digest("hex"),
+      );
+      const applied =
+        appliedHashes.has(hash) || variants.some((v) => appliedHashes.has(v));
+      return { file, content, hash, applied };
+    });
+    const pending = plan.filter((p) => !p.applied);
+
+    console.log(
+      `${appliedHashes.size} migration(s) recorded as applied; ${pending.length} of ${files.length} pending.`,
+    );
+    for (const p of pending) console.log(`  pending: ${p.file}`);
+
+    // The schema exists but nothing is recorded: this database was set up some other way, and
+    // applying "everything" would replay every migration on live data.
+    if (populated && appliedHashes.size === 0 && pending.length > 0) {
+      throw new Error(
+        "Refusing to migrate: public.employees exists but drizzle.__drizzle_migrations records " +
+          "nothing, so every migration would be re-run. Record the already-applied files first.",
+      );
+    }
+
+    if (DRY_RUN) {
+      console.log("Dry run: nothing was changed.");
+      return;
+    }
+
     await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS drizzle;`);
     await sql.unsafe(`
       CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (
@@ -71,19 +120,8 @@ async function applyMigrations(databaseUrl: string) {
       );
     `);
 
-    const existing = await sql<{ hash: string }[]>`
-      SELECT hash FROM drizzle.__drizzle_migrations
-    `;
-    const appliedHashes = new Set(existing.map((r) => r.hash));
-
     let appliedCount = 0;
-    for (const file of files) {
-      const content = readFileSync(join(migrationsDir, file), "utf8");
-      const hash = createHash("sha256").update(content).digest("hex");
-      if (appliedHashes.has(hash)) {
-        continue;
-      }
-
+    for (const { file, content, hash } of pending) {
       console.log(`Applying ${file}...`);
       await sql.begin(async (tx) => {
         await tx.unsafe(content);
@@ -160,6 +198,48 @@ async function ensureStorageBuckets(
   }
 }
 
+/**
+ * Read-only: can pg_cron reach the app, and are the jobs succeeding? Prints the app address the
+ * scheduler calls, how many per-job tokens exist, and each job's latest run.
+ */
+async function reportScheduleHealth(databaseUrl: string) {
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+  try {
+    await sql.begin("read only", async (tx) => {
+      const base = await tx<{ value: string }[]>`
+        SELECT value FROM public.app_config WHERE key = 'app_base_url'`;
+      console.log(`\nScheduler calls: ${base[0]?.value ?? "(app_base_url not set)"}`);
+      const [{ n }] = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM public.cron_secrets`;
+      console.log(`Per-job tokens in cron_secrets: ${n}`);
+      const runs = await tx<
+        { job_name: string; status: string; started_at: Date; error_message: string | null }[]
+      >`
+        SELECT DISTINCT ON (job_name) job_name, status, started_at, error_message
+        FROM public.cron_job_runs ORDER BY job_name, started_at DESC`;
+      // What the app answered to pg_net's calls over the last two days (401 = token refused).
+      const replies = await tx<{ status_code: number | null; n: number }[]>`
+        SELECT status_code, count(*)::int AS n FROM net._http_response
+        WHERE created > now() - interval '2 days' GROUP BY status_code ORDER BY n DESC`;
+      console.log(
+        `App replies to scheduled calls (last 2 days): ${
+          replies.map((r) => `${r.status_code ?? "no reply"} x${r.n}`).join(", ") || "none"
+        }`,
+      );
+      if (runs.length === 0) console.log("No scheduled job has recorded a run.");
+      for (const r of runs) {
+        const when = new Date(r.started_at).toISOString().slice(0, 16).replace("T", " ");
+        const why = r.error_message ? ` - ${r.error_message.slice(0, 120)}` : "";
+        console.log(`  ${r.job_name}: ${r.status} at ${when} UTC${why}`);
+      }
+    });
+  } catch (err) {
+    console.log(`Schedule check skipped: ${(err as Error).message}`);
+  } finally {
+    await sql.end();
+  }
+}
+
 async function main() {
   const databaseUrl = process.env["DATABASE_URL"];
   if (!databaseUrl) {
@@ -167,6 +247,11 @@ async function main() {
   }
 
   await applyMigrations(databaseUrl);
+
+  if (DRY_RUN) {
+    await reportScheduleHealth(databaseUrl);
+    return;
+  }
 
   const supabaseUrl = process.env["SUPABASE_URL"];
   const serviceRoleKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];

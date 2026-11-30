@@ -28,6 +28,8 @@
     "seed:sql": "bun scripts/seed-company.ts --sql",
     "db:migrate": "bun scripts/migrate-supabase.ts",
     "db:migrate:prod": "bun --env-file=.env.production scripts/migrate-supabase.ts",
+    "db:migrate:prod:check": "bun --env-file=.env.production scripts/migrate-supabase.ts --dry-run",
+    "cron:sync-secrets:prod": "bun --env-file=.env.production scripts/sync-cron-secrets.ts",
     "e2e:rebuild": "bun --no-env-file scripts/e2e/rebuild-db.ts",
     "e2e:migrate": "bun --no-env-file scripts/e2e/migrate.ts",
     "e2e:seed": "bun --no-env-file scripts/e2e/seed.ts",

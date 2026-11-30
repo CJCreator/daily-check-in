@@ -40,7 +40,17 @@ export default defineConfig(({ command }) => {
           },
         },
       }),
-      ...(command === "build" ? [nitro({ preset: nitroPreset })] : []),
+      ...(command === "build"
+        ? [
+            nitro({
+              preset: nitroPreset,
+              // Run server functions in Singapore, next to the Supabase database
+              // (ap-southeast-1). The Vercel default, iad1, adds a trans-Pacific
+              // round trip to every database call.
+              vercel: { functions: { regions: ["sin1"] } },
+            }),
+          ]
+        : []),
       viteReact(),
     ],
   };

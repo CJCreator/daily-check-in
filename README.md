@@ -75,7 +75,7 @@ Built on **TanStack Start v1 (React 19, Vite)** and **Supabase PostgreSQL**, Che
    - `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY`: Anon/public API key.
    - `SUPABASE_SERVICE_ROLE_KEY`: Service role secret key (server-only).
    - `DATABASE_URL`: Direct PostgreSQL connection string for migrations and seeding.
-   - `LOVABLE_CRON_SECRET`: Secret token for invoking automated cron routes.
+   - `CRON_SECRET`: Secret token for invoking automated cron routes.
 
 4. **Start the development server:**
    ```sh
@@ -128,12 +128,19 @@ For comprehensive product architecture and domain specifications, see [docs/PROD
 
 ---
 
-## Build with Lovable
+## Deployment
 
-This project was built with [Lovable](https://lovable.dev).
+- **App:** Vercel. Every push to `main` deploys to production; other branches get preview URLs.
+  Server functions run in `sin1` (Singapore), next to the database (`vite.config.ts`).
+  Production environment variables live in the Vercel project settings (`vercel env ls`).
+- **Database:** Supabase (ap-southeast-1). Schema changes are SQL files in `drizzle/migrations`.
+  Apply them to production from your machine, after checking what will run:
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/77d6f5af-b6dd-4689-8991-3cc7d2cd034d).
+  ```sh
+  bun run db:migrate:prod   # reads DATABASE_URL from .env.production
+  ```
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+  The script records each applied file in `drizzle.__drizzle_migrations` and skips the
+  historical sync duplicates listed in `scripts/migrate-supabase.ts`.
+- **Scheduled jobs:** Supabase `pg_cron` calls `/api/public/cron/*` on the app. It reads the app
+  address from `public.app_config` (`app_base_url`), so keep that set to the production URL.

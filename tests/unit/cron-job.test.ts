@@ -182,11 +182,11 @@ test("Cron Job: the database secret authorizes when the platform secret does not
   assert.equal(fake.runs.length, 1);
 });
 
-test("Cron Job: in production with LOVABLE_CRON_SECRET configured, DB lookup is disabled on platform failure", async () => {
+test("Cron Job: in production with CRON_SECRET configured, DB lookup is disabled on platform failure", async () => {
   const previousEnv = process.env.NODE_ENV;
-  const previousSecret = process.env["LOVABLE_CRON_SECRET"];
+  const previousSecret = process.env["CRON_SECRET"];
   process.env.NODE_ENV = "production";
-  process.env["LOVABLE_CRON_SECRET"] = "platform-secret";
+  process.env["CRON_SECRET"] = "platform-secret";
 
   const touched: string[] = [];
   const client = {
@@ -215,8 +215,8 @@ test("Cron Job: in production with LOVABLE_CRON_SECRET configured, DB lookup is 
     assert.deepEqual(touched, []);
   } finally {
     process.env.NODE_ENV = previousEnv;
-    if (previousSecret === undefined) delete process.env["LOVABLE_CRON_SECRET"];
-    else process.env["LOVABLE_CRON_SECRET"] = previousSecret;
+    if (previousSecret === undefined) delete process.env["CRON_SECRET"];
+    else process.env["CRON_SECRET"] = previousSecret;
   }
 });
 

@@ -1,15 +1,10 @@
-<!-- LOVABLE:BEGIN -->
-
 > [!IMPORTANT]
-> This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
-> published git history — force pushing, or rebasing/amending/squashing commits
-> that are already pushed — as it rewrites history on Lovable's side and the
-> user will likely lose their project history.
+> `main` deploys straight to production on Vercel, so keep it in a working state.
+> Do not rewrite published history (force push, or rebase/amend/squash pushed commits).
 >
-> Commits you push to the connected branch sync back to Lovable and show up in
-> the editor, so keep the branch in a working state.
-
-<!-- LOVABLE:END -->
+> The database is Supabase. Migrations in `drizzle/migrations` are applied by hand with
+> `bun run db:migrate:prod`; pushing code never changes the database. Ship code that
+> works both before and after its migration runs, or apply the migration first.
 
 ## Agent skills
 

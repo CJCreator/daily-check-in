@@ -6,8 +6,8 @@ import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { LEGACY_REDIRECTS, resolveGuardRedirect } from "@/lib/nav";
 
 // Note on ssr: false:
-// Supabase auth sessions in this app are stored client-side in localStorage (and brokered
-// via postMessage in Lovable iframe preview mode), not in HTTP-only cookies forwarded to the server.
+// Supabase auth sessions in this app are stored client-side in localStorage,
+// not in HTTP-only cookies forwarded to the server.
 // During SSR (server-side rendering), the server process has no window/localStorage access,
 // so supabase.auth.getUser() in beforeLoad always returns null and redirects unauthenticated.
 // Enabling SSR here would cause false redirects to /auth or hydration mismatches on cold loads.

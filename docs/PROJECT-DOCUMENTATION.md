@@ -18,7 +18,6 @@ Companion documents (referenced, not duplicated here):
 | `docs/adr/0001`–`0029`                                                        | Accepted architecture decisions                      |
 | `docs/runbooks/admin-recovery.md`                                             | Break-glass admin restore procedure                  |
 | `.scratch/role-based-access/`                                                 | Wayfinder access-model tickets (01–15)               |
-| `.lovable/plan/end-to-end-review-findings-and-remediation-plan-2026-09-16.md` | 11-flow end-to-end review                            |
 
 ---
 
