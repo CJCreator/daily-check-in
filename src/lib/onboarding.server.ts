@@ -475,6 +475,22 @@ async function defaultRehireAudit(
   await recordCriticalAudit(db, entry);
 }
 
+type SeedRehireBalances = (
+  db: any,
+  employeeId: string,
+  serviceStartDate: string,
+) => Promise<unknown>;
+
+async function defaultSeedRehireBalances(
+  db: any,
+  employeeId: string,
+  serviceStartDate: string,
+): Promise<unknown> {
+  const { resetLeaveBalancesForRehire } =
+    await import("@/lib/leave-balance.server");
+  return resetLeaveBalancesForRehire(db, employeeId, serviceStartDate);
+}
+
 /**
  * Rehire (CONTEXT.md): brings a former employee back on their original record. All history
  * (payslips, settlement, attendance, letters) stays on the same employee id, so the unique email
@@ -489,6 +505,7 @@ export async function rehireFormerEmployee(
   db: any,
   input: RehireInput,
   audit: CriticalAudit = defaultRehireAudit,
+  seedBalances: SeedRehireBalances = defaultSeedRehireBalances,
 ): Promise<{ ok: true; serviceStartDate: string; needsInvite: boolean }> {
   if (!input.actorUserId) throw new Error("Sign in to rehire someone.");
   const trimmed = String(input.serviceStartDate ?? "").trim();
@@ -620,6 +637,14 @@ export async function rehireFormerEmployee(
       console.error("Rehire rollback: could not revert", revertErr);
     await rebanIfNeeded();
     throw err;
+  }
+
+  // Leave balances start fresh for the current year, pro-rated from the new service start like a
+  // new joiner. Not fatal: the rehire is already done and audited; HR can adjust balances by hand.
+  try {
+    await seedBalances(db, input.employeeId, serviceStartDate);
+  } catch (err) {
+    console.error("Rehire: could not reset leave balances", err);
   }
 
   return {

@@ -752,6 +752,139 @@ export async function accrueMonthlyLeaveBalances(
   return { processed: count, skipped };
 }
 
+/**
+ * Rehire: the person's leave balances for the current leave year start fresh and are
+ * pro-rated from the new service start date, exactly like a new joiner (the same rules and
+ * `prorateMonthlyAllowance` the monthly accrual uses, with the service start as the join date).
+ *
+ * Balances and accrual-log rows left from the previous stint for the current year are removed
+ * (replaced, never added to) and nothing is carried forward. The months credited here are
+ * written to `leave_accrual_log`, so the monthly job does not credit them a second time.
+ * Does nothing when the new service starts in a later year; the monthly job handles that year.
+ */
+export async function resetLeaveBalancesForRehire(
+  db: Db,
+  employeeId: string,
+  serviceStartDate: string,
+  today: { year: number; month: number } = {
+    year: Number(getTodayInIst().slice(0, 4)),
+    month: Number(getTodayInIst().slice(5, 7)),
+  },
+): Promise<{ year: number; codes: number }> {
+  const year = today.year;
+  const startYear = Number(serviceStartDate.slice(0, 4));
+  if (startYear > year) return { year, codes: 0 };
+  const startMonth = startYear < year ? 1 : Number(serviceStartDate.slice(5, 7));
+  const lastMonth = Math.max(today.month, startMonth);
+
+  const { data: rules } = await db.from("leave_rules").select("*");
+  const leaveRules = (rules ?? []) as any[];
+  const { data: emp } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+
+  // Same code and allowance selection as accrueMonthlyLeaveBalances.
+  const slots: { codeId: string; allowance: number; quota: number | null }[] =
+    [];
+  if (leaveRules.length > 0) {
+    for (const codeId of new Set(leaveRules.map((r) => r.code_id as string))) {
+      const resolved = resolveLeaveRule(leaveRules, codeId, emp?.team_id);
+      if (resolved && resolved.monthly_allowance > 0) {
+        slots.push({
+          codeId,
+          allowance: resolved.monthly_allowance,
+          quota: resolved.annual_quota,
+        });
+      }
+    }
+  } else {
+    const { data: clCode } = await db
+      .from("attendance_codes")
+      .select("id")
+      .eq("short_code", "CL")
+      .maybeSingle();
+    if (clCode?.id) {
+      const { data: salaryRule } = await db
+        .from("salary_rules")
+        .select("cl_monthly_allowance")
+        .is("team_id", null)
+        .maybeSingle();
+      slots.push({
+        codeId: clCode.id as string,
+        allowance:
+          salaryRule?.cl_monthly_allowance != null
+            ? Number(salaryRule.cl_monthly_allowance)
+            : 1,
+        quota: null,
+      });
+    }
+  }
+
+  // Replace, never add to: drop the previous stint's rows for this year.
+  const { error: delBal } = await db
+    .from("leave_balances")
+    .delete()
+    .eq("employee_id", employeeId)
+    .eq("year", year);
+  if (delBal) throw dbError(delBal, "Could not reset leave balances.");
+  const { error: delLog } = await db
+    .from("leave_accrual_log")
+    .delete()
+    .eq("employee_id", employeeId)
+    .eq("year", year);
+  if (delLog) throw dbError(delLog, "Could not reset leave balances.");
+
+  for (const slot of slots) {
+    let accrued = 0;
+    const logRows: {
+      employee_id: string;
+      code_id: string;
+      year: number;
+      month: number;
+      amount: number;
+    }[] = [];
+    for (let m = startMonth; m <= lastMonth; m++) {
+      let amount = prorateMonthlyAllowance(
+        slot.allowance,
+        year,
+        m,
+        serviceStartDate,
+        null,
+      );
+      if (slot.quota != null) amount = Math.min(amount, slot.quota - accrued);
+      amount = Math.max(0, amount);
+      accrued += amount;
+      if (amount > 0 || m === startMonth) {
+        logRows.push({
+          employee_id: employeeId,
+          code_id: slot.codeId,
+          year,
+          month: m,
+          amount,
+        });
+      }
+    }
+    const { error: insBal } = await db.from("leave_balances").insert({
+      employee_id: employeeId,
+      code_id: slot.codeId,
+      year,
+      carried_forward_days: 0,
+      accrued_days: accrued,
+      used_days: 0,
+    });
+    if (insBal) throw dbError(insBal, "Could not save leave balances.");
+    if (logRows.length > 0) {
+      const { error: insLog } = await db
+        .from("leave_accrual_log")
+        .insert(logRows);
+      if (insLog) throw dbError(insLog, "Could not save leave balances.");
+    }
+  }
+  return { year, codes: slots.length };
+}
+
 /** Add whole days to an ISO calendar date (YYYY-MM-DD). */
 function addDaysToIsoDate(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);

@@ -16,6 +16,7 @@ import {
   isPendingExitStatus,
   withdrawPendingExit,
 } from "@/lib/offboarding.server";
+import { resetLeaveBalancesForRehire } from "@/lib/leave-balance.server";
 import {
   REHIRE_ANONYMISED,
   REHIRE_NEEDS_MIGRATION,
@@ -612,5 +613,111 @@ describe("Server checks and screen wiring", () => {
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS service_start_date date/);
     expect(sql).not.toMatch(/DROP INDEX/i);
     expect(sql).not.toMatch(/GRANT /);
+  });
+});
+
+/** Tiny in-memory db with the few calls the leave reset makes. */
+function makeLeaveDb(seed: Record<string, Row[]>) {
+  const tables: Record<string, Row[]> = structuredClone(seed);
+  function from(table: string) {
+    let action: "select" | "delete" | "insert" = "select";
+    let inserted: Row[] = [];
+    const eqs: [string, any][] = [];
+    const run = () => {
+      tables[table] ??= [];
+      if (action === "insert") {
+        tables[table].push(...inserted);
+        return { data: null, error: null };
+      }
+      const hit = tables[table].filter((r) => eqs.every(([f, v]) => r[f] === v));
+      if (action === "delete") {
+        tables[table] = tables[table].filter((r) => !hit.includes(r));
+        return { data: null, error: null };
+      }
+      return { data: hit, error: null };
+    };
+    const chain: any = {
+      select: () => chain,
+      delete: () => ((action = "delete"), chain),
+      insert: (v: Row | Row[]) => (
+        (action = "insert"),
+        (inserted = Array.isArray(v) ? v : [v]),
+        chain
+      ),
+      eq: (f: string, v: any) => (eqs.push([f, v]), chain),
+      is: () => chain,
+      maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
+      then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
+    };
+    return chain;
+  }
+  return { db: { from }, tables };
+}
+
+describe("Rehire leave balances", () => {
+  it("rehire calls the proration with the new service start date", async () => {
+    const { db } = makeDb({ employees: [formerEmployee] });
+    const calls: unknown[][] = [];
+    await rehireFormerEmployee(
+      db,
+      { employeeId: "e2", serviceStartDate: "2026-12-16", actorUserId: "hr-1" },
+      auditSpy().audit,
+      async (...args) => void calls.push(args),
+    );
+    expect(calls).toEqual([[db, "e2", "2026-12-16"]]);
+  });
+
+  it("a failing balance reset does not undo the rehire", async () => {
+    const { db, tables } = makeDb({ employees: [formerEmployee] });
+    await rehireFormerEmployee(
+      db,
+      { employeeId: "e2", serviceStartDate: "2026-12-16", actorUserId: "hr-1" },
+      auditSpy().audit,
+      async () => {
+        throw new Error("boom");
+      },
+    );
+    expect(tables.employees[0].active).toBe(true);
+  });
+
+  it("replaces the old stint's balances with fresh ones pro-rated from the service start", async () => {
+    const { db, tables } = makeLeaveDb({
+      employees: [{ id: "e2", team_id: null }],
+      leave_rules: [
+        {
+          code_id: "cl",
+          team_id: null,
+          monthly_allowance: 2,
+          annual_quota: null,
+        },
+      ],
+      leave_balances: [
+        // Old stint, current year: must be replaced, not added to.
+        { employee_id: "e2", code_id: "cl", year: 2026, carried_forward_days: 3, accrued_days: 9, used_days: 4 },
+        // Another person's row stays.
+        { employee_id: "e9", code_id: "cl", year: 2026, carried_forward_days: 0, accrued_days: 5, used_days: 1 },
+      ],
+      leave_accrual_log: [
+        { employee_id: "e2", code_id: "cl", year: 2026, month: 3, amount: 2 },
+      ],
+    });
+    // Starts 16 Dec 2026: 16 of 31 days employed, 2 x 16/31 = 1.03 -> 1 (half-day rounding).
+    const res = await resetLeaveBalancesForRehire(db as any, "e2", "2026-12-16", {
+      year: 2026,
+      month: 12,
+    });
+    expect(res).toEqual({ year: 2026, codes: 1 });
+    const mine = tables.leave_balances.filter((r) => r.employee_id === "e2");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      carried_forward_days: 0,
+      accrued_days: 1,
+      used_days: 0,
+    });
+    expect(tables.leave_balances.filter((r) => r.employee_id === "e9")).toHaveLength(1);
+    // The monthly job will skip December and the stale March log is gone.
+    expect(tables.leave_accrual_log).toEqual([
+      { employee_id: "e2", code_id: "cl", year: 2026, month: 12, amount: 1 },
+    ]);
   });
 });
