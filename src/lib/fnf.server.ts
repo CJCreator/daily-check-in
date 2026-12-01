@@ -417,6 +417,9 @@ export async function calculateFnfDraftCore(
   let exitMonthSlip: any = null;
   // Exit-month attendance still awaiting approval: listed for HR, never silently Loss of Pay.
   let pendingAttendance: { date: string; code: string }[] = [];
+  // Exit-month overtime: approved hours are paid with the exit month; pending hours are not.
+  let approvedOtHours = 0;
+  let pendingOvertimeHours = 0;
   if (!exitMonthAlreadyPaid) {
     const monthKey = settlement.last_working_day.slice(0, 7);
     const exitMonthStart = isoDate(monthStart(monthKey));
@@ -458,7 +461,7 @@ export async function calculateFnfDraftCore(
 
     const { data: exitMonthEntries } = await db
       .from("attendance_entries")
-      .select("date, code_id, approval_state")
+      .select("employee_id, date, code_id, approval_state, slot")
       .eq("employee_id", employee.id)
       .gte("date", scopeStart)
       .lte("date", settlement.last_working_day);
@@ -497,19 +500,74 @@ export async function calculateFnfDraftCore(
     ) {
       periodDates.push(new Date(ms).toISOString().slice(0, 10));
     }
+    const markedDates = new Set<string>(
+      approvedEntries
+        .filter((e: any) => shortById.has(e.code_id))
+        .map((e: any) => e.date as string),
+    );
+    const holidayDates = holidayDatesForEmployee(
+      holidayRows,
+      employee.location_id,
+    );
+    const employeeIsWeekOff = (d: string) =>
+      isWeekOff(
+        d,
+        employeeRule.week_off_pattern,
+        employeeRule.custom_week_off_days,
+      );
     const calendar = payrollCalendarForEmployee({
       periodDates,
       start: scopeStart,
       countUntil: settlement.last_working_day,
-      markedDates: new Set(approvedEntries.map((e: any) => e.date as string)),
-      holidayDates: holidayDatesForEmployee(holidayRows, employee.location_id),
-      isWeekOff: (d) =>
-        isWeekOff(
-          d,
-          employeeRule.week_off_pattern,
-          employeeRule.custom_week_off_days,
-        ),
+      markedDates,
+      holidayDates,
+      isWeekOff: employeeIsWeekOff,
     });
+    const exitMonthCodesAll = [...approvedCodes, ...calendar.implicitCodes];
+
+    // The same inputs a payroll run gives computePayslip (payroll-inputs.server.ts): each leave
+    // code's balance (approved leave the person has balance for is paid, not Loss of Pay), dated
+    // attendance with half-day slots (a half day counts as half), and approved overtime.
+    const { loadLeavePools, leaveAvailableForEmployee, datedAttendanceForEmployee } =
+      await import("@/lib/payroll-inputs.server");
+    const { pools, shortCodeById } = await loadLeavePools(db, {
+      codes: (exitMonthCodes ?? []) as any[],
+      codeTreatmentMap,
+      year: Number(exitMonthStart.slice(0, 4)),
+      // Leave used up to the Last Working Day; leave after it is withdrawn at settlement.
+      asOf: settlement.last_working_day,
+      employeeIds: [employee.id],
+    });
+    const leaveAvailableByCode = leaveAvailableForEmployee({
+      pools,
+      employeeId: employee.id,
+      codes: exitMonthCodesAll,
+      codeTreatmentMap,
+      shortCodeById,
+    });
+    const datedAttendance = datedAttendanceForEmployee({
+      employeeId: employee.id,
+      entries: (exitMonthEntries ?? []) as any[],
+      shortById,
+      holidayDates,
+      markedDates,
+      periodDates,
+      start: scopeStart,
+      countUntil: settlement.last_working_day,
+      isWeekOff: employeeIsWeekOff,
+    });
+    // Overtime Allowance only for manager-approved hours (0124), as in a payroll run. Before 0124
+    // nothing is approved, so nothing is paid. Hours still waiting are reported to HR.
+    const { prepareRunOvertime } = await import("@/lib/overtime-approval.server");
+    const exitOvertime = await prepareRunOvertime(db as any, {
+      employees: [{ id: employee.id, team_id: employee.team_id ?? null }],
+      periodStart: scopeStart,
+      periodEnd: settlement.last_working_day,
+      ruleFor: (teamId) => ruleFor(ruleSnapshot, teamId),
+    });
+    approvedOtHours = exitOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
+    pendingOvertimeHours =
+      exitOvertime.pendingHoursByEmployee.get(employee.id) ?? 0;
 
     // W2-6: Professional Tax follows the state of the employee's work location, the same as a
     // payroll run. No location reads as null (company default, flagged for HR to fix).
@@ -542,10 +600,14 @@ export async function calculateFnfDraftCore(
     });
 
     exitMonthSlip = computePayslip({
-      approvedCodes: [...approvedCodes, ...calendar.implicitCodes],
+      approvedCodes: exitMonthCodesAll,
       scopedDays,
       baseSalary,
       rule: employeeRule,
+      leaveAvailableByCode,
+      datedAttendance,
+      scopedPeriod: { start: scopeStart, end: settlement.last_working_day },
+      approvedOtHours,
       isPfEligible: employee.is_pf_eligible,
       pfCapped: employee.pf_capped,
       isEsiEligible: employee.is_esi_eligible,
@@ -686,6 +748,8 @@ export async function calculateFnfDraftCore(
     notice_divisor: noticeDivisor,
     encashment_divisor: divisor,
     pending_attendance: pendingAttendance,
+    approved_overtime_hours: approvedOtHours,
+    pending_overtime_hours: pendingOvertimeHours,
     one_time_credits: oneTime.credits,
     one_time_deductions: oneTime.deductions,
     one_time_lines: oneTime.lines,

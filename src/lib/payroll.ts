@@ -867,6 +867,17 @@ export type DeductionsOverride = {
 };
 
 /** Casual-leave-category weight used per short code in the period (L1). */
+/**
+ * Whether a marked code is unpaid (the "other" category), decided the same way summarize does:
+ * the configured Payroll Treatment first, the built-in short-code table only for codes without
+ * one. Reading the built-in table alone priced every configured leave code it does not list
+ * (PL, SL, EL, ...) as Loss of Pay whenever dated attendance was given.
+ */
+function isUnpaidCode(code: string, treatmentMap?: CodeTreatmentMap): boolean {
+  if (!treatmentMap?.[code]) return categoryOf(code) === "other";
+  return summarize([code], treatmentMap).other > 0;
+}
+
 function casualWeightByCode(
   approvedCodes: string[],
   treatmentMap?: CodeTreatmentMap,
@@ -1170,11 +1181,7 @@ export function computePayslip(input: {
           );
         }, 0);
         const subOtherWeight = subDated
-          .filter((e) => {
-            const cat =
-              input.codeTreatmentMap?.[e.code]?.category ?? categoryOf(e.code);
-            return cat === "other";
-          })
+          .filter((e) => isUnpaidCode(e.code, input.codeTreatmentMap))
           .reduce((tot, e) => {
             const baseW = weightFor(e.code, input.codeTreatmentMap);
             return (
@@ -1258,11 +1265,7 @@ export function computePayslip(input: {
       }, 0);
 
       otherWeight = input.datedAttendance
-        .filter((e) => {
-          const cat =
-            input.codeTreatmentMap?.[e.code]?.category ?? categoryOf(e.code);
-          return cat === "other";
-        })
+        .filter((e) => isUnpaidCode(e.code, input.codeTreatmentMap))
         .reduce((tot, e) => {
           const baseW = weightFor(e.code, input.codeTreatmentMap);
           return (

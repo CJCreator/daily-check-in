@@ -14,7 +14,6 @@ import {
   buildCompanyProfileSnapshot,
   buildLeaveRulesSnapshot,
   buildSnapshot,
-  computeAvailableLeaveBalance,
   computePeriodForMonth,
   computePayslip,
   esiContractualWageFor,
@@ -28,8 +27,6 @@ import {
 } from "@/lib/payroll";
 import {
   PAYROLL_TREATMENTS,
-  summarize,
-  type AttendanceSlot,
   type CodeTreatmentMap,
   type PayrollTreatment,
 } from "@/lib/attendance";
@@ -930,82 +927,24 @@ export async function calculatePayrollRunCore(
   );
 
   const runYear = parseInt(run.period_start.slice(0, 4), 10);
-  const { data: balanceRows } = await db
-    .from("leave_balances")
-    .select(
-      "employee_id, carried_forward_days, accrued_days, used_days, code_id",
-    )
-    .eq("year", runYear);
-
-  // L1: every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is
-  // checked against its own balance. Before, all of them were charged to the CL balance.
-  const leaveCodeIds = ((codes ?? []) as any[])
-    .filter((c) => summarize([c.short_code], codeTreatmentMap).casual_leave > 0)
-    .map((c) => c.id as string);
-  const leaveCodeSet = new Set(leaveCodeIds);
-  const shortCodeById = new Map<string, string>(
-    ((codes ?? []) as any[]).map((c) => [
-      c.id as string,
-      c.short_code as string,
-    ]),
+  // L1: every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is checked
+  // against its own balance. F50: days used are counted from approved requests dated on or before
+  // the period end, not leave_balances.used_days (a whole-year total that includes later months).
+  // Shared with the F&F exit month (payroll-inputs.server.ts).
+  const {
+    loadLeavePools,
+    leaveAvailableForEmployee,
+    datedAttendanceForEmployee,
+  } = await import("@/lib/payroll-inputs.server");
+  const { pools: balanceByEmployee, shortCodeById } = await loadLeavePools(
+    db,
+    {
+      codes: (codes ?? []) as any[],
+      codeTreatmentMap,
+      year: runYear,
+      asOf: run.period_end,
+    },
   );
-  const codeWeightById = new Map<string, number>(
-    ((codes ?? []) as any[]).map((c) => [
-      c.id as string,
-      c.day_weight !== null && c.day_weight !== undefined
-        ? Number(c.day_weight)
-        : c.short_code === "HCL" || c.short_code === "INC"
-          ? 0.5
-          : 1.0,
-    ]),
-  );
-  // employee -> leave code id -> balance going into the period
-  const balanceByEmployee = new Map<
-    string,
-    Map<string, { totalEarned: number; used: number }>
-  >();
-  for (const b of (balanceRows ?? []) as any[]) {
-    if (!b.code_id || !leaveCodeSet.has(b.code_id)) continue;
-    let perCode = balanceByEmployee.get(b.employee_id);
-    if (!perCode) {
-      perCode = new Map();
-      balanceByEmployee.set(b.employee_id, perCode);
-    }
-    const totalEarned =
-      Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
-    perCode.set(b.code_id, { totalEarned, used: 0 });
-  }
-
-  // F50: `leave_balances.used_days` is a whole-year running total that
-  // includes leave approved for months *after* this run's period (e.g. a
-  // December CL request approved in September), so subtracting it from
-  // the yearly total wrongly lowers this month's available balance and
-  // later accruals inflate it. Compute consumption "as of the run's
-  // period end" directly from approved requests dated on or before
-  // `period_end`, instead of the aggregate column.
-  if (leaveCodeIds.length > 0) {
-    const yearStart = `${runYear}-01-01`;
-    const approvedLeaveRows = await fetchAll<{
-      employee_id: string;
-      date: string;
-      code_id: string;
-    }>((rangeFrom, rangeTo) =>
-      db
-        .from("leave_requests")
-        .select("employee_id, date, code_id")
-        .in("code_id", leaveCodeIds)
-        .eq("status", "approved")
-        .gte("date", yearStart)
-        .lte("date", run.period_end)
-        .range(rangeFrom, rangeTo),
-    );
-    for (const row of approvedLeaveRows) {
-      const bal = balanceByEmployee.get(row.employee_id)?.get(row.code_id);
-      if (!bal) continue;
-      const weight = codeWeightById.get(row.code_id) ?? 1.0;
-      bal.used += weight;
-    }
-  }
 
   // Precompute all ISO date strings in this period once
   const periodDates: string[] = [];
@@ -1125,24 +1064,13 @@ export async function calculatePayrollRunCore(
 
     // L1: available balance per leave code. A code with no balance row falls back to the
     // rule's monthly allowance inside computePayslip.
-    const leaveAvailableByCode: Record<string, number> = {};
-    const empPools = balanceByEmployee.get(employee.id);
-    if (empPools) {
-      const currentRunUsed = new Map<string, number>();
-      for (const c of codes) {
-        const w = summarize([c], codeTreatmentMap).casual_leave;
-        if (w > 0) currentRunUsed.set(c, (currentRunUsed.get(c) ?? 0) + w);
-      }
-      for (const [codeId, pool] of empPools) {
-        const shortCode = shortCodeById.get(codeId);
-        if (!shortCode) continue;
-        leaveAvailableByCode[shortCode] = computeAvailableLeaveBalance({
-          totalEarned: pool.totalEarned,
-          usedAsOfPeriodEnd: pool.used,
-          currentPeriodUsed: currentRunUsed.get(shortCode) ?? 0,
-        });
-      }
-    }
+    const leaveAvailableByCode = leaveAvailableForEmployee({
+      pools: balanceByEmployee,
+      employeeId: employee.id,
+      codes,
+      codeTreatmentMap,
+      shortCodeById,
+    });
 
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
 
@@ -1154,36 +1082,17 @@ export async function calculatePayrollRunCore(
       salaryHistory: empHistory,
     });
 
-    const empDatedAttendance: {
-      date: string;
-      code: string;
-      slot?: AttendanceSlot;
-    }[] = [];
-    for (const entry of entries) {
-      if (
-        entry.employee_id !== employee.id ||
-        entry.approval_state !== "approved"
-      )
-        continue;
-      const code = shortById.get(entry.code_id);
-      if (code)
-        empDatedAttendance.push({
-          date: entry.date,
-          code,
-          slot: ((entry as any).slot ?? "full_day") as any,
-        });
-    }
-    for (const hDate of holidayDates) {
-      if (hDate >= start && hDate <= countUntil && !markedDates.has(hDate)) {
-        empDatedAttendance.push({ date: hDate, code: "PH" });
-      }
-    }
-    for (const d of periodDates) {
-      if (d < start || d > countUntil) continue;
-      if (!markedDates.has(d) && !holidayDates.has(d) && employeeIsWeekOff(d)) {
-        empDatedAttendance.push({ date: d, code: "WO" });
-      }
-    }
+    const empDatedAttendance = datedAttendanceForEmployee({
+      employeeId: employee.id,
+      entries: entries as any[],
+      shortById,
+      holidayDates,
+      markedDates,
+      periodDates,
+      start,
+      countUntil,
+      isWeekOff: employeeIsWeekOff,
+    });
 
     const employeeTaxInput = taxInputs.byEmployee.get(employee.id);
     const employeeTax = employeeTaxInput?.resolved;

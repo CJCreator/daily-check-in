@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
 import { calculateFnfDraftCore } from "@/lib/fnf.server";
+import { buildSnapshot, computePayslip, ruleFor } from "@/lib/payroll";
 
 /**
  * Fixes from the independent review of the final-settlement code: the exit cause on a first save,
@@ -46,7 +47,7 @@ function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) 
   ];
   db.tables.attendance_codes = [
     { id: "code-p", short_code: "P", payroll_treatment: "paid_working", is_encashable: false },
-    { id: "code-pl", short_code: "PL", payroll_treatment: "paid_leave", is_encashable: true },
+    { id: "code-pl", short_code: "PL", payroll_treatment: "leave_deduction", is_encashable: true },
   ];
   db.tables.attendance_entries = juneDays(15).map((date, i) => ({
     id: `att-${i}`,
@@ -138,6 +139,123 @@ describe("Death or disability gratuity on the first save (finding 4)", () => {
       exitCause: null,
     });
     expect(cleared.computed_tds).toBeGreaterThan(stored.computed_tds);
+  });
+});
+
+describe("computePayslip: a configured leave code with dated attendance", () => {
+  it("is not Loss of Pay just because the built-in code table does not list it", () => {
+    const rule = ruleFor(
+      buildSnapshot([{ id: "r", team_id: null, basic_percentage: 50, standard_days_per_period: 26 }] as any),
+      null,
+    );
+    const codes = ["P", "P", "PL", "SL", "P"];
+    const datedAttendance = codes.map((code, i) => ({
+      date: `2026-06-0${i + 1}`,
+      code,
+      slot: "full_day" as const,
+    }));
+    const map: any = {
+      P: { treatment: "paid_working" },
+      PL: { treatment: "leave_deduction" },
+      SL: { treatment: "leave_deduction" },
+      LWP: { treatment: "unpaid_loss_of_pay" },
+    };
+    const input: any = {
+      approvedCodes: codes,
+      scopedDays: 5,
+      baseSalary: 30000,
+      rule,
+      codeTreatmentMap: map,
+      fullPeriod: false,
+      leaveAvailableByCode: { PL: 5, SL: 5 },
+    };
+    expect(computePayslip(input).loss_of_pay_days).toBe(0);
+    expect(computePayslip({ ...input, datedAttendance }).loss_of_pay_days).toBe(0);
+    // A configured unpaid code still is Loss of Pay.
+    const lwp = [...codes.slice(0, 4), "LWP"];
+    expect(
+      computePayslip({
+        ...input,
+        approvedCodes: lwp,
+        datedAttendance: lwp.map((code, i) => ({ date: `2026-06-0${i + 1}`, code })),
+      }).loss_of_pay_days,
+    ).toBe(1);
+  });
+});
+
+describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)", () => {
+  let db: InMemoryTestDatabase;
+  let client: any;
+  beforeEach(() => {
+    db = new InMemoryTestDatabase();
+    client = db.createClient();
+    seed(db);
+    // Approved Paid Leave on 10 and 11 June instead of Present.
+    for (const e of db.tables.attendance_entries) {
+      if (e.date === "2026-06-10" || e.date === "2026-06-11") e.code_id = "code-pl";
+    }
+    db.tables.leave_requests = [
+      { id: "lr-1", employee_id: EMP, code_id: "code-pl", date: "2026-06-10", status: "approved" },
+      { id: "lr-2", employee_id: EMP, code_id: "code-pl", date: "2026-06-11", status: "approved" },
+    ];
+    db.tables.leave_balances = [
+      { id: "lb-pl", employee_id: EMP, code_id: "code-pl", year: 2026, accrued_days: 10, used_days: 2, carried_forward_days: 0 },
+    ];
+    db.tables.overtime_requests = [];
+    db.tables.work_sessions = [];
+  });
+
+  it("approved leave the person had balance for is paid, not Loss of Pay", async () => {
+    const draft = await calculateFnfDraftCore(client, SET);
+    expect(draft.exit_month_payslip.loss_of_pay_days).toBe(0);
+    // Only one day of balance left going in: the second day is Loss of Pay.
+    db.tables.leave_balances[0].accrued_days = 1;
+    const short = await calculateFnfDraftCore(client, SET);
+    expect(short.exit_month_payslip.loss_of_pay_days).toBe(1);
+  });
+
+  it("a half day counts as half, not a full day", async () => {
+    const full = await calculateFnfDraftCore(client, SET);
+    const day = db.tables.attendance_entries.find((e: any) => e.date === "2026-06-03");
+    day.slot = "first_half";
+    const half = await calculateFnfDraftCore(client, SET);
+    expect(half.exit_month_payslip.loss_of_pay_days).toBe(
+      full.exit_month_payslip.loss_of_pay_days + 0.5,
+    );
+    expect(half.prorated_salary_amount).toBeLessThan(full.prorated_salary_amount);
+  });
+
+  it("approved exit-month overtime is paid; pending overtime is reported", async () => {
+    const base = await calculateFnfDraftCore(client, SET);
+    expect(base.approved_overtime_hours).toBe(0);
+    db.tables.work_sessions = [
+      {
+        id: "ws-1",
+        employee_id: EMP,
+        date: "2026-06-09",
+        check_in_at: "2026-06-09T03:30:00Z",
+        check_out_at: "2026-06-09T15:30:00Z",
+        auto_checked_out: false,
+        worked_minutes: 720,
+        break_minutes: 0,
+        note: null,
+      },
+    ];
+    // The in-memory table has no column defaults, so the row the sync would add is seeded here.
+    db.tables.overtime_requests = [
+      { id: "ot-1", employee_id: EMP, work_date: "2026-06-09", hours: 3, worked_minutes: 720, status: "pending", approved_hours: null },
+    ];
+    const pending = await calculateFnfDraftCore(client, SET);
+    expect(pending.pending_overtime_hours).toBe(3);
+    expect(pending.prorated_salary_amount).toBe(base.prorated_salary_amount);
+
+    const row = db.tables.overtime_requests[0];
+    row.status = "approved";
+    row.approved_hours = 2;
+    const approved = await calculateFnfDraftCore(client, SET);
+    expect(approved.approved_overtime_hours).toBe(2);
+    expect(approved.exit_month_payslip.overtime_allowance).toBeGreaterThan(0);
+    expect(approved.prorated_salary_amount).toBeGreaterThan(base.prorated_salary_amount);
   });
 });
 
