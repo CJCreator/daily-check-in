@@ -3,8 +3,11 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import {
   DEFAULT_FNF_SETTINGS,
+  OWNER_CONFIRM_REASON_REQUIRED,
   alumniWindowOpen,
+  cleanReason,
   isArchivedStatus,
+  validateGratuityInputs,
   type ClearanceCheckpointCatalog,
   type ClearanceStatus,
   type FnfSettings,
@@ -12,6 +15,10 @@ import {
 import type { PdfLine } from "@/lib/pdf";
 import { requireOrgPermission, requirePermission } from "@/lib/authz.server";
 import { dbError } from "@/lib/user-message";
+import {
+  buildRelievingLetterText,
+  formatLetterDate,
+} from "@/lib/relieving-letter";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -21,6 +28,17 @@ async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
+
+/**
+ * Wave 4: preparing or editing a Full & Final Settlement is HR only (people.offboard at org
+ * scope). The actor comes from the session. An Admin may still confirm what HR prepared.
+ */
+async function requireHrPreparer(db: AdminClient, userId: string) {
+  const { assertCanPrepareFnf } = await import("@/lib/fnf.server");
+  await assertCanPrepareFnf(db, userId);
+}
+
+const NOTICE_DIVISORS = ["standard_days", "calendar_days", "fixed_30_days"];
 
 /**
  * F56: an employee could generate their F&F statement, relieving/experience
@@ -122,6 +140,9 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
       .from("fnf_settlements")
       .select("*")
       .eq("employee_id", employee.id)
+      // After a Rehire a person can have more than one settlement: show the newest.
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     return {
@@ -155,6 +176,10 @@ export const getFnfSettings = createServerFn({ method: "GET" })
       ...data,
       gratuity_min_years: Number(data.gratuity_min_years),
       gratuity_statutory_cap: Number(data.gratuity_statutory_cap),
+      // Migration 0128; absent before it, which means "same as encashment".
+      notice_divisor: NOTICE_DIVISORS.includes((data as any).notice_divisor)
+        ? (data as any).notice_divisor
+        : null,
     } as FnfSettings;
   });
 
@@ -180,6 +205,10 @@ export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
         ? ("gross_salary" as const)
         : ("basic_only" as const),
     encashment_divisor: input.encashment_divisor || ("standard_days" as const),
+    // Wave 4 item 2: notice pay has its own divisor; blank (null) means "same as encashment".
+    notice_divisor: NOTICE_DIVISORS.includes(input.notice_divisor as string)
+      ? (input.notice_divisor as FnfSettings["notice_divisor"])
+      : null,
     // SRV-07: 0 is a valid default notice period (REM-019 review 2: blank is not).
     default_notice_days: noticeDaysInput(input.default_notice_days),
     gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
@@ -209,11 +238,16 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
-    const { error } = await db.from("fnf_settings").upsert({
-      id: 1,
-      ...data,
-      updated_at: new Date().toISOString(),
-    });
+    await requireHrPreparer(db, context.userId);
+    const row = { id: 1, ...data, updated_at: new Date().toISOString() };
+    // notice_divisor (0128) is not in the generated database types yet.
+    let { error } = await (db as any).from("fnf_settings").upsert(row);
+    const { isMissingColumnError } = await import("@/lib/fnf.server");
+    if (error && isMissingColumnError(error, "notice_divisor")) {
+      // Before migration 0128: the notice divisor follows the encashment divisor.
+      const { notice_divisor: _skip, ...rest } = row;
+      ({ error } = await db.from("fnf_settings").upsert(rest));
+    }
     if (error) throw dbError(error, "Could not save fnf settings.");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -278,6 +312,7 @@ export const saveClearanceCheckpoint = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
     if (data.id) {
       const { error } = await db
         .from("clearance_checkpoints_catalog")
@@ -326,6 +361,7 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
     const { error } = await db
       .from("clearance_checkpoints_catalog")
       .delete()
@@ -373,9 +409,24 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
       .in("employee_id", empIds);
     if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
 
-    const settlementMap = new Map(
-      (settlements ?? []).map((s) => [s.employee_id, s]),
-    );
+    // After a Rehire a person can have several settlements: prefer the unfinalised one, else the
+    // newest.
+    const settlementMap = new Map<string, any>();
+    for (const s of settlements ?? []) {
+      const current = settlementMap.get(s.employee_id);
+      if (!current) {
+        settlementMap.set(s.employee_id, s);
+        continue;
+      }
+      const sOpen = s.status !== "settled";
+      const cOpen = current.status !== "settled";
+      if (sOpen !== cOpen) {
+        if (sOpen) settlementMap.set(s.employee_id, s);
+        continue;
+      }
+      if (String(s.created_at ?? "") > String(current.created_at ?? ""))
+        settlementMap.set(s.employee_id, s);
+    }
 
     return (employees ?? []).map((e) => ({
       ...e,
@@ -413,6 +464,7 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
 
     const { data: existingEmp } = await db
       .from("employees")
@@ -539,6 +591,7 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
 
     // Only update a clearance that belongs to the settlement being acted on.
     const { data: updated, error: updErr } = await db
@@ -609,38 +662,46 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
     const { previewFnfDraftCore } = await import("@/lib/fnf.server");
     // REM-019 review 3: the preview uses the TDS stored with the draft.
     return previewFnfDraftCore(db, data.settlement_id);
   });
 
+/**
+ * Wave 4 item 3: the inputs of a settlement draft. A waiver needs a reason, and a Death or
+ * Disability Exit needs the nominee or legal heir who receives the gratuity.
+ */
+export function normalizeSaveFnfDraftInput(input: {
+  settlement_id: string;
+  notice_waived?: boolean;
+  notice_waiver_reason?: string | null;
+  gratuity_waived?: boolean;
+  gratuity_waiver_reason?: string | null;
+  exit_cause?: string | null;
+  nominee_name?: string | null;
+  nominee_relationship?: string | null;
+  settlement_tds?: number;
+  notes?: string | null;
+}) {
+  if (!input?.settlement_id) throw new Error("Settlement ID is required.");
+  return {
+    settlement_id: String(input.settlement_id),
+    ...validateGratuityInputs(input),
+    settlement_tds:
+      input.settlement_tds !== undefined
+        ? Math.max(0, Number(input.settlement_tds))
+        : undefined,
+    notes: input.notes ? String(input.notes).trim() : null,
+  };
+}
+
+export const FNF_DEATH_DISABILITY_NEEDS_UPDATE =
+  "A death or disability exit cannot be recorded yet: it needs a database update (0129) that has not been applied. Ask the payroll owner to apply it.";
+
 export const saveFnfDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      settlement_id: string;
-      notice_waived?: boolean;
-      notice_waiver_reason?: string | null;
-      gratuity_waived?: boolean;
-      settlement_tds?: number;
-      notes?: string | null;
-    }) => {
-      if (!input.settlement_id) throw new Error("Settlement ID is required.");
-      return {
-        settlement_id: String(input.settlement_id),
-        notice_waived: Boolean(input.notice_waived),
-        notice_waiver_reason: input.notice_waiver_reason
-          ? String(input.notice_waiver_reason).trim()
-          : null,
-        gratuity_waived: Boolean(input.gratuity_waived),
-        settlement_tds:
-          input.settlement_tds !== undefined
-            ? Math.max(0, Number(input.settlement_tds))
-            : undefined,
-        notes: input.notes ? String(input.notes).trim() : null,
-      };
-    },
-  )
+  .validator(normalizeSaveFnfDraftInput)
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
@@ -648,42 +709,67 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+    await requireHrPreparer(db, context.userId);
+
+    // Which 0129 columns exist: read the row as it is, the same way the Notice Buyout check does.
+    const { data: current, error: curErr } = await db
+      .from("fnf_settlements")
+      .select("*")
+      .eq("id", data.settlement_id)
+      .maybeSingle();
+    if (curErr) throw dbError(curErr, "Could not load F&F settlements.");
+    if (!current) throw new Error("Settlement not found.");
+    const has0129 = "exit_cause" in current;
+    if (data.exit_cause && !has0129)
+      throw new Error(FNF_DEATH_DISABILITY_NEEDS_UPDATE);
+
+    // A Death or Disability Exit skips the tenure rule. It is stored as gratuity_waived so the
+    // preview and the finalise recompute (which read the stored flag) give the same figure.
+    const tenureSkipped = data.gratuity_waived || data.exit_cause !== null;
 
     // 1. Recalculate with the flags and TDS entered on this form (SRV-01, SRV-02).
     const { calculateFnfDraftCore } = await import("@/lib/fnf.server");
     const calculated = await calculateFnfDraftCore(db, data.settlement_id, {
       noticeWaived: data.notice_waived,
-      gratuityWaived: data.gratuity_waived,
+      gratuityWaived: tenureSkipped,
       settlementTds: data.settlement_tds,
     });
 
     // 2. Persist updated draft
-    const { error: updErr } = await db
+    const update: Record<string, unknown> = {
+      status: "draft",
+      // Figures changed: an earlier preparation no longer covers them.
+      prepared_by_user_id: null,
+      notice_served_days: calculated.served_days,
+      notice_shortfall_days: calculated.shortfall_days,
+      notice_recovery_amount: calculated.notice_recovery_amount,
+      notice_waived: data.notice_waived,
+      notice_waiver_reason: data.notice_waiver_reason,
+      prorated_salary_amount: calculated.prorated_salary_amount,
+      prorated_payable_days: calculated.prorated_payable_days,
+      encashed_days: calculated.total_leave_balance,
+      leave_encashment_amount: calculated.leave_encashment_amount,
+      gratuity_amount: calculated.gratuity_amount,
+      gratuity_years: calculated.completed_years,
+      gratuity_waived: tenureSkipped,
+      asset_recovery_amount: calculated.asset_recovery_amount,
+      settlement_tds: data.settlement_tds ?? calculated.settlement_tds,
+      gross_settlement: calculated.gross_settlement,
+      net_settlement: calculated.net_settlement,
+      recovery_demand_amount: calculated.recovery_demand_amount,
+      notes: data.notes,
+      updated_at: new Date().toISOString(),
+    };
+    if (has0129) {
+      update["exit_cause"] = data.exit_cause;
+      update["nominee_name"] = data.nominee_name;
+      update["nominee_relationship"] = data.nominee_relationship;
+      update["gratuity_waiver_reason"] = data.gratuity_waiver_reason;
+    }
+    // The 0129 columns are not in the generated database types yet.
+    const { error: updErr } = await (db as any)
       .from("fnf_settlements")
-      .update({
-        status: "draft",
-        // Figures changed: an earlier preparation no longer covers them.
-        prepared_by_user_id: null,
-        notice_served_days: calculated.served_days,
-        notice_shortfall_days: calculated.shortfall_days,
-        notice_recovery_amount: calculated.notice_recovery_amount,
-        notice_waived: data.notice_waived,
-        notice_waiver_reason: data.notice_waiver_reason,
-        prorated_salary_amount: calculated.prorated_salary_amount,
-        prorated_payable_days: calculated.prorated_payable_days,
-        encashed_days: calculated.total_leave_balance,
-        leave_encashment_amount: calculated.leave_encashment_amount,
-        gratuity_amount: calculated.gratuity_amount,
-        gratuity_years: calculated.completed_years,
-        gratuity_waived: data.gratuity_waived,
-        asset_recovery_amount: calculated.asset_recovery_amount,
-        settlement_tds: data.settlement_tds ?? calculated.settlement_tds,
-        gross_settlement: calculated.gross_settlement,
-        net_settlement: calculated.net_settlement,
-        recovery_demand_amount: calculated.recovery_demand_amount,
-        notes: data.notes,
-        updated_at: new Date().toISOString(),
-      })
+      .update(update)
       .eq("id", data.settlement_id);
 
     if (updErr) throw dbError(updErr, "Could not update F&F settlements.");
@@ -715,7 +801,13 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       metadata: {
         employeeId: calculated.employee_id,
         noticeWaived: data.notice_waived,
+        noticeWaiverReason: data.notice_waiver_reason,
         gratuityWaived: data.gratuity_waived,
+        // Before 0129 the audit log is the only place this reason is kept.
+        gratuityWaiverReason: data.gratuity_waiver_reason,
+        exitCause: data.exit_cause,
+        nomineeName: data.nominee_name,
+        nomineeRelationship: data.nominee_relationship,
         grossSettlement: calculated.gross_settlement,
         netSettlement: calculated.net_settlement,
         settlementTds: data.settlement_tds ?? calculated.settlement_tds,
@@ -727,10 +819,15 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
 
 export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { settlement_id: string }) => {
-    if (!input.settlement_id) throw new Error("Settlement ID is required.");
-    return { settlement_id: String(input.settlement_id) };
-  })
+  .validator(
+    (input: { settlement_id: string; owner_reason?: string | null }) => {
+      if (!input.settlement_id) throw new Error("Settlement ID is required.");
+      return {
+        settlement_id: String(input.settlement_id),
+        owner_reason: cleanReason(input.owner_reason),
+      };
+    },
+  )
   .handler(async ({ data, context }) => {
     // REM-041 (finding a): org scope, not "any scope". The service-role write below cannot have the
     // database re-check the scope (auth.uid() is NULL there), so a team-scope grant must not pass.
@@ -740,8 +837,80 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       "Only HR / Admin can perform this action.",
     );
     const db = await admin();
+
+    // Wave 4: the preparer confirming their own settlement (payroll owner only) gives a reason,
+    // stored while the row is still a draft (a settled row is locked). Before 0129 it is kept in
+    // the audit log only. finalizeAndSettleFnfCore still decides whether the self-confirm is allowed.
+    const { data: current } = await db
+      .from("fnf_settlements")
+      .select("*")
+      .eq("id", data.settlement_id)
+      .maybeSingle();
+    const selfConfirm =
+      !!current &&
+      current.status !== "settled" &&
+      current.prepared_by_user_id != null &&
+      current.prepared_by_user_id === context.userId;
+    if (selfConfirm) {
+      const { readFnfOwnerFlag } = await import("@/lib/fnf.server");
+      const isOwner = await readFnfOwnerFlag(db, context.userId);
+      if (isOwner === true) {
+        if (!data.owner_reason) throw new Error(OWNER_CONFIRM_REASON_REQUIRED);
+        if ("owner_confirm_reason" in current) {
+          const { error: reasonErr } = await (db as any)
+            .from("fnf_settlements")
+            .update({ owner_confirm_reason: data.owner_reason })
+            .eq("id", data.settlement_id)
+            .neq("status", "settled");
+          if (reasonErr)
+            throw dbError(
+              reasonErr,
+              "Could not save the reason for confirming.",
+            );
+        }
+        const { recordCriticalAudit } =
+          await import("@/lib/audit-events.server");
+        await recordCriticalAudit(db, {
+          actorUserId: context.userId,
+          action: "fnf_owner_self_confirm_reason",
+          entityType: "fnf_settlements",
+          entityId: data.settlement_id,
+          metadata: { reason: data.owner_reason },
+        });
+      }
+    }
+
     const { finalizeAndSettleFnfCore } = await import("@/lib/fnf.server");
     return finalizeAndSettleFnfCore(db, data.settlement_id, context.userId);
+  });
+
+/**
+ * Notice Buyout approval line (CONTEXT.md: Notice Buyout). Company-scope fnf.settle; who approved
+ * comes from the session. The figure approved is the one stored on the draft.
+ */
+export const approveNoticeBuyout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { settlement_id: string; reason: string }) => {
+    if (!input?.settlement_id) throw new Error("Settlement ID is required.");
+    return {
+      settlement_id: String(input.settlement_id),
+      reason: String(input.reason ?? ""),
+    };
+  })
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(
+      context.supabase,
+      "fnf.settle",
+      "Only HR / Admin can approve a Notice Buyout.",
+    );
+    const db = await admin();
+    const { recordNoticeBuyoutApproval } =
+      await import("@/lib/offboarding.server");
+    return recordNoticeBuyoutApproval(db as any, {
+      settlementId: data.settlement_id,
+      reason: data.reason,
+      actorUserId: context.userId,
+    });
   });
 
 // ---------------------- PDF RENDERERS ----------------------
@@ -877,7 +1046,7 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
     });
     lines.push({
       kind: "text",
-      text: `Notice Shortfall (${settlement.notice_shortfall_days} Days)............ ${formatMoney(Number(settlement.notice_recovery_amount))}${settlement.notice_waived ? " (WAIVED)" : ""}`,
+      text: `Notice Buyout (${settlement.notice_shortfall_days} Days)............ ${formatMoney(Number(settlement.notice_recovery_amount))}${settlement.notice_waived ? " (WAIVED)" : ""}`,
       size: 10,
       indent: 8,
     });
@@ -983,11 +1152,7 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       .eq("id", 1)
       .maybeSingle();
 
-    const todayStr = new Date().toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
+    const todayStr = formatLetterDate(new Date());
 
     const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
@@ -1027,48 +1192,29 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: `Date: ${todayStr}`, size: 10 });
     lines.push({ kind: "gap", height: 6 });
-    lines.push({
-      kind: "text",
-      text: "RELIEVING & EXPERIENCE CERTIFICATE",
-      size: 14,
-      bold: true,
+    const { data: clearanceRows } = await db
+      .from("fnf_clearances")
+      .select("status")
+      .eq("settlement_id", settlement.id);
+    const letter = buildRelievingLetterText({
+      employeeName: employee.name,
+      employeeCode: employee.employee_code,
+      companyName: companyProfile?.legal_name,
+      joinDate: employee.join_date,
+      relievingDate: settlement.last_working_day,
+      recoveryDemandAmount: settlement.recovery_demand_amount,
+      clearanceStatuses: (clearanceRows ?? []).map((c) => c.status),
     });
+    lines.push({ kind: "text", text: letter.heading, size: 14, bold: true });
     lines.push({ kind: "rule" });
 
-    lines.push({
-      kind: "text",
-      text: "TO WHOMSOEVER IT MAY CONCERN",
-      size: 11,
-      bold: true,
-    });
+    lines.push({ kind: "text", text: letter.salutation, size: 11, bold: true });
     lines.push({ kind: "gap", height: 8 });
 
-    lines.push({
-      kind: "text",
-      text: `This is to certify that ${employee.name} (Employee Code: ${employee.employee_code || "N/A"}) was employed with ${companyProfile?.legal_name || "the Company"} from ${employee.join_date} to ${settlement.last_working_day}.`,
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: `During their tenure with the organization, they served diligently and has been officially relieved of all professional responsibilities with effect from the close of business hours on ${settlement.last_working_day}.`,
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: "All organizational assets and company dues have been reconciled, and the employee holds no outstanding liabilities toward the company.",
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: "We appreciate their contributions during their association with us and wish them the very best in their future professional endeavors.",
-      size: 10,
-    });
+    for (const paragraph of letter.paragraphs) {
+      lines.push({ kind: "text", text: paragraph, size: 10 });
+      lines.push({ kind: "gap", height: 6 });
+    }
 
     lines.push({ kind: "gap", height: 24 });
     lines.push({ kind: "text", text: "Sincerely,", size: 10 });

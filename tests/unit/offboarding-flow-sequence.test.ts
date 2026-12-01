@@ -25,6 +25,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
   beforeEach(() => {
     db = new InMemoryTestDatabase();
     client = db.createClient();
+    db.tables.user_roles = [{ id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" }, { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" }];
 
     db.tables.employees = [
       {
@@ -158,8 +159,15 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
         noticeRecovery: calc.notice_recovery_amount,
         assetRecovery: calc.asset_recovery_amount,
         settlementTds: calc.settlement_tds,
+        // Wave 4 item 2: the exit month's employee PF, ESI and PT are withheld too.
+        statutoryDeductions: calc.statutory_deductions,
+        oneTimeCredits: calc.one_time_credits,
+        oneTimeDeductions: calc.one_time_deductions,
       });
 
+      expect(calc.statutory_deductions).toBe(
+        calc.deduction_pf + calc.deduction_esi + calc.deduction_pt,
+      );
       expect(totals.netSettlement).toBe(calc.net_settlement);
       expect(totals.grossSettlement).toBe(calc.gross_settlement);
     });
@@ -211,10 +219,17 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       await settle(client, "settlement-1");
 
-      // Attempting to finalize again must be rejected
-      await expect(
-        finalizeAndSettleFnfCore(client, "settlement-1", "usr-hr-confirmer"),
-      ).rejects.toThrow(/already finalized and locked/);
+      // Finalising again writes nothing twice and reports it was already settled (wave 4 item 1).
+      const again = await finalizeAndSettleFnfCore(
+        client,
+        "settlement-1",
+        "usr-hr-confirmer",
+      );
+      expect(again).toMatchObject({
+        ok: true,
+        stage: "settled",
+        alreadySettled: true,
+      });
     });
   });
 });
