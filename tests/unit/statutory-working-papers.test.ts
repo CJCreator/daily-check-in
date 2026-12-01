@@ -110,6 +110,19 @@ describe("off-cycle F&F payslips", () => {
     expect(merged.map((s) => s.id)).toEqual(["s1", "s2", "f1"]);
   });
 
+  it("does not count an F&F slip twice when rows come back without ids", () => {
+    const run = [
+      { employee_id: "e1", payroll_run_id: "r1" },
+      { employee_id: "e2", payroll_run_id: "r1", disbursement_channel: "off_cycle_settlement" },
+    ];
+    const offCycle = [
+      { employee_id: "e2", payroll_run_id: "r1", disbursement_channel: "off_cycle_settlement" },
+      { employee_id: "e3", payroll_run_id: null, disbursement_channel: "off_cycle_settlement" },
+    ];
+    const merged = mergeStatutorySlips(run, offCycle, "r1");
+    expect(merged.map((s) => s.employee_id)).toEqual(["e1", "e2", "e3"]);
+  });
+
   it("loader asks for both and fails loudly when F&F slips can't be read", async () => {
     const calls: string[] = [];
     const db: any = {

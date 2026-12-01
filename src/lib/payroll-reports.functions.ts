@@ -139,7 +139,10 @@ export function mergeStatutorySlips(
   const out = [...runSlips];
   const seen = new Set(runSlips.map((s) => s.id).filter(Boolean));
   for (const slip of offCycleSlips) {
-    if (slip.payroll_run_id && slip.payroll_run_id !== runId) continue;
+    // Tied to this run: the run query already returned it. Tied to another run: that run's.
+    const tiedHere = slip.payroll_run_id === runId;
+    const tiedElsewhere = Boolean(slip.payroll_run_id) && !tiedHere;
+    if (tiedHere || tiedElsewhere) continue;
     if (slip.id && seen.has(slip.id)) continue;
     out.push(slip);
     if (slip.id) seen.add(slip.id);
