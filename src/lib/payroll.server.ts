@@ -2415,23 +2415,28 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
         .filter((v): v is string => !!v),
     ),
   );
-  const [{ data: slips }, { data: teams }, { data: preparers }] =
-    await Promise.all([
-      ids.length
-        ? db
-            .from("payslips")
-            .select("payroll_run_id, gross_pay, net_pay")
-            .in("payroll_run_id", ids)
-        : Promise.resolve({ data: [] as any[] }),
-      db.from("teams").select("id, name"),
-      preparerIds.length
-        ? db
-            .from("employees")
-            .select("user_id, name")
-            .in("user_id", preparerIds)
-        : Promise.resolve({ data: [] as any[] }),
-    ]);
-  const totals = summarizeRunTotals((slips ?? []) as any[]);
+  // The totals are what Admin checks before publishing, so read every payslip (paged past
+  // PostgREST's 1,000-row cap) and fail rather than show a partial sum.
+  const slips: any[] = [];
+  const PAGE = 1000;
+  for (let from = 0; ids.length > 0; from += PAGE) {
+    const { data: page, error: slipErr } = await db
+      .from("payslips")
+      .select("id, payroll_run_id, gross_pay, net_pay")
+      .in("payroll_run_id", ids)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (slipErr) throw dbError(slipErr, "Could not load payslip totals.");
+    slips.push(...((page ?? []) as any[]));
+    if (!page || page.length < PAGE) break;
+  }
+  const [{ data: teams }, { data: preparers }] = await Promise.all([
+    db.from("teams").select("id, name"),
+    preparerIds.length
+      ? db.from("employees").select("user_id, name").in("user_id", preparerIds)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const totals = summarizeRunTotals(slips);
   const teamName = new Map(
     ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
   );

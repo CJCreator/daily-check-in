@@ -307,6 +307,9 @@ describe("migration 0123", () => {
     expect(fn).toContain("public.has_org_permission('payroll.publish')");
     expect(fn).toContain("length(v_reason) < 10");
     expect(fn).toContain(
+      "IF v_run.prepared_by_user_id IS DISTINCT FROM v_uid THEN",
+    );
+    expect(fn).toContain(
       "set_config('app.payroll_owner_override_run', _run_id::text, true)",
     );
     expect(fn).toContain("'payroll_owner_override_publish'");

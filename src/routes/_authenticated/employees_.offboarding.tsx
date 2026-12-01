@@ -8,6 +8,14 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ClearanceDialog } from "@/features/offboarding/ClearanceDialog";
 import { ImpactDialog } from "@/features/offboarding/ImpactDialog";
 import { InitiateOffboardingDialog } from "@/features/offboarding/InitiateOffboardingDialog";
@@ -48,7 +56,8 @@ export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
 function OffboardingPage() {
   const { data: me } = useQuery(meQuery);
   // Admin (fnf.settle without HR offboarding rights) gets the confirm-only view. It must not mount
-  // useOffboarding, which sends anyone who is not HR back to /home.
+  // useOffboarding, which sends anyone who is not HR back to /home. Wait for the roles first.
+  if (me === undefined) return null;
   if (me && offboardingScreenAccess(me.roles) === "confirm")
     return <ConfirmOnlyOffboardingPage userId={me.userId} />;
   return <HrOffboardingPage />;
@@ -132,6 +141,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
     queryFn: () => listFn(),
   });
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [toConfirm, setToConfirm] = useState<ConfirmRow | null>(null);
   const confirm = useMutation({
     mutationFn: (settlementId: string) =>
       confirmFn({ data: { settlement_id: settlementId } }),
@@ -185,11 +195,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
                   <Button
                     size="sm"
                     disabled={confirm.isPending}
-                    onClick={() => {
-                      if (!r.settlement) return;
-                      setPendingId(r.settlement.id);
-                      confirm.mutate(r.settlement.id);
-                    }}
+                    onClick={() => setToConfirm(r)}
                   >
                     {pendingId === r.settlement?.id
                       ? "Confirming..."
@@ -201,6 +207,45 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
           )
         }
       </QueryState>
+
+      <Dialog
+        open={toConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open) setToConfirm(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive-text">
+              Confirm full and final settlement
+            </DialogTitle>
+            <DialogDescription>
+              {toConfirm
+                ? `${toConfirm.name}: net settlement ${formatMoney(
+                    Number(toConfirm.settlement?.net_settlement ?? 0),
+                  )}. Confirming locks this settlement for good and archives the employee.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setToConfirm(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={confirm.isPending}
+              onClick={() => {
+                const id = toConfirm?.settlement?.id;
+                if (!id) return;
+                setPendingId(id);
+                setToConfirm(null);
+                confirm.mutate(id);
+              }}
+            >
+              Confirm and lock
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

@@ -444,6 +444,13 @@ function HrPayrollRunsPage() {
         </div>
       </div>
 
+      {/* A person who is both HR and Admin (a one-person company) chooses the owner here. */}
+      {(me?.roles ?? []).includes("admin") && (
+        <div className="mt-6">
+          <PayrollOwnerCard />
+        </div>
+      )}
+
       <PublishDialog
         open={publishModalOpen}
         onOpenChange={setPublishModalOpen}

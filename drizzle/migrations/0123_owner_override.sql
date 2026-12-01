@@ -44,6 +44,7 @@ CREATE POLICY "payroll owners readable by publishers" ON public.payroll_owners
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.payroll_owners FROM anon, authenticated;
 GRANT SELECT ON public.payroll_owners TO authenticated;
+GRANT ALL ON public.payroll_owners TO service_role;
 
 CREATE OR REPLACE FUNCTION public.is_payroll_owner(_user_id uuid)
 RETURNS boolean
@@ -217,6 +218,10 @@ BEGIN
   SELECT * INTO v_run FROM public.payroll_runs WHERE id = _run_id;
   IF NOT FOUND OR v_run.status <> 'finalized' THEN
     RAISE EXCEPTION 'Finalize the run before publishing it.';
+  END IF;
+  -- Owner Override is only for a run the owner prepared. Anyone else's run uses publish_payroll_run.
+  IF v_run.prepared_by_user_id IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Publishing as owner is only for a run you prepared yourself. Use the normal Publish button.';
   END IF;
 
   -- Other signed-up users who could confirm instead (recorded, not enforced).
