@@ -27,6 +27,42 @@ const DENIED = "Only HR can manage data requests and personal-data retention.";
 const NOT_SWITCHED_ON =
   "Data requests and retention aren't switched on yet. Ask the admin to apply the database update (0137).";
 const DOCUMENTS_BUCKET = "employee-documents";
+const PAYSLIPS_BUCKET = "payslips";
+const PAYSLIP_UPDATE_NEEDED =
+  "Their stored payslips can't be removed until the admin applies the database update (0142). Nothing was changed.";
+
+/** True when an error says pii_payslip_files_to_remove (migration 0142) does not exist yet. */
+function isMissingPayslipFilesFunction(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (e.code === "PGRST202" || e.code === "42883") return true;
+  const message = typeof e.message === "string" ? e.message : "";
+  return (
+    message.includes("pii_payslip_files_to_remove") &&
+    /does not exist|could not find/i.test(message)
+  );
+}
+
+/** How many stored payslip PDFs each listed person has (shown before HR confirms). */
+async function countPayslipPdfs(
+  db: any,
+  employeeIds: string[],
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  await Promise.all(
+    employeeIds.map(async (id) => {
+      const { count, error } = await db
+        .from("payslips")
+        .select("id", { count: "exact", head: true })
+        .eq("employee_id", id)
+        .not("pdf_url", "is", null)
+        .neq("pdf_url", "");
+      if (error) throw dbError(error, "Could not count stored payslips.");
+      counts.set(id, count ?? 0);
+    }),
+  );
+  return counts;
+}
 
 async function admin(): Promise<any> {
   const mod = await import("@/integrations/supabase/client.server");
@@ -95,13 +131,21 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
       );
     if (employees.error)
       throw dbError(employees.error, "Could not load employees.");
+    const listed = (candidates.data ?? []) as AnonymisationCandidate[];
+    const pdfCounts = await countPayslipPdfs(
+      db,
+      listed.map((c) => c.employee_id),
+    );
     return {
       available: true,
       retentionYears:
         (settings.data?.retention_years as number | undefined) ??
         DEFAULT_RETENTION_YEARS,
       requests: (requests.data ?? []) as DataRequest[],
-      candidates: (candidates.data ?? []) as AnonymisationCandidate[],
+      candidates: listed.map((c) => ({
+        ...c,
+        payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0,
+      })),
       employees: (employees.data ?? []) as {
         id: string;
         name: string;
@@ -314,6 +358,28 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
       const paths = ((files ?? []) as { storage_path: string }[])
         .map((f) => f.storage_path)
         .filter(Boolean);
+      // Stored payslip PDFs (0142). Listed before anything is deleted, so a missing database
+      // update stops this person with nothing changed.
+      const { data: slipFiles, error: slipFilesError } = await db.rpc(
+        "pii_payslip_files_to_remove",
+        { _employee_id: employeeId },
+      );
+      if (slipFilesError) {
+        if (isMissingPayslipFilesFunction(slipFilesError)) {
+          result.failed.push({ employeeId, reason: PAYSLIP_UPDATE_NEEDED });
+          continue;
+        }
+        console.error("[pii-retention] list payslip files failed", employeeId, slipFilesError.message);
+        result.failed.push({ employeeId, reason: "Could not list their stored payslips." });
+        continue;
+      }
+      const slipPaths = [
+        ...new Set(
+          ((slipFiles ?? []) as { storage_path: string | null }[])
+            .map((f) => f.storage_path ?? "")
+            .filter(Boolean),
+        ),
+      ];
       if (paths.length > 0) {
         const { error: removeError } = await db.storage
           .from(DOCUMENTS_BUCKET)
@@ -323,6 +389,19 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           result.failed.push({
             employeeId,
             reason: "Could not remove their stored files. Nothing was changed; try again.",
+          });
+          continue;
+        }
+      }
+      if (slipPaths.length > 0) {
+        const { error: removeSlipsError } = await db.storage
+          .from(PAYSLIPS_BUCKET)
+          .remove(slipPaths);
+        if (removeSlipsError) {
+          console.error("[pii-retention] remove payslip files failed", employeeId, removeSlipsError.message);
+          result.failed.push({
+            employeeId,
+            reason: "Could not remove their stored payslips. Their record was not changed; try again.",
           });
           continue;
         }

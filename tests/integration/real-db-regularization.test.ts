@@ -91,7 +91,7 @@ async function addManager(
 
 /** Switch the signed-in identity for the rest of this transaction. The role stays authenticated. */
 async function becomeUser(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
+  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 

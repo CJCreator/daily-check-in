@@ -408,6 +408,7 @@ function CandidatesSection({
             <TableHead>Exit date</TableHead>
             <TableHead>Due since</TableHead>
             <TableHead>Files to remove</TableHead>
+            <TableHead>Payslip PDFs to delete</TableHead>
             <TableHead>Claim receipts kept</TableHead>
             <TableHead>Letters to clear</TableHead>
           </TableRow>
@@ -432,6 +433,7 @@ function CandidatesSection({
                 {formatIstDate(c.eligible_from)}
               </TableCell>
               <TableCell className="text-xs">{c.documents_to_remove}</TableCell>
+              <TableCell className="text-xs">{c.payslip_pdfs ?? 0}</TableCell>
               <TableCell className="text-xs">{c.receipts_kept}</TableCell>
               <TableCell className="text-xs">{c.letters}</TableCell>
             </TableRow>
@@ -528,9 +530,10 @@ function Overview({
         </h2>
         <p className="text-xs text-muted-foreground">
           After someone leaves, their PAN, bank details, address, date of birth,
-          phone numbers, stored documents and the filled-in details of their
-          letters are kept for {data.retentionYears} years after their exit
-          date, then anonymised. Wage, attendance, leave and payroll records are
+          phone numbers, stored documents, stored payslip PDFs, the names and
+          numbers printed on payslips, F&F nominee details and the filled-in
+          details of their letters are kept for {data.retentionYears} years after their exit
+          date, then anonymised. Wage, attendance, leave and payroll amounts are
           kept as they are, linked only to an anonymous record. Current
           employees are never listed. {data.retentionYears === 8 ? "8 years is a working assumption until the company's CA confirms the Statutory Retention Period." : ""}
         </p>

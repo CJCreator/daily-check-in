@@ -79,6 +79,56 @@ async function resolveCarryForwardCapForCode(
 }
 
 /**
+ * Rehire carry-forward floor. Leave from an earlier period of service was settled (encashed or
+ * lapsed) at that exit, so nothing may be carried into a year from a year before the current
+ * period of service: carry into `year` is allowed only when `year - 1` is on or after the year of
+ * `employees.service_start_date` (migration 0130). A NULL service start (never rehired) or a
+ * missing column (before 0130) means no floor, as before.
+ *
+ * Backdated rehire (owner decision): when the rehire was recorded (`employees.rehired_at`, IST) in
+ * a later calendar year than the service start, the start year holds both stints and was not
+ * reset, so nothing is carried out of that mixed year either. HR can add days by hand.
+ */
+export function carryAllowedIntoYear(
+  year: number,
+  serviceStartDate: string | null | undefined,
+  rehiredAt?: string | null,
+): boolean {
+  const start = String(serviceStartDate ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}/.test(start)) return true;
+  const startYear = Number(start.slice(0, 4));
+  let floorYear = startYear;
+  const recorded = rehiredAt ? new Date(rehiredAt) : null;
+  if (recorded && !Number.isNaN(recorded.getTime())) {
+    // IST is UTC+05:30.
+    const recordedYear = new Date(recorded.getTime() + 330 * 60_000).getUTCFullYear();
+    if (recordedYear > startYear) floorYear = startYear + 1;
+  }
+  return year - 1 >= floorYear;
+}
+
+/** team_id and service_start_date for one employee. select("*") so it works before 0130. */
+async function carryContext(
+  db: Db,
+  employeeId: string,
+): Promise<{
+  teamId: string | null;
+  serviceStartDate: string | null;
+  rehiredAt: string | null;
+}> {
+  const { data: employee } = await db
+    .from("employees")
+    .select("*")
+    .eq("id", employeeId)
+    .maybeSingle();
+  return {
+    teamId: (employee as any)?.team_id ?? null,
+    serviceStartDate: (employee as any)?.service_start_date ?? null,
+    rehiredAt: (employee as any)?.rehired_at ?? null,
+  };
+}
+
+/**
  * Retrieves the leave balance for an employee, leave code and calendar
  * year. If the record doesn't exist yet, it automatically carries forward
  * the previous year's closing balance for *that same code* (capped at the
@@ -136,17 +186,16 @@ export async function getOrInitializeLeaveBalance(
       Number(prevYear.used_days ?? 0);
 
     if (prevClosing > 0) {
-      const { data: employee } = await db
-        .from("employees")
-        .select("team_id")
-        .eq("id", employeeId)
-        .maybeSingle();
-      const maxCarryForward = await resolveCarryForwardCapForCode(
-        db,
-        codeId,
-        employee?.team_id ?? null,
-      );
-      carriedForward = Math.min(prevClosing, maxCarryForward);
+      const ctx = await carryContext(db, employeeId);
+      // Rehire: nothing comes across from the earlier period of service.
+      if (carryAllowedIntoYear(year, ctx.serviceStartDate, ctx.rehiredAt)) {
+        const maxCarryForward = await resolveCarryForwardCapForCode(
+          db,
+          codeId,
+          ctx.teamId,
+        );
+        carriedForward = Math.min(prevClosing, maxCarryForward);
+      }
     }
   }
 
@@ -288,19 +337,18 @@ export async function recalculateCarryForward(
   codeId: string,
   year: number,
 ): Promise<void> {
-  const { data: employee } = await db
-    .from("employees")
-    .select("team_id")
-    .eq("id", employeeId)
-    .maybeSingle();
-  const cap = await resolveCarryForwardCapForCode(
-    db,
-    codeId,
-    employee?.team_id ?? null,
-  );
+  const ctx = await carryContext(db, employeeId);
+  const cap = await resolveCarryForwardCapForCode(db, codeId, ctx.teamId);
 
   let fromYear = year;
   for (let hop = 0; hop < 10; hop++) {
+    // Rehire: a change in a year before the current period of service never reaches the
+    // carry of a year inside it. Leave that year's carry as it is (the rehire reset set it to 0).
+    if (
+      !carryAllowedIntoYear(fromYear + 1, ctx.serviceStartDate, ctx.rehiredAt)
+    )
+      return;
+
     const { data: from, error: fromErr } = await db
       .from("leave_balances")
       .select("carried_forward_days, accrued_days, used_days")
@@ -502,13 +550,18 @@ export async function rolloverAnnualBalances(
 ): Promise<{ processed: number }> {
   const { data: activeEmployees, error: empError } = await db
     .from("employees")
-    .select("id, team_id")
+    .select("*")
     .eq("active", true);
 
   if (empError) throw dbError(empError, "Could not load employee details.");
 
   let count = 0;
-  for (const emp of activeEmployees ?? []) {
+  for (const emp of (activeEmployees ?? []) as any[]) {
+    const carryAllowed = carryAllowedIntoYear(
+      toYear,
+      emp.service_start_date ?? null,
+      emp.rehired_at ?? null,
+    );
     const { data: prevRows, error: prevError } = await db
       .from("leave_balances")
       .select("*")
@@ -540,10 +593,10 @@ export async function rolloverAnnualBalances(
         prev.code_id,
         emp.team_id ?? null,
       );
-      const carriedForward = Math.min(
-        Math.max(0, prevClosing),
-        maxCarryForward,
-      );
+      // Rehire: nothing is carried from before the current period of service.
+      const carriedForward = carryAllowed
+        ? Math.min(Math.max(0, prevClosing), maxCarryForward)
+        : 0;
 
       const { error: insertError } = await db.from("leave_balances").insert({
         employee_id: emp.id,
@@ -761,6 +814,11 @@ export async function accrueMonthlyLeaveBalances(
  * (replaced, never added to) and nothing is carried forward. The months credited here are
  * written to `leave_accrual_log`, so the monthly job does not credit them a second time.
  * Does nothing when the new service starts in a later year; the monthly job handles that year.
+ *
+ * Codes without a monthly allowance get no row here; when one is created later
+ * (getOrInitializeLeaveBalance) or rolled over, the service-start floor (carryAllowedIntoYear)
+ * keeps the earlier stint's balance out, and recalculateCarryForward never pushes an old-year
+ * change into the rehire year.
  */
 export async function resetLeaveBalancesForRehire(
   db: Db,

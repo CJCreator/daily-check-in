@@ -72,7 +72,7 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
 
 /** Sign the session in as another user (the JWT claims PostgREST would set). */
 async function signInAs(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
+  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 

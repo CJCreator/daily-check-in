@@ -172,9 +172,32 @@ export function isMissingLinkTable(error: unknown): boolean {
   );
 }
 
-/** Wave 6 privacy may add anonymised_at; a missing column simply means "not anonymised". */
-function isAnonymised(employee: any): boolean {
-  return Boolean(employee?.anonymised_at || employee?.anonymized_at);
+const ANONYMISED_TABLE = "pii_anonymised_employees";
+
+/**
+ * Whether the person has been anonymised (migration 0137 records it in pii_anonymised_employees;
+ * public.employees has no anonymised_at column). Before 0137 the table is missing, which simply
+ * means nobody has been anonymised. Any other lookup failure is "unknown", and callers refuse.
+ */
+export async function anonymisedState(
+  db: any,
+  employeeId: string,
+): Promise<"anonymised" | "not_anonymised" | "unknown"> {
+  const { data, error } = await db
+    .from(ANONYMISED_TABLE)
+    .select("employee_id")
+    .eq("employee_id", employeeId)
+    .maybeSingle();
+  if (error) {
+    const e = error as { code?: unknown; message?: unknown };
+    const message = typeof e.message === "string" ? e.message : "";
+    const missing =
+      e.code === "42P01" ||
+      e.code === "PGRST205" ||
+      (message.includes(ANONYMISED_TABLE) && /does not exist|could not find/i.test(message));
+    return missing ? "not_anonymised" : "unknown";
+  }
+  return data ? "anonymised" : "not_anonymised";
 }
 
 /* ---------------------------------------------------- document ownership */
@@ -337,7 +360,10 @@ export async function issueSecureDocumentLink(
     .maybeSingle();
   if (empErr) throw dbError(empErr, "Could not load employee details.");
   if (!employee) throw new Error("Employee not found.");
-  if (isAnonymised(employee)) throw new Error(LINK_ANONYMISED);
+  const anonymised = await anonymisedState(db, input.employeeId);
+  if (anonymised === "anonymised") throw new Error(LINK_ANONYMISED);
+  if (anonymised === "unknown")
+    throw new Error("Could not check this employee's record. Try again.");
   if (employee.deleted_at)
     throw new Error("This employee record has been deleted.");
   if (!isArchivedStatus(employee.offboarding_status))
@@ -571,7 +597,8 @@ export async function redeemSecureDocumentLink(
     .select("*")
     .eq("id", link.employee_id)
     .maybeSingle();
-  if (empErr || !employee || isAnonymised(employee) || employee.deleted_at)
+  if (empErr || !employee || employee.deleted_at) return REFUSED;
+  if ((await anonymisedState(db, link.employee_id)) !== "not_anonymised")
     return REFUSED;
 
   let documents: LinkDocument[];
