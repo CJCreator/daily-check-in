@@ -482,6 +482,9 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     );
     const db = await admin();
     await requireHrPreparer(db, context.userId);
+    // HR does not start (and so draft) their own settlement; a colleague does.
+    const { assertNotOwnSettlement } = await import("@/lib/fnf.server");
+    await assertNotOwnSettlement(db, data.employee_id, context.userId);
 
     const { data: existingEmp } = await db
       .from("employees")

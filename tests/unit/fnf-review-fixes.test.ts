@@ -4,6 +4,7 @@ import { TEST_IDS } from "../fixtures/seed";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  buildSeparationPayslip,
   calculateFnfDraftCore,
   DRAFT_FIGURES,
   finalizeAndSettleFnfCore,
@@ -207,6 +208,32 @@ describe("Nobody settles their own exit (finding 3)", () => {
     expect((await finalizeAndSettleFnfCore(client, SET, HR2)).stage).toBe("settled");
   });
 
+  it("every settlement write in fnf.functions.ts refuses the leaver", () => {
+    const src = readFileSync(
+      join(import.meta.dir, "..", "..", "src", "lib", "fnf.functions.ts"),
+      "utf8",
+    );
+    const handler = (name: string) => {
+      const start = src.indexOf(`export const ${name} = createServerFn`);
+      const next = src.indexOf("export const ", start + 1);
+      return src.slice(start, next === -1 ? undefined : next);
+    };
+    for (const name of ["updateClearanceCheckpoint", "approveNoticeBuyout"]) {
+      expect(handler(name)).toContain("refuseOwnSettlement(db, data.settlement_id, context.userId)");
+    }
+    expect(handler("initiateOffboarding")).toContain(
+      "assertNotOwnSettlement(db, data.employee_id, context.userId)",
+    );
+    for (const name of ["saveFnfDraft", "finalizeAndSettleFnf"]) {
+      expect(handler(name)).toContain("assertNotOwnSettlement(db, current.employee_id, context.userId)");
+    }
+    // In finalizeAndSettleFnf the check comes before the owner's reason is stored.
+    const fin = handler("finalizeAndSettleFnf");
+    expect(fin.indexOf("assertNotOwnSettlement")).toBeLessThan(
+      fin.indexOf("owner_confirm_reason"),
+    );
+  });
+
   it("migration 0140 adds the same refusal to the database function, and nothing else", () => {
     const dir = join(import.meta.dir, "..", "..", "drizzle", "migrations");
     const m0127 = readFileSync(join(dir, "0127_fnf_finalize_atomic.sql"), "utf8");
@@ -226,11 +253,20 @@ describe("Nobody settles their own exit (finding 3)", () => {
       "    END IF;",
       "",
     ].join("\n");
+    const overtimeCols = "      overtime_hours, overtime_allowance,\n";
+    const overtimeVals =
+      "      coalesce(p.overtime_hours, 0), coalesce(p.overtime_allowance, 0),\n";
     const body0140 = fnBody(m0140).replace(/\r\n/g, "\n");
     expect(body0140).toContain(added);
-    expect(body0140.replace(added + "\n", "")).toBe(
-      fnBody(m0127).replace(/\r\n/g, "\n"),
-    );
+    expect(body0140).toContain(overtimeCols);
+    expect(body0140).toContain(overtimeVals);
+    // Apart from the check and the two overtime columns, the 0127 body unchanged.
+    expect(
+      body0140
+        .replace(added + "\n", "")
+        .replace(overtimeCols, "")
+        .replace(overtimeVals, ""),
+    ).toBe(fnBody(m0127).replace(/\r\n/g, "\n"));
     // The server messages match the database's.
     expect(m0140).toContain(FNF_OWN_SETTLEMENT_REFUSED);
     expect(m0140).toContain(FNF_PREPARED_BY_LEAVER);
@@ -355,6 +391,22 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
     expect(approved.approved_overtime_hours).toBe(2);
     expect(approved.exit_month_payslip.overtime_allowance).toBeGreaterThan(0);
     expect(approved.prorated_salary_amount).toBeGreaterThan(base.prorated_salary_amount);
+
+    // The separation payslip shows it on its own line, so its lines add up to its gross.
+    const slip = buildSeparationPayslip({
+      settlementId: SET,
+      employeeId: EMP,
+      employeeName: "Leaving Person",
+      baseSalary: 40000,
+      draft: approved as any,
+    });
+    expect(slip.overtime_hours).toBe(2);
+    expect(slip.overtime_allowance).toBe(approved.exit_month_payslip.overtime_allowance);
+    expect(
+      Math.round(
+        (slip.basic_wage + slip.hra + slip.special_allowance + slip.overtime_allowance) * 100,
+      ) / 100,
+    ).toBe(slip.gross_pay);
   });
 });
 

@@ -5,10 +5,17 @@
 -- the leaving employee. An HR user or the payroll owner who is leaving could prepare and confirm
 -- their own Full & Final Settlement, including through the Owner Override.
 --
--- This migration replaces finalize_fnf_settlement with the 0127 body unchanged except for one
--- check, made before anything is written: the settlement is refused when the acting user, or the
--- recorded preparer, is the employee the settlement is for (employees.user_id). A retry on an
--- already settled settlement is not refused (it only finishes missing steps, as before).
+-- This migration replaces finalize_fnf_settlement with the 0127 body unchanged except for:
+--   1. One check, made before anything is written: the settlement is refused when the acting user,
+--      or the recorded preparer, is the employee the settlement is for (employees.user_id). A retry
+--      on an already settled settlement is not refused (it only finishes missing steps, as before).
+--   2. The Synthesized Separation Payslip keeps the exit month's overtime_hours and
+--      overtime_allowance (columns since 0078). Approved exit-month overtime is now paid and is
+--      part of gross_pay; without these the slip's lines did not add up to its gross.
+--
+-- The separation payslip is now sent even when a finalized run already paid the exit month (no
+-- wages, gross 0; leave encashment, gratuity and settlement TDS on it). As in 0127 it joins the
+-- draft run covering the Last Working Day if there is one, otherwise it has no payroll run.
 --
 -- The server refuses the same cases before calling this function (fnf.server.ts
 -- assertNotOwnSettlement), so behaviour is the same before and after this runs; this is the
@@ -219,6 +226,7 @@ BEGIN
       present_days, paid_holidays, week_offs, on_duty_wfh_days, comp_off_days,
       casual_leave_days, late_arrivals, loss_of_pay_days, payable_days,
       base_salary, gross_pay, basic_wage, hra, special_allowance,
+      overtime_hours, overtime_allowance,
       deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other,
       total_deductions, deductions, net_pay,
       leave_encashment, gratuity, notice_recovery, asset_recovery,
@@ -231,6 +239,7 @@ BEGIN
       coalesce(p.casual_leave_days, 0), coalesce(p.late_arrivals, 0), coalesce(p.loss_of_pay_days, 0),
       coalesce(p.payable_days, 0),
       coalesce(p.base_salary, 0), coalesce(p.gross_pay, 0), coalesce(p.basic_wage, 0), p.hra, p.special_allowance,
+      coalesce(p.overtime_hours, 0), coalesce(p.overtime_allowance, 0),
       coalesce(p.deduction_pf, 0), coalesce(p.deduction_esi, 0), coalesce(p.deduction_pt, 0),
       coalesce(p.deduction_tds, 0), coalesce(p.deduction_other, 0),
       coalesce(p.total_deductions, 0), coalesce(p.deductions, 0), p.net_pay,

@@ -1231,6 +1231,9 @@ export function buildSeparationPayslip(args: {
     basic_wage: num(slip.basic_wage),
     hra: num(slip.hra),
     special_allowance: num(slip.special_allowance),
+    // Approved exit-month overtime is in gross_pay; shown on its own line, as on a run's payslip.
+    overtime_hours: num(slip.overtime_hours),
+    overtime_allowance: num(slip.overtime_allowance),
     deduction_pf: pfTaken,
     deduction_esi: esiTaken,
     deduction_pt: ptTaken,
