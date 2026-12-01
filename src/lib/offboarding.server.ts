@@ -120,3 +120,180 @@ async function notifyHr(db: Db, moved: { id: string; name: string }[]) {
     ),
   );
 }
+
+/* ------------------------------------------------------ Resignation Withdrawal */
+
+/** Offboarding statuses of an exit that has started but whose settlement is not yet finalised. */
+export const PENDING_EXIT_STATUSES = [
+  "notice_period",
+  "clearance_pending",
+  "settlement_drafted",
+] as const;
+
+export function isPendingExitStatus(
+  status: string | null | undefined,
+): boolean {
+  return (PENDING_EXIT_STATUSES as readonly string[]).includes(String(status));
+}
+
+export const WITHDRAW_REASON_REQUIRED =
+  "Give a reason for withdrawing the exit (at least 5 characters).";
+export const WITHDRAW_ALREADY_FINALISED =
+  "This exit's Full & Final Settlement is already finalised, so it can no longer be withdrawn. Use Rehire to bring the person back.";
+export const WITHDRAW_NOTHING_PENDING =
+  "This person has no pending exit to withdraw.";
+
+export type CriticalAuditEntry = {
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  metadata: Record<string, unknown>;
+};
+export type CriticalAuditFn = (
+  db: Db,
+  entry: CriticalAuditEntry,
+) => Promise<void>;
+
+export async function defaultCriticalAudit(
+  db: Db,
+  entry: CriticalAuditEntry,
+): Promise<void> {
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, entry);
+}
+
+/**
+ * Resignation Withdrawal (CONTEXT.md): cancels a pending exit before its Full & Final Settlement
+ * is finalised and returns the person to active service. No settlement is produced.
+ *
+ * Order matters. The draft settlement and its clearance checkpoints are removed first, and only
+ * drafts (never a `settled` row, which the database also locks). The employee row is then moved
+ * back to `active` only if it is still in the pending status we read, so a finalisation that lands
+ * in between wins and this call is refused. The critical audit row keeps a copy of what was
+ * cancelled, with the reason. Needs no new column, so it works before and after migration 0130.
+ */
+export async function withdrawPendingExit(
+  db: Db,
+  input: { employeeId: string; reason: string; actorUserId: string },
+  audit: CriticalAuditFn = defaultCriticalAudit,
+): Promise<{ ok: true; cancelledSettlementIds: string[] }> {
+  const reason = String(input.reason ?? "").trim();
+  if (reason.length < 5) throw new Error(WITHDRAW_REASON_REQUIRED);
+  if (!input.actorUserId) throw new Error("Sign in to withdraw an exit.");
+
+  const { data: employee, error: empErr } = await db
+    .from("employees")
+    .select(
+      "id, name, offboarding_status, resignation_date, last_working_day, exit_date, exit_reason",
+    )
+    .eq("id", input.employeeId)
+    .maybeSingle();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
+  if (!employee) throw new Error("Employee not found.");
+  if (isArchivedStatus(employee.offboarding_status))
+    throw new Error(WITHDRAW_ALREADY_FINALISED);
+  if (!isPendingExitStatus(employee.offboarding_status))
+    throw new Error(WITHDRAW_NOTHING_PENDING);
+
+  const { data: settlements, error: setErr } = await db
+    .from("fnf_settlements")
+    .select("*")
+    .eq("employee_id", input.employeeId);
+  if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
+  const all = (settlements ?? []) as any[];
+  // A settled row for this same exit means finalisation has already happened.
+  if (
+    all.some(
+      (s) =>
+        s.status === "settled" &&
+        (!employee.last_working_day ||
+          s.last_working_day === employee.last_working_day),
+    )
+  )
+    throw new Error(WITHDRAW_ALREADY_FINALISED);
+  const drafts = all.filter((s) => s.status !== "settled");
+  const draftIds = drafts.map((s) => String(s.id));
+
+  let cancelledClearances: any[] = [];
+  if (draftIds.length > 0) {
+    const { data: clearances, error: clrErr } = await db
+      .from("fnf_clearances")
+      .select("id, checkpoint_name, department, status, recovery_amount")
+      .in("settlement_id", draftIds);
+    if (clrErr) throw dbError(clrErr, "Could not load fnf clearances.");
+    cancelledClearances = (clearances ?? []) as any[];
+
+    // The settlement goes first: if the lock refuses it (finalised meanwhile), the clearance
+    // sign-offs are still intact. Its checkpoints cascade with it (0019); the explicit delete
+    // after it covers any left behind.
+    const { error: delSetErr } = await db
+      .from("fnf_settlements")
+      .delete()
+      .in("id", draftIds)
+      .neq("status", "settled");
+    if (delSetErr)
+      throw dbError(delSetErr, "Could not cancel the draft settlement.");
+
+    const { error: delClrErr } = await db
+      .from("fnf_clearances")
+      .delete()
+      .in("settlement_id", draftIds);
+    if (delClrErr)
+      throw dbError(delClrErr, "Could not cancel the clearance checkpoints.");
+  }
+
+  const { data: moved, error: updErr } = await db
+    .from("employees")
+    .update({
+      offboarding_status: "active",
+      resignation_date: null,
+      last_working_day: null,
+      exit_date: null,
+      exit_reason: null,
+    })
+    .eq("id", input.employeeId)
+    .eq("offboarding_status", employee.offboarding_status)
+    .select("id");
+  if (updErr) throw dbError(updErr, "Could not update employee details.");
+  if (!moved || moved.length === 0)
+    throw new Error(
+      "This exit changed while you were withdrawing it. Refresh the page and try again.",
+    );
+
+  await audit(db, {
+    actorUserId: input.actorUserId,
+    action: "resignation_withdrawn",
+    entityType: "employees",
+    entityId: input.employeeId,
+    metadata: {
+      employeeId: input.employeeId,
+      employeeName: employee.name ?? null,
+      reason,
+      previous: {
+        offboardingStatus: employee.offboarding_status,
+        resignationDate: employee.resignation_date ?? null,
+        lastWorkingDay: employee.last_working_day ?? null,
+        exitDate: employee.exit_date ?? null,
+        exitReason: employee.exit_reason ?? null,
+      },
+      cancelledSettlements: drafts.map((s) => ({
+        id: s.id,
+        status: s.status,
+        resignationDate: s.resignation_date ?? null,
+        lastWorkingDay: s.last_working_day ?? null,
+        netSettlement: s.net_settlement ?? null,
+        preparedByUserId: s.prepared_by_user_id ?? null,
+      })),
+      cancelledClearances: cancelledClearances.map((c) => ({
+        id: c.id,
+        checkpoint: c.checkpoint_name,
+        department: c.department,
+        status: c.status,
+        recoveryAmount: c.recovery_amount ?? 0,
+      })),
+    },
+  });
+
+  return { ok: true, cancelledSettlementIds: draftIds };
+}
