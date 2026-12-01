@@ -29,8 +29,12 @@ import {
   LINK_NEEDS_MIGRATION,
   LINK_NOT_FORMER,
   LINK_UNAVAILABLE,
+  LINK_HR_ONLY,
   generateLinkToken,
   hashLinkToken,
+  issueSecureDocumentLinkAsHr,
+  listSecureDocumentLinksAsHr,
+  revokeSecureDocumentLinkAsHr,
   isWellFormedToken,
   issueSecureDocumentLink,
   listSecureDocumentLinks,
@@ -368,6 +372,54 @@ describe("issueSecureDocumentLink", () => {
   });
 });
 
+describe("HR-only entry points", () => {
+  const session = (allowed: boolean, calls: any[] = []) => ({
+    userId: HR,
+    supabase: {
+      rpc: async (fn: string, args: any) => {
+        calls.push({ fn, args });
+        return { data: allowed, error: null };
+      },
+    },
+  });
+
+  it("refuse without people.offboard held company-wide: no row, no audit", async () => {
+    const { db, tables } = makeDb();
+    const audit = auditSpy();
+    const calls: any[] = [];
+    await expect(
+      issueSecureDocumentLinkAsHr(
+        session(false, calls),
+        { employeeId: EMP, documents: [{ kind: "payslip", id: PS1 }] },
+        { db, audit: audit.fn, now: () => NOW },
+      ),
+    ).rejects.toThrow(LINK_HR_ONLY);
+    expect(calls).toEqual([{ fn: "has_org_permission", args: { _perm: "people.offboard" } }]);
+    expect(tables["secure_document_links"]).toHaveLength(0);
+    expect(audit.calls).toHaveLength(0);
+    await expect(
+      revokeSecureDocumentLinkAsHr(session(false), { linkId: PS1 }, { db, audit: audit.fn }),
+    ).rejects.toThrow(LINK_HR_ONLY);
+    await expect(listSecureDocumentLinksAsHr(session(false), EMP, { db })).rejects.toThrow(
+      LINK_HR_ONLY,
+    );
+  });
+
+  it("take the actor from the session when allowed", async () => {
+    const { db, tables } = makeDb();
+    const audit = auditSpy();
+    const res = await issueSecureDocumentLinkAsHr(
+      session(true),
+      { employeeId: EMP, documents: [{ kind: "payslip", id: PS1 }] },
+      { db, audit: audit.fn, now: () => NOW },
+    );
+    expect(tables["secure_document_links"]![0]!["issued_by"]).toBe(HR);
+    expect(audit.calls[0].actorUserId).toBe(HR);
+    await revokeSecureDocumentLinkAsHr(session(true), { linkId: res.linkId }, { db, audit: audit.fn, now: () => NOW });
+    expect(tables["secure_document_links"]![0]!["revoked_by"]).toBe(HR);
+  });
+});
+
 /* ----------------------------------------------------------------- redeem */
 
 describe("redeemSecureDocumentLink", () => {
@@ -697,12 +749,13 @@ describe("Notice Buyout approval", () => {
     expect(tables["fnf_settlements"]![0]!["notice_buyout_approved_at"]).toBeNull();
   });
 
-  it("migration 0131 guards finalisation in the database too", () => {
+  it("migration 0131 adds the approval columns without a trigger that would block finalising early", () => {
     const sql = fs.readFileSync(
       path.join(import.meta.dir, "../../drizzle/migrations/0131_secure_document_link.sql"),
       "utf8",
     );
-    expect(sql).toContain("CREATE TRIGGER trg_fnf_settlements_notice_buyout");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS notice_buyout_approved_at timestamptz");
+    expect(sql).not.toMatch(/CREATE TRIGGER[^;]*ON public\.fnf_settlements/);
     expect(sql).toContain("CHECK (status IN ('draft', 'settled'))");
   });
 });

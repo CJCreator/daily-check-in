@@ -11,11 +11,12 @@
 --    policies and browser roles hold no privileges, so a signed-in browser sees nothing.
 --
 -- 2. Notice Buyout approval line on fnf_settlements: who approved, when, why and the amount
---    approved. A settlement that recovers a Notice Buyout (notice_recovery_amount > 0 and not
---    waived) can't move to 'settled' unless the approval is recorded for the current amount.
---    The guard is a trigger, so it holds whichever code path finalises (including an RPC).
---    APPLY ORDER: apply this only once the Notice Buyout approval control is live in the app;
---    otherwise settlements with a Notice Buyout can't be finalised until someone approves it.
+--    approved. A different notice_recovery_amount later needs a new approval. Finalising is gated
+--    in server code (assertNoticeBuyoutApproved in src/lib/offboarding.server.ts, called from
+--    finalizeAndSettleFnfCore), not by a trigger here, so the gate switches on together with the
+--    approve control in the app. A database trigger would block every settlement with a Notice
+--    Buyout from the moment this runs, before anyone could record an approval. A trigger can be
+--    added in a later migration once the approve control has shipped.
 --
 -- 3. The settlement status 'approved' was allowed by the CHECK (0019) but nothing ever wrote or
 --    read it; the two-person prepare/confirm (0084) is the approval step. It is removed from the
@@ -28,8 +29,6 @@
 -- Rollback:
 --   DROP TABLE IF EXISTS public.secure_document_links;
 --   DROP FUNCTION IF EXISTS public.guard_secure_document_link();
---   DROP TRIGGER IF EXISTS trg_fnf_settlements_notice_buyout ON public.fnf_settlements;
---   DROP FUNCTION IF EXISTS public.guard_fnf_notice_buyout();
 --   ALTER TABLE public.fnf_settlements
 --     DROP COLUMN IF EXISTS notice_buyout_approved_by,
 --     DROP COLUMN IF EXISTS notice_buyout_approved_at,
@@ -129,32 +128,6 @@ COMMENT ON COLUMN public.fnf_settlements.notice_buyout_approved_by IS
 COMMENT ON COLUMN public.fnf_settlements.notice_buyout_approved_amount IS
   'The Notice Buyout amount that was approved. A different notice_recovery_amount needs a new approval.';
 
-CREATE OR REPLACE FUNCTION public.guard_fnf_notice_buyout()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  IF NEW.status = 'settled' AND OLD.status IS DISTINCT FROM 'settled'
-     AND COALESCE(NEW.notice_recovery_amount, 0) > 0
-     AND NOT COALESCE(NEW.notice_waived, false) THEN
-    IF NEW.notice_buyout_approved_at IS NULL OR NEW.notice_buyout_approved_by IS NULL THEN
-      RAISE EXCEPTION 'This settlement recovers a Notice Buyout, which needs an approval (who approved, when and why) before it can be finalised.';
-    END IF;
-    IF NEW.notice_buyout_approved_amount IS DISTINCT FROM NEW.notice_recovery_amount THEN
-      RAISE EXCEPTION 'The Notice Buyout amount changed after it was approved. Approve the new amount before finalising.';
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_fnf_settlements_notice_buyout ON public.fnf_settlements;
-CREATE TRIGGER trg_fnf_settlements_notice_buyout
-  BEFORE UPDATE ON public.fnf_settlements
-  FOR EACH ROW EXECUTE FUNCTION public.guard_fnf_notice_buyout();
-
-REVOKE EXECUTE ON FUNCTION public.guard_fnf_notice_buyout() FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- 3. Remove the unused settlement status 'approved'

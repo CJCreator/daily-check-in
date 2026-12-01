@@ -18,8 +18,9 @@
  * - Files are handed over as short-lived signed URLs from private storage with generic file names.
  *   Form 16 has no stored file, so it is rendered on the spot and embedded in the page.
  *
- * Issue and revoke are HR-only (people.offboard, company-wide). The person acting comes from the
- * session. Issue, use and revoke each write a critical audit row and fail without one.
+ * Issue, revoke and list are HR-only (people.offboard, company-wide): server functions must call the
+ * `...AsHr` entry points, which check the permission and take the actor from the session. Issue,
+ * use and revoke each write a critical audit row and fail without one.
  *
  * Before migration 0131: issuing is refused with a plain message; using a link shows the generic
  * refusal.
@@ -661,6 +662,69 @@ export async function redeemSecureDocumentLink(
     unavailable,
     expiresInMinutes: Math.floor(SIGNED_URL_SECONDS / 60),
   };
+}
+
+/* ------------------------------------------------- HR entry points (session) */
+
+/** The signed-in caller, as a server function sees it: their own client and their user id. */
+export type HrSession = { supabase: any; userId: string };
+
+export const LINK_HR_ONLY = "Only HR can manage Secure Document Links.";
+
+type SessionDeps = {
+  /** Service-role client. Defaults to admin(); tests pass a fake. */
+  db?: Db;
+  audit?: CriticalAuditFn;
+  now?: () => Date;
+};
+
+/**
+ * HR-only gate: people.offboard held company-wide (a manager's team-scoped grant never passes).
+ * Runs before the service-role client is even loaded.
+ */
+async function hrDb(session: HrSession, deps: SessionDeps): Promise<Db> {
+  if (!session?.userId) throw new Error("Sign in to manage document links.");
+  const { requireOrgPermission } = await import("@/lib/authz.server");
+  await requireOrgPermission(session.supabase, "people.offboard", LINK_HR_ONLY);
+  if (deps.db) return deps.db;
+  const { admin } = await import("@/lib/server-utils.server");
+  return admin();
+}
+
+/** Server functions call this. The actor always comes from the session, never from the request. */
+export async function issueSecureDocumentLinkAsHr(
+  session: HrSession,
+  input: Omit<IssueLinkInput, "actorUserId">,
+  deps: SessionDeps = {},
+): Promise<IssueLinkResult> {
+  const db = await hrDb(session, deps);
+  return issueSecureDocumentLink(
+    db,
+    { ...input, actorUserId: session.userId },
+    deps,
+  );
+}
+
+export async function revokeSecureDocumentLinkAsHr(
+  session: HrSession,
+  input: { linkId: string; reason?: string | null },
+  deps: SessionDeps = {},
+): Promise<{ ok: true }> {
+  const db = await hrDb(session, deps);
+  return revokeSecureDocumentLink(
+    db,
+    { ...input, actorUserId: session.userId },
+    deps,
+  );
+}
+
+export async function listSecureDocumentLinksAsHr(
+  session: HrSession,
+  employeeId: string,
+  deps: SessionDeps = {},
+): Promise<{ available: boolean; links: LinkSummary[] }> {
+  const db = await hrDb(session, deps);
+  return listSecureDocumentLinks(db, employeeId, (deps.now ?? (() => new Date()))());
 }
 
 /* ------------------------------------------------------------------- page */
