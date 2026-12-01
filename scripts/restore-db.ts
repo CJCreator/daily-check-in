@@ -141,7 +141,7 @@ export const RESTORE_TABLE_ORDER = [
   "payroll_ytd_accumulators",
   "work_patterns",
   "work_session_corrections",
-  // Added by migrations 0120-0137 (after the tables they reference).
+  // Added by migrations 0120-0138 (after the tables they reference).
   "bank_detail_changes",
   "payment_batches",
   "payroll_one_time_lines",
@@ -152,6 +152,7 @@ export const RESTORE_TABLE_ORDER = [
   "pii_retention_settings",
   "pii_anonymised_employees",
   "data_requests",
+  "secure_document_links",
 ] as const;
 
 /**

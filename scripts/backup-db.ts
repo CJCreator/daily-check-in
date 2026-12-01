@@ -136,7 +136,7 @@ export const ALL_DATABASE_TABLES = [
   "work_session_corrections",
   "work_sessions",
   "work_shift_settings",
-  // Added by migrations 0120-0137. Skipped while their migration is not applied yet.
+  // Added by migrations 0120-0138. Skipped while their migration is not applied yet.
   "bank_detail_changes",
   "payment_batches",
   "payroll_one_time_lines",
@@ -147,6 +147,7 @@ export const ALL_DATABASE_TABLES = [
   "pii_retention_settings",
   "pii_anonymised_employees",
   "data_requests",
+  "secure_document_links",
 ] as const;
 
 /**
@@ -165,6 +166,7 @@ export const TABLES_FROM_PENDING_MIGRATIONS: ReadonlySet<string> = new Set([
   "pii_retention_settings",
   "pii_anonymised_employees",
   "data_requests",
+  "secure_document_links",
 ]);
 
 export interface TableManifestEntry {
