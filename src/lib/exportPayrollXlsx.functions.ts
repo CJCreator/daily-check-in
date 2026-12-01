@@ -105,9 +105,17 @@ export async function buildBankPayoutRowsFromRun(
 /** Checks payroll permission, then builds the bank file from the stored run. */
 export async function exportBankPayoutBatchCore(
   data: { runId: string },
-  context: { supabase: any },
+  context: { supabase: any; userId: string },
   deps: {
     db: () => Promise<BankFileDb>;
+    /** Writes the critical audit row. A failure here refuses the export. */
+    audit: (entry: {
+      actorUserId: string;
+      action: string;
+      entityType: string;
+      entityId: string | null;
+      metadata: Record<string, unknown>;
+    }) => Promise<void>;
     build: (header: string[], rows: (string | number)[][]) => Promise<string>;
   },
 ) {
@@ -124,6 +132,25 @@ export async function exportBankPayoutBatchCore(
     await deps.db(),
     data.runId,
   );
+  // Same entry listStatutoryDetails writes. If it cannot be saved, the file is
+  // not handed over (fail closed). Metadata holds no account numbers, IFSC or PAN.
+  await deps.audit({
+    actorUserId: context.userId,
+    action: "read_statutory_identifiers",
+    entityType: "employee",
+    entityId: null,
+    metadata: {
+      source: "bank_payout_export",
+      payrollRunId: data.runId,
+      fields: [
+        "bank_name",
+        "bank_account_number",
+        "bank_ifsc",
+        "bank_account_holder_name",
+      ],
+      count: dataRows.length,
+    },
+  });
   const base64 = await deps.build(BANK_PAYOUT_HEADER, dataRows);
   return { base64, filename };
 }
@@ -155,6 +182,12 @@ export const exportBankPayoutBatchXlsxFn = createServerFn({ method: "POST" })
       db: async () => {
         const mod = await import("@/integrations/supabase/client.server");
         return mod.supabaseAdmin as unknown as BankFileDb;
+      },
+      audit: async (entry) => {
+        const mod = await import("@/integrations/supabase/client.server");
+        const { recordCriticalAudit } =
+          await import("@/lib/audit-events.server");
+        await recordCriticalAudit(mod.supabaseAdmin, entry);
       },
       build: async (header, rows) => {
         const { buildBankPayoutBatchXlsx } =

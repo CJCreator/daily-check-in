@@ -59,12 +59,18 @@ const supabase = (allowed: boolean) => ({
   rpc: async () => ({ data: allowed, error: null }),
 });
 
-function deps() {
+function deps(auditFails = false) {
   const calls: { header: string[]; rows: (string | number)[][] }[] = [];
+  const audits: any[] = [];
   return {
     calls,
+    audits,
     d: {
       db: async () => fakeDb(),
+      audit: async (entry: any) => {
+        if (auditFails) throw new Error("audit down");
+        audits.push(entry);
+      },
       build: async (header: string[], rows: (string | number)[][]) => {
         calls.push({ header, rows });
         return "BASE64";
@@ -79,7 +85,7 @@ describe("bank payout file", () => {
     await expect(
       exportBankPayoutBatchCore(
         { runId: "run-1" },
-        { supabase: supabase(false) },
+        { supabase: supabase(false), userId: "u1" },
         d,
       ),
     ).rejects.toThrow(PAYROLL_EXPORT_DENIED_MESSAGE);
@@ -96,7 +102,7 @@ describe("bank payout file", () => {
     };
     const res = await exportBankPayoutBatchCore(
       evil,
-      { supabase: supabase(true) },
+      { supabase: supabase(true), userId: "u1" },
       d,
     );
     expect(res.filename).toBe("bank_payout_2026-10.xlsx");
@@ -119,9 +125,58 @@ describe("bank payout file", () => {
     await expect(
       exportBankPayoutBatchCore(
         { runId: "nope" },
-        { supabase: supabase(true) },
+        { supabase: supabase(true), userId: "u1" },
         d,
       ),
     ).rejects.toThrow("Payroll run not found.");
+  });
+
+  it("writes one critical audit entry with no account numbers", async () => {
+    const { audits, d } = deps();
+    await exportBankPayoutBatchCore(
+      { runId: "run-1" },
+      { supabase: supabase(true), userId: "u1" },
+      d,
+    );
+    expect(audits.length).toBe(1);
+    expect(audits[0].action).toBe("read_statutory_identifiers");
+    expect(audits[0].actorUserId).toBe("u1");
+    expect(audits[0].metadata.payrollRunId).toBe("run-1");
+    expect(audits[0].metadata.count).toBe(1);
+    const text = JSON.stringify(audits[0]);
+    expect(text).not.toContain("111");
+    expect(text).not.toContain("HDFC0001");
+  });
+
+  it("writes no audit entry and reads nothing when permission is refused", async () => {
+    let dbOpened = false;
+    const { audits, d } = deps();
+    await expect(
+      exportBankPayoutBatchCore(
+        { runId: "run-1" },
+        { supabase: supabase(false), userId: "u1" },
+        {
+          ...d,
+          db: async () => {
+            dbOpened = true;
+            return fakeDb();
+          },
+        },
+      ),
+    ).rejects.toThrow(PAYROLL_EXPORT_DENIED_MESSAGE);
+    expect(audits.length).toBe(0);
+    expect(dbOpened).toBe(false);
+  });
+
+  it("refuses to hand over the file when the audit entry cannot be saved", async () => {
+    const { calls, d } = deps(true);
+    await expect(
+      exportBankPayoutBatchCore(
+        { runId: "run-1" },
+        { supabase: supabase(true), userId: "u1" },
+        d,
+      ),
+    ).rejects.toThrow("audit down");
+    expect(calls.length).toBe(0);
   });
 });
