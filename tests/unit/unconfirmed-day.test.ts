@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
+  applyAttendancePlan,
   confirmedTimes,
+  loadAttendancePlan,
+  planAttendanceOutcome,
   confirmUnconfirmedDayError,
   formatIstDay,
   isUnconfirmedColumnMissing,
@@ -139,7 +142,12 @@ describe("auto checkout makes an Unconfirmed Day", () => {
       { sessionId: "ws-1", employeeId: "emp-1", date: "2026-10-10" },
     ]);
     expect(
-      await loadOpenUnconfirmedDays(client, ["emp-1"], "2026-11-01", "2026-11-30"),
+      await loadOpenUnconfirmedDays(
+        client,
+        ["emp-1"],
+        "2026-11-01",
+        "2026-11-30",
+      ),
     ).toEqual([]);
   });
 
@@ -147,7 +155,9 @@ describe("auto checkout makes an Unconfirmed Day", () => {
     const src = read("src/lib/worktime.server.ts");
     const autoCheckout = src.slice(
       src.indexOf("async function autoCheckOutSession"),
-      src.indexOf("/* ------------------------------------------------------------------ Unconfirmed Day"),
+      src.indexOf(
+        "/* ------------------------------------------------------------------ Unconfirmed Day",
+      ),
     );
     expect(autoCheckout).toContain("is_missing_punch: true");
     expect(autoCheckout).not.toContain('"INC"');
@@ -203,9 +213,9 @@ describe("confirming a day", () => {
     expect(() =>
       parseConfirmUnconfirmedDayInput({ sessionId: "ws-1", outcome: "absent" }),
     ).toThrow("reason");
-    expect(() => parseConfirmUnconfirmedDayInput({ outcome: "absent" })).toThrow(
-      "Missing day",
-    );
+    expect(() =>
+      parseConfirmUnconfirmedDayInput({ outcome: "absent" }),
+    ).toThrow("Missing day");
   });
 
   it("works out the actual times in IST, across midnight too", () => {
@@ -252,13 +262,19 @@ describe("confirming a day", () => {
       payrollLocked: false,
     };
     expect(confirmUnconfirmedDayError({ ...base, isSelf: true })).toBeNull();
-    expect(confirmUnconfirmedDayError({ ...base, mayCorrect: true })).toBeNull();
+    expect(
+      confirmUnconfirmedDayError({ ...base, mayCorrect: true }),
+    ).toBeNull();
     expect(confirmUnconfirmedDayError(base)).toContain("only your own days");
     expect(
       confirmUnconfirmedDayError({ ...base, isSelf: true, stillOpen: false }),
     ).toContain("already confirmed");
     expect(
-      confirmUnconfirmedDayError({ ...base, isSelf: true, payrollLocked: true }),
+      confirmUnconfirmedDayError({
+        ...base,
+        isSelf: true,
+        payrollLocked: true,
+      }),
     ).toContain("finalized or published");
     expect(confirmUnconfirmedDayError({ ...base, found: false })).toContain(
       "not found",
@@ -269,9 +285,15 @@ describe("confirming a day", () => {
     const src = read("src/lib/worktime.server.ts");
     const core = src.slice(
       src.indexOf("export async function confirmUnconfirmedDayCore"),
-      src.indexOf("async function applyOutcomeToAttendance"),
+      src.indexOf("export type AttendanceOutcomePlan"),
     );
-    expect(core).toContain("callerEmployeeId(context.supabase, context.userId)");
+    expect(core.indexOf("loadAttendancePlan(")).toBeLessThan(
+      core.indexOf("let { data: written"),
+    );
+    expect(core).toContain("is_missing_punch: true");
+    expect(core).toContain(
+      "callerEmployeeId(context.supabase, context.userId)",
+    );
     expect(core).toContain('"attendance.correct"');
     expect(core).toContain('.eq("is_missing_punch", true)');
     expect(core).toContain("payrollLockState");
@@ -281,6 +303,91 @@ describe("confirming a day", () => {
     const fns = read("src/lib/unconfirmed-day.functions.ts");
     expect(fns).toContain("requireSupabaseAuth");
     expect(fns).toContain("parseConfirmUnconfirmedDayInput");
+  });
+
+  it("plans the attendance change before anything is written", () => {
+    const codes = [
+      { id: "c-p", short_code: "P", payroll_treatment: "paid_working" },
+      { id: "c-inc", short_code: "INC", payroll_treatment: "paid_working" },
+      {
+        id: "c-abs",
+        short_code: "ABS",
+        payroll_treatment: "unpaid_loss_of_pay",
+      },
+      { id: "c-cl", short_code: "CL", payroll_treatment: "leave_deduction" },
+    ];
+    expect(
+      planAttendanceOutcome([{ id: "e1", code_id: "c-p" }], codes, "absent"),
+    ).toEqual({ kind: "update", ids: ["e1"], codeId: "c-abs" });
+    expect(
+      planAttendanceOutcome([{ id: "e1", code_id: "c-p" }], codes, "worked"),
+    ).toEqual({ kind: "none" });
+    expect(
+      planAttendanceOutcome([{ id: "e1", code_id: "c-inc" }], codes, "worked"),
+    ).toEqual({ kind: "update", ids: ["e1"], codeId: "c-p" });
+    expect(planAttendanceOutcome([], codes, "worked")).toEqual({
+      kind: "insert",
+      codeId: "c-p",
+    });
+    // Half-day leave on the other half stays; only the working half becomes absent.
+    expect(
+      planAttendanceOutcome(
+        [
+          { id: "e1", code_id: "c-cl" },
+          { id: "e2", code_id: "c-p" },
+        ],
+        codes,
+        "absent",
+      ),
+    ).toEqual({ kind: "update", ids: ["e2"], codeId: "c-abs" });
+    // No absent code at all: refused before any write.
+    expect(() =>
+      planAttendanceOutcome(
+        [{ id: "e1", code_id: "c-p" }],
+        codes.filter((c) => c.short_code !== "ABS"),
+        "absent",
+      ),
+    ).toThrow("no Absent attendance code");
+  });
+
+  it("writes the planned change: present becomes absent", async () => {
+    const client = await seedForgottenCheckout();
+    await client.from("attendance_codes").insert({
+      id: "code-abs",
+      short_code: "ABS",
+      label: "Absent",
+      payroll_treatment: "unpaid_loss_of_pay",
+      day_weight: 1,
+      archived: false,
+    });
+    const plan = await loadAttendancePlan(
+      client,
+      "emp-1",
+      "2026-10-10",
+      "absent",
+    );
+    expect(plan).toEqual({ kind: "update", ids: ["ae-1"], codeId: "code-abs" });
+    await applyAttendancePlan(client, "emp-1", "2026-10-10", plan);
+    const { data: entry } = await client
+      .from("attendance_entries")
+      .select("*")
+      .eq("id", "ae-1")
+      .single();
+    expect(entry.code_id).toBe("code-abs");
+  });
+
+  it("refuses to plan absent without an absent code, leaving the day open", async () => {
+    const client = await seedForgottenCheckout();
+    await sweepWorkSessions(client, new Date("2026-10-11T02:00:00+05:30"));
+    await expect(
+      loadAttendancePlan(client, "emp-1", "2026-10-10", "absent"),
+    ).rejects.toThrow("no Absent attendance code");
+    const { data: session } = await client
+      .from("work_sessions")
+      .select("*")
+      .eq("id", "ws-1")
+      .single();
+    expect(session.is_missing_punch).toBe(true);
   });
 
   it("knows when migration 0132 is not applied yet", () => {
@@ -354,8 +461,12 @@ describe("approvals page and migration 0132", () => {
 
   it("adds the outcome columns, safely re-runnable", () => {
     const sql = read("drizzle/migrations/0132_unconfirmed_day.sql");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS missing_punch_outcome text");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS missing_punch_confirmed_by");
+    expect(sql).toContain(
+      "ADD COLUMN IF NOT EXISTS missing_punch_outcome text",
+    );
+    expect(sql).toContain(
+      "ADD COLUMN IF NOT EXISTS missing_punch_confirmed_by",
+    );
     expect(sql).toContain("missing_punch_outcome IN ('worked', 'absent')");
     expect(sql).toContain("WHEN duplicate_object THEN NULL");
     expect(sql).toContain("CREATE INDEX IF NOT EXISTS");

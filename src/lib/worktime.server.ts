@@ -193,7 +193,9 @@ export type ConfirmUnconfirmedDayInput = {
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Checks the raw input from the browser. Throws a plain-English error. */
-export function parseConfirmUnconfirmedDayInput(input: unknown): ConfirmUnconfirmedDayInput {
+export function parseConfirmUnconfirmedDayInput(
+  input: unknown,
+): ConfirmUnconfirmedDayInput {
   const raw = (input ?? {}) as {
     sessionId?: unknown;
     outcome?: unknown;
@@ -291,7 +293,8 @@ export function unconfirmedDaysFinalizeError(
   if (days.length === 0) return null;
   const sorted = [...days].sort(
     (a, b) =>
-      a.date.localeCompare(b.date) || a.employeeName.localeCompare(b.employeeName),
+      a.date.localeCompare(b.date) ||
+      a.employeeName.localeCompare(b.employeeName),
   );
   const shown = sorted
     .slice(0, 20)
@@ -327,13 +330,26 @@ export async function loadOpenUnconfirmedDays(
 /** The person's manager(s): the reporting manager, else the team's managers and lead. */
 async function managerUserIds(
   db: Db,
-  person: { id: string; user_id?: string | null; team_id?: string | null; reporting_manager_id?: string | null },
+  person: {
+    id: string;
+    user_id?: string | null;
+    team_id?: string | null;
+    reporting_manager_id?: string | null;
+  },
 ): Promise<string[]> {
   const { userIdsForEmployees } = await import("@/lib/notify.server");
+  if (
+    person.reporting_manager_id &&
+    person.reporting_manager_id !== person.id
+  ) {
+    const direct = (
+      await userIdsForEmployees(db, [person.reporting_manager_id])
+    ).filter((id) => id !== person.user_id);
+    if (direct.length > 0) return direct;
+    // The reporting manager has left or never signed in: fall back to the team's managers.
+  }
   let managerEmployeeIds: string[] = [];
-  if (person.reporting_manager_id) {
-    managerEmployeeIds = [person.reporting_manager_id];
-  } else if (person.team_id) {
+  if (person.team_id) {
     const [{ data: team }, { data: links }] = await Promise.all([
       db
         .from("teams")
@@ -430,7 +446,10 @@ export async function listUnconfirmedDaysCore(
     .select("id, name")
     .in("id", [...allowed]);
   const names = new Map<string, string>(
-    ((people ?? []) as any[]).map((p) => [p.id as string, (p.name as string) ?? "Employee"]),
+    ((people ?? []) as any[]).map((p) => [
+      p.id as string,
+      (p.name as string) ?? "Employee",
+    ]),
   );
   return {
     items: rows
@@ -539,6 +558,15 @@ export async function confirmUnconfirmedDayCore(
     missing_punch_note: data.note,
   };
 
+  // Work out the attendance change first, so a missing code stops everything before the day
+  // leaves the queue.
+  const plan = await loadAttendancePlan(
+    db,
+    session.employee_id,
+    session.date,
+    data.outcome,
+  );
+
   const write = (values: Record<string, unknown>) =>
     db
       .from("work_sessions")
@@ -556,9 +584,31 @@ export async function confirmUnconfirmedDayCore(
   }
   if (writeError) throw dbError(writeError, "Could not confirm the day.");
   if (!written || (written as any[]).length === 0)
-    throw new Error("This day was already confirmed. Reload to see the latest.");
+    throw new Error(
+      "This day was already confirmed. Reload to see the latest.",
+    );
 
-  await applyOutcomeToAttendance(db, session.employee_id, session.date, data.outcome);
+  try {
+    await applyAttendancePlan(db, session.employee_id, session.date, plan);
+  } catch (err) {
+    // Put the day back in the queue exactly as it was, so it is never paid unconfirmed.
+    const { error: undoError } = await db
+      .from("work_sessions")
+      .update({
+        is_missing_punch: true,
+        check_in_at: session.check_in_at,
+        check_out_at: session.check_out_at,
+        break_minutes: session.break_minutes,
+        worked_minutes: session.worked_minutes,
+      })
+      .eq("id", session.id);
+    if (undoError)
+      console.error(
+        `Could not reopen unconfirmed day ${session.id} after a failed attendance write:`,
+        undoError,
+      );
+    throw err;
+  }
 
   if (data.outcome === "worked") {
     try {
@@ -616,85 +666,109 @@ export async function confirmUnconfirmedDayCore(
   return { ok: true, outcome: data.outcome };
 }
 
+export type AttendanceOutcomePlan =
+  | { kind: "none" }
+  | { kind: "update"; ids: string[]; codeId: string }
+  | { kind: "insert"; codeId: string };
+
 /**
- * Worked: a day with no paid working entry is marked present (P); an INC entry left by the old
- * auto-checkout is replaced. Absent: every paid working or INC entry on the day becomes Absent.
- * Leave entries on the other half of the day are never touched.
+ * What confirming does to the day's attendance entries. Pure; throws a plain-English error when
+ * the needed code is missing, so nothing is written.
+ * - worked: a day with a paid working entry keeps it; an INC entry left by the old auto-checkout
+ *   becomes Present (P); a day with no entry at all gets P.
+ * - absent: every paid working or INC entry becomes Absent (ABS, else LWP, else UL); a day with no
+ *   entry at all gets Absent. Leave entries on the other half of the day are never touched.
  */
-async function applyOutcomeToAttendance(
+export function planAttendanceOutcome(
+  entries: { id: string; code_id: string }[],
+  codes: {
+    id: string;
+    short_code: string;
+    payroll_treatment?: string | null;
+  }[],
+  outcome: UnconfirmedOutcome,
+): AttendanceOutcomePlan {
+  const byId = new Map(codes.map((c) => [c.id, c]));
+  const byShort = (short: string) =>
+    codes.find((c) => c.short_code === short) ?? null;
+  const isInc = (e: { code_id: string }) =>
+    byId.get(e.code_id)?.short_code === "INC";
+  const isWorking = (e: { code_id: string }) =>
+    byId.get(e.code_id)?.payroll_treatment === "paid_working";
+
+  if (outcome === "worked") {
+    if (entries.some((e) => isWorking(e) && !isInc(e))) return { kind: "none" };
+    const present = byShort("P");
+    if (!present)
+      throw new Error(
+        "The Present (P) attendance code is missing. Ask HR to add it.",
+      );
+    const inc = entries.filter(isInc);
+    if (inc.length > 0)
+      return { kind: "update", ids: inc.map((e) => e.id), codeId: present.id };
+    if (entries.length > 0) return { kind: "none" };
+    return { kind: "insert", codeId: present.id };
+  }
+
+  const absent = byShort("ABS") ?? byShort("LWP") ?? byShort("UL");
+  if (!absent)
+    throw new Error(
+      "There is no Absent attendance code set up. Ask HR to add one.",
+    );
+  const working = entries.filter((e) => isWorking(e) || isInc(e));
+  if (working.length > 0)
+    return { kind: "update", ids: working.map((e) => e.id), codeId: absent.id };
+  if (entries.length > 0) return { kind: "none" };
+  return { kind: "insert", codeId: absent.id };
+}
+
+/** Reads the day's entries and the codes, and plans the change. Writes nothing. */
+export async function loadAttendancePlan(
   db: Db,
   employeeId: string,
   date: string,
   outcome: UnconfirmedOutcome,
-): Promise<void> {
-  const [{ data: entries, error: entryError }, { data: codes, error: codeError }] =
-    await Promise.all([
-      db
-        .from("attendance_entries")
-        .select("id, code_id")
-        .eq("employee_id", employeeId)
-        .eq("date", date),
-      db
-        .from("attendance_codes")
-        .select("id, short_code, payroll_treatment, archived"),
-    ]);
+): Promise<AttendanceOutcomePlan> {
+  const [
+    { data: entries, error: entryError },
+    { data: codes, error: codeError },
+  ] = await Promise.all([
+    db
+      .from("attendance_entries")
+      .select("id, code_id")
+      .eq("employee_id", employeeId)
+      .eq("date", date),
+    db.from("attendance_codes").select("id, short_code, payroll_treatment"),
+  ]);
   if (entryError) throw dbError(entryError, "Could not load attendance entry.");
   if (codeError) throw dbError(codeError, "Could not load attendance codes.");
-  const codeList = (codes ?? []) as any[];
-  const byId = new Map<string, any>(codeList.map((c) => [c.id as string, c]));
-  const byShort = (short: string) =>
-    codeList.find((c) => c.short_code === short) ?? null;
-  const dayEntries = (entries ?? []) as any[];
-  const isWorking = (e: any) =>
-    byId.get(e.code_id)?.payroll_treatment === "paid_working";
-  const isInc = (e: any) => byId.get(e.code_id)?.short_code === "INC";
+  return planAttendanceOutcome(
+    (entries ?? []) as any[],
+    (codes ?? []) as any[],
+    outcome,
+  );
+}
 
-  if (outcome === "worked") {
-    if (dayEntries.some((e) => isWorking(e) && !isInc(e))) return;
-    const present = byShort("P");
-    if (!present) throw new Error("The Present (P) attendance code is missing.");
-    const incEntries = dayEntries.filter(isInc);
-    if (incEntries.length > 0) {
-      const { error } = await db
-        .from("attendance_entries")
-        .update({ code_id: present.id, approval_state: "approved" })
-        .in(
-          "id",
-          incEntries.map((e) => e.id),
-        );
-      if (error) throw dbError(error, "Could not update attendance.");
-      return;
-    }
-    if (dayEntries.length > 0) return;
-    const { error } = await db.from("attendance_entries").insert({
-      employee_id: employeeId,
-      date,
-      code_id: present.id,
-      approval_state: "approved",
-    });
-    if (error) throw dbError(error, "Could not save attendance.");
-    return;
-  }
-
-  const absent = byShort("ABS") ?? byShort("LWP") ?? byShort("UL");
-  if (!absent) throw new Error("There is no Absent attendance code set up.");
-  const working = dayEntries.filter((e) => isWorking(e) || isInc(e));
-  if (working.length > 0) {
+/** Writes the plan. Throws when the write fails. */
+export async function applyAttendancePlan(
+  db: Db,
+  employeeId: string,
+  date: string,
+  plan: AttendanceOutcomePlan,
+): Promise<void> {
+  if (plan.kind === "none") return;
+  if (plan.kind === "update") {
     const { error } = await db
       .from("attendance_entries")
-      .update({ code_id: absent.id, approval_state: "approved" })
-      .in(
-        "id",
-        working.map((e) => e.id),
-      );
+      .update({ code_id: plan.codeId, approval_state: "approved" })
+      .in("id", plan.ids);
     if (error) throw dbError(error, "Could not update attendance.");
     return;
   }
-  if (dayEntries.length > 0) return;
   const { error } = await db.from("attendance_entries").insert({
     employee_id: employeeId,
     date,
-    code_id: absent.id,
+    code_id: plan.codeId,
     approval_state: "approved",
   });
   if (error) throw dbError(error, "Could not save attendance.");

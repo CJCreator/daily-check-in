@@ -88,7 +88,9 @@ export function UnconfirmedDaysSection() {
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
     onError: (error) => {
-      toast.error(toUserMessage(error, "Could not confirm the day. Try again."));
+      toast.error(
+        toUserMessage(error, "Could not confirm the day. Try again."),
+      );
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
   });
@@ -134,8 +136,8 @@ export function UnconfirmedDaysSection() {
                     {formatIstDate(day.date)}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    Logged in {istTime(day.checkInAt)}, logged out
-                    automatically {istTime(day.checkOutAt)}
+                    Logged in {istTime(day.checkInAt)}, logged out automatically{" "}
+                    {istTime(day.checkOutAt)}
                   </span>
                   <div className="ml-auto flex gap-1.5">
                     <Button
@@ -170,12 +172,14 @@ export function UnconfirmedDaysSection() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {open?.mode === "absent" ? "Mark the day absent" : "Confirm actual times"}
+              {open?.mode === "absent"
+                ? "Mark the day absent"
+                : "Confirm actual times"}
             </DialogTitle>
             <DialogDescription>
               {open
                 ? open.mode === "absent"
-                  ? `${who(open.day)} will be marked absent (unpaid) on ${formatIstDate(open.day.date)}. To use paid leave instead, apply for leave for that date after this.`
+                  ? `${who(open.day)} will be marked absent (unpaid) on ${formatIstDate(open.day.date)}. Paid leave cannot be chosen here; if the day should be paid leave, ask HR before confirming.`
                   : `Enter when ${open.day.isSelf ? "you" : open.day.employeeName} actually logged in and out on ${formatIstDate(open.day.date)} (IST). The day is then paid as worked. Automatic log-outs never count as overtime.`
                 : ""}
             </DialogDescription>

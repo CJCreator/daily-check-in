@@ -18,13 +18,15 @@ export const listUnconfirmedDays = createServerFn({ method: "GET" })
 
 export const confirmUnconfirmedDay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: {
-    sessionId: string;
-    outcome: string;
-    checkInTime?: string | null;
-    checkOutTime?: string | null;
-    note?: string | null;
-  }) => parseConfirmUnconfirmedDayInput(input))
+  .validator(
+    (input: {
+      sessionId: string;
+      outcome: string;
+      checkInTime?: string | null;
+      checkOutTime?: string | null;
+      note?: string | null;
+    }) => parseConfirmUnconfirmedDayInput(input),
+  )
   .handler(async ({ data, context }) =>
     (await import("@/lib/worktime.server")).confirmUnconfirmedDayCore(
       data,
