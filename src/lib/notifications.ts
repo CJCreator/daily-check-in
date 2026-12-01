@@ -31,6 +31,9 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   account_first_login: "/employees",
   work_checkin_reminder: "/mark",
   work_checkout_reminder: "/mark",
+  unconfirmed_day: "/approvals",
+  unconfirmed_day_confirmed: "/approvals",
+  leave_carry_forward_changed: "/balances-import",
 };
 
 export interface NotificationDestination {

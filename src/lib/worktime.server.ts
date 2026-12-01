@@ -1,11 +1,13 @@
 /**
  * Scheduled sweep for work sessions (hourly):
  *  - closes any open session whose shift ended more than the checkout grace period ago,
- *    on any day (yesterday's and older forgotten sessions included),
+ *    on any day (yesterday's and older forgotten sessions included); each such day becomes an
+ *    Unconfirmed Day (is_missing_punch) and the employee and their manager are told,
  *  - reminds people who have not logged in after the grace period,
  *  - reminds people who are still logged in after their shift end.
  */
 
+import { hasPermission, type UserClient } from "@/lib/authz.server";
 import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
 import { isArchivedStatus } from "@/lib/fnf";
@@ -145,64 +147,631 @@ async function autoCheckOutSession(
   const breakTotal = derived.breakMinutes;
   const workedMinutes = derived.netMinutes;
 
+  // Unconfirmed Day (CONTEXT.md): the day is neither paid nor docked until the manager confirms
+  // it. It is no longer downgraded to INC (a silent half-day). The attendance
+  // entry is left as it is; payroll refuses to finalize while the flag is still set.
+  // `is_missing_punch` exists since migration 0049, so this works before and after 0132.
   await db
     .from("work_sessions")
     .update({
       check_out_at: checkOutAt.toISOString(),
       auto_checked_out: true,
+      is_missing_punch: true,
       break_minutes: breakTotal,
       worked_minutes: workedMinutes,
     })
     .eq("id", session.id);
 
-  // Downgrade attendance_entries.code_id to 'INC' for unclosed sessions (Ticket 01)
-  try {
-    const { data: incCode } = await db
-      .from("attendance_codes")
-      .select("id")
-      .eq("short_code", "INC")
-      .maybeSingle();
-
-    if (incCode?.id) {
-      const { data: existingEntry } = await db
-        .from("attendance_entries")
-        .select("id")
-        .eq("employee_id", session.employee_id)
-        .eq("date", session.date)
-        .maybeSingle();
-
-      if (existingEntry) {
-        await db
-          .from("attendance_entries")
-          .update({ code_id: incCode.id })
-          .eq("id", existingEntry.id);
-      } else {
-        await db.from("attendance_entries").insert({
-          employee_id: session.employee_id,
-          date: session.date,
-          code_id: incCode.id,
-          approval_state: "approved",
-        });
-      }
-    }
-  } catch (err) {
-    console.error(
-      `Attendance entry downgrade to INC failed for employee ${session.employee_id} on ${session.date}:`,
-      err,
-    );
-  }
-
-  // The session is already closed above. A comp-off failure is logged and the sweep goes on.
-  try {
-    await creditCompOffForSession(db, session.employee_id, session.date);
-  } catch (err) {
-    console.error(
-      `Comp-off credit failed after auto checkout for employee ${session.employee_id} on ${session.date}:`,
-      err,
-    );
-  }
-
+  // No comp-off credit here: the day is not confirmed yet. Confirming it as worked credits it.
   return { checkOutAt, breakTotal, workedMinutes };
+}
+
+/* ------------------------------------------------------------------ Unconfirmed Day */
+
+export type UnconfirmedOutcome = "worked" | "absent";
+
+export type UnconfirmedDay = {
+  sessionId: string;
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+};
+
+export type ConfirmUnconfirmedDayInput = {
+  sessionId: string;
+  outcome: UnconfirmedOutcome;
+  /** HH:MM in IST. Only for "worked"; defaults to the recorded check-in. */
+  checkInTime: string | null;
+  /** HH:MM in IST. Required for "worked". */
+  checkOutTime: string | null;
+  note: string | null;
+};
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Checks the raw input from the browser. Throws a plain-English error. */
+export function parseConfirmUnconfirmedDayInput(
+  input: unknown,
+): ConfirmUnconfirmedDayInput {
+  const raw = (input ?? {}) as {
+    sessionId?: unknown;
+    outcome?: unknown;
+    checkInTime?: unknown;
+    checkOutTime?: unknown;
+    note?: unknown;
+  };
+  const sessionId = String(raw.sessionId ?? "").trim();
+  if (!sessionId || sessionId.length > 60) throw new Error("Missing day.");
+  const outcome = String(raw.outcome ?? "");
+  if (outcome !== "worked" && outcome !== "absent")
+    throw new Error("Choose whether the day was worked or absent.");
+  const checkInTime = raw.checkInTime ? String(raw.checkInTime).trim() : "";
+  const checkOutTime = raw.checkOutTime ? String(raw.checkOutTime).trim() : "";
+  if (checkInTime && !HHMM.test(checkInTime))
+    throw new Error("Enter the check-in time as HH:MM.");
+  if (outcome === "worked") {
+    if (!checkOutTime) throw new Error("Enter the actual check-out time.");
+    if (!HHMM.test(checkOutTime))
+      throw new Error("Enter the check-out time as HH:MM.");
+  }
+  const note = raw.note ? String(raw.note).trim().slice(0, 500) : "";
+  if (outcome === "absent" && !note)
+    throw new Error("Give a reason for marking the day absent.");
+  return {
+    sessionId,
+    outcome,
+    checkInTime: outcome === "worked" && checkInTime ? checkInTime : null,
+    checkOutTime: outcome === "worked" ? checkOutTime : null,
+    note: note || null,
+  };
+}
+
+/**
+ * The actual check-in and check-out instants for a day confirmed as worked. Times are IST on the
+ * session's date; a check-out at or before the check-in is taken as the next morning (a shift that
+ * crossed midnight). Returns an error message instead when the times cannot be right.
+ */
+export function confirmedTimes(params: {
+  date: string;
+  recordedCheckInAt: string;
+  checkInTime: string | null;
+  checkOutTime: string;
+  now: Date;
+}): { checkInAt: Date; checkOutAt: Date } | { error: string } {
+  const checkInAt = params.checkInTime
+    ? istInstant(params.date, params.checkInTime)
+    : new Date(params.recordedCheckInAt);
+  let checkOutAt = istInstant(params.date, params.checkOutTime);
+  if (checkOutAt.getTime() <= checkInAt.getTime()) {
+    checkOutAt = istInstant(addDaysIso(params.date, 1), params.checkOutTime);
+  }
+  if (checkOutAt.getTime() - checkInAt.getTime() > 24 * 60 * 60_000)
+    return { error: "The check-out must be within 24 hours of the check-in." };
+  if (checkOutAt.getTime() > params.now.getTime())
+    return { error: "The check-out time cannot be in the future." };
+  return { checkInAt, checkOutAt };
+}
+
+/**
+ * Who may confirm an Unconfirmed Day (CONTEXT.md: the manager confirms): only someone with
+ * attendance.correct over the employee (their manager or HR). Never the employee themself.
+ */
+export function confirmUnconfirmedDayError(params: {
+  found: boolean;
+  stillOpen: boolean;
+  isSelf: boolean;
+  mayCorrect: boolean;
+  payrollLocked: boolean;
+}): string | null {
+  if (!params.found) return "This day was not found.";
+  if (!params.stillOpen)
+    return "This day was already confirmed. Reload to see the latest.";
+  if (params.isSelf)
+    return "Your manager confirms your unconfirmed days. Ask them to confirm this one.";
+  if (!params.mayCorrect)
+    return "You can confirm days only for people whose attendance you manage.";
+  if (params.payrollLocked)
+    return "This day is in a finalized or published payroll period, so it can no longer be changed.";
+  return null;
+}
+
+/** "3 Nov 2026" for a calendar date (IST). */
+export function formatIstDay(date: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(`${date}T12:00:00+05:30`));
+}
+
+/** The payroll finalize refusal while Unconfirmed Days are still open in the period. */
+export function unconfirmedDaysFinalizeError(
+  days: { employeeName: string; date: string }[],
+): string | null {
+  if (days.length === 0) return null;
+  const sorted = [...days].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.employeeName.localeCompare(b.employeeName),
+  );
+  const shown = sorted
+    .slice(0, 20)
+    .map((d) => `${d.employeeName} on ${formatIstDay(d.date)}`);
+  const more = sorted.length > 20 ? `, and ${sorted.length - 20} more` : "";
+  const noun = sorted.length === 1 ? "day still needs" : "days still need";
+  return `${sorted.length} Unconfirmed ${noun} confirming in this period: ${shown.join(", ")}${more}. These people forgot to check out, so it is not yet known how the day counts. Ask each person's manager to confirm the day in Approvals, recalculate the run, then finalize.`;
+}
+
+/** Open Unconfirmed Days for these employees in the date range (inclusive). */
+export async function loadOpenUnconfirmedDays(
+  db: Db,
+  employeeIds: string[],
+  from: string,
+  to: string,
+): Promise<{ sessionId: string; employeeId: string; date: string }[]> {
+  if (employeeIds.length === 0) return [];
+  const { data, error } = await db
+    .from("work_sessions")
+    .select("id, employee_id, date")
+    .eq("is_missing_punch", true)
+    .in("employee_id", employeeIds)
+    .gte("date", from)
+    .lte("date", to);
+  if (error) throw dbError(error, "Could not load unconfirmed days.");
+  return ((data ?? []) as any[]).map((r) => ({
+    sessionId: r.id as string,
+    employeeId: r.employee_id as string,
+    date: r.date as string,
+  }));
+}
+
+/** The person's manager(s): the reporting manager, else the team's managers and lead. */
+async function managerUserIds(
+  db: Db,
+  person: {
+    id: string;
+    user_id?: string | null;
+    team_id?: string | null;
+    reporting_manager_id?: string | null;
+  },
+): Promise<string[]> {
+  const { userIdsForEmployees } = await import("@/lib/notify.server");
+  if (
+    person.reporting_manager_id &&
+    person.reporting_manager_id !== person.id
+  ) {
+    const direct = (
+      await userIdsForEmployees(db, [person.reporting_manager_id])
+    ).filter((id) => id !== person.user_id);
+    if (direct.length > 0) return direct;
+    // The reporting manager has left or never signed in: fall back to the team's managers.
+  }
+  let managerEmployeeIds: string[] = [];
+  if (person.team_id) {
+    const [{ data: team }, { data: links }] = await Promise.all([
+      db
+        .from("teams")
+        .select("lead_employee_id")
+        .eq("id", person.team_id)
+        .maybeSingle(),
+      db
+        .from("manager_teams")
+        .select("manager_employee_id")
+        .eq("team_id", person.team_id),
+    ]);
+    managerEmployeeIds = [
+      ...(team?.lead_employee_id ? [team.lead_employee_id as string] : []),
+      ...((links ?? []) as any[]).map((l) => l.manager_employee_id as string),
+    ];
+  }
+  managerEmployeeIds = [...new Set(managerEmployeeIds)].filter(
+    (id) => id && id !== person.id,
+  );
+  const userIds = await userIdsForEmployees(db, managerEmployeeIds);
+  return userIds.filter((id) => id !== person.user_id);
+}
+
+async function shiftMaxDailyHours(db: Db): Promise<number> {
+  const { data } = await db
+    .from("work_shift_settings")
+    .select("max_daily_hours")
+    .eq("id", 1)
+    .maybeSingle();
+  return Number(data?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours);
+}
+
+/** Before migration 0132 the outcome columns are missing. Only that error means "not yet". */
+export function isUnconfirmedColumnMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: string; message?: string };
+  if (e.code === "42703" || e.code === "PGRST204") return true;
+  return (
+    /missing_punch_(outcome|confirmed|note)/i.test(String(e.message ?? "")) &&
+    /does not exist|could not find/i.test(String(e.message ?? ""))
+  );
+}
+
+type UnconfirmedContext = { supabase: UserClient; userId: string };
+
+async function serviceDb(): Promise<Db> {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+}
+
+async function callerEmployeeId(
+  supabase: UserClient,
+  userId: string,
+): Promise<string | null> {
+  const { data } = await (supabase as any)
+    .from("employees")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return (data?.id as string | undefined) ?? null;
+}
+
+/**
+ * Open Unconfirmed Days the signed-in user may confirm: their own, and those of people whose
+ * attendance they may correct (attendance.correct over the employee).
+ */
+export async function listUnconfirmedDaysCore(
+  context: UnconfirmedContext,
+): Promise<{ items: UnconfirmedDay[] }> {
+  const db = await serviceDb();
+  const { data, error } = await db
+    .from("work_sessions")
+    .select("id, employee_id, date, check_in_at, check_out_at")
+    .eq("is_missing_punch", true)
+    .order("date", { ascending: true })
+    .limit(500);
+  if (error) throw dbError(error, "Could not load unconfirmed days.");
+  const rows = (data ?? []) as any[];
+  if (rows.length === 0) return { items: [] };
+
+  const me = await callerEmployeeId(context.supabase, context.userId);
+  const ids = [...new Set(rows.map((r) => r.employee_id as string))];
+  const allowed = new Set<string>();
+  await Promise.all(
+    ids.map(async (id) => {
+      // Never the caller's own days: the manager confirms those.
+      if (id === me) return;
+      if (await hasPermission(context.supabase, "attendance.correct", id))
+        allowed.add(id);
+    }),
+  );
+  if (allowed.size === 0) return { items: [] };
+
+  const { data: people } = await db
+    .from("employees")
+    .select("id, name")
+    .in("id", [...allowed]);
+  const names = new Map<string, string>(
+    ((people ?? []) as any[]).map((p) => [
+      p.id as string,
+      (p.name as string) ?? "Employee",
+    ]),
+  );
+  return {
+    items: rows
+      .filter((r) => allowed.has(r.employee_id))
+      .map((r) => ({
+        sessionId: r.id as string,
+        employeeId: r.employee_id as string,
+        employeeName: names.get(r.employee_id) ?? "Employee",
+        date: r.date as string,
+        checkInAt: r.check_in_at as string,
+        checkOutAt: (r.check_out_at ?? null) as string | null,
+      })),
+  };
+}
+
+/**
+ * Confirms how an Unconfirmed Day counts. The actor comes from the session and needs
+ * attendance.correct over the employee; nobody confirms their own day. Refused inside a
+ * finalized or published payroll period. Written only while the day is still open, so two people
+ * confirming at once cannot both win. Marks draft runs covering the day as needing recalculation
+ * and records a critical audit row.
+ *
+ * - worked: the session gets the actual times (still flagged auto_checked_out, so it never earns
+ *   overtime), and the day is marked present if it was not already a paid working code.
+ * - absent: the day's working entry becomes Absent (unpaid). Paid leave is not offered here
+ *   because it must go through the leave balance; the employee applies for leave instead.
+ */
+export async function confirmUnconfirmedDayCore(
+  data: ConfirmUnconfirmedDayInput,
+  context: UnconfirmedContext,
+): Promise<{ ok: true; outcome: UnconfirmedOutcome }> {
+  const db = await serviceDb();
+  const { data: session, error: sessionError } = await db
+    .from("work_sessions")
+    .select("*")
+    .eq("id", data.sessionId)
+    .maybeSingle();
+  if (sessionError) throw dbError(sessionError, "Could not load the day.");
+
+  const me = await callerEmployeeId(context.supabase, context.userId);
+  const isSelf = !!session && !!me && session.employee_id === me;
+  const mayCorrect =
+    !!session && !isSelf
+      ? await hasPermission(
+          context.supabase,
+          "attendance.correct",
+          session.employee_id,
+        )
+      : false;
+  const { payrollLockState, markDraftRunsNeedRecalc } =
+    await import("@/lib/attendance-correction.server");
+  const lock = session
+    ? await payrollLockState(db, [session.employee_id], [session.date])
+    : { locked: false };
+  const problem = confirmUnconfirmedDayError({
+    found: !!session,
+    stillOpen: session?.is_missing_punch === true,
+    isSelf,
+    mayCorrect,
+    payrollLocked: lock.locked,
+  });
+  if (problem) throw new Error(problem);
+
+  const update: {
+    is_missing_punch: boolean;
+    check_in_at?: string;
+    check_out_at?: string;
+    break_minutes?: number;
+    worked_minutes?: number;
+  } = { is_missing_punch: false };
+  let times: { checkInAt: Date; checkOutAt: Date } | null = null;
+  if (data.outcome === "worked") {
+    const result = confirmedTimes({
+      date: session.date,
+      recordedCheckInAt: session.check_in_at,
+      checkInTime: data.checkInTime,
+      checkOutTime: data.checkOutTime ?? "",
+      now: new Date(),
+    });
+    if ("error" in result) throw new Error(result.error);
+    times = result;
+    const { data: breakRows } = await db
+      .from("work_breaks")
+      .select("*")
+      .eq("session_id", session.id);
+    const derived = deriveWorkSession(
+      {
+        ...session,
+        check_in_at: times.checkInAt.toISOString(),
+        check_out_at: times.checkOutAt.toISOString(),
+      },
+      (breakRows ?? []) as any,
+      await shiftMaxDailyHours(db),
+      times.checkOutAt,
+    );
+    update.check_in_at = times.checkInAt.toISOString();
+    update.check_out_at = times.checkOutAt.toISOString();
+    update.break_minutes = derived.breakMinutes;
+    update.worked_minutes = derived.netMinutes;
+  }
+  const recorded = {
+    missing_punch_outcome: data.outcome,
+    missing_punch_confirmed_by: context.userId,
+    missing_punch_confirmed_at: new Date().toISOString(),
+    missing_punch_note: data.note,
+  };
+
+  // Work out the attendance change first, so a missing code stops everything before the day
+  // leaves the queue.
+  const plan = await loadAttendancePlan(
+    db,
+    session.employee_id,
+    session.date,
+    data.outcome,
+  );
+
+  const write = (values: Record<string, unknown>) =>
+    db
+      .from("work_sessions")
+      .update(values)
+      .eq("id", session.id)
+      .eq("is_missing_punch", true)
+      .select("id");
+  let { data: written, error: writeError } = await write({
+    ...update,
+    ...recorded,
+  });
+  if (writeError && isUnconfirmedColumnMissing(writeError)) {
+    // Before migration 0132: the outcome is kept in the audit row only.
+    ({ data: written, error: writeError } = await write(update));
+  }
+  if (writeError) throw dbError(writeError, "Could not confirm the day.");
+  if (!written || (written as any[]).length === 0)
+    throw new Error(
+      "This day was already confirmed. Reload to see the latest.",
+    );
+
+  try {
+    await applyAttendancePlan(db, session.employee_id, session.date, plan);
+  } catch (err) {
+    // Put the day back in the queue exactly as it was, so it is never paid unconfirmed.
+    const { error: undoError } = await db
+      .from("work_sessions")
+      .update({
+        is_missing_punch: true,
+        check_in_at: session.check_in_at,
+        check_out_at: session.check_out_at,
+        break_minutes: session.break_minutes,
+        worked_minutes: session.worked_minutes,
+      })
+      .eq("id", session.id);
+    if (undoError)
+      console.error(
+        `Could not reopen unconfirmed day ${session.id} after a failed attendance write:`,
+        undoError,
+      );
+    throw err;
+  }
+
+  if (data.outcome === "worked") {
+    try {
+      await creditCompOffForSession(db, session.employee_id, session.date);
+    } catch (err) {
+      console.error(
+        `Comp-off credit failed after confirming ${session.employee_id} on ${session.date}:`,
+        err,
+      );
+    }
+  }
+  await markDraftRunsNeedRecalc(db, [session.date]);
+
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId: context.userId,
+      action: "unconfirmed_day_confirmed",
+      entityType: "work_sessions",
+      entityId: session.id,
+      metadata: {
+        employeeId: session.employee_id,
+        date: session.date,
+        outcome: data.outcome,
+        before: {
+          checkInAt: session.check_in_at,
+          checkOutAt: session.check_out_at,
+        },
+        checkInAt: times?.checkInAt.toISOString() ?? null,
+        checkOutAt: times?.checkOutAt.toISOString() ?? null,
+        note: data.note,
+      },
+    },
+    { critical: true },
+  );
+
+  {
+    const { employeeUserId } = await import("@/lib/notify.server");
+    const userId = await employeeUserId(db, session.employee_id);
+    await notify(db, [
+      {
+        userId,
+        type: "unconfirmed_day_confirmed",
+        entityType: "work_session",
+        entityId: `${session.employee_id}:${session.date}`,
+        message:
+          data.outcome === "worked"
+            ? `Your manager confirmed ${formatIstDay(session.date)} as worked, logged out at ${data.checkOutTime}.`
+            : `Your manager marked ${formatIstDay(session.date)} as absent (unpaid).`,
+      },
+    ]);
+  }
+  return { ok: true, outcome: data.outcome };
+}
+
+export type AttendanceOutcomePlan =
+  | { kind: "none" }
+  | { kind: "update"; ids: string[]; codeId: string }
+  | { kind: "insert"; codeId: string };
+
+/**
+ * What confirming does to the day's attendance entries. Pure; throws a plain-English error when
+ * the needed code is missing, so nothing is written.
+ * - worked: a day with a paid working entry keeps it; an INC entry left by the old auto-checkout
+ *   becomes Present (P); a day with no entry at all gets P.
+ * - absent: every paid working or INC entry becomes Absent (ABS, else LWP, else UL); a day with no
+ *   entry at all gets Absent. Leave entries on the other half of the day are never touched.
+ */
+export function planAttendanceOutcome(
+  entries: { id: string; code_id: string }[],
+  codes: {
+    id: string;
+    short_code: string;
+    payroll_treatment?: string | null;
+  }[],
+  outcome: UnconfirmedOutcome,
+): AttendanceOutcomePlan {
+  const byId = new Map(codes.map((c) => [c.id, c]));
+  const byShort = (short: string) =>
+    codes.find((c) => c.short_code === short) ?? null;
+  const isInc = (e: { code_id: string }) =>
+    byId.get(e.code_id)?.short_code === "INC";
+  const isWorking = (e: { code_id: string }) =>
+    byId.get(e.code_id)?.payroll_treatment === "paid_working";
+
+  if (outcome === "worked") {
+    if (entries.some((e) => isWorking(e) && !isInc(e))) return { kind: "none" };
+    const present = byShort("P");
+    if (!present)
+      throw new Error(
+        "The Present (P) attendance code is missing. Ask HR to add it.",
+      );
+    const inc = entries.filter(isInc);
+    if (inc.length > 0)
+      return { kind: "update", ids: inc.map((e) => e.id), codeId: present.id };
+    if (entries.length > 0) return { kind: "none" };
+    return { kind: "insert", codeId: present.id };
+  }
+
+  const absent = byShort("ABS") ?? byShort("LWP") ?? byShort("UL");
+  if (!absent)
+    throw new Error(
+      "There is no Absent attendance code set up. Ask HR to add one.",
+    );
+  const working = entries.filter((e) => isWorking(e) || isInc(e));
+  if (working.length > 0)
+    return { kind: "update", ids: working.map((e) => e.id), codeId: absent.id };
+  if (entries.length > 0) return { kind: "none" };
+  return { kind: "insert", codeId: absent.id };
+}
+
+/** Reads the day's entries and the codes, and plans the change. Writes nothing. */
+export async function loadAttendancePlan(
+  db: Db,
+  employeeId: string,
+  date: string,
+  outcome: UnconfirmedOutcome,
+): Promise<AttendanceOutcomePlan> {
+  const [
+    { data: entries, error: entryError },
+    { data: codes, error: codeError },
+  ] = await Promise.all([
+    db
+      .from("attendance_entries")
+      .select("id, code_id")
+      .eq("employee_id", employeeId)
+      .eq("date", date),
+    db.from("attendance_codes").select("id, short_code, payroll_treatment"),
+  ]);
+  if (entryError) throw dbError(entryError, "Could not load attendance entry.");
+  if (codeError) throw dbError(codeError, "Could not load attendance codes.");
+  return planAttendanceOutcome(
+    (entries ?? []) as any[],
+    (codes ?? []) as any[],
+    outcome,
+  );
+}
+
+/** Writes the plan. Throws when the write fails. */
+export async function applyAttendancePlan(
+  db: Db,
+  employeeId: string,
+  date: string,
+  plan: AttendanceOutcomePlan,
+): Promise<void> {
+  if (plan.kind === "none") return;
+  if (plan.kind === "update") {
+    const { error } = await db
+      .from("attendance_entries")
+      .update({ code_id: plan.codeId, approval_state: "approved" })
+      .in("id", plan.ids);
+    if (error) throw dbError(error, "Could not update attendance.");
+    return;
+  }
+  const { error } = await db.from("attendance_entries").insert({
+    employee_id: employeeId,
+    date,
+    code_id: plan.codeId,
+    approval_state: "approved",
+  });
+  if (error) throw dbError(error, "Could not save attendance.");
 }
 
 /**
@@ -230,7 +799,9 @@ async function closeStaleWorkSessions(
 
   const { data: owners } = await db
     .from("employees")
-    .select("id, user_id, shift_start_time, shift_end_time")
+    .select(
+      "id, name, user_id, team_id, reporting_manager_id, shift_start_time, shift_end_time",
+    )
     .in("id", [...new Set(open.map((s) => s.employee_id as string))]);
   const ownerById = new Map(
     ((owners ?? []) as any[]).map((e) => [e.id as string, e]),
@@ -266,16 +837,33 @@ async function closeStaleWorkSessions(
       now,
     );
     closed += 1;
+    const day = formatIstDay(session.date);
     if (person.user_id) {
       notices.push({
         userId: person.user_id,
-        type: "work_checkout_reminder",
+        type: "unconfirmed_day",
         entityType: "work_session",
         entityId: `${person.id}:${session.date}`,
-        message: `You were logged out automatically at ${shortTime(
+        message: `You did not log out on ${day}, so you were logged out automatically at ${shortTime(
           shift.end_time,
-        )} (standard shift end) because no log out was recorded.`,
+        )}. The day is unconfirmed: it is not paid or docked until your manager confirms your actual log-out time, or marks it absent. Tell your manager when you actually logged out.`,
       });
+    }
+    try {
+      for (const managerUserId of await managerUserIds(db, person)) {
+        notices.push({
+          userId: managerUserId,
+          type: "unconfirmed_day",
+          entityType: "work_session",
+          entityId: `${person.id}:${session.date}`,
+          message: `${person.name ?? "An employee"} did not log out on ${day}. Confirm the actual log-out time, or mark the day absent, in Approvals before payroll is finalized.`,
+        });
+      }
+    } catch (err) {
+      console.error(
+        `Could not find the manager to notify for ${person.id} on ${session.date}:`,
+        err,
+      );
     }
   }
 

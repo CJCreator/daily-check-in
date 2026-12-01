@@ -373,7 +373,7 @@ WHERE status = 'draft'
         status: "warn",
         details: `Detected unclosed past work sessions dating before today.`,
         remediationSql: `UPDATE public.work_sessions
-SET check_out_at = date + TIME '18:30:00+05:30', auto_checked_out = true
+SET check_out_at = date + TIME '18:30:00+05:30', auto_checked_out = true, is_missing_punch = true
 WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
       });
     } else {

@@ -56,7 +56,9 @@ bun --no-env-file scripts/e2e/with-local-env.ts bun --no-env-file scripts/grant-
 
 ### 4. First sign-in
 
-The person signs in at `/auth` (or completes the invitation at `/set-password`). On the first sign-in the app calls `mark_first_login()`, which flips the record from `pending` to `active`. Then continue with "Verification & Audit Check" below.
+The person signs in at `/auth` (or completes the invitation at `/set-password`). On the first sign-in the app calls `mark_first_login()`, which flips the record from `pending` to `active`.
+
+Because the person now holds `hr_admin`, the app sends them straight to `/mfa` to set up Two-Step Sign-In before any other page opens: they scan the QR code with an authenticator app and enter the 6-digit code. Then continue with "Verification & Audit Check" below.
 
 ---
 
@@ -115,3 +117,54 @@ If the employee is in notice period, clearance, settlement, alumni or archived, 
 3. Verify that the admin roster shows at least one active HR Admin.
 4. Confirm the audit row exists: `select created_at, metadata from audit_logs where action = 'break_glass_admin_grant' order by created_at desc limit 5;`. Check the target, the operator, and the `rolesGranted` list.
 5. Document the incident in internal audit logs noting timestamp, operator, and reason for break-glass usage. The script does not take a reason argument, so record the reason in the incident record.
+
+---
+
+## Two-Step Sign-In: Lost Authenticator App
+
+HR and Admin accounts must use Two-Step Sign-In (a password plus a 6-digit code from an authenticator app). The app will not open any page for them until the code is entered. If an HR admin or admin loses their phone or deletes the app, they cannot get in, and **the fix is to remove their authenticator in Supabase so they can set up a new one**. Never switch the check off in the code to let someone in.
+
+Removing the authenticator does not remove any role, and a password alone still cannot open the app: the person is sent to set up a new authenticator at their next sign-in.
+
+### Before you start
+
+1. Confirm it really is the person asking. Call them on the phone number in their employee record, or ask in person. Do not act on an email or chat message alone: someone who has stolen a password would ask for exactly this.
+2. Note the person's work email, the date and time (IST), and who asked.
+
+### Reset it in the Supabase dashboard
+
+1. Sign in to the Supabase dashboard as the project owner and open the CheckInDaily project.
+2. Go to **SQL Editor** and open a new query.
+3. Paste this, replacing the email with the person's work email:
+
+   ```sql
+   delete from auth.mfa_factors
+   where user_id = (
+     select id from auth.users where lower(email) = lower('<work-email>')
+   );
+   ```
+
+4. Click **Run**. It should say one row (or more) was deleted. "0 rows" means the email is wrong or the person has no authenticator; check the email and stop.
+5. Optional but recommended: also sign the person out everywhere, so an old signed-in browser cannot keep using the account:
+
+   ```sql
+   delete from auth.sessions
+   where user_id = (
+     select id from auth.users where lower(email) = lower('<work-email>')
+   );
+   ```
+
+6. Tell the person to sign in at `/auth` with their password. They will land on the Two-Step Sign-In page with a new QR code. They scan it with the authenticator app on their new phone and enter the 6-digit code.
+7. Record the reset in the incident record: who asked, who confirmed their identity and how, who ran the reset, and the time (IST).
+
+The Supabase dashboard can also show a user's authenticators under **Authentication > Users** (open the user). Screen labels there change from time to time, so the SQL above is the reliable route.
+
+### If the person is the only admin
+
+The steps above work even when nobody else can sign in to the app, because they run in the Supabase dashboard, not in CheckInDaily. Only the Supabase project owner can do them, so keep at least two people with owner access to the Supabase project, and at least two active HR admins in the app (see ADR 0005).
+
+If the person also forgot their password, they use **Forgot password** on `/auth` first, then follow step 6.
+
+### Turning Two-Step Sign-In on in Supabase
+
+TOTP (authenticator app) sign-in must be enabled in the Supabase project: Dashboard > **Authentication** > **Multi-Factor** (or **Sign In / Providers > Multi-Factor**), with **TOTP (App Authenticator)** set to enabled. It is on by default for hosted projects. If it is off, HR and Admin cannot finish setting up and cannot get in; turn it back on rather than changing the code.

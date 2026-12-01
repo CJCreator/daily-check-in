@@ -1,3 +1,4 @@
+import { formatWeekdayDayIst } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -16,6 +17,10 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
+import {
+  isOffline,
+  NO_INTERNET_MESSAGE,
+} from "@/components/ui/responsive-list";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
   countUnmarkedPastWorkingDays,
@@ -35,7 +40,7 @@ import {
   ownLeaveBalancesQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
-import { currentMonthKey, isoDate } from "@/lib/month";
+import { currentMonthKey } from "@/lib/month";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
@@ -366,6 +371,10 @@ export function CockpitHome() {
     mode: "office" | "wfh",
     confirmedLeaveCollision = false,
   ) => {
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!employeeId) {
       toast.error("No employee profile found for your account.");
       return;
@@ -424,6 +433,10 @@ export function CockpitHome() {
 
   const toggleBreak = async (kind: BreakKind) => {
     if (!activeSession || !employeeId) return;
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!beginPunch()) return;
     try {
       if (openBreak) {
@@ -444,6 +457,10 @@ export function CockpitHome() {
   // End Day / Check Out active session
   const handleCheckOut = async () => {
     if (!activeSession || !isSessionOpen) return;
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!beginPunch()) return;
     try {
       await checkOut();
@@ -456,13 +473,12 @@ export function CockpitHome() {
     }
   };
 
-  // Two-week rolling view
+  // Rolling 10-day strip ending today (India time), not the device clock.
   const rollingDays = useMemo(() => {
     const list = [];
     for (let i = 9; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const iso = isoDate(d);
+      const iso = addDaysIso(today, -i);
+      const d = new Date(`${iso}T12:00:00Z`);
       const entry = monthEntries.find((e) => e.date === iso);
       const code = entry ? codeById.get(entry.code_id) : null;
       const displayCode = formatRollingDayCode(
@@ -474,10 +490,7 @@ export function CockpitHome() {
       );
       list.push({
         date: iso,
-        label: d.toLocaleDateString("en-IN", {
-          weekday: "short",
-          day: "numeric",
-        }),
+        label: formatWeekdayDayIst(iso),
         isToday: iso === today,
         code: displayCode,
         color: code?.color,
@@ -504,6 +517,16 @@ export function CockpitHome() {
     100,
     Math.round((workedMins / targetMins) * 100),
   );
+
+  // An admin account with no employee record has nothing to check in, so show no punch controls.
+  if (!meIsPending && !meError && me && !employee) {
+    return (
+      <div className="rounded-md border bg-card p-5 text-sm text-muted-foreground">
+        This account has no employee record, so there is nothing to check in.
+        Use the menu to open your admin screens.
+      </div>
+    );
+  }
 
   if (meError) {
     return (

@@ -10,6 +10,12 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { QueryState } from "@/components/QueryState";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  ListCard,
+  ListCardRow,
+  ResponsiveList,
+} from "@/components/ui/responsive-list";
+import { formatDateIst, formatRupees } from "@/lib/format";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
@@ -184,6 +190,47 @@ function MyPayslipsPage() {
 
               {/* Itemized Payslips Table */}
               {payslips.length > 0 && (
+                <ResponsiveList
+                  cards={payslips.map((payslip) => (
+                    <ListCard key={payslip.id}>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          {monthLabel(payslip.period_start.slice(0, 7))}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy === payslip.id}
+                          onClick={() => download(payslip)}
+                          className="min-h-[44px] gap-1 text-xs"
+                        >
+                          <Download className="size-3" />
+                          {busy === payslip.id ? "Opening…" : "PDF"}
+                        </Button>
+                      </div>
+                      <div className="space-y-1">
+                        <ListCardRow label="Period">
+                          {formatDateIst(payslip.period_start)} to{" "}
+                          {formatDateIst(payslip.period_end)}
+                        </ListCardRow>
+                        <ListCardRow label="Payable days">
+                          {formatDays(Number(payslip.payable_days))}
+                        </ListCardRow>
+                        <ListCardRow label="Gross">
+                          {formatRupees(payslip.gross_pay, { decimals: 2 })}
+                        </ListCardRow>
+                        <ListCardRow label="Deductions">
+                          {formatRupees(payslip.deductions, { decimals: 2 })}
+                        </ListCardRow>
+                        <ListCardRow label="Net pay">
+                          <span className="font-bold">
+                            {formatRupees(payslip.net_pay, { decimals: 2 })}
+                          </span>
+                        </ListCardRow>
+                      </div>
+                    </ListCard>
+                  ))}
+                  table={
                 <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
                   <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -262,6 +309,8 @@ function MyPayslipsPage() {
                     </tbody>
                   </table>
                 </DataTableFrame>
+                  }
+                />
               )}
             </>
           )}

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
 import {
   Select,
@@ -48,7 +49,10 @@ function OnboardingChecklistPage() {
   const { data: me } = useQuery(meQuery);
   if (me && !holdsAtLeast(me.roles, "people.view", "team")) {
     return (
-      <AppShell title="Onboarding Checklist">
+      <AppShell
+      title="Onboarding Checklist"
+      actions={<BackLink to="/home" label="Home" />}
+    >
         <p className="text-sm text-muted-foreground">
           You do not have access to onboarding checklists.
         </p>
@@ -56,7 +60,10 @@ function OnboardingChecklistPage() {
     );
   }
   return (
-    <AppShell title="Onboarding Checklist">
+    <AppShell
+      title="Onboarding Checklist"
+      actions={<BackLink to="/home" label="Home" />}
+    >
       <ChecklistView
         isHr={!!me && holdsAtLeast(me.roles, "people.edit", "org")}
       />

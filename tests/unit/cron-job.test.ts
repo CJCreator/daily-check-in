@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { runCronJob } from "../../src/lib/cron-job.server";
+import { heartbeatUrlFor, runCronJob } from "../../src/lib/cron-job.server";
 
 // This file reads many source files (or runs a linter); on a busy machine that can take
 // longer than the default 5 s per test.
@@ -19,7 +19,20 @@ function fakeClient(options: { dbToken?: string; hrAdmins?: string[] } = {}) {
   const client = {
     from(table: string) {
       if (table === "cron_job_runs") {
+        const chain: any = {
+          eq: () => chain,
+          like: () => chain,
+          gte: () => chain,
+          limit: async () => ({
+            data: runs.filter(
+              (r) =>
+                r["status"] === "failure" &&
+                String(r["error_message"]).startsWith("Rejected"),
+            ),
+          }),
+        };
         return {
+          select: () => chain,
           insert: async (row: Row) => {
             runs.push(row);
             return { error: null };
@@ -164,7 +177,10 @@ test("Cron Job: unauthorized requests never reach the handler", async () => {
 
   assert.equal(response.status, 401);
   assert.equal(handled, false);
-  assert.deepEqual(fake.runs, []);
+  assert.equal(fake.runs.length, 1);
+  assert.equal(fake.runs[0]?.job_name, "leave_accrual");
+  assert.equal(fake.runs[0]?.status, "failure");
+  assert.match(String(fake.runs[0]?.error_message), /401/);
 });
 
 test("Cron Job: the database secret authorizes when the platform secret does not", async () => {
@@ -218,7 +234,8 @@ test("Cron Job: in production with CRON_SECRET configured, DB lookup is disabled
     );
 
     assert.equal(response.status, 401);
-    assert.deepEqual(touched, []);
+    // The secrets table is never read; the only write is the failed-run record.
+    assert.deepEqual(touched, ["cron_job_runs"]);
   } finally {
     process.env.NODE_ENV = previousEnv;
     if (previousSecret === undefined) delete process.env["CRON_SECRET"];
@@ -294,7 +311,7 @@ test("Cron Job: the heartbeat is awaited before the response is returned", async
     );
 
     assert.equal(response.status, 200);
-    assert.equal(pinged, HEARTBEAT_URL);
+    assert.equal(pinged, `${HEARTBEAT_URL}/leave-accrual`);
     assert.equal(pingFinished, true);
   } finally {
     if (previous === undefined) delete process.env["CRON_HEARTBEAT_URL"];
@@ -483,4 +500,51 @@ test("Cron Job: all ten cron routes opt into the heartbeat", () => {
       `${file} must set heartbeat: true`,
     );
   }
+});
+
+test("Cron Job: each job pings its own heartbeat address", () => {
+  const keep = {
+    base: process.env["CRON_HEARTBEAT_URL"],
+    own: process.env["CRON_HEARTBEAT_URL_RETENTION"],
+  };
+  try {
+    process.env["CRON_HEARTBEAT_URL"] = "https://hc.example.test/key/";
+    delete process.env["CRON_HEARTBEAT_URL_RETENTION"];
+    assert.equal(
+      heartbeatUrlFor("offboarding_advance"),
+      "https://hc.example.test/key/offboarding-advance",
+    );
+    process.env["CRON_HEARTBEAT_URL_RETENTION"] = "https://hc.example.test/own";
+    assert.equal(heartbeatUrlFor("retention"), "https://hc.example.test/own");
+  } finally {
+    if (keep.base === undefined) delete process.env["CRON_HEARTBEAT_URL"];
+    else process.env["CRON_HEARTBEAT_URL"] = keep.base;
+    if (keep.own === undefined) delete process.env["CRON_HEARTBEAT_URL_RETENTION"];
+    else process.env["CRON_HEARTBEAT_URL_RETENTION"] = keep.own;
+  }
+});
+
+test("Cron Job: a rejected call is recorded only for known jobs, once per 10 minutes", async () => {
+  const fake = fakeClient({ dbToken: "right" });
+  const deny = async () => new Response("Unauthorized", { status: 401 });
+  const call = (name: string, at: Date) =>
+    runCronJob(
+      { name, handler: async () => ({ itemsProcessed: 0 }) },
+      request("wrong"),
+      {
+        client: fake.client,
+        authenticate: deny,
+        notifyHrOfFailure: async () => {},
+        now: () => at,
+      },
+    );
+  const t0 = new Date("2026-01-01T00:00:00Z");
+
+  await call("not_a_real_job", t0);
+  assert.equal(fake.runs.length, 0, "unknown job names are not recorded");
+
+  await call("work_sessions", t0);
+  await call("work_sessions", t0);
+  await call("work_sessions", t0);
+  assert.equal(fake.runs.length, 1, "a flood writes one row");
 });

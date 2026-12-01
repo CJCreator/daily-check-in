@@ -108,17 +108,20 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
       } catch (cliqErr) {
         console.error("Zoho Cliq announcement webhook failure:", cliqErr);
         try {
-          await supabaseAdmin.from("audit_logs").insert({
-            action: "zoho_cliq_webhook_failed",
-            actor_user_id: userId,
-            entity_type: "zoho_cliq_webhook",
-            metadata: {
-              error:
-                cliqErr instanceof Error ? cliqErr.message : String(cliqErr),
-              template: data.template,
-              event: "announcement",
-            },
-          });
+          const { error: auditWriteErr } = await supabaseAdmin
+            .from("audit_logs")
+            .insert({
+              action: "zoho_cliq_webhook_failed",
+              actor_user_id: userId,
+              entity_type: "zoho_cliq_webhook",
+              metadata: {
+                error:
+                  cliqErr instanceof Error ? cliqErr.message : String(cliqErr),
+                template: data.template,
+                event: "announcement",
+              },
+            });
+          if (auditWriteErr) throw auditWriteErr;
         } catch (auditErr) {
           console.error(
             "Failed to record Zoho Cliq webhook failure to audit_logs:",

@@ -1,3 +1,4 @@
+import { formatTimeIst } from "@/lib/format";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -222,7 +223,7 @@ export class ErrorBoundary extends Component<
             <div className="mt-3 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-muted-foreground">
-                  Timestamp: {new Date().toLocaleTimeString()}
+                  Timestamp: {formatTimeIst(new Date())}
                 </span>
                 <Button
                   variant="outline"

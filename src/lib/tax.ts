@@ -77,6 +77,10 @@ export type TaxDeclarations = {
 export type TaxComputationResult = {
   grossSalary: number;
   standardDeduction: number;
+  /** Professional Tax allowed under section 16(iii). Always 0 under the new regime. */
+  professionalTax: number;
+  /** Employer NPS allowed under section 80CCD(2), after the 10% / 14% cap. */
+  employerNpsDeduction: number;
   hraExemption: number;
   chapterViADeductions: number;
   totalDeductions: number;
@@ -199,6 +203,46 @@ export function calculateSurcharge(
 }
 
 /**
+ * Section 80CCD(2) cap on the employer's NPS contribution, as a share of basic + DA:
+ * 14% under the new regime (Finance Act 2024), 10% under the old regime (private employer).
+ */
+export function employerNpsCapRate(regime: TaxRegime): number {
+  return regime === "new" ? 0.14 : 0.1;
+}
+
+/** Employer NPS allowed under section 80CCD(2): the contribution, capped at the regime's share of basic + DA. */
+export function cappedEmployerNpsDeduction(
+  regime: TaxRegime,
+  annualBasicWage: number,
+  employerNps: number,
+): number {
+  return Math.max(
+    0,
+    Math.min(
+      Math.max(0, annualBasicWage) * employerNpsCapRate(regime),
+      Math.max(0, employerNps),
+    ),
+  );
+}
+
+/** Constitutional ceiling on Professional Tax per year (Article 276(2)). */
+export const PROFESSIONAL_TAX_ANNUAL_LIMIT = 2500;
+
+/**
+ * Professional Tax allowed under section 16(iii): the tax actually paid, capped at Rs 2,500, in the
+ * old regime only. The new regime (section 115BAC) does not allow it.
+ */
+export function professionalTaxDeduction(
+  regime: TaxRegime,
+  professionalTaxPaid: number,
+): number {
+  if (regime !== "old") return 0;
+  return Math.round(
+    Math.min(PROFESSIONAL_TAX_ANNUAL_LIMIT, Math.max(0, professionalTaxPaid)),
+  );
+}
+
+/**
  * Computes full annual income tax liability for an employee for FY 2025-26.
  */
 export function calculateAnnualIncomeTax(params: {
@@ -208,6 +252,11 @@ export function calculateAnnualIncomeTax(params: {
   annualBasicWage?: number | undefined;
   annualHra?: number | undefined;
   employerNps?: number | undefined; // Section 80CCD(2)
+  /**
+   * Professional Tax paid in the year. Deducted under section 16(iii) in the old regime only
+   * (capped at the constitutional limit of Rs 2,500); ignored under the new regime.
+   */
+  professionalTax?: number | undefined;
 }): TaxComputationResult {
   const {
     grossSalary,
@@ -216,6 +265,7 @@ export function calculateAnnualIncomeTax(params: {
     annualBasicWage = grossSalary * 0.5,
     annualHra = grossSalary * 0.2,
     employerNps = 0,
+    professionalTax = 0,
   } = params;
 
   const stdDeduction = STANDARD_DEDUCTION[regime];
@@ -269,15 +319,15 @@ export function calculateAnnualIncomeTax(params: {
       other;
   }
 
-  // Employer NPS (§80CCD(2)) is available in both regimes, capped at a share of basic: 14% under the
-  // new regime (Finance Act 2024), 10% under the old regime for a private employer.
-  const employerNpsCap = regime === "new" ? 0.14 : 0.1;
-  const cappedEmployerNps = Math.min(
-    annualBasicWage * employerNpsCap,
+  // Employer NPS (§80CCD(2)) is available in both regimes, capped at a share of basic + DA.
+  const cappedEmployerNps = cappedEmployerNpsDeduction(
+    regime,
+    annualBasicWage,
     employerNps,
   );
+  const ptDeduction = professionalTaxDeduction(regime, professionalTax);
   const totalDeductions =
-    stdDeduction + hraExemption + chapterViA + cappedEmployerNps;
+    stdDeduction + ptDeduction + hraExemption + chapterViA + cappedEmployerNps;
   const netTaxableIncome = Math.max(
     0,
     Math.round(grossSalary - totalDeductions),
@@ -317,6 +367,8 @@ export function calculateAnnualIncomeTax(params: {
   return {
     grossSalary,
     standardDeduction: stdDeduction,
+    professionalTax: ptDeduction,
+    employerNpsDeduction: Math.round(cappedEmployerNps),
     hraExemption: Math.round(hraExemption),
     chapterViADeductions: Math.round(chapterViA),
     totalDeductions: Math.round(totalDeductions),
@@ -343,6 +395,10 @@ export function calculateProjectedMonthlyTds(params: {
   basicWageMonthly?: number | undefined;
   hraMonthly?: number | undefined;
   employerNpsMonthly?: number | undefined;
+  /** Professional Tax already deducted this financial year (before this month). */
+  ytdPt?: number | undefined;
+  /** Professional Tax deducted this month; projected over the months remaining. */
+  ptMonthly?: number | undefined;
   currentDate?: string | undefined;
   cutoffDate?: string | undefined; // e.g. "02-15" or "YYYY-02-15"
   isPostCutoff?: boolean | undefined;
@@ -357,6 +413,8 @@ export function calculateProjectedMonthlyTds(params: {
     basicWageMonthly,
     hraMonthly,
     employerNpsMonthly = 0,
+    ytdPt = 0,
+    ptMonthly = 0,
     currentDate,
     cutoffDate,
   } = params;
@@ -426,6 +484,8 @@ export function calculateProjectedMonthlyTds(params: {
     annualBasicWage: annualBasic,
     annualHra,
     employerNps: employerNpsMonthly * 12,
+    // Old regime only (section 16(iii)); calculateAnnualIncomeTax ignores it under the new regime.
+    professionalTax: ytdPt + ptMonthly * monthsRemaining,
   });
 
   const remainingTaxToDeduct = Math.max(
@@ -562,6 +622,7 @@ export function generateForm16Data(params: {
     annualBasicWage: ytdBasic,
     annualHra: ytdHra,
     employerNps,
+    professionalTax: ytdPt,
   });
 
   const sec80C =
@@ -576,7 +637,7 @@ export function generateForm16Data(params: {
     employee.regime === "old"
       ? Math.min(50000, declarations?.section_80ccd_1b ?? 0)
       : 0;
-  const sec80CCD2 = Math.min(ytdBasic * 0.14, employerNps);
+  const sec80CCD2 = taxComp.employerNpsDeduction;
   const sec80E =
     employee.regime === "old" ? (declarations?.section_80e ?? 0) : 0;
   const sec80G =
@@ -589,9 +650,11 @@ export function generateForm16Data(params: {
   const totalChapterVIA =
     sec80C + sec80D + sec80CCD1B + sec80CCD2 + sec80E + sec80G + sec80TTA;
 
+  // Section 16(iii): Professional Tax is deductible under the old regime only.
+  const ptSection16 = taxComp.professionalTax;
   const incomeChargeable = Math.max(
     0,
-    ytdGross - taxComp.hraExemption - (taxComp.standardDeduction + ytdPt),
+    ytdGross - taxComp.hraExemption - (taxComp.standardDeduction + ptSection16),
   );
 
   return {
@@ -620,8 +683,8 @@ export function generateForm16Data(params: {
       deductionsUnderSection16: {
         standardDeduction: taxComp.standardDeduction,
         entertainmentAllowance: 0,
-        professionalTax: ytdPt,
-        totalSection16: taxComp.standardDeduction + ytdPt,
+        professionalTax: ptSection16,
+        totalSection16: taxComp.standardDeduction + ptSection16,
       },
       incomeChargeableUnderSalaries: incomeChargeable,
       deductionsUnderChapterVIA: {

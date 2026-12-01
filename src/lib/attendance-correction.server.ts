@@ -92,6 +92,19 @@ export async function supersedeLeaveRequest(
     .eq("id", params.requestId)
     .maybeSingle();
 
+  if (request?.date && request.employee_id) {
+    const lock = await payrollLockState(
+      db,
+      [request.employee_id],
+      [request.date],
+    );
+    if (lock.locked) {
+      throw new Error(
+        "Cannot change leave inside a finalized or published payroll period.",
+      );
+    }
+  }
+
   await db.from("leave_request_events").insert({
     request_id: params.requestId,
     stage_order: null,
@@ -107,6 +120,31 @@ export async function supersedeLeaveRequest(
   const { restoreApprovedLeaveBalance } =
     await import("@/lib/leave-approval.server");
   await restoreApprovedLeaveBalance(db, request);
+  await markDraftRunsNeedRecalc(db, [request.date]);
+}
+
+/**
+ * Marks draft payroll runs covering any of these dates as "needs recalculation".
+ * Call after an attendance or leave override lands on a draft period.
+ * Safe before migration 0134: if the column is missing the update fails quietly
+ * and the override goes ahead without the flag (same as before this change).
+ */
+export async function markDraftRunsNeedRecalc(
+  db: Db,
+  dates: string[],
+): Promise<void> {
+  if (dates.length === 0) return;
+  const sorted = [...dates].sort();
+  try {
+    await db
+      .from("payroll_runs")
+      .update({ needs_recalc: true })
+      .eq("status", "draft")
+      .lte("period_start", sorted[sorted.length - 1]!)
+      .gte("period_end", sorted[0]!);
+  } catch {
+    // flag column not there yet; ignore
+  }
 }
 
 export async function payrollLockState(

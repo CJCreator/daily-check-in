@@ -6,8 +6,11 @@ import { payrollLockState } from "@/lib/attendance-correction.server";
 import { summarize, weightFor } from "@/lib/attendance";
 
 describe("Ticket 01: Incomplete Punch Lifecycle & 0.5-Day Loss of Pay Deduction", () => {
-  describe("1. Nightly auto-checkout sweep downgrades attendance_entries.code_id to 'INC'", () => {
-    it("downgrades existing attendance entry to INC code when sweep auto-closes an unclosed session", async () => {
+  // W5-1: the sweep no longer downgrades a forgotten check-out to INC (a silent half-day). The day
+  // becomes an Unconfirmed Day (work_sessions.is_missing_punch) and the attendance is left as it is
+  // until the manager confirms it as worked or absent.
+  describe("1. Nightly auto-checkout sweep makes an Unconfirmed Day instead of INC", () => {
+    it("leaves the existing attendance entry alone and flags the session when the sweep auto-closes it", async () => {
       const db = new InMemoryTestDatabase();
       const client = db.createClient();
 
@@ -92,19 +95,21 @@ describe("Ticket 01: Incomplete Punch Lifecycle & 0.5-Day Loss of Pay Deduction"
         .single();
       expect(updatedSession.auto_checked_out).toBe(true);
       expect(updatedSession.check_out_at).not.toBeNull();
+      expect(updatedSession.is_missing_punch).toBe(true);
 
-      // Verify attendance_entries record was downgraded to INC code_id
+      // The attendance entry is not downgraded to INC; it waits for the manager's decision.
       const { data: updatedEntry } = await client
         .from("attendance_entries")
         .select("*")
         .eq("employee_id", empId)
         .eq("date", yesterday)
         .single();
-      expect(updatedEntry.code_id).toBe(incCodeId);
+      expect(updatedEntry.code_id).toBe(pCodeId);
+      expect(updatedEntry.code_id).not.toBe(incCodeId);
       expect(updatedEntry.approval_state).toBe("approved");
     });
 
-    it("inserts an attendance entry with INC code if none existed prior to auto-checkout", async () => {
+    it("does not insert an INC attendance entry when none existed; the session is flagged instead", async () => {
       const db = new InMemoryTestDatabase();
       const client = db.createClient();
 
@@ -156,14 +161,20 @@ describe("Ticket 01: Incomplete Punch Lifecycle & 0.5-Day Loss of Pay Deduction"
       const sweepTime = new Date("2026-10-11T03:00:00+05:30");
       await sweepWorkSessions(client, sweepTime);
 
-      const { data: createdEntry } = await client
+      const { data: entries } = await client
         .from("attendance_entries")
         .select("*")
         .eq("employee_id", empId)
-        .eq("date", yesterday)
+        .eq("date", yesterday);
+      expect((entries ?? []).filter((e: any) => e.code_id === incCodeId)).toEqual([]);
+
+      const { data: session } = await client
+        .from("work_sessions")
+        .select("*")
+        .eq("id", "ws-unclosed-2")
         .single();
-      expect(createdEntry).toBeDefined();
-      expect(createdEntry.code_id).toBe(incCodeId);
+      expect(session.auto_checked_out).toBe(true);
+      expect(session.is_missing_punch).toBe(true);
     });
   });
 

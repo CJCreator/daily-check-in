@@ -1,5 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { friendlyError } from "@/lib/friendly-error";
 
 export interface QueryErrorStateProps {
   error: unknown;
@@ -7,16 +8,15 @@ export interface QueryErrorStateProps {
   className?: string | undefined;
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return "Something went wrong while loading this.";
-}
-
 export function QueryErrorState({
   error,
   refetch,
   className,
 }: QueryErrorStateProps) {
+  const { message, details } = friendlyError(
+    error,
+    "Something went wrong while loading this.",
+  );
   return (
     <div
       role="alert"
@@ -30,7 +30,15 @@ export function QueryErrorState({
         <p className="text-sm font-medium text-foreground">
           Couldn't load this
         </p>
-        <p className="text-xs text-muted-foreground">{errorMessage(error)}</p>
+        <p className="text-xs text-muted-foreground">{message}</p>
+        {details ? (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer underline-offset-2 hover:underline">
+              Details
+            </summary>
+            <p className="mt-1 break-words">{details}</p>
+          </details>
+        ) : null}
       </div>
       <Button variant="outline" size="sm" onClick={() => void refetch()}>
         Try again

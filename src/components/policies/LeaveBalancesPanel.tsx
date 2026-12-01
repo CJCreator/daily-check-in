@@ -1,3 +1,4 @@
+import { formatDateIst } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QueryState } from "@/components/QueryState";
 import { useServerFn } from "@tanstack/react-start";
@@ -70,7 +71,7 @@ export function LeaveBalancesPanel() {
   }, [balances, selectedYear]);
 
   const yearsAvailable = useMemo(() => {
-    const current = new Date().getFullYear();
+    const current = getCurrentYearInIst();
     const set = new Set([current, current - 1, ...balances.map((b) => b.year)]);
     return Array.from(set).sort((a, b) => b - a);
   }, [balances]);
@@ -173,7 +174,7 @@ export function LeaveBalancesPanel() {
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">
                             {b.updated_at
-                              ? new Date(b.updated_at).toLocaleDateString()
+                              ? formatDateIst(b.updated_at)
                               : "—"}
                           </td>
                           <td className="px-3 py-2 text-right">

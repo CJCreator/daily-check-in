@@ -7,7 +7,7 @@
 -- (tests/unit/prod-catch-up-script.test.ts) fails when this file is out of date.
 --
 -- ORDER OF OPERATIONS (full steps in docs/runbooks/production-catch-up-0060-0098.md)
---   1. Take a backup (docs/runbooks/backup-restore.md) and note the time.
+--   1. Take a backup (docs/runbooks/backup-and-restore.md) and note the time.
 --   2. Run scripts/prod-preflight.sql. Fix every BLOCK. Read every WARN.
 --   3. If the preflight says migrations 0039-0059 are missing, run
 --      scripts/prod-catch-up-0039-0059.sql first (it is a separate script, run once).

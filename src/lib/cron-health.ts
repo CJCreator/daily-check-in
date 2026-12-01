@@ -17,6 +17,11 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   { name: "work_sessions", label: "Work-session sweep", everyHours: 1 },
   { name: "approval_timeouts", label: "Approval timeouts", everyHours: 24 },
   { name: "offboarding_advance", label: "Offboarding advance", everyHours: 24 },
+  { name: "document_expiry", label: "Document expiry", everyHours: 24 },
+  { name: "compoff_expiry", label: "Comp-off expiry", everyHours: 24 },
+  { name: "alumni_expiry", label: "Alumni expiry", everyHours: 24 },
+  { name: "probation_review", label: "Probation review", everyHours: 24 },
+  { name: "retention", label: "Data retention sweep", everyHours: 24 * 7 },
   {
     name: "leave_accrual",
     label: "Monthly leave accrual",

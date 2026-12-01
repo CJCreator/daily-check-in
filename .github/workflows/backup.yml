@@ -1,0 +1,75 @@
+name: Complete Backup
+
+# Nightly Complete Backup (CONTEXT.md): every table, every sign-in account and every stored file
+# (payslips, employee documents, logo), encrypted file by file and uploaded to a PRIVATE bucket.
+# Nothing unencrypted is uploaded or kept as an artifact. Runbook: docs/runbooks/backup-and-restore.md
+#
+# Secrets (Settings > Secrets and variables > Actions), referenced by name only:
+#   BACKUP_DATABASE_URL         Postgres connection to production (session pooler, port 5432)
+#   SUPABASE_URL                production project URL (to download stored files)
+#   SUPABASE_SERVICE_ROLE_KEY   production service role key (to download stored files)
+#   BACKUP_ENCRYPTION_KEY       32 random bytes, base64 (openssl rand -base64 32). Keep a copy offline.
+#   BACKUP_STORAGE_URL          URL of the project that holds the private backup bucket
+#   BACKUP_STORAGE_SERVICE_KEY  service role key of that project
+#   BACKUP_BUCKET               name of the private backup bucket
+#
+# If this job fails, GitHub emails the repository owner. A failed night means no backup that night.
+
+on:
+  schedule:
+    # 20:30 UTC = 02:00 IST, when nobody is using the app.
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: complete-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+      - run: bun install --frozen-lockfile
+
+      - name: Check every secret is set
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_STORAGE_URL: ${{ secrets.BACKUP_STORAGE_URL }}
+          BACKUP_STORAGE_SERVICE_KEY: ${{ secrets.BACKUP_STORAGE_SERVICE_KEY }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+        run: |
+          missing=0
+          for name in BACKUP_DATABASE_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY \
+                      BACKUP_ENCRYPTION_KEY BACKUP_STORAGE_URL BACKUP_STORAGE_SERVICE_KEY BACKUP_BUCKET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not set. See docs/runbooks/backup-and-restore.md."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Take the Complete Backup, encrypt and upload it
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_STORAGE_URL: ${{ secrets.BACKUP_STORAGE_URL }}
+          BACKUP_STORAGE_SERVICE_KEY: ${{ secrets.BACKUP_STORAGE_SERVICE_KEY }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+        run: bun scripts/backup-db.ts --complete --upload
+
+      - name: Remove any local copy
+        if: always()
+        run: rm -rf backups

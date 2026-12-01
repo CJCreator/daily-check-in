@@ -104,28 +104,19 @@ export async function getOrInitializeLeaveBalance(
     );
   }
 
-  const { data: existing } = await db
-    .from("leave_balances")
-    .select("*")
-    .eq("employee_id", employeeId)
-    .eq("year", year)
-    .eq("code_id", codeId)
-    .maybeSingle();
+  const readExisting = async () => {
+    const { data } = await db
+      .from("leave_balances")
+      .select("*")
+      .eq("employee_id", employeeId)
+      .eq("year", year)
+      .eq("code_id", codeId)
+      .maybeSingle();
+    return data;
+  };
 
-  if (existing) {
-    const carried_forward_days = Number(existing.carried_forward_days ?? 0);
-    const accrued_days = Number(existing.accrued_days ?? 0);
-    const used_days = Number(existing.used_days ?? 0);
-    return {
-      id: existing.id,
-      employee_id: existing.employee_id,
-      year: existing.year,
-      carried_forward_days,
-      accrued_days,
-      used_days,
-      closing_balance: carried_forward_days + accrued_days - used_days,
-    };
-  }
+  const existing = await readExisting();
+  if (existing) return toBalanceRecord(existing);
 
   // Calculate opening balance from the previous year's closing balance for
   // this same code only — never from a different leave type's row.
@@ -174,21 +165,237 @@ export async function getOrInitializeLeaveBalance(
     .select("*")
     .single();
 
-  if (error) throw dbError(error, "Could not load leave balances.");
+  if (error) {
+    // Two first-time reads raced: the other one created the row first
+    // (unique on employee_id, code_id, year). Use the row it created.
+    if ((error as { code?: string }).code === "23505") {
+      const winner = await readExisting();
+      if (winner) return toBalanceRecord(winner);
+    }
+    throw dbError(error, "Could not load leave balances.");
+  }
 
-  const cf = Number(inserted.carried_forward_days ?? 0);
-  const acc = Number(inserted.accrued_days ?? 0);
-  const used = Number(inserted.used_days ?? 0);
+  return toBalanceRecord(inserted);
+}
 
+function toBalanceRecord(row: {
+  id: string;
+  employee_id: string;
+  year: number;
+  carried_forward_days?: number | string | null;
+  accrued_days?: number | string | null;
+  used_days?: number | string | null;
+}): LeaveBalanceRecord {
+  const carried_forward_days = Number(row.carried_forward_days ?? 0);
+  const accrued_days = Number(row.accrued_days ?? 0);
+  const used_days = Number(row.used_days ?? 0);
   return {
-    id: inserted.id,
-    employee_id: inserted.employee_id,
-    year: inserted.year,
-    carried_forward_days: cf,
-    accrued_days: acc,
-    used_days: used,
-    closing_balance: cf + acc - used,
+    id: row.id,
+    employee_id: row.employee_id,
+    year: row.year,
+    carried_forward_days,
+    accrued_days,
+    used_days,
+    closing_balance: carried_forward_days + accrued_days - used_days,
   };
+}
+
+export type LeaveSlot = "full_day" | "first_half" | "second_half";
+
+/** True for the first or second half of a day (a Half-Day Leave slot). */
+export function isHalfDaySlot(slot: string | null | undefined): boolean {
+  return slot === "first_half" || slot === "second_half";
+}
+
+/**
+ * Days of leave balance one request costs. A full-day slot costs the code's
+ * own weight (1, or 0.5 for a half-day code such as HCL). A half-day slot
+ * costs 0.5, never more than the code's weight. Same rule as the database
+ * function leave_code_weight(code, slot) (migration 0135).
+ */
+export function leaveSlotWeight(
+  codeWeight: number,
+  slot: string | null | undefined,
+): number {
+  return isHalfDaySlot(slot) ? Math.min(codeWeight, 0.5) : codeWeight;
+}
+
+/** Two slots on the same day overlap unless they are different halves. */
+export function slotsOverlap(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const sa = a ?? "full_day";
+  const sb = b ?? "full_day";
+  if (sa === "full_day" || sb === "full_day") return true;
+  return sa === sb;
+}
+
+/**
+ * Days already asked for by pending requests of this code in this year,
+ * counted per slot (a half-day request counts 0.5). Pending requests on the
+ * request's own dates and slots are left out, so a request is never counted
+ * against itself; a request for the other half of one of those days still
+ * counts, because it is a separate request.
+ */
+export async function pendingLeaveDays(
+  db: Db,
+  params: {
+    employeeId: string;
+    codeId: string;
+    year: number;
+    codeWeight: number;
+    ownDates?: string[];
+    ownSlot?: string | null;
+    excludeRequestIds?: string[];
+  },
+): Promise<number> {
+  const { data, error } = await db
+    .from("leave_requests")
+    .select("id, date, slot")
+    .eq("employee_id", params.employeeId)
+    .eq("code_id", params.codeId)
+    .eq("status", "pending");
+  if (error) throw dbError(error, "Could not load leave requests.");
+  const ownDates = new Set(params.ownDates ?? []);
+  const excluded = new Set(params.excludeRequestIds ?? []);
+  let total = 0;
+  for (const row of (data ?? []) as {
+    id: string;
+    date: string;
+    slot?: string | null;
+  }[]) {
+    if (!String(row.date).startsWith(String(params.year))) continue;
+    if (excluded.has(row.id)) continue;
+    if (ownDates.has(row.date) && slotsOverlap(row.slot, params.ownSlot))
+      continue;
+    total += leaveSlotWeight(params.codeWeight, row.slot);
+  }
+  return total;
+}
+
+/**
+ * After leave in `year` changes (usually December, after the year-end rollover
+ * has already created next year's row), bring next year's carried-forward
+ * days back in line: min(closing balance of `year`, the code's carry cap).
+ * Carry-forward changes next year's closing balance too, so this keeps going
+ * while later years exist. Does nothing when next year's row doesn't exist
+ * yet (the rollover will compute it then). Exported for unit tests.
+ */
+export async function recalculateCarryForward(
+  db: Db,
+  employeeId: string,
+  codeId: string,
+  year: number,
+): Promise<void> {
+  const { data: employee } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+  const cap = await resolveCarryForwardCapForCode(
+    db,
+    codeId,
+    employee?.team_id ?? null,
+  );
+
+  let fromYear = year;
+  for (let hop = 0; hop < 10; hop++) {
+    const { data: from, error: fromErr } = await db
+      .from("leave_balances")
+      .select("carried_forward_days, accrued_days, used_days")
+      .eq("employee_id", employeeId)
+      .eq("code_id", codeId)
+      .eq("year", fromYear)
+      .maybeSingle();
+    if (fromErr) throw dbError(fromErr, "Could not load leave balances.");
+    if (!from) return;
+
+    const { data: next, error: nextErr } = await db
+      .from("leave_balances")
+      .select("id, carried_forward_days")
+      .eq("employee_id", employeeId)
+      .eq("code_id", codeId)
+      .eq("year", fromYear + 1)
+      .maybeSingle();
+    if (nextErr) throw dbError(nextErr, "Could not load leave balances.");
+    if (!next) return;
+
+    const closing =
+      Number(from.carried_forward_days ?? 0) +
+      Number(from.accrued_days ?? 0) -
+      Number(from.used_days ?? 0);
+    const wanted = Math.min(Math.max(0, closing), cap);
+    const current = Number(next.carried_forward_days ?? 0);
+    if (wanted === current) return;
+
+    const { error: updErr } = await db
+      .from("leave_balances")
+      .update({
+        carried_forward_days: wanted,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", next.id);
+    if (updErr) throw dbError(updErr, "Could not update leave balances.");
+    // Owner decision: the recalculation overwrites next year's carry (even a hand edit), but HR
+    // is told so a deliberate edit is never lost silently.
+    await notifyHrCarryForwardChanged(db, {
+      employeeId,
+      codeId,
+      year: fromYear + 1,
+      oldValue: current,
+      newValue: wanted,
+    });
+    fromYear += 1;
+  }
+}
+
+/** Tells HR and Admin users that a carried-forward balance was changed. Never throws. */
+async function notifyHrCarryForwardChanged(
+  db: Db,
+  change: {
+    employeeId: string;
+    codeId: string;
+    year: number;
+    oldValue: number;
+    newValue: number;
+  },
+): Promise<void> {
+  try {
+    const [{ data: emp }, { data: code }] = await Promise.all([
+      db
+        .from("employees")
+        .select("name")
+        .eq("id", change.employeeId)
+        .maybeSingle(),
+      db
+        .from("attendance_codes")
+        .select("short_code, label")
+        .eq("id", change.codeId)
+        .maybeSingle(),
+    ]);
+    const employeeName = (emp as any)?.name ?? "An employee";
+    const leaveType =
+      (code as any)?.label ?? (code as any)?.short_code ?? "leave";
+    const fmt = (n: number) =>
+      n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    const { notify, usersWithRole } = await import("@/lib/notify.server");
+    const hr = await usersWithRole(db, "hr_admin");
+    const admins = await usersWithRole(db, "admin");
+    const recipients = [...new Set([...hr, ...admins])];
+    await notify(
+      db,
+      recipients.map((userId) => ({
+        userId,
+        type: "leave_carry_forward_changed",
+        entityType: "employee",
+        entityId: change.employeeId,
+        message: `${employeeName}: ${leaveType} carried into ${change.year} changed from ${fmt(change.oldValue)} to ${fmt(change.newValue)} day(s) because last year's balance changed. Any hand edit to this number was replaced.`,
+      })),
+    );
+  } catch (err) {
+    console.warn("Could not notify HR about a carry-forward change:", err);
+  }
 }
 
 /**
@@ -221,6 +428,7 @@ export async function recordLeaveConsumption(
 
     if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
+      await recalculateCarryForward(db, employeeId, codeId, year);
       return;
     }
   }
@@ -259,6 +467,7 @@ export async function restoreLeaveConsumption(
 
     if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
+      await recalculateCarryForward(db, employeeId, codeId, year);
       return;
     }
   }
@@ -1034,12 +1243,16 @@ export async function expireStaleCompOffCredits(
       return (a.created_at ?? "").localeCompare(b.created_at ?? "");
     });
 
-    const usedDays = Math.floor(Number(balance?.used_days ?? 0));
+    // Each credit is worth one day. Usage can be a half day (0.5), so a credit
+    // may be partly used: only its unused part is lost when it expires.
+    let usageLeft = Number(balance?.used_days ?? 0);
     let unavailedExpiredInGroup = 0;
 
     for (let i = 0; i < credits.length; i++) {
-      if (i < usedDays) {
-        // Availed token: already consumed, does not expire unavailed
+      const consumed = Math.min(1, Math.max(0, usageLeft));
+      usageLeft -= consumed;
+      if (consumed >= 1) {
+        // Fully used: already consumed, does not expire unavailed
         continue;
       }
       const credit = credits[i];
@@ -1056,7 +1269,7 @@ export async function expireStaleCompOffCredits(
         if (updErr) throw dbError(updErr, "Could not update comp off credits.");
 
         expiredCount++;
-        unavailedExpiredInGroup++;
+        unavailedExpiredInGroup += 1 - consumed;
       }
     }
 

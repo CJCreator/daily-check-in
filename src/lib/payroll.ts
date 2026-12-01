@@ -13,11 +13,23 @@
  *
  *   Gross            = base_salary / standard_days_per_period * Payable Days
  *   Basic Wage       = Gross * (basic_percentage / 100)
- *   PF               = 12% of Basic Wage (capped at ₹1,800 if capped)
- *   ESI              = 0.75% of Gross if Gross <= ₹21,000
- *   PT               = pt_amount if Gross >= pt_threshold_gross
+ *   PF               = 12% of Basic Wage, capped at the PF wage ceiling (see epf-ceiling.ts:
+ *                      ₹15,000 before 17 Sep 2026, ₹25,000 from then, so ₹1,800 / ₹3,000 a month)
+ *   ESI              = 0.75% of Gross for an employee covered in the ESI Contribution Period
+ *                      (contractual monthly wage <= ₹21,000 at the period's start)
+ *   PT               = slab amount for Gross (pt_slabs), else pt_amount if Gross >= pt_threshold_gross
  *   TDS              = monthly tax deduction
  *   Net              = Gross - Total Deductions
+ *
+ * When deductions are more than the pay available, they are taken in this fixed order until the
+ * pay runs out: PF, ESI, PT, TDS, other. The stored PF, ESI, PT and TDS are what was actually
+ * taken (see capDeductionsInOrder).
+ *
+ * One-Time Earnings (CONTEXT.md, migration 0122) sit outside Gross:
+ *   Net              = Gross + one-time credits - one-time deductions - Total Deductions
+ *                      (+ reimbursements, added by the server)
+ * Credits are taxable (they raise the TDS projection) but are NOT PF, ESI or PT wages, so the
+ * statutory bases above are unchanged by them. See computePayslip for the details.
  */
 
 import {
@@ -28,6 +40,15 @@ import {
   type Summary,
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
+import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
+import {
+  computeProfessionalTax,
+  parsePtStateRules,
+  type PtBasis,
+  type PtSlab,
+  type PtStateRules,
+  type PtWorkLocation,
+} from "@/lib/professional-tax";
 import {
   calculateProjectedMonthlyTds,
   type TaxDeclarations,
@@ -41,23 +62,16 @@ export type WeekOffPattern =
 export type PayDivisorStrategy =
   "fixed_standard_days" | "actual_calendar_days" | "actual_working_days";
 
-export type PtSlabMonthOverride = {
-  month: number; // 1-12 (e.g. 2 for February)
-  amount: number; // e.g. 300
-};
-
-export type PtSlabGenderExemption = {
-  gender: string; // e.g. 'female'
-  max_gross: number; // e.g. 25000
-};
-
-export type PtSlab = {
-  min_gross: number;
-  max_gross: number | null;
-  amount: number;
-  month_override?: PtSlabMonthOverride | null | undefined;
-  gender_exemption?: PtSlabGenderExemption | null | undefined;
-};
+export type {
+  PtSlab,
+  PtSlabGenderExemption,
+  PtSlabMonthOverride,
+  PtStateRule,
+  PtStateRules,
+  PtWorkLocation,
+  PtBasis,
+} from "@/lib/professional-tax";
+export { matchPtSlab } from "@/lib/professional-tax";
 
 export type RuleParams = {
   standard_days_per_period: number;
@@ -69,6 +83,12 @@ export type RuleParams = {
   max_cl_carry_forward: number;
   pf_rate_percentage: number;
   pf_wage_ceiling: number;
+  /**
+   * Set by ruleFor on runs created after the 2026 EPF ceiling change (RuleSnapshot.pfCeilingByDate).
+   * When true, a `pf_wage_ceiling` of 15,000 / 25,000 follows the statutory ceiling for the pay
+   * period (resolvePfWageCeiling). Absent on older runs, whose frozen ceiling is used as it stands.
+   */
+  pf_ceiling_by_date?: boolean | undefined;
   esi_rate_percentage: number;
   esi_wage_ceiling: number;
   week_off_pattern: WeekOffPattern;
@@ -77,6 +97,11 @@ export type RuleParams = {
   pay_divisor_strategy: PayDivisorStrategy;
   hra_percentage: number;
   pt_slabs: PtSlab[] | null;
+  /**
+   * PT slabs per state (migration 0125). Optional: missing before 0125 and on older run
+   * snapshots, which means every employee gets the company default (today's behaviour).
+   */
+  pt_state_rules?: PtStateRules | null | undefined;
   ot_daily_threshold_hours: number;
   ot_weekly_threshold_hours: number;
   ot_multiplier: number;
@@ -107,6 +132,7 @@ export type SalaryRule = {
   pay_divisor_strategy?: PayDivisorStrategy | string | null;
   hra_percentage?: number | null;
   pt_slabs?: PtSlab[] | any;
+  pt_state_rules?: PtStateRules | null | undefined;
   ot_daily_threshold_hours?: number | null;
   ot_weekly_threshold_hours?: number | null;
   ot_multiplier?: number | null;
@@ -189,6 +215,11 @@ export type SnapshotCompanyProfile = {
 export type RuleSnapshot = {
   org: RuleParams;
   teams: Record<string, RuleParams>;
+  /**
+   * True on runs created once the PF wage ceiling became date-effective (S.O. 5109(E), 2026).
+   * Older snapshots leave it out, so their PF keeps the ceiling they were calculated with.
+   */
+  pfCeilingByDate?: boolean;
   /** F23: attendance-code treatments as configured when the run was created. */
   codeTreatments?: SnapshotCodeTreatment[];
   /** F23: leave rules (per code/team) as configured when the run was created. */
@@ -196,6 +227,13 @@ export type RuleSnapshot = {
   /** F23: company profile fields the payslip PDF uses, as of run creation. */
   companyProfile?: SnapshotCompanyProfile | null;
 };
+
+/** `{ pt_state_rules }` when there are state rules, else nothing (the key is left out). */
+function ptStateRulesField(
+  rules: PtStateRules | null,
+): { pt_state_rules?: PtStateRules } {
+  return rules ? { pt_state_rules: rules } : {};
+}
 
 /**
  * Resolves rule parameters with sparse inheritance.
@@ -229,6 +267,10 @@ export function toParams(
       rule?.pf_rate_percentage ?? fallback.pf_rate_percentage,
     ),
     pf_wage_ceiling: Number(rule?.pf_wage_ceiling ?? fallback.pf_wage_ceiling),
+    // Kept only when set (by ruleFor), so rules from older runs keep exactly their old shape.
+    ...((rule as Partial<RuleParams> | null | undefined)?.pf_ceiling_by_date === true
+      ? { pf_ceiling_by_date: true }
+      : {}),
     esi_rate_percentage: Number(
       rule?.esi_rate_percentage ?? fallback.esi_rate_percentage,
     ),
@@ -252,6 +294,11 @@ export function toParams(
     pt_slabs: Array.isArray(rule?.pt_slabs)
       ? rule.pt_slabs
       : (fallback.pt_slabs ?? null),
+    // Only present when set, so rules without state slabs keep exactly their old shape.
+    ...ptStateRulesField(
+      parsePtStateRules(rule?.pt_state_rules) ??
+        parsePtStateRules(fallback.pt_state_rules),
+    ),
     ot_daily_threshold_hours: Number(
       rule?.ot_daily_threshold_hours ??
         fallback.ot_daily_threshold_hours ??
@@ -327,7 +374,7 @@ export function buildSnapshot(rules: SalaryRule[]): RuleSnapshot {
       teams[rule.team_id] = toParams(rule, org);
     }
   }
-  return { org, teams };
+  return { org, teams, pfCeilingByDate: true };
 }
 
 /** F23: build the code-treatments slice of `rule_snapshot` from `attendance_codes` rows. */
@@ -404,9 +451,131 @@ export function ruleFor(
   teamId: string | null,
 ): RuleParams {
   if (!snapshot) return DEFAULT_RULE;
-  if (teamId && snapshot.teams?.[teamId])
-    return toParams(snapshot.teams[teamId], snapshot.org);
-  return toParams(snapshot.org, DEFAULT_RULE);
+  const params =
+    teamId && snapshot.teams?.[teamId]
+      ? toParams(snapshot.teams[teamId], snapshot.org)
+      : toParams(snapshot.org, DEFAULT_RULE);
+  return snapshot.pfCeilingByDate ? { ...params, pf_ceiling_by_date: true } : params;
+}
+
+/**
+ * Maps a raw `salary_rules` row to the sparse SalaryRule shape buildSnapshot takes. NULL stays
+ * null so toParams inherits it. Every parameter the payroll maths reads is copied, including the
+ * overtime, night-shift and rounding settings, so a run recalculates the same way later.
+ */
+export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
+  const r = row as any;
+  const num = (v: unknown) =>
+    v === null || v === undefined || v === "" ? null : Number(v);
+  const str = (v: unknown) =>
+    v === null || v === undefined || v === "" ? null : String(v);
+  return {
+    id: r.id,
+    team_id: r.team_id ?? null,
+    standard_days_per_period: num(r.standard_days_per_period),
+    cl_monthly_allowance: num(r.cl_monthly_allowance),
+    late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+    basic_percentage: num(r.basic_percentage),
+    pt_amount: num(r.pt_amount),
+    pt_threshold_gross: num(r.pt_threshold_gross),
+    max_cl_carry_forward: num(r.max_cl_carry_forward),
+    pf_rate_percentage: num(r.pf_rate_percentage),
+    pf_wage_ceiling: num(r.pf_wage_ceiling),
+    esi_rate_percentage: num(r.esi_rate_percentage),
+    esi_wage_ceiling: num(r.esi_wage_ceiling),
+    week_off_pattern: r.week_off_pattern ?? null,
+    custom_week_off_days: Array.isArray(r.custom_week_off_days)
+      ? r.custom_week_off_days.map((d: unknown) => Number(d))
+      : null,
+    payroll_cutoff_day: num(r.payroll_cutoff_day),
+    pay_divisor_strategy: r.pay_divisor_strategy ?? null,
+    hra_percentage: num(r.hra_percentage),
+    pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+    // Absent before migration 0125: left out, so the company default applies.
+    ...ptStateRulesField(parsePtStateRules(r.pt_state_rules)),
+    ot_daily_threshold_hours: num(r.ot_daily_threshold_hours),
+    ot_weekly_threshold_hours: num(r.ot_weekly_threshold_hours),
+    ot_multiplier: num(r.ot_multiplier),
+    night_shift_start: str(r.night_shift_start),
+    night_shift_end: str(r.night_shift_end),
+    night_premium_multiplier: num(r.night_premium_multiplier),
+    rounding_rule: str(r.rounding_rule),
+    rounding_threshold_minutes: num(r.rounding_threshold_minutes),
+  };
+}
+
+/**
+ * First day of the ESI Contribution Period that contains `dateIso` (yyyy-mm-dd):
+ * 1 April for April-September, 1 October for October-March.
+ */
+export function esiContributionPeriodStart(dateIso: string): string {
+  const year = parseInt(dateIso.slice(0, 4), 10);
+  const month = parseInt(dateIso.slice(5, 7), 10);
+  if (month >= 4 && month <= 9) return `${year}-04-01`;
+  if (month >= 10) return `${year}-10-01`;
+  return `${year - 1}-10-01`;
+}
+
+/** Monthly base salary in force on `dateIso`: the latest history row from on or before it, else the default. */
+export function contractualWageOn(args: {
+  dateIso: string;
+  defaultBaseSalary: number;
+  salaryHistory?: { effective_from: string; base_salary: number }[] | undefined;
+}): number {
+  let wage: number | null = null;
+  let latest = "";
+  for (const row of args.salaryHistory ?? []) {
+    if (row.effective_from <= args.dateIso && row.effective_from >= latest) {
+      latest = row.effective_from;
+      wage = Number(row.base_salary);
+    }
+  }
+  return round2(wage ?? args.defaultBaseSalary ?? 0);
+}
+
+/**
+ * The contractual monthly wage that decides ESI coverage for the wage month ending `periodEnd`:
+ * the wage in force at the start of its ESI Contribution Period, or on the joining date for an
+ * employee who joined during that period. Coverage decided this way holds for the whole period.
+ */
+export function esiContractualWageFor(args: {
+  periodEnd: string;
+  joinDate?: string | null | undefined;
+  defaultBaseSalary: number;
+  salaryHistory?: { effective_from: string; base_salary: number }[] | undefined;
+}): number {
+  const periodStart = esiContributionPeriodStart(args.periodEnd);
+  const decidedOn =
+    args.joinDate && args.joinDate > periodStart ? args.joinDate : periodStart;
+  return contractualWageOn({
+    dateIso: decidedOn,
+    defaultBaseSalary: args.defaultBaseSalary,
+    salaryHistory: args.salaryHistory,
+  });
+}
+
+
+/**
+ * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
+ * reduced to what is left once the ones before it are taken, so the stored amounts equal what was
+ * actually deducted and their sum never exceeds `available`.
+ */
+export function capDeductionsInOrder(
+  available: number,
+  wanted: { pf: number; esi: number; pt: number; tds: number; other: number },
+): { pf: number; esi: number; pt: number; tds: number; other: number } {
+  let left = Math.max(0, round2(available));
+  const take = (amount: number) => {
+    const t = Math.min(Math.max(0, round2(amount)), left);
+    left = round2(left - t);
+    return t;
+  };
+  const pf = take(wanted.pf);
+  const esi = take(wanted.esi);
+  const pt = take(wanted.pt);
+  const tds = take(wanted.tds);
+  const other = take(wanted.other);
+  return { pf, esi, pt, tds, other };
 }
 
 export type SubPeriodProration = {
@@ -455,7 +624,118 @@ export type PayslipBreakdown = {
   deductions: number; // legacy alias for total_deductions
   net_pay: number;
   sub_periods?: SubPeriodProration[] | undefined;
+  /** Sum of One-Time Earning credits in net_pay. Present only when the run has lines. */
+  one_time_credits?: number | undefined;
+  /** Sum of one-time deduction lines taken from net_pay. Present only when the run has lines. */
+  one_time_deductions?: number | undefined;
+  /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
+  one_time_deductions_unrecovered?: number | undefined;
+  /** How PT was worked out (state slabs, no-PT state, or the company default). */
+  pt_basis?: PtBasis | undefined;
+  /** Standard name of the work-location state PT followed; null when the default was used. */
+  pt_state?: string | null | undefined;
+  /** Set when the company default was used because the work state is missing or not set up. */
+  pt_needs_fixing_reason?: string | null | undefined;
 };
+
+/* ------------------------------------------------ one-time earnings */
+
+/** Kinds of One-Time Earning / Payroll Adjustment line (CONTEXT.md). */
+export const ONE_TIME_LINE_KINDS = [
+  "bonus",
+  "arrears",
+  "incentive",
+  "adjustment",
+] as const;
+export type OneTimeLineKind = (typeof ONE_TIME_LINE_KINDS)[number];
+export type OneTimeLineDirection = "credit" | "deduction";
+
+export const ONE_TIME_KIND_LABELS: Record<OneTimeLineKind, string> = {
+  bonus: "Bonus",
+  arrears: "Arrears",
+  incentive: "Incentive",
+  adjustment: "Payroll Adjustment",
+};
+
+export const ONE_TIME_REASON_MIN = 5;
+export const ONE_TIME_REASON_MAX = 500;
+export const ONE_TIME_AMOUNT_MAX = 100_000_000;
+
+/** One line as stored in payroll_one_time_lines (migration 0122). */
+export type OneTimeLine = {
+  id: string;
+  employee_id: string;
+  kind: OneTimeLineKind;
+  direction: OneTimeLineDirection;
+  amount: number;
+  reason: string;
+  /** The run it is paid or recovered in. Null while a Payroll Adjustment is pending. */
+  payroll_run_id: string | null;
+  /** The published run a Payroll Adjustment was raised against. */
+  source_run_id: string | null;
+  claimed_at: string | null;
+  created_by: string;
+  created_at: string;
+};
+
+/**
+ * Checks and cleans what HR typed for a line. Throws a plain-English message.
+ * Amount is INR, above zero, at most two decimals.
+ */
+export function validateOneTimeLineInput(input: {
+  kind: unknown;
+  direction: unknown;
+  amount: unknown;
+  reason: unknown;
+}): {
+  kind: OneTimeLineKind;
+  direction: OneTimeLineDirection;
+  amount: number;
+  reason: string;
+} {
+  const kind = String(input.kind ?? "") as OneTimeLineKind;
+  if (!(ONE_TIME_LINE_KINDS as readonly string[]).includes(kind))
+    throw new Error("Choose bonus, arrears, incentive or adjustment.");
+  const direction = String(input.direction ?? "");
+  if (direction !== "credit" && direction !== "deduction")
+    throw new Error(
+      "Choose whether the line is paid to or recovered from the employee.",
+    );
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0)
+    throw new Error("Enter an amount above zero.");
+  if (amount > ONE_TIME_AMOUNT_MAX) throw new Error("Enter a smaller amount.");
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6)
+    throw new Error("Enter the amount in rupees with at most two decimals.");
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < ONE_TIME_REASON_MIN)
+    throw new Error(
+      `Give a reason for this line (at least ${ONE_TIME_REASON_MIN} characters).`,
+    );
+  if (reason.length > ONE_TIME_REASON_MAX)
+    throw new Error(`Keep the reason under ${ONE_TIME_REASON_MAX} characters.`);
+  return {
+    kind,
+    direction,
+    amount: Math.round(amount * 100) / 100,
+    reason,
+  };
+}
+
+/** Credits and deductions of a set of lines (one employee's lines in one run). */
+export function sumOneTimeLines(
+  lines: readonly { direction: string; amount: number | string }[],
+): { credits: number; deductions: number } {
+  let credits = 0;
+  let deductions = 0;
+  for (const line of lines) {
+    const amount = Number(line.amount ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (line.direction === "credit") credits += amount;
+    else if (line.direction === "deduction") deductions += amount;
+  }
+  return { credits: round2(credits), deductions: round2(deductions) };
+}
 
 export function dayCount(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00Z`);
@@ -604,6 +884,34 @@ function casualWeightByCode(
   return used;
 }
 
+/**
+ * The pay period the PF wage ceiling is read for: the given dates, else the span of the salary
+ * sub-periods (resolveSalarySubPeriods covers the run's period), else the calendar month of
+ * periodYear/periodMonth. Null when none is known (the configured ceiling is then used as is).
+ */
+function pfPeriodOf(input: {
+  periodStart?: string | undefined;
+  periodEnd?: string | undefined;
+  salarySubPeriods?: SalarySubPeriod[] | undefined;
+  periodYear?: number | undefined;
+  periodMonth?: number | undefined;
+}): { start: string; end: string } | null {
+  if (input.periodStart) {
+    return { start: input.periodStart, end: input.periodEnd ?? input.periodStart };
+  }
+  const subs = input.salarySubPeriods;
+  if (subs && subs.length > 0 && subs[0]!.startDate && subs[subs.length - 1]!.endDate) {
+    return { start: subs[0]!.startDate, end: subs[subs.length - 1]!.endDate };
+  }
+  const y = Number(input.periodYear);
+  const m = Number(input.periodMonth);
+  if (Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12 && y > 1900) {
+    const { from, to } = monthRange(`${y}-${String(m).padStart(2, "0")}`);
+    return { start: from, end: to };
+  }
+  return null;
+}
+
 export function computePayslip(input: {
   /** Short codes of every *approved* attendance entry in the period. */
   approvedCodes: string[];
@@ -620,7 +928,20 @@ export function computePayslip(input: {
   leaveAvailableByCode?: Record<string, number>;
   isPfEligible?: boolean;
   pfCapped?: boolean;
+  /**
+   * The pay period (yyyy-mm-dd), used for the date-effective PF wage ceiling. When left out it is
+   * taken from `salarySubPeriods` (which span the run's period), else from periodYear/periodMonth.
+   */
+  periodStart?: string | undefined;
+  periodEnd?: string | undefined;
   isEsiEligible?: boolean;
+  /**
+   * Contractual monthly wage at the start of the ESI Contribution Period (see
+   * esiContractualWageFor). When given, it alone decides ESI coverage for the month, so a covered
+   * employee stays covered even if this month's gross goes above the ceiling. When omitted, the
+   * month's gross decides (older callers and tests).
+   */
+  esiContractualWage?: number | undefined;
   monthlyTds?: number;
   manualDeductions?: DeductionsOverride;
   deductions?: number;
@@ -646,6 +967,11 @@ export function computePayslip(input: {
     monthsCompleted?: number;
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
+    /**
+     * Professional Tax already deducted this financial year. When given, PT (year to date plus
+     * this month's PT for the months remaining) reduces taxable income under the old regime.
+     */
+    ytdPt?: number;
     cutoffDate?: string;
     isPostCutoff?: boolean;
     currentDate?: string;
@@ -670,8 +996,23 @@ export function computePayslip(input: {
   approvedOtHours?: number;
   /** Calendar month of the run period (1-12) for month-specific overrides (e.g. Feb = 2) */
   periodMonth?: number | undefined;
+  /** Calendar year of the run period's wage month; used with periodMonth when no dates are given. */
+  periodYear?: number | undefined;
   /** Employee gender for demographic exemptions (e.g. 'female') */
   gender?: string | null | undefined;
+  /**
+   * The employee's work location, for Professional Tax by state. `null` = no location set;
+   * `{ state: "" }` = location with no state. Omit it to use the company default PT (older
+   * callers). See computeProfessionalTax.
+   */
+  workLocation?: PtWorkLocation | undefined;
+  /**
+   * One-Time Earning credits (bonus, arrears, incentive, adjustment credit) for this run.
+   * Paid on top of gross and taxable, but not PF, ESI or PT wages. See the TDS step below.
+   */
+  oneTimeCredits?: number | undefined;
+  /** One-time deduction lines for this run, recovered from net pay. Not tax-deductible. */
+  oneTimeDeductions?: number | undefined;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -1019,18 +1360,31 @@ export function computePayslip(input: {
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
   if (input.isPfEligible !== false) {
-    const pfCeiling =
-      rule.pf_wage_ceiling > 0 ? rule.pf_wage_ceiling : Infinity;
+    const period = pfPeriodOf(input);
+    const pfCeiling = resolvePfWageCeiling({
+      configured: rule.pf_wage_ceiling,
+      byDate: rule.pf_ceiling_by_date === true,
+      periodStart: period?.start,
+      periodEnd: period?.end,
+    }).epf;
     const pfWage =
       input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
     autoPf = round2((pfWage * (rule.pf_rate_percentage ?? 12.0)) / 100);
   }
 
-  // 2. Statutory ESI (Parameterized % of Gross Pay if Gross <= threshold)
+  // 2. Statutory ESI. Coverage is decided on the contractual monthly wage at the start of the
+  //    ESI Contribution Period and holds for the whole period; the contribution is the employee
+  //    rate on the month's full gross (overtime included), even if that is above the ceiling.
   let autoEsi = 0;
+  const esiCoverageWage =
+    input.esiContractualWage !== undefined &&
+    input.esiContractualWage !== null &&
+    Number.isFinite(Number(input.esiContractualWage))
+      ? Number(input.esiContractualWage)
+      : gross;
   if (
     input.isEsiEligible !== false &&
-    gross <= (rule.esi_wage_ceiling ?? 21000)
+    esiCoverageWage <= (rule.esi_wage_ceiling ?? 21000)
   ) {
     autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
   }
@@ -1041,51 +1395,50 @@ export function computePayslip(input: {
     runMonth = parseInt(input.scopedPeriod.start.slice(5, 7), 10);
   }
 
-  let autoPt = 0;
-  if (
-    rule.pt_slabs &&
-    Array.isArray(rule.pt_slabs) &&
-    rule.pt_slabs.length > 0
-  ) {
-    const matchedSlab = rule.pt_slabs.find(
-      (s) =>
-        gross >= s.min_gross &&
-        (s.max_gross === null ||
-          s.max_gross === undefined ||
-          gross <= s.max_gross),
-    );
-    if (matchedSlab) {
-      const isGenderExempt = Boolean(
-        matchedSlab.gender_exemption &&
-        input.gender &&
-        matchedSlab.gender_exemption.gender.trim().toLowerCase() ===
-          input.gender.trim().toLowerCase() &&
-        (matchedSlab.gender_exemption.max_gross === null ||
-          matchedSlab.gender_exemption.max_gross === undefined ||
-          gross <= matchedSlab.gender_exemption.max_gross),
-      );
+  // PT follows the state of the employee's work location; the company default (pt_slabs, else
+  // the flat amount) applies when the location, its state, or the state's slabs are missing.
+  const ptResult = computeProfessionalTax({
+    gross,
+    month: runMonth,
+    gender: input.gender,
+    ptSlabs: rule.pt_slabs,
+    ptAmount: rule.pt_amount,
+    ptThresholdGross: rule.pt_threshold_gross,
+    ptStateRules: rule.pt_state_rules,
+    workLocation: input.workLocation,
+  });
+  const autoPt = ptResult.amount;
 
-      if (isGenderExempt) {
-        autoPt = 0;
-      } else if (
-        matchedSlab.month_override &&
-        runMonth !== undefined &&
-        runMonth === matchedSlab.month_override.month
-      ) {
-        autoPt = round2(matchedSlab.month_override.amount);
-      } else {
-        autoPt = round2(matchedSlab.amount);
-      }
-    }
-  } else if (gross >= rule.pt_threshold_gross) {
-    autoPt = round2(rule.pt_amount);
-  }
+  // One-Time Earnings. Statutory choice for this release, kept deliberately simple:
+  //  * Credits are NOT PF wages (bonus, incentive and adjustments are excluded from EPF basic
+  //    wages; arrears added here are treated the same way, since this line does not say which
+  //    component they are arrears of). PF above stays on the earned basic wage only.
+  //  * Credits do not change the ESI rule or base, nor PT; both stay on the monthly gross.
+  //    ESI treatment is decided in a later item.
+  //  * Credits ARE taxable salary. They are added once to the year's income through ytdGross,
+  //    never to currentMonthGross, which the projection multiplies by the months remaining.
+  //  * Deduction lines are recoveries from net pay. They do not reduce taxable income.
+  //  * A flat monthly TDS set by HR (monthlyTds, no taxProfile) or a per-payslip TDS override
+  //    still wins as is; credits do not change it.
+  const oneTimeCredits = Math.max(0, round2(input.oneTimeCredits ?? 0));
+  const oneTimeDeductions = Math.max(0, round2(input.oneTimeDeductions ?? 0));
+  const hasOneTimeLines = oneTimeCredits > 0 || oneTimeDeductions > 0;
+
+  // PT actually charged this month (an HR override wins) feeds the old-regime TDS projection.
+  const ptForTax =
+    input.manualDeductions?.pt !== undefined
+      ? round2(input.manualDeductions.pt)
+      : autoPt;
 
   // 4. TDS (Income Tax)
   let autoTds = round2(input.monthlyTds ?? 0);
   if (input.taxProfile) {
+    const fallbackDate =
+      input.periodMonth && input.periodYear
+        ? `${input.periodYear}-${String(input.periodMonth).padStart(2, "0")}-28`
+        : undefined;
     const projected = calculateProjectedMonthlyTds({
-      ytdGross: input.taxProfile.ytdGross ?? 0,
+      ytdGross: (input.taxProfile.ytdGross ?? 0) + oneTimeCredits,
       ytdTdsDeducted: input.taxProfile.ytdTdsDeducted ?? 0,
       currentMonthGross: gross,
       monthsCompleted: input.taxProfile.monthsCompleted ?? 0,
@@ -1094,12 +1447,11 @@ export function computePayslip(input: {
       basicWageMonthly: basicWage,
       hraMonthly: hra,
       employerNpsMonthly: input.taxProfile.employerNpsMonthly ?? 0,
+      ...(input.taxProfile.ytdPt !== undefined
+        ? { ytdPt: Number(input.taxProfile.ytdPt) || 0, ptMonthly: ptForTax }
+        : {}),
       currentDate:
-        input.taxProfile.currentDate ??
-        input.scopedPeriod?.end ??
-        (input.periodMonth
-          ? `2026-${String(input.periodMonth).padStart(2, "0")}-28`
-          : undefined),
+        input.taxProfile.currentDate ?? input.scopedPeriod?.end ?? fallbackDate,
       cutoffDate: input.taxProfile.cutoffDate,
       isPostCutoff: input.taxProfile.isPostCutoff,
     });
@@ -1115,10 +1467,7 @@ export function computePayslip(input: {
     input.manualDeductions?.esi !== undefined
       ? round2(input.manualDeductions.esi)
       : autoEsi;
-  const pt =
-    input.manualDeductions?.pt !== undefined
-      ? round2(input.manualDeductions.pt)
-      : autoPt;
+  const pt = ptForTax;
   const tds =
     input.manualDeductions?.tds !== undefined
       ? round2(input.manualDeductions.tds)
@@ -1150,8 +1499,30 @@ export function computePayslip(input: {
   // F6: net pay may not go negative. Clamp total deductions to gross as a
   // last line of defence; the primary guard rejects an over-gross deduction
   // at the point it is entered (setPayslipDeduction).
-  const totalDeductions = Math.min(round2(pf + esi + pt + tds + other), gross);
-  const netPay = round2(gross - totalDeductions);
+  // With One-Time Earnings the ceiling is gross plus credits (TDS on a large bonus can be above
+  // the month's salary). With no lines this is exactly the old rule.
+  // When the deductions are more than that, each is cut in the fixed order PF, ESI, PT, TDS,
+  // other (capDeductionsInOrder), so the stored components are what was actually deducted.
+  const capped = capDeductionsInOrder(round2(gross + oneTimeCredits), {
+    pf,
+    esi,
+    pt,
+    tds,
+    other,
+  });
+  const totalDeductions = round2(
+    capped.pf + capped.esi + capped.pt + capped.tds + capped.other,
+  );
+  // Deduction lines are taken only from what is left; anything that does not fit is reported
+  // (one_time_deductions_unrecovered) so the server can flag it, never a negative net pay.
+  const roomForLines = Math.max(
+    0,
+    round2(gross + oneTimeCredits - totalDeductions),
+  );
+  const takenOneTimeDeductions = Math.min(oneTimeDeductions, roomForLines);
+  const netPay = round2(
+    gross + oneTimeCredits - takenOneTimeDeductions - totalDeductions,
+  );
 
   return {
     summary,
@@ -1171,15 +1542,32 @@ export function computePayslip(input: {
     special_allowance: specialAllowance,
     overtime_hours: overtimeHours,
     overtime_allowance: overtimeAllowance,
-    deduction_pf: pf,
-    deduction_esi: esi,
-    deduction_pt: pt,
-    deduction_tds: tds,
-    deduction_other: other,
+    deduction_pf: capped.pf,
+    deduction_esi: capped.esi,
+    deduction_pt: capped.pt,
+    deduction_tds: capped.tds,
+    deduction_other: capped.other,
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
     ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
+    ...(hasOneTimeLines
+      ? {
+          one_time_credits: oneTimeCredits,
+          one_time_deductions: takenOneTimeDeductions,
+          one_time_deductions_unrecovered: round2(
+            oneTimeDeductions - takenOneTimeDeductions,
+          ),
+        }
+      : {}),
+    // Only when the caller said where the employee works, so older callers see the same shape.
+    ...(input.workLocation !== undefined
+      ? {
+          pt_basis: ptResult.basis,
+          pt_state: ptResult.state,
+          pt_needs_fixing_reason: ptResult.reason,
+        }
+      : {}),
   };
 }
 
@@ -1219,6 +1607,8 @@ export type PayrollRun = {
   calculated_at?: string | null;
   finalized_at: string | null;
   published_at: string | null;
+  /** Set by 0134 when attendance changed after a draft run was calculated; absent before it. */
+  needs_recalc?: boolean | null;
   items_requiring_attention?: Array<{
     kind: string;
     codeId?: string;
@@ -1229,6 +1619,8 @@ export type PayrollRun = {
     message?: string;
     /** Set for `reimbursement_receipt_archived`. */
     claimId?: string;
+    /** Set for `unconfirmed_day`. */
+    date?: string;
   }> | null;
 };
 

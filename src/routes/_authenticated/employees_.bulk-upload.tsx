@@ -1,11 +1,11 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
 import { NotifyDialog } from "@/components/NotifyDialog";
@@ -106,11 +106,7 @@ function BulkUploadPage() {
       wide
       title="Bulk onboarding"
       actions={
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/employees">
-            <ArrowLeft className="mr-1.5 size-4" /> Employees
-          </Link>
-        </Button>
+        <BackLink to="/employees" label="Employees" />
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">

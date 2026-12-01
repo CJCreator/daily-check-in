@@ -552,7 +552,9 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     expect(closed.auto_checked_out).toBe(true);
   });
 
-  it("a comp-off failure after an auto checkout is logged, and the sweep still closes every session", async () => {
+  // W5-1: an auto checkout makes an Unconfirmed Day; comp-off is credited only when the manager
+  // confirms the day as worked, so the sweep never looks comp-off up (and cannot fail on it).
+  it("an auto checkout does not evaluate comp-off; the sweep closes and flags every session", async () => {
     const db = new InMemoryTestDatabase();
     const real = db.createClient();
 
@@ -595,7 +597,8 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
       });
     }
 
-    // The comp-off lookup on attendance_entries fails. Other reads pass through.
+    // The comp-off lookup on attendance_entries would fail. Other reads pass through.
+    let compOffLookups = 0;
     const failingLookup: any = {
       eq: () => failingLookup,
       maybeSingle: async () => ({
@@ -610,8 +613,11 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
           const query: any = target.from(table);
           if (table === "attendance_entries") {
             const select = query.select.bind(query);
-            query.select = (cols: string) =>
-              cols === "code_id" ? failingLookup : select(cols);
+            query.select = (cols: string) => {
+              if (cols !== "code_id") return select(cols);
+              compOffLookups += 1;
+              return failingLookup;
+            };
           }
           return query;
         };
@@ -644,8 +650,9 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
         new Date("2026-09-22T18:30:00+05:30").toISOString(),
       );
       expect(closed.auto_checked_out).toBe(true);
-      expect(logged).toContain(p.id);
+      expect(closed.is_missing_punch).toBe(true);
+      expect(logged).not.toContain(p.id);
     }
-    expect(logged).toContain("2026-09-22");
+    expect(compOffLookups).toBe(0);
   });
 });

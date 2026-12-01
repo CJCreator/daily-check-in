@@ -1,5 +1,5 @@
 import logoMark from "@/assets/logo-mark-cropped.png";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -10,9 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { safeReturnPath } from "@/lib/session-return";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const back = safeReturnPath(search["redirect"]);
+    return back ? { redirect: back } : {};
+  },
   head: () => ({
     meta: [
       { title: "Sign in — CheckInDaily" },
@@ -35,7 +40,9 @@ export const Route = createFileRoute("/auth")({
 
 // ISS-17 / REQ-008 AC-7: there is no self-service sign-up. Accounts are created by HR
 // (onboarding), and the first admin of a fresh environment by scripts/grant-admin.ts; the
-// auth.users trigger refuses anyone without an employee record (migration 0106).
+// auth.users trigger refuses anyone without an employee record (migration 0115).
+// After the password, HR and Admin are sent to /mfa for Two-Step Sign-In by the
+// _authenticated gate before any signed-in page opens.
 function AuthPage() {
   const [mode, setMode] = useState<"signin" | "forgot">("signin");
   const [email, setEmail] = useState("");
@@ -43,6 +50,8 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const navigate = useNavigate();
+  const router = useRouter();
+  const { redirect: returnTo } = Route.useSearch();
   const { data: profile } = useQuery(companyProfileQuery);
   const hasCustomBrand = Boolean(profile?.logo_url) && !logoFailed;
 
@@ -79,7 +88,10 @@ function AuthPage() {
         password,
       });
       if (error) throw error;
-      navigate({ to: "/home", replace: true });
+      // Back to the page they were trying to open; anything not a same-site path means Home.
+      const back = safeReturnPath(returnTo);
+      if (back) router.history.replace(back);
+      else navigate({ to: "/home", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {

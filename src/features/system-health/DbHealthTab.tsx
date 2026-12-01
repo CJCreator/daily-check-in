@@ -1,3 +1,4 @@
+import { formatTimeIst } from "@/lib/format";
 import {
   AlertTriangle,
   Check,
@@ -114,7 +115,7 @@ export function DbHealthTab({
               </div>
               <div className="mt-0.5 text-[11px] text-muted-foreground">
                 {dbHealth?.timestamp
-                  ? `Scanned at ${new Date(dbHealth.timestamp).toLocaleTimeString()}`
+                  ? `Scanned at ${formatTimeIst(dbHealth.timestamp)}`
                   : "No scan run yet"}
               </div>
             </div>

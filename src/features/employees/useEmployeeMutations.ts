@@ -10,8 +10,8 @@ import {
   assignTeam as assignTeamFn,
   createTeam as createTeamFn,
   updateTeamDepartment as updateTeamDepartmentFn,
+  recordSalaryRevision as recordSalaryRevisionFn,
 } from "@/lib/employee.functions";
-import { setBaseSalary } from "@/lib/payroll.functions";
 import { reasonRequired } from "@/lib/role-grants";
 import { queryKeys } from "@/lib/queryKeys";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -31,7 +31,7 @@ export function useEmployeeMutations({
   setTeamDepartment: (s: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const saveSalaryFn = useServerFn(setBaseSalary);
+  const reviseSalaryFn = useServerFn(recordSalaryRevisionFn);
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
   const addEmployeeRoleServer = useServerFn(addEmployeeRoleFn);
   const removeEmployeeRoleServer = useServerFn(removeEmployeeRoleFn);
@@ -40,22 +40,60 @@ export function useEmployeeMutations({
   const createTeamServer = useServerFn(createTeamFn);
   const updateTeamDepartmentServer = useServerFn(updateTeamDepartmentFn);
 
-  const saveSalary = useMutation({
-    mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
+  /**
+   * Salary Revision: a new base salary with an effective date and a reason. A revision dated
+   * into an already-paid month raises arrears (or a recovery) for the next draft payroll run.
+   */
+  const reviseSalary = useMutation({
+    mutationFn: async ({
+      id,
+      amount,
+      effectiveFrom,
+      reason,
+    }: {
+      id: string;
+      amount: string;
+      effectiveFrom: string;
+      reason: string;
+    }) => {
       const trimmed = amount.trim();
-      return saveSalaryFn({
+      const value = Number(trimmed);
+      if (trimmed === "" || !Number.isFinite(value) || value <= 0)
+        throw new Error(
+          "Enter the new monthly base salary in rupees, more than zero.",
+        );
+      return reviseSalaryFn({
         data: {
           employeeId: id,
-          amount: trimmed === "" ? null : Number(trimmed),
+          newBaseSalary: value,
+          effectiveFrom,
+          reason: reason.trim(),
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.statutory.baseSalaries(),
       });
+      queryClient.invalidateQueries({ queryKey: ["employee-salary-history"] });
+      queryClient.invalidateQueries({ queryKey: ["salary-as-of"] });
       setSalaryDraft(null);
-      toast.success("Base salary saved");
+      toast.success(
+        result.inForceNow
+          ? "Salary revised"
+          : "Salary revision saved with a future effective date.",
+      );
+      const inr = new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+      });
+      for (const line of result.arrears) {
+        toast.info(
+          line.direction === "credit"
+            ? `Arrears of ${inr.format(line.amount)} for ${line.month} will be paid in the next draft payroll run.`
+            : `A recovery of ${inr.format(line.amount)} for ${line.month} will be taken in the next draft payroll run.`,
+        );
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -238,7 +276,7 @@ export function useEmployeeMutations({
   });
 
   return {
-    saveSalary,
+    reviseSalary,
     saveEmployee,
     addTeam,
     updateTeamDepartment,

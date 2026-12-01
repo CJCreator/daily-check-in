@@ -101,6 +101,12 @@ export function RetentionScreen() {
                 Anything tied to a payroll run that is not yet published is
                 kept. The audit log is never archived or purged.
               </p>
+              <p>
+                Former employees' personal data (PAN, bank details, addresses,
+                documents and letters) is not purged here. HR anonymises it on
+                the Data Requests page once the retention period after exit
+                has ended.
+              </p>
             </section>
 
             <section aria-labelledby="retention-policies" className="space-y-2">

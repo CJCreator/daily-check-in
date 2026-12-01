@@ -16,7 +16,7 @@ This task list tracks the implementation of the Daily Check-In application based
 >   production deployment. None of these can be confirmed from the repository; they are owner checks
 >   (`verify-production.sql`, the System Health "Scheduled jobs" panel).
 > - **Task 9.2** lists "Rollback scripts for each migration". There are none: migrations are
->   forward-only, and recovery is by backup and restore (`docs/runbooks/backup-restore.md`, exercised by
+>   forward-only, and recovery is by backup and restore (`docs/runbooks/backup-and-restore.md`, exercised by
 >   `scripts/dr-drill.ts`).
 >
 > **Definition of done for any change that touches the schema:** the migration replays from an empty

@@ -25,7 +25,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { HolidayDialogs } from "@/features/holidays/HolidayDialogs";
-import type { Draft } from "@/features/holidays/types";
+import { OptionalHolidayCodeSetting } from "@/features/holidays/OptionalHolidayCodeSetting";
+import {
+  describeLeaveOnHoliday,
+  type Draft,
+} from "@/features/holidays/types";
 import { LocationSelect } from "@/features/locations/LocationSelect";
 import { meQuery } from "@/lib/data";
 import { holidaysForEmployee } from "@/lib/holidays";
@@ -118,12 +122,17 @@ function HolidaysPage() {
     mutationFn: async (d: Draft) => {
       return saveHolidayFn({ data: d });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({
         queryKey: ["company-holidays", selectedYear],
       });
       setDraft(null);
-      toast.success("Holiday saved");
+      const leaveWarning = describeLeaveOnHoliday(
+        (res as { leaveOnThatDate?: Parameters<typeof describeLeaveOnHoliday>[0] } | undefined)
+          ?.leaveOnThatDate,
+      );
+      if (leaveWarning) toast.warning(leaveWarning, { duration: 15_000 });
+      else toast.success("Holiday saved");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -326,6 +335,12 @@ function HolidaysPage() {
           </span>
         </div>
       </div>
+
+      {isHr && (
+        <div className="mb-4">
+          <OptionalHolidayCodeSetting />
+        </div>
+      )}
 
       <QueryState
         query={holidaysQuery}

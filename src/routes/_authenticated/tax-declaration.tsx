@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { DeclarationForm } from "@/features/tax/components/DeclarationForm";
+import { PreviousEmployerCard } from "@/features/tax/components/PreviousEmployerCard";
 import { Form16Button } from "@/features/tax/components/Form16Button";
 import { useSaveTaxDeclaration } from "@/features/tax/hooks/useTaxDeclaration";
 import { employeesQuery, meQuery } from "@/lib/data";
@@ -127,12 +128,20 @@ function TaxDeclarationPage() {
                 saving={save.isPending}
                 onSave={(declaration) => save.mutate(declaration)}
                 financialYear={view.financialYear}
+                cutoff={view.cutoff}
                 employeeId={view.employeeId}
                 isHr={isHr}
               />
             </section>
           )}
         </QueryState>
+
+        {isHr && employeeId && (
+          <PreviousEmployerCard
+            employeeId={employeeId}
+            financialYear={financialYear}
+          />
+        )}
       </div>
     </AppShell>
   );

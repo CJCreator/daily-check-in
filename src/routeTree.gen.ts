@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as MfaRouteImport } from './routes/mfa'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedAccessRouteImport } from './routes/_authenticated/access'
@@ -21,6 +22,7 @@ import { Route as AuthenticatedAuditLogRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedBalancesImportRouteImport } from './routes/_authenticated/balances-import'
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
+import { Route as AuthenticatedDataRequestsRouteImport } from './routes/_authenticated/data-requests'
 import { Route as AuthenticatedDataRetentionRouteImport } from './routes/_authenticated/data-retention'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
@@ -76,6 +78,11 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MfaRoute = MfaRouteImport.update({
+  id: '/mfa',
+  path: '/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
@@ -122,6 +129,12 @@ const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
   path: '/codes',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedDataRequestsRoute =
+  AuthenticatedDataRequestsRouteImport.update({
+    id: '/data-requests',
+    path: '/data-requests',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDataRetentionRoute =
   AuthenticatedDataRetentionRouteImport.update({
     id: '/data-retention',
@@ -348,6 +361,7 @@ const ApiPublicCronWorkSessionsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/mfa': typeof MfaRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
@@ -357,6 +371,7 @@ export interface FileRoutesByFullPath {
   '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
+  '/data-requests': typeof AuthenticatedDataRequestsRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
@@ -401,6 +416,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/mfa': typeof MfaRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
@@ -410,6 +426,7 @@ export interface FileRoutesByTo {
   '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
+  '/data-requests': typeof AuthenticatedDataRequestsRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
@@ -456,6 +473,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/mfa': typeof MfaRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/_authenticated/access': typeof AuthenticatedAccessRoute
@@ -465,6 +483,7 @@ export interface FileRoutesById {
   '/_authenticated/balances-import': typeof AuthenticatedBalancesImportRoute
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
+  '/_authenticated/data-requests': typeof AuthenticatedDataRequestsRoute
   '/_authenticated/data-retention': typeof AuthenticatedDataRetentionRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
@@ -511,6 +530,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/mfa'
     | '/robots.txt'
     | '/set-password'
     | '/access'
@@ -520,6 +540,7 @@ export interface FileRouteTypes {
     | '/balances-import'
     | '/chains'
     | '/codes'
+    | '/data-requests'
     | '/data-retention'
     | '/documents'
     | '/employees'
@@ -564,6 +585,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/mfa'
     | '/robots.txt'
     | '/set-password'
     | '/access'
@@ -573,6 +595,7 @@ export interface FileRouteTypes {
     | '/balances-import'
     | '/chains'
     | '/codes'
+    | '/data-requests'
     | '/data-retention'
     | '/documents'
     | '/employees'
@@ -618,6 +641,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/mfa'
     | '/robots.txt'
     | '/set-password'
     | '/_authenticated/access'
@@ -627,6 +651,7 @@ export interface FileRouteTypes {
     | '/_authenticated/balances-import'
     | '/_authenticated/chains'
     | '/_authenticated/codes'
+    | '/_authenticated/data-requests'
     | '/_authenticated/data-retention'
     | '/_authenticated/documents'
     | '/_authenticated/employees'
@@ -673,6 +698,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  MfaRoute: typeof MfaRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SetPasswordRoute: typeof SetPasswordRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
@@ -709,6 +735,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mfa': {
+      id: '/mfa'
+      path: '/mfa'
+      fullPath: '/mfa'
+      preLoaderRoute: typeof MfaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -772,6 +805,13 @@ declare module '@tanstack/react-router' {
       path: '/codes'
       fullPath: '/codes'
       preLoaderRoute: typeof AuthenticatedCodesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/data-requests': {
+      id: '/_authenticated/data-requests'
+      path: '/data-requests'
+      fullPath: '/data-requests'
+      preLoaderRoute: typeof AuthenticatedDataRequestsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/data-retention': {
@@ -1065,6 +1105,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBalancesImportRoute: typeof AuthenticatedBalancesImportRoute
   AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
+  AuthenticatedDataRequestsRoute: typeof AuthenticatedDataRequestsRoute
   AuthenticatedDataRetentionRoute: typeof AuthenticatedDataRetentionRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
@@ -1104,6 +1145,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBalancesImportRoute: AuthenticatedBalancesImportRoute,
   AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
+  AuthenticatedDataRequestsRoute: AuthenticatedDataRequestsRoute,
   AuthenticatedDataRetentionRoute: AuthenticatedDataRetentionRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,
@@ -1145,6 +1187,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  MfaRoute: MfaRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SetPasswordRoute: SetPasswordRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,

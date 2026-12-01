@@ -242,7 +242,7 @@ describe("Dynamic Income Tax & TDS Engine (FY 2025-26)", () => {
       expect(form16.partB.deductionsUnderSection16.standardDeduction).toBe(
         75000,
       );
-      expect(form16.partB.deductionsUnderSection16.professionalTax).toBe(2400);
+      expect(form16.partB.deductionsUnderSection16.professionalTax).toBe(0); // new regime: PT is not deductible (s.115BAC)
       expect(form16.partB.totalTaxableIncome).toBe(1425000);
       expect(form16.partB.netTaxPayable).toBe(97500);
       expect(form16.partB.totalTaxDeductedAtSource).toBe(97500);

@@ -6,6 +6,9 @@
  * this run's period, in the same financial year. That is the source of truth, so a recalculation, a
  * late finalize of an earlier month, or a retry can never double count. payroll_ytd_accumulators is
  * the stored copy of the same sums, rebuilt (not incremented) at finalize.
+ *
+ * Previous Employer Income (Form 12B, migration 0126) is added on top of those sums for the tax
+ * projection only, in loadRunTaxInputs. The stored accumulators stay this employer's own figures.
  */
 import {
   DEFAULT_DECLARATION,
@@ -40,6 +43,89 @@ export type RunTaxInputs = {
   missingDeclaration: { employeeId: string; employeeName: string }[];
   fingerprint: string;
 };
+
+/* ------------------------------------------------- Previous Employer Income (Form 12B) */
+
+export const PREVIOUS_EMPLOYER_TABLE = "employee_previous_employer_income";
+
+export type PreviousEmployerIncome = {
+  employeeId: string;
+  financialYear: string;
+  previousGross: number;
+  previousTds: number;
+  employerName: string | null;
+  updatedAt: string | null;
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** True when an error says the table doesn't exist (migration 0126 not applied). */
+export function isPreviousEmployerTableMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (e.code === "42P01" || e.code === "PGRST205") return true;
+  const message = typeof e.message === "string" ? e.message : "";
+  return (
+    message.includes(PREVIOUS_EMPLOYER_TABLE) &&
+    /does not exist|could not find/i.test(message)
+  );
+}
+
+function toPrevious(row: any): PreviousEmployerIncome {
+  return {
+    employeeId: String(row.employee_id),
+    financialYear: String(row.financial_year),
+    previousGross: round2(Number(row.previous_gross ?? 0)),
+    previousTds: round2(Number(row.previous_tds ?? 0)),
+    employerName: row.employer_name ?? null,
+    updatedAt: row.updated_at ?? null,
+  };
+}
+
+/**
+ * Previous employer income for these employees in one financial year. Before migration 0126 the
+ * table is missing and that means "none", so payroll calculates as before. Any other database
+ * error is thrown, so a blip never silently projects tax without it.
+ */
+export async function loadPreviousEmployerIncome(
+  db: Db,
+  employeeIds: string[],
+  financialYear: string,
+): Promise<Map<string, PreviousEmployerIncome>> {
+  const out = new Map<string, PreviousEmployerIncome>();
+  if (employeeIds.length === 0) return out;
+  const { data, error } = await db
+    .from(PREVIOUS_EMPLOYER_TABLE)
+    .select(
+      "employee_id, financial_year, previous_gross, previous_tds, employer_name, updated_at",
+    )
+    .eq("financial_year", financialYear)
+    .in("employee_id", employeeIds);
+  if (error) {
+    if (isPreviousEmployerTableMissing(error)) return out;
+    throw dbError(error, "Could not load previous employer income.");
+  }
+  for (const row of (data ?? []) as any[])
+    out.set(String(row.employee_id), toPrevious(row));
+  return out;
+}
+
+/**
+ * Adds previous employer income to the year-to-date totals once: its gross to the year's income
+ * and its TDS to the tax already deducted. The month count is left alone (it counts payslips from
+ * this employer), and the stored accumulators and Form 16 totals never include it.
+ */
+export function withPreviousEmployerIncome(
+  ytd: YtdTotals,
+  previous: { previousGross: number; previousTds: number } | null | undefined,
+): YtdTotals {
+  if (!previous) return ytd;
+  return {
+    ...ytd,
+    gross: round2(ytd.gross + Math.max(0, previous.previousGross)),
+    tds: round2(ytd.tds + Math.max(0, previous.previousTds)),
+  };
+}
 
 function declarationFromRow(row: any): DeclarationFields {
   return {
@@ -99,13 +185,31 @@ async function priorPayslips(
     db
       .from("payslips")
       .select(
-        "employee_id, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+        "payroll_run_id, employee_id, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
       )
       .in("payroll_run_id", runIds)
       .in("employee_id", employeeIds)
       .order("id")
       .range(from, to),
   );
+
+  // One-Time Earnings (migration 0122) are taxable salary paid outside gross_pay. Add each prior
+  // run's credits to that run's payslip in memory, so the year's income counts them once and the
+  // month count (one payslip is one month) is unchanged. Deduction lines are recoveries and do
+  // not reduce taxable income. Before 0122 there are no lines and nothing changes.
+  const { creditsByRunAndEmployee } = await import("@/lib/payroll-reports");
+  const { supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const credits = creditsByRunAndEmployee(
+    await supabaseOneTimeLineStore(db).listForRuns(runIds),
+  );
+  for (const row of rows) {
+    const extra = credits.get(`${row.payroll_run_id}|${row.employee_id}`);
+    if (extra) {
+      row.gross_pay =
+        Math.round((Number(row.gross_pay ?? 0) + extra) * 100) / 100;
+    }
+  }
   for (const row of rows) {
     const list = out.get(row.employee_id);
     if (list) list.push(row);
@@ -143,6 +247,12 @@ export async function loadRunTaxInputs(
     run.id,
   );
 
+  const previousByEmployee = await loadPreviousEmployerIncome(
+    db,
+    ids,
+    financialYear,
+  );
+
   const { data: profile } = await db
     .from("company_profile")
     .select("tax_verification_cutoff_date")
@@ -155,9 +265,12 @@ export async function loadRunTaxInputs(
   for (const employee of employees) {
     const row = declarationByEmployee.get(employee.id);
     const declaration = row ? declarationFromRow(row) : null;
-    const ytd = prior.has(employee.id)
-      ? sumYtd(prior.get(employee.id)!)
-      : { ...EMPTY_YTD };
+    const ytd = withPreviousEmployerIncome(
+      prior.has(employee.id)
+        ? sumYtd(prior.get(employee.id)!)
+        : { ...EMPTY_YTD },
+      previousByEmployee.get(employee.id),
+    );
     const resolved = resolveTds({
       flatMonthlyTds: Number(employee.monthly_tds ?? 0),
       declaration,
