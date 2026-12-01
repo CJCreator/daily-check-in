@@ -6,10 +6,22 @@
  * asset rules; a restore must write the backup's rows as they are, so it does not run them.
  * Foreign keys are not checked in replica mode, so an orphan check runs before the commit.
  *
- * Usage: RESTORE_DATABASE_URL=postgresql://... bun scripts/restore-db.ts <path-to-backup-dir>
+ * Usage:
+ *   Fetch and decrypt a Complete Backup (no database is touched):
+ *     BACKUP_ENCRYPTION_KEY=... BACKUP_STORAGE_URL=... BACKUP_STORAGE_SERVICE_KEY=... BACKUP_BUCKET=...
+ *       bun scripts/restore-db.ts --fetch <backup-name> [<folder>]
+ *   Restore tables and logins (and files, when RESTORE_STORAGE_URL is set):
+ *     RESTORE_DATABASE_URL=postgresql://... bun scripts/restore-db.ts <path-to-backup-dir>
+ *   Files only (no database is touched):
+ *     RESTORE_STORAGE_URL=... RESTORE_STORAGE_SERVICE_KEY=... bun scripts/restore-db.ts <dir> --files-only
+ *
+ * Logins (auth.users, auth.identities, auth.mfa_factors) are restored in the same transaction,
+ * before the application tables, when the manifest holds them. Files are uploaded through the
+ * Storage API of RESTORE_STORAGE_URL, whose host must be this machine unless
+ * RESTORE_ALLOW_REMOTE_STORAGE_HOST names that exact host.
  *
  * The target must be this machine. A remote host is refused unless RESTORE_ALLOW_REMOTE_HOST names
- * that exact host (owner approval; docs/runbooks/backup-restore.md). The host is printed before any
+ * that exact host (owner approval; docs/runbooks/backup-and-restore.md). The host is printed before any
  * write. Credentials are never printed.
  *
  * The restore role must be allowed to SET session_replication_role. On a hosted project this is
@@ -21,12 +33,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import postgres from "postgres";
 
-import type { BackupManifest } from "./backup-db";
+import type { BackupDestination, BackupManifest } from "./backup-db";
 import {
+  AUTH_TABLES,
+  assertSafeRelativePath,
+  assertStorageBaseUrl,
+  backupFiles,
   connectionHosts,
+  decryptBytes,
+  encodeObjectPath,
+  parseEncryptionKey,
   primaryKeyColumns,
   quoteIdent,
   remoteHosts,
+  supabaseBucketDestination,
   type Db,
 } from "./backup-db";
 
@@ -214,6 +234,7 @@ export interface RestoreResult {
 export function verifyBackup(backupDir: string): {
   manifest: BackupManifest;
   readRows: (table: string) => Row[];
+  readAuthRows: (table: string) => Row[];
 } {
   const manifestPath = path.join(backupDir, "manifest.json");
   if (!fs.existsSync(manifestPath)) {
@@ -243,6 +264,29 @@ export function verifyBackup(backupDir: string): {
     }
   }
 
+  // Logins and stored files (Complete Backup only): checked byte for byte the same way.
+  for (const meta of [
+    ...Object.values(manifest.auth ?? {}),
+    ...Object.values(manifest.storage?.buckets ?? {}).flatMap((b) =>
+      Object.values(b.objects),
+    ),
+  ]) {
+    assertSafeRelativePath(meta.file);
+    const filePath = path.join(backupDir, meta.file);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Missing backup file: ${meta.file}`);
+    }
+    const calculated = crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(filePath))
+      .digest("hex");
+    if (calculated !== meta.sha256) {
+      throw new Error(
+        `Checksum mismatch for ${meta.file}: expected ${meta.sha256}, calculated ${calculated}. Aborting restore.`,
+      );
+    }
+  }
+
   const readRows = (table: string): Row[] => {
     const meta = manifest.tables[table]!;
     return JSON.parse(
@@ -253,7 +297,213 @@ export function verifyBackup(backupDir: string): {
     );
   };
 
-  return { manifest, readRows };
+  const readAuthRows = (table: string): Row[] => {
+    const meta = manifest.auth?.[table];
+    if (!meta) return [];
+    return JSON.parse(
+      fs.readFileSync(path.join(backupDir, meta.file), "utf-8"),
+    );
+  };
+
+  return { manifest, readRows, readAuthRows };
+}
+
+/**
+ * Writes the backup's sign-in tables (users, then identities, then authenticator factors) into
+ * the target's auth schema, replacing a row with the same id. Run inside the restore transaction,
+ * in replica mode, so the sign-up trigger does not fire. Generated columns are left to the database.
+ */
+export async function restoreAuthTables(
+  tx: Db,
+  manifest: BackupManifest,
+  readAuthRows: (table: string) => Row[],
+): Promise<Record<string, number>> {
+  const summary: Record<string, number> = {};
+  for (const table of AUTH_TABLES) {
+    if (!manifest.auth?.[table]) continue;
+    const rows = readAuthRows(table);
+    summary[`auth.${table}`] = rows.length;
+    if (rows.length === 0) continue;
+    const t = `auth.${quoteIdent(table)}`;
+    const [{ present }] = await tx.unsafe(
+      "SELECT to_regclass($1) IS NOT NULL AS present",
+      [t],
+    );
+    if (!present) {
+      throw new Error(
+        `The target has no ${t} table, so the logins cannot be restored. Nothing was committed.`,
+      );
+    }
+    const columns: string[] = (
+      await tx.unsafe(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'auth' AND table_name = $1 AND is_generated = 'NEVER'
+          ORDER BY ordinal_position`,
+        [table],
+      )
+    ).map((r: any) => String(r.column_name));
+    const pk = await primaryKeyColumns(tx, table, "auth");
+    const cols = columns.map(quoteIdent).join(", ");
+    const others = columns.filter((c) => !pk.includes(c));
+    const conflict =
+      pk.length === 0
+        ? ""
+        : others.length
+          ? `ON CONFLICT (${pk.map(quoteIdent).join(", ")}) DO UPDATE SET ${others
+              .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)
+              .join(", ")}`
+          : `ON CONFLICT (${pk.map(quoteIdent).join(", ")}) DO NOTHING`;
+    for (let i = 0; i < rows.length; i += 500) {
+      await tx.unsafe(
+        `INSERT INTO ${t} (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) ${conflict}`,
+        [(tx as any).json(rows.slice(i, i + 500))],
+      );
+    }
+  }
+  return summary;
+}
+
+/** Writes stored files back into a Storage API. */
+export interface StorageWriter {
+  ensureBucket(id: string, isPublic: boolean): Promise<void>;
+  upload(
+    bucket: string,
+    name: string,
+    body: Buffer,
+    contentType: string | null,
+  ): Promise<void>;
+}
+
+/** A Supabase Storage API, reached with its service key. */
+export function supabaseStorageWriter(
+  baseUrl: string,
+  serviceKey: string,
+): StorageWriter {
+  const base = assertStorageBaseUrl(baseUrl, "RESTORE_STORAGE_URL")
+    .toString()
+    .replace(/\/$/, "");
+  const headers = { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey };
+  return {
+    async ensureBucket(id, isPublic) {
+      const got = await fetch(
+        `${base}/storage/v1/bucket/${encodeURIComponent(id)}`,
+        { headers },
+      );
+      if (got.ok) return;
+      const res = await fetch(`${base}/storage/v1/bucket`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, name: id, public: isPublic }),
+      });
+      if (!res.ok) {
+        throw new Error(`Could not create bucket ${id} (HTTP ${res.status}).`);
+      }
+    },
+    async upload(bucket, name, body, contentType) {
+      const res = await fetch(
+        `${base}/storage/v1/object/${encodeURIComponent(bucket)}/${encodeObjectPath(name)}`,
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            "Content-Type": contentType ?? "application/octet-stream",
+            "x-upsert": "true",
+          },
+          body: new Uint8Array(body),
+        },
+      );
+      if (!res.ok) {
+        throw new Error(
+          `Uploading a file to bucket ${bucket} failed (HTTP ${res.status}).`,
+        );
+      }
+    },
+  };
+}
+
+/**
+ * The files guard: like the database guard, the Storage API to write to must be this machine
+ * unless `allowRemoteHost` names that exact host. Throws before anything is written.
+ */
+export function assertStorageRestoreTarget(
+  storageUrl: string,
+  allowRemoteHost: string | undefined,
+): void {
+  const url = assertStorageBaseUrl(storageUrl, "RESTORE_STORAGE_URL");
+  const remote = remoteHosts([url.hostname]);
+  if (remote.length === 0) return;
+  const allowed = (allowRemoteHost ?? "").trim().toLowerCase();
+  if (allowed !== url.hostname.toLowerCase()) {
+    throw new Error(
+      `Refusing to restore files into non-loopback host ${url.hostname}. To restore there on purpose, ` +
+        `set RESTORE_ALLOW_REMOTE_STORAGE_HOST to exactly that host (docs/runbooks/backup-and-restore.md).`,
+    );
+  }
+}
+
+/**
+ * Uploads every stored file of a verified backup folder back to its bucket, under its original
+ * name. Creates a missing bucket with the same public/private setting. Returns the files written.
+ */
+export async function restoreStorageFiles(
+  backupDir: string,
+  manifest: BackupManifest,
+  writer: StorageWriter,
+): Promise<number> {
+  let written = 0;
+  for (const [bucket, meta] of Object.entries(
+    manifest.storage?.buckets ?? {},
+  )) {
+    await writer.ensureBucket(bucket, meta.public);
+    for (const [name, obj] of Object.entries(meta.objects)) {
+      assertSafeRelativePath(obj.file);
+      await writer.upload(
+        bucket,
+        name,
+        fs.readFileSync(path.join(backupDir, obj.file)),
+        obj.contentType,
+      );
+      written++;
+    }
+  }
+  return written;
+}
+
+/**
+ * Downloads an encrypted Complete Backup from `prefix/`, decrypts it into outDir (owner-only) and
+ * verifies every checksum. Writes nothing to any database.
+ */
+export async function fetchEncryptedBackup(options: {
+  destination: BackupDestination;
+  prefix: string;
+  key: Buffer;
+  outDir: string;
+}): Promise<BackupManifest> {
+  const { destination, prefix, key, outDir } = options;
+  assertSafeRelativePath(prefix);
+  const manifestBytes = decryptBytes(
+    await destination.get(`${prefix}/manifest.json.enc`),
+    key,
+    "manifest.json",
+  );
+  const manifest: BackupManifest = JSON.parse(manifestBytes.toString("utf-8"));
+  fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  for (const { file } of backupFiles(manifest)) {
+    assertSafeRelativePath(file);
+    const plain = decryptBytes(
+      await destination.get(`${prefix}/${file}.enc`),
+      key,
+      file,
+    );
+    const target = path.join(outDir, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(target, plain, { mode: 0o600 });
+  }
+  fs.writeFileSync(path.join(outDir, "manifest.json"), manifestBytes, {
+    mode: 0o600,
+  });
+  verifyBackup(outDir);
+  return manifest;
 }
 
 /** Column names of a public table, in table order. */
@@ -327,7 +577,7 @@ export function assertRestoreTargetHosts(
     throw new Error(
       `Refusing to restore into non-loopback host ${remote.join(", ")}. ` +
         `To restore there on purpose, set RESTORE_ALLOW_REMOTE_HOST to exactly that host ` +
-        `(docs/runbooks/backup-restore.md).`,
+        `(docs/runbooks/backup-and-restore.md).`,
     );
   }
   if (remote.some((h) => h.toLowerCase() !== allowed)) {
@@ -358,7 +608,7 @@ export async function executeReplicaRestore(
   options: ReplicaRestoreOptions,
 ): Promise<RestoreResult> {
   const { sql, backupDir, allowNonEmpty = false } = options;
-  const { manifest, readRows } = verifyBackup(backupDir);
+  const { manifest, readRows, readAuthRows } = verifyBackup(backupDir);
   const orderedTables = [
     ...RESTORE_TABLE_ORDER.filter((t) => t in manifest.tables),
     ...Object.keys(manifest.tables).filter(
@@ -374,7 +624,7 @@ export async function executeReplicaRestore(
     } catch (err: any) {
       throw new Error(
         `Could not enter replica mode (SET session_replication_role): ${err?.message ?? err}. ` +
-          `The restore role must be allowed to set it (docs/runbooks/backup-restore.md, gate G0).`,
+          `The restore role must be allowed to set it (docs/runbooks/backup-and-restore.md, gate G0).`,
       );
     }
     if ((await sessionReplicationRole(tx)) !== "replica") {
@@ -402,6 +652,14 @@ export async function executeReplicaRestore(
             `A restore is for an empty database; pass allowNonEmpty to override.`,
         );
       }
+    }
+
+    // Logins first (Complete Backup only): employees and roles point at auth.users.
+    if (manifest.auth) {
+      Object.assign(
+        summary,
+        await restoreAuthTables(tx, manifest, readAuthRows),
+      );
     }
 
     // Migration-seeded configuration: remove the rows the backup does not contain (matched by
@@ -536,11 +794,74 @@ export async function executeReplicaRestore(
   });
 }
 
+/** --fetch: download and decrypt a Complete Backup into a local, owner-only folder. */
+async function fetchMain(name: string | undefined, folder: string | undefined) {
+  if (!name) {
+    console.error(
+      "Usage: bun scripts/restore-db.ts --fetch <backup-name> [<folder>]",
+    );
+    process.exit(1);
+  }
+  const outDir = path.resolve(
+    process.cwd(),
+    folder ?? path.join("backups", name),
+  );
+  // Only a folder this run creates is ever removed on failure.
+  if (fs.existsSync(outDir)) {
+    console.error(
+      `Error: ${outDir} already exists. Choose a new folder, or delete the old one first.`,
+    );
+    process.exit(1);
+  }
+  try {
+    const env = (k: string) => {
+      const v = process.env[k];
+      if (!v)
+        throw new Error(
+          `Missing ${k}. See docs/runbooks/backup-and-restore.md.`,
+        );
+      return v;
+    };
+    const key = parseEncryptionKey(process.env["BACKUP_ENCRYPTION_KEY"]);
+    const destination = supabaseBucketDestination(
+      env("BACKUP_STORAGE_URL"),
+      env("BACKUP_STORAGE_SERVICE_KEY"),
+      env("BACKUP_BUCKET"),
+    );
+    const manifest = await fetchEncryptedBackup({
+      destination,
+      prefix: name,
+      key,
+      outDir,
+    });
+    const files = Object.values(manifest.storage?.buckets ?? {}).reduce(
+      (n, b) => n + b.count,
+      0,
+    );
+    console.log(
+      `[Fetch] Decrypted and checked: ${manifest.totalTables} tables, ` +
+        `${Object.keys(manifest.auth ?? {}).length} login tables, ${files} files.`,
+    );
+    console.log(
+      `[Fetch] Folder: ${outDir}\n[Fetch] It is NOT encrypted. Delete it once the restore is done.`,
+    );
+  } catch (err: any) {
+    fs.rmSync(outDir, { recursive: true, force: true });
+    console.error(`\n FAILED: ${err?.message ?? err}`);
+    process.exit(1);
+  }
+}
+
 async function main() {
+  if (process.argv[2] === "--fetch") {
+    await fetchMain(process.argv[3], process.argv[4]);
+    return;
+  }
   const backupDirArg = process.argv[2];
   if (!backupDirArg) {
     console.error(
-      "Usage: RESTORE_DATABASE_URL=... bun scripts/restore-db.ts <path_to_backup_directory>",
+      "Usage: RESTORE_DATABASE_URL=... bun scripts/restore-db.ts <path_to_backup_directory>\n" +
+        "   or: bun scripts/restore-db.ts --fetch <backup-name> [<folder>]",
     );
     process.exit(1);
   }
@@ -549,6 +870,35 @@ async function main() {
   if (!fs.existsSync(backupDir)) {
     console.error(`Backup directory does not exist: ${backupDir}`);
     process.exit(1);
+  }
+
+  // --files-only: put the stored files back without touching any database (for a rerun after the
+  // database part succeeded and the files part did not).
+  if (process.argv.includes("--files-only")) {
+    try {
+      const storageUrl = process.env["RESTORE_STORAGE_URL"];
+      const storageKey = process.env["RESTORE_STORAGE_SERVICE_KEY"];
+      if (!storageUrl || !storageKey) {
+        throw new Error(
+          "--files-only needs RESTORE_STORAGE_URL and RESTORE_STORAGE_SERVICE_KEY.",
+        );
+      }
+      assertStorageRestoreTarget(
+        storageUrl,
+        process.env["RESTORE_ALLOW_REMOTE_STORAGE_HOST"],
+      );
+      const { manifest } = verifyBackup(backupDir);
+      const written = await restoreStorageFiles(
+        backupDir,
+        manifest,
+        supabaseStorageWriter(storageUrl, storageKey),
+      );
+      console.log(`\n SUCCESS: Files restored: ${written}`);
+    } catch (err: any) {
+      console.error(`\n FAILED: ${err?.message ?? err}`);
+      process.exit(1);
+    }
+    return;
   }
 
   const databaseUrl = process.env.RESTORE_DATABASE_URL;
@@ -565,14 +915,56 @@ async function main() {
     // Refuse a remote target before anything is written, and say which host is written to.
     const hosts = connectionHosts(sql);
     assertRestoreTargetHosts(hosts, process.env["RESTORE_ALLOW_REMOTE_HOST"]);
+    const storageUrl = process.env["RESTORE_STORAGE_URL"];
+    const storageKey = process.env["RESTORE_STORAGE_SERVICE_KEY"];
+    if (storageUrl) {
+      assertStorageRestoreTarget(
+        storageUrl,
+        process.env["RESTORE_ALLOW_REMOTE_STORAGE_HOST"],
+      );
+      if (!storageKey) {
+        throw new Error(
+          "RESTORE_STORAGE_URL is set but RESTORE_STORAGE_SERVICE_KEY is not.",
+        );
+      }
+    }
     console.log(`[Restore] Target host: ${hosts.join(", ")}`);
     console.log(`[Restore] Starting restore from: ${backupDir}`);
 
     const result = await executeReplicaRestore({ sql, backupDir });
 
-    console.log("\n SUCCESS: Restore completed successfully.");
+    console.log("\n SUCCESS: Database restore completed.");
     console.log(`Tables restored: ${result.tablesRestored}`);
     console.log(`Total rows restored: ${result.totalRowsRestored}`);
+    for (const [table, n] of Object.entries(result.summary)) {
+      if (table.startsWith("auth.")) console.log(`Logins: ${table} ${n} rows`);
+    }
+
+    // ADR 0005: with no roles, the next sign-up would become the administrator.
+    const [{ n: roles }] = await sql.unsafe(
+      "SELECT count(*)::int AS n FROM public.user_roles",
+    );
+    if (roles === 0) {
+      console.error(
+        "\n WARNING: user_roles is empty. Do NOT re-open sign-in until an admin role exists (ADR 0005).",
+      );
+    }
+
+    const { manifest } = verifyBackup(backupDir);
+    if (manifest.storage) {
+      if (storageUrl && storageKey) {
+        const written = await restoreStorageFiles(
+          backupDir,
+          manifest,
+          supabaseStorageWriter(storageUrl, storageKey),
+        );
+        console.log(`Files restored: ${written}`);
+      } else {
+        console.log(
+          "Files were NOT restored: set RESTORE_STORAGE_URL and RESTORE_STORAGE_SERVICE_KEY to restore them.",
+        );
+      }
+    }
   } catch (err: any) {
     console.error(`\n FAILED: Restore aborted with error:`, err.message || err);
     process.exit(1);

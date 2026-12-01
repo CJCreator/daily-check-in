@@ -6,14 +6,30 @@ import * as path from "node:path";
 import postgres from "postgres";
 
 import * as backupModule from "../../scripts/backup-db";
-import { ALL_DATABASE_TABLES, writeSnapshot } from "../../scripts/backup-db";
+import {
+  ALL_DATABASE_TABLES,
+  decryptBytes,
+  encryptBytes,
+  executeCompleteBackup,
+  folderDestination,
+  parseEncryptionKey,
+  REQUIRED_STORAGE_BUCKETS,
+  uploadEncryptedBackup,
+  writeSnapshot,
+  type BackupDestination,
+} from "../../scripts/backup-db";
 import * as restoreModule from "../../scripts/restore-db";
 import {
   assertRestoreTargetHosts,
+  assertStorageRestoreTarget,
   executeReplicaRestore,
+  fetchEncryptedBackup,
+  restoreStorageFiles,
   RESTORE_TABLE_ORDER,
+  verifyBackup,
 } from "../../scripts/restore-db";
 import {
+  assertLoopbackStorageUrl,
   assertLoopbackUrl,
   runDrill,
   seedDrillFixture,
@@ -345,5 +361,492 @@ describe("REM-010 review: drill checks the loopback target in every entry point"
     } finally {
       await remote.end({ timeout: 0 });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Wave 6 item 3: Complete Backup (tables, logins, files), encrypted, to a private bucket.
+// ---------------------------------------------------------------------------------------------
+
+const SAMPLE_USERS = [
+  {
+    id: "u1",
+    email: "hr@example.test",
+    encrypted_password: "$2a$10$fakehashfakehashfakehash",
+  },
+];
+
+/**
+ * A snapshot transaction that knows a few public tables, auth.users, auth.identities (empty) and
+ * the storage schema. auth.mfa_factors is absent, as on a bare Postgres image.
+ */
+function fakeCompleteSql(options: { buckets?: string[] } = {}) {
+  const tables: Record<string, unknown[]> = {
+    'public."employees"': [{ id: "e1", pan: "ABCDE1234F" }],
+    'auth."users"': SAMPLE_USERS,
+    'auth."identities"': [],
+  };
+  const buckets = options.buckets ?? [...REQUIRED_STORAGE_BUCKETS];
+  const objects = [
+    {
+      bucket_id: "payslips",
+      name: "e1/2039-07.pdf",
+      content_type: "application/pdf",
+    },
+    {
+      bucket_id: "employee-documents",
+      name: "e1/pan.pdf",
+      content_type: "application/pdf",
+    },
+    {
+      bucket_id: "employee-documents",
+      name: "e1/deleted.pdf",
+      content_type: null,
+    },
+    { bucket_id: "branding", name: "logo.png", content_type: "image/png" },
+  ].filter((o) => buckets.includes(o.bucket_id));
+  const present = new Set([
+    'auth."users"',
+    'auth."identities"',
+    "storage.objects",
+  ]);
+  const tableOf = (text: string) => {
+    const m = text.match(/FROM ((?:public|auth)\."[a-z_]+")/);
+    if (!m) throw new Error(`no table in: ${text.slice(0, 60)}`);
+    return m[1]!;
+  };
+  const tx: any = {
+    unsafe: async (text: string, params: unknown[] = []) => {
+      if (text.startsWith("SET LOCAL")) return [];
+      if (text.includes("IS NOT NULL AS present")) {
+        return [{ present: present.has(String(params[0])) }];
+      }
+      if (text.includes("pg_index")) return [{ col: "id" }];
+      if (text.includes("FROM storage.buckets")) {
+        return buckets.map((id) => ({ id, public: id === "branding" }));
+      }
+      if (text.includes("FROM storage.objects")) return objects;
+      if (text.includes("json_agg")) {
+        return [{ body: JSON.stringify(tables[tableOf(text)]) }];
+      }
+      if (text.includes("count(*)")) {
+        return [{ n: tables[tableOf(text)]!.length }];
+      }
+      throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
+    },
+  };
+  const sql: any = {
+    begin: async (_mode: string, cb: (t: any) => unknown) => cb(tx),
+  };
+  return sql;
+}
+
+/** File bytes by bucket/name; "e1/deleted.pdf" was removed after the listing (404). */
+const FILE_BYTES: Record<string, Buffer> = {
+  "payslips/e1/2039-07.pdf": Buffer.from("%PDF payslip"),
+  "employee-documents/e1/pan.pdf": Buffer.from("%PDF pan card"),
+  "branding/logo.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]),
+};
+const fakeFetch = async (bucket: string, name: string) =>
+  FILE_BYTES[`${bucket}/${name}`] ?? null;
+
+function tempDir(label: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `${label}-`));
+}
+
+describe("Complete Backup: tables, logins and files in one manifest", () => {
+  it("the manifest holds the payslips, documents and logo buckets and the auth users", async () => {
+    const dir = tempDir("complete-backup");
+    try {
+      const manifest = await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+
+      expect(manifest.version).toBe("3.0");
+      expect(manifest.tables.employees!.count).toBe(1);
+
+      // Logins: users (with the password hash) and identities; mfa_factors absent here, so skipped.
+      expect(manifest.auth!.users!.count).toBe(1);
+      expect(manifest.auth!.users!.file).toBe("auth/users.json");
+      expect(manifest.auth!.identities!.count).toBe(0);
+      expect(manifest.auth!.mfa_factors).toBeUndefined();
+      const users = JSON.parse(
+        fs.readFileSync(path.join(dir, "auth/users.json"), "utf-8"),
+      );
+      expect(users[0].encrypted_password).toBe(
+        SAMPLE_USERS[0]!.encrypted_password,
+      );
+
+      // Files: every required bucket, the public flag kept, checksums of the real bytes.
+      const buckets = manifest.storage!.buckets;
+      for (const b of REQUIRED_STORAGE_BUCKETS)
+        expect(buckets[b]).toBeDefined();
+      expect(buckets.branding!.public).toBe(true);
+      expect(buckets.payslips!.public).toBe(false);
+      expect(buckets.payslips!.count).toBe(1);
+      expect(buckets["employee-documents"]!.count).toBe(1);
+      expect(buckets["employee-documents"]!.missing).toBe(1);
+      const pan = buckets["employee-documents"]!.objects["e1/pan.pdf"]!;
+      expect(pan.contentType).toBe("application/pdf");
+      expect(pan.file.startsWith("storage/employee-documents/")).toBe(true);
+      expect(pan.file).not.toContain("pan.pdf");
+      const bytes = fs.readFileSync(path.join(dir, pan.file));
+      expect(bytes.equals(FILE_BYTES["employee-documents/e1/pan.pdf"]!)).toBe(
+        true,
+      );
+      expect(pan.sha256).toBe(
+        crypto.createHash("sha256").update(bytes).digest("hex"),
+      );
+
+      // The manifest on disk is the complete one, and the restore's verifier accepts it.
+      const onDisk = JSON.parse(
+        fs.readFileSync(path.join(dir, "manifest.json"), "utf-8"),
+      );
+      expect(Object.keys(onDisk.storage.buckets).sort()).toEqual(
+        [...REQUIRED_STORAGE_BUCKETS].sort(),
+      );
+      expect(onDisk.auth.users.count).toBe(1);
+      expect(() => verifyBackup(dir)).not.toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a backup without the payslips bucket fails instead of passing silently", async () => {
+    const dir = tempDir("complete-backup-nobucket");
+    try {
+      await expect(
+        executeCompleteBackup({
+          sql: fakeCompleteSql({ buckets: ["employee-documents", "branding"] }),
+          outputDir: dir,
+          fetchObject: fakeFetch,
+          tables: ["employees"],
+        }),
+      ).rejects.toThrow(/payslips/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a night where the stored files cannot be downloaded fails instead of going green", async () => {
+    const dir = tempDir("complete-backup-nofiles");
+    try {
+      await expect(
+        executeCompleteBackup({
+          sql: fakeCompleteSql(),
+          outputDir: dir,
+          fetchObject: async () => null,
+          tables: ["employees"],
+        }),
+      ).rejects.toThrow(/could not be downloaded/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a changed stored file fails the restore's checksum check", async () => {
+    const dir = tempDir("complete-backup-tamper");
+    try {
+      const manifest = await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+      const logo = manifest.storage!.buckets.branding!.objects["logo.png"]!;
+      fs.writeFileSync(path.join(dir, logo.file), "not the logo");
+      expect(() => verifyBackup(dir)).toThrow(/Checksum mismatch/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Complete Backup: encryption", () => {
+  const key = crypto.randomBytes(32);
+
+  it("encrypts and decrypts back to the same bytes, and hides the content", () => {
+    const plain = Buffer.from(
+      JSON.stringify([{ pan: "ABCDE1234F", ifsc: "HDFC0000001" }]),
+    );
+    const sealed = encryptBytes(plain, key, "employees.json");
+    expect(sealed.includes(Buffer.from("ABCDE1234F"))).toBe(false);
+    expect(decryptBytes(sealed, key, "employees.json").equals(plain)).toBe(
+      true,
+    );
+  });
+
+  it("rejects a wrong key, a changed byte and a file moved to another name", () => {
+    const sealed = encryptBytes(
+      Buffer.from("salary 90000"),
+      key,
+      "payslips.json",
+    );
+    expect(() =>
+      decryptBytes(sealed, crypto.randomBytes(32), "payslips.json"),
+    ).toThrow(/key is wrong or the file was changed/);
+    const flipped = Buffer.from(sealed);
+    flipped[flipped.length - 1] = flipped[flipped.length - 1]! ^ 1;
+    expect(() => decryptBytes(flipped, key, "payslips.json")).toThrow(
+      /key is wrong or the file was changed/,
+    );
+    expect(() => decryptBytes(sealed, key, "employees.json")).toThrow(
+      /key is wrong or the file was changed/,
+    );
+  });
+
+  it("refuses to run without a proper key, and never repeats the value it was given", () => {
+    expect(() => parseEncryptionKey(undefined)).toThrow(/not set/);
+    expect(() => parseEncryptionKey("   ")).toThrow(/not set/);
+    let message = "";
+    try {
+      parseEncryptionKey("hunter2-too-short");
+    } catch (err: any) {
+      message = String(err.message);
+    }
+    expect(message).toContain("32 random bytes");
+    expect(message).not.toContain("hunter2");
+    expect(parseEncryptionKey(key.toString("base64")).equals(key)).toBe(true);
+    expect(parseEncryptionKey(key.toString("hex")).equals(key)).toBe(true);
+  });
+});
+
+describe("Complete Backup: upload to a private bucket and fetch back", () => {
+  it("refuses a public destination before uploading anything", async () => {
+    const dir = tempDir("complete-backup-public");
+    const puts: string[] = [];
+    const publicBucket: BackupDestination = {
+      assertPrivate: async () => {
+        throw new Error(
+          "Refusing to upload: the backup bucket backups is public.",
+        );
+      },
+      put: async (name) => {
+        puts.push(name);
+      },
+      get: async () => Buffer.alloc(0),
+    };
+    try {
+      const manifest = await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+      await expect(
+        uploadEncryptedBackup({
+          dir,
+          manifest,
+          destination: publicBucket,
+          key: crypto.randomBytes(32),
+          prefix: "complete-backup-test",
+        }),
+      ).rejects.toThrow(/public/);
+      expect(puts).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("uploads only encrypted files, manifest last, and fetches them back intact", async () => {
+    const dir = tempDir("complete-backup-up");
+    const remote = tempDir("complete-backup-remote");
+    const openRoot = tempDir("complete-backup-open");
+    const opened = path.join(openRoot, "out");
+    const key = crypto.randomBytes(32);
+    try {
+      const manifest = await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+      const order: string[] = [];
+      const folder = folderDestination(remote);
+      const recording: BackupDestination = {
+        assertPrivate: folder.assertPrivate,
+        put: async (name, body) => {
+          order.push(name);
+          await folder.put(name, body);
+        },
+        get: folder.get,
+      };
+      const sent = await uploadEncryptedBackup({
+        dir,
+        manifest,
+        destination: recording,
+        key,
+        prefix: "complete-backup-test",
+      });
+      expect(sent.files).toBe(order.length);
+      expect(order.every((n) => n.endsWith(".enc"))).toBe(true);
+      expect(order[order.length - 1]).toBe(
+        "complete-backup-test/manifest.json.enc",
+      );
+      expect(order).toContain("complete-backup-test/auth/users.json.enc");
+      for (const name of order) {
+        const body = fs.readFileSync(path.join(remote, name));
+        expect(body.includes(Buffer.from("ABCDE1234F"))).toBe(false);
+        expect(body.includes(Buffer.from("fakehash"))).toBe(false);
+      }
+
+      const back = await fetchEncryptedBackup({
+        destination: folder,
+        prefix: "complete-backup-test",
+        key,
+        outDir: opened,
+      });
+      expect(back.auth!.users!.count).toBe(1);
+      const pan =
+        back.storage!.buckets["employee-documents"]!.objects["e1/pan.pdf"]!;
+      expect(
+        fs
+          .readFileSync(path.join(opened, pan.file))
+          .equals(FILE_BYTES["employee-documents/e1/pan.pdf"]!),
+      ).toBe(true);
+
+      await expect(
+        fetchEncryptedBackup({
+          destination: folder,
+          prefix: "complete-backup-test",
+          key: crypto.randomBytes(32),
+          outDir: path.join(openRoot, "wrong-key"),
+        }),
+      ).rejects.toThrow(/key is wrong/);
+    } finally {
+      for (const d of [dir, remote, openRoot]) {
+        fs.rmSync(d, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+describe("Complete Backup: restoring logins and files", () => {
+  it("restores auth users before the application tables, without generated columns", async () => {
+    const dir = tempDir("complete-restore-auth");
+    try {
+      await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+      const statements: string[] = [];
+      let role = "origin";
+      let employees = 0;
+      const tx: any = {
+        json: (v: unknown) => JSON.stringify(v),
+        unsafe: async (text: string, params: unknown[] = []) => {
+          statements.push(text);
+          if (text.includes("session_replication_role = replica"))
+            role = "replica";
+          if (text.includes("session_replication_role = origin"))
+            role = "origin";
+          if (text.includes("SET LOCAL")) return [];
+          if (text.includes("current_setting")) return [{ role }];
+          if (text.includes("IS NOT NULL AS present"))
+            return [{ present: true }];
+          if (text.includes("information_schema.columns")) {
+            return ["id", "email", "encrypted_password"].map((c) => ({
+              column_name: c,
+            }));
+          }
+          if (text.includes("pg_constraint")) return [];
+          if (text.includes("pg_index")) return [{ col: "id" }];
+          if (text.includes("count(*)")) return [{ n: employees }];
+          if (text.startsWith("INSERT INTO public")) {
+            employees += JSON.parse(String(params[0])).length;
+            return [];
+          }
+          if (text.startsWith("INSERT INTO auth")) return [];
+          if (text.startsWith("UPDATE") || text.startsWith("DELETE FROM"))
+            return [];
+          throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
+        },
+      };
+      const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+      const result = await executeReplicaRestore({ sql, backupDir: dir });
+
+      const authInsert = statements.findIndex((s) =>
+        s.startsWith('INSERT INTO auth."users"'),
+      );
+      const employeesInsert = statements.findIndex((s) =>
+        s.startsWith('INSERT INTO public."employees"'),
+      );
+      const replicaOn = statements.findIndex((s) => s.includes("= replica"));
+      expect(authInsert).toBeGreaterThan(replicaOn);
+      expect(authInsert).toBeLessThan(employeesInsert);
+      expect(statements[authInsert]).toContain(
+        '("id", "email", "encrypted_password")',
+      );
+      expect(statements[authInsert]).toContain('ON CONFLICT ("id") DO UPDATE');
+      expect(result.summary["auth.users"]).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("puts every file back under its original name, with the bucket's public setting", async () => {
+    const dir = tempDir("complete-restore-files");
+    try {
+      const manifest = await executeCompleteBackup({
+        sql: fakeCompleteSql(),
+        outputDir: dir,
+        fetchObject: fakeFetch,
+        tables: ["employees"],
+      });
+      const bucketsMade: [string, boolean][] = [];
+      const uploads: Record<string, Buffer> = {};
+      const written = await restoreStorageFiles(dir, manifest, {
+        ensureBucket: async (id, isPublic) => {
+          bucketsMade.push([id, isPublic]);
+        },
+        upload: async (bucket, name, body) => {
+          uploads[`${bucket}/${name}`] = body;
+        },
+      });
+      expect(written).toBe(3);
+      expect(bucketsMade).toContainEqual(["branding", true]);
+      expect(bucketsMade).toContainEqual(["payslips", false]);
+      for (const [name, bytes] of Object.entries(FILE_BYTES)) {
+        expect(uploads[name]!.equals(bytes)).toBe(true);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the files restore and the drill refuse a remote Storage API", () => {
+    expect(() =>
+      assertStorageRestoreTarget("https://abcd.supabase.co", undefined),
+    ).toThrow(/RESTORE_ALLOW_REMOTE_STORAGE_HOST/);
+    expect(() =>
+      assertStorageRestoreTarget(
+        "https://abcd.supabase.co",
+        "other.supabase.co",
+      ),
+    ).toThrow(/RESTORE_ALLOW_REMOTE_STORAGE_HOST/);
+    expect(() =>
+      assertStorageRestoreTarget(
+        "https://abcd.supabase.co",
+        "ABCD.supabase.co",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertStorageRestoreTarget("http://127.0.0.1:54321", undefined),
+    ).not.toThrow();
+    expect(() =>
+      assertStorageRestoreTarget("http://abcd.supabase.co", "abcd.supabase.co"),
+    ).toThrow(/https/);
+
+    expect(() => assertLoopbackStorageUrl("https://abcd.supabase.co")).toThrow(
+      /loopback/,
+    );
+    expect(() =>
+      assertLoopbackStorageUrl("http://localhost:54321"),
+    ).not.toThrow();
   });
 });
