@@ -17,6 +17,10 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
+import {
+  isOffline,
+  NO_INTERNET_MESSAGE,
+} from "@/components/ui/responsive-list";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
   countUnmarkedPastWorkingDays,
@@ -367,6 +371,10 @@ export function CockpitHome() {
     mode: "office" | "wfh",
     confirmedLeaveCollision = false,
   ) => {
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!employeeId) {
       toast.error("No employee profile found for your account.");
       return;
@@ -425,6 +433,10 @@ export function CockpitHome() {
 
   const toggleBreak = async (kind: BreakKind) => {
     if (!activeSession || !employeeId) return;
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!beginPunch()) return;
     try {
       if (openBreak) {
@@ -445,6 +457,10 @@ export function CockpitHome() {
   // End Day / Check Out active session
   const handleCheckOut = async () => {
     if (!activeSession || !isSessionOpen) return;
+    if (isOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
     if (!beginPunch()) return;
     try {
       await checkOut();

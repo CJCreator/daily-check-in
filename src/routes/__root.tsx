@@ -109,6 +109,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { title: "CheckInDaily" },
         { name: "robots", content: "noindex,nofollow" },
         { name: "color-scheme", content: "light dark" },
+        { name: "theme-color", content: "#ffffff" },
         {
           name: "description",
           content:
@@ -128,7 +129,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           href: appCss,
         },
         { rel: "icon", href: "/favicon.png", type: "image/png" },
-        { rel: "apple-touch-icon", href: "/favicon.png" },
+        { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
+        { rel: "manifest", href: "/manifest.webmanifest" },
         {
           rel: "preload",
           href: "/fonts/inter-latin-var.woff2",

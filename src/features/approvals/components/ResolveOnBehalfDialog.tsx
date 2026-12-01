@@ -52,12 +52,14 @@ export function ResolveOnBehalfDialog({
   const queryClient = useQueryClient();
   const resolve = useServerFn(forceResolveLeaveRequest);
   const [reason, setReason] = useState("");
+  const [convertToLwp, setConvertToLwp] = useState(false);
 
   const mutation = useMutation({
     mutationFn: async (input: {
       requestId: string;
       action: "approve" | "reject";
       comment: string;
+      convertToLwp?: boolean;
     }) => resolve({ data: input }),
     onSuccess: (_result, input) => {
       toast.success(
@@ -66,6 +68,7 @@ export function ResolveOnBehalfDialog({
           : "Rejected on behalf of the approver.",
       );
       setReason("");
+      setConvertToLwp(false);
       onClose();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -131,6 +134,22 @@ export function ResolveOnBehalfDialog({
           />
         </div>
 
+        {approving && (
+          <label className="flex cursor-pointer select-none items-center gap-2 pb-1">
+            <input
+              type="checkbox"
+              id="resolve-convert-lwp"
+              checked={convertToLwp}
+              onChange={(e) => setConvertToLwp(e.target.checked)}
+              className="size-4 cursor-pointer rounded border-input accent-primary"
+            />
+            <span className="text-xs font-medium text-foreground">
+              Convert to LWP: turn any balance shortfall into Loss of Pay for
+              the excess days
+            </span>
+          </label>
+        )}
+
         <DialogFooter>
           <Button
             variant="outline"
@@ -152,6 +171,7 @@ export function ResolveOnBehalfDialog({
                 requestId: target.requestId,
                 action: target.action,
                 comment: trimmed,
+                convertToLwp: approving && convertToLwp,
               });
             }}
           >
