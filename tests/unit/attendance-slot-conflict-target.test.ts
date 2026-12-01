@@ -43,7 +43,7 @@ describe("attendance_entries conflict target is slot-aware", () => {
     );
   });
 
-  it("0135 is the newest definition of transition_request and keeps the slot-aware target", () => {
+  it("0141 is the newest definition of transition_request and keeps the slot-aware target", () => {
     const files = readdirSync(join(ROOT, "drizzle/migrations"))
       .filter((f) => /^\d{4}_.*\.sql$/.test(f))
       .sort();
@@ -52,10 +52,15 @@ describe("attendance_entries conflict target is slot-aware", () => {
         "FUNCTION public.transition_request(",
       ),
     );
-    // 0133 (final-stage escalation) and 0135 (half-day weight) redefine it on top of the 0117 body.
+    // 0133 (final-stage escalation) and 0135 (half-day weight) redefine it on top of the 0117 body;
+    // 0141 adds only the Two-Step Sign-In check at the top.
     const newest = defining[defining.length - 1]!;
-    expect(newest).toBe("0135_half_day_weight.sql");
+    expect(newest).toBe("0141_require_aal2_sensitive_rpcs.sql");
     const sql = readFileSync(join(ROOT, "drizzle/migrations", newest), "utf8");
+    expect(sql).toContain(
+      "v_weight := public.leave_code_weight(v_req.code_id, v_req.slot);",
+    );
+    expect(sql).toContain("the sweep escalates the request to HR Admin");
     expect(sql).toContain(
       "ON CONFLICT (employee_id, date, slot) DO UPDATE SET",
     );
