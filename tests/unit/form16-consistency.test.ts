@@ -317,6 +317,20 @@ describe("Form 16 salary includes One-Time Earnings", () => {
     );
     expect(before0122.map((p) => Number(p.gross_pay))).toEqual([50000, 50000]);
   });
+
+  it("pages past Supabase's 1,000-row limit so no one-time line is missed", async () => {
+    const { supabaseOneTimeLineStore } = await import(
+      "@/lib/payroll-lines.server"
+    );
+    const many = Array.from({ length: 2345 }, (_, i) => ({
+      ...line("r1", `e${i}`, "credit", 1),
+      id: `l${String(i).padStart(5, "0")}`,
+    }));
+    const store = supabaseOneTimeLineStore(
+      fakeDb({ payroll_one_time_lines: many }) as any,
+    );
+    expect(await store.listForRuns(["r1"])).toHaveLength(2345);
+  });
 });
 
 describe("Form 16 shows previous employer income separately", () => {
@@ -441,9 +455,14 @@ function fakeDb(
   return {
     from(table: string) {
       const filters: ((row: Record<string, unknown>) => boolean)[] = [];
+      let window: [number, number] | null = null;
       const builder: any = {
         select: () => builder,
         order: () => builder,
+        range: (from: number, to: number) => {
+          window = [from, to];
+          return builder;
+        },
         eq: (col: string, v: unknown) => {
           filters.push((r) => r[col] === v);
           return builder;
@@ -462,13 +481,15 @@ function fakeDb(
         },
         then(resolve: (v: unknown) => void) {
           if (errors[table]) resolve({ data: null, error: errors[table] });
-          else
+          else {
+            const rows = (tables[table] ?? [])
+              .filter((r) => filters.every((f) => f(r)))
+              .map((r) => ({ ...r }));
             resolve({
-              data: (tables[table] ?? [])
-                .filter((r) => filters.every((f) => f(r)))
-                .map((r) => ({ ...r })),
+              data: window ? rows.slice(window[0], window[1] + 1) : rows,
               error: null,
             });
+          }
         },
       };
       return builder;

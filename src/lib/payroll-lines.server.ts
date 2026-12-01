@@ -133,15 +133,26 @@ export function supabaseOneTimeLineStore(db: Db): OneTimeLineStore {
 
     async listForRuns(runIds) {
       if (runIds.length === 0) return [];
-      const { data, error } = await db
-        .from(ONE_TIME_LINES_TABLE)
-        .select(COLUMNS)
-        .in("payroll_run_id", runIds);
-      if (error) {
-        if (isOneTimeLinesTableMissing(error)) return [];
-        failed("read the one-time lines", error);
+      // Paged: Supabase returns at most 1,000 rows per request, and a year of runs (Form 16, 24Q)
+      // can hold more one-time lines than that. Ordered by id so pages never overlap or skip.
+      const PAGE = 1000;
+      const out: OneTimeLine[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await db
+          .from(ONE_TIME_LINES_TABLE)
+          .select(COLUMNS)
+          .in("payroll_run_id", runIds)
+          .order("id", { ascending: true })
+          .range(from, from + PAGE - 1);
+        if (error) {
+          if (isOneTimeLinesTableMissing(error)) return [];
+          failed("read the one-time lines", error);
+        }
+        const rows = (data ?? []) as any[];
+        out.push(...rows.map(toLine));
+        if (rows.length < PAGE) break;
       }
-      return (data ?? []).map(toLine);
+      return out;
     },
 
     async listPending(employeeIds) {

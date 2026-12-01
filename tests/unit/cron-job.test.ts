@@ -487,11 +487,11 @@ test("Cron Job: no heartbeat is sent when the job does not opt in or no URL is c
   assert.equal(calls, 0);
 });
 
-test("Cron Job: all ten cron routes opt into the heartbeat", () => {
+test("Cron Job: all eleven cron routes opt into the heartbeat", () => {
   const dir = new URL("../../src/routes/api/public/cron/", import.meta.url);
   const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
 
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 11);
   for (const file of files) {
     const source = readFileSync(new URL(file, dir), "utf8");
     assert.match(
