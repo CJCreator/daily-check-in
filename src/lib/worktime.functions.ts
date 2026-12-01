@@ -134,14 +134,16 @@ export async function checkInWorkSessionCore(
     );
   }
 
-  const { data: existingEntry } = await db
+  // A day can hold two half-day rows, so read a list: one row via
+  // maybeSingle() errors on two and would look like "no entry".
+  const { data: existingEntries } = await db
     .from("attendance_entries")
-    .select("id, code_id")
+    .select("id, code_id, slot")
     .eq("employee_id", employee.id)
     .eq("date", today)
-    .maybeSingle();
+    .limit(2);
 
-  if (!existingEntry) {
+  if (!existingEntries || existingEntries.length === 0) {
     const targetShortCode = mode === "wfh" ? "WFH" : "P";
     const { data: code } = await db
       .from("attendance_codes")

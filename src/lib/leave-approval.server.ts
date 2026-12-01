@@ -72,19 +72,49 @@ export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
   return primaryRole(roles) ?? fallbackRole;
 }
 
-async function resolveCodeWeight(db: Db, codeId: string): Promise<number> {
+/**
+ * Days of balance a request costs: the code's weight for a full day, 0.5 for a
+ * half-day slot (Half-Day Leave). Same rule as leave_code_weight(code, slot).
+ */
+async function resolveCodeWeight(
+  db: Db,
+  codeId: string,
+  slot?: string | null,
+): Promise<number> {
   const { data: codeRow } = await db
     .from("attendance_codes")
     .select("short_code")
     .eq("id", codeId)
     .maybeSingle();
   const { weightOf } = await import("@/lib/attendance");
-  return weightOf(codeRow?.short_code ?? "");
+  const { leaveSlotWeight } = await import("@/lib/leave-balance.server");
+  return leaveSlotWeight(weightOf(codeRow?.short_code ?? ""), slot);
+}
+
+/**
+ * Marks a draft payroll run covering this date as needing recalculation, after
+ * a leave decision changed attendance on it. Never breaks the decision: before
+ * migration 0134 (or on any error) it does nothing.
+ */
+async function flagDraftRunsForRecalc(db: Db, date: string): Promise<void> {
+  try {
+    const { markDraftRunsNeedRecalc } =
+      await import("@/lib/attendance-correction.server");
+    await markDraftRunsNeedRecalc(db, [date]);
+  } catch {
+    // The flag is a hint for HR; the decision has already landed.
+  }
 }
 
 export async function restoreApprovedLeaveBalance(
   db: Db,
-  request: { employee_id: string; date: string; code_id: string },
+  request: {
+    id?: string | null;
+    employee_id: string;
+    date: string;
+    code_id: string;
+    slot?: string | null;
+  },
 ): Promise<void> {
   const { data: codeRow } = await db
     .from("attendance_codes")
@@ -95,8 +125,19 @@ export async function restoreApprovedLeaveBalance(
     // Unpaid Loss of Pay has no leave balance pool to restore
     return;
   }
+  // A half-day leave gives back 0.5. Callers that don't carry the slot pass the
+  // request id, so read it here rather than assume a full day.
+  let slot = request.slot;
+  if (slot === undefined && request.id) {
+    const { data: slotRow } = await db
+      .from("leave_requests")
+      .select("slot")
+      .eq("id", request.id)
+      .maybeSingle();
+    slot = slotRow?.slot ?? null;
+  }
   const year = parseInt(request.date.slice(0, 4), 10);
-  const weight = await resolveCodeWeight(db, request.code_id);
+  const weight = await resolveCodeWeight(db, request.code_id, slot);
   const { restoreLeaveConsumption } =
     await import("@/lib/leave-balance.server");
   await restoreLeaveConsumption(
@@ -229,7 +270,7 @@ export async function decide(
   const { data: request } = await db
     .from("leave_requests")
     .select(
-      "id, employee_id, date, status, chain_id, current_stage, request_kind, code_id, note",
+      "id, employee_id, date, slot, status, chain_id, current_stage, request_kind, code_id, note",
     )
     .eq("id", requestId)
     .maybeSingle();
@@ -260,7 +301,7 @@ export async function decide(
   // Shortfall check and discretionary conversion to LWP (Ticket 07)
   if (action === "approve" && request.request_kind !== "regularization") {
     const yr = parseInt(request.date.slice(0, 4), 10);
-    const weight = await resolveCodeWeight(db, request.code_id);
+    const weight = await resolveCodeWeight(db, request.code_id, request.slot);
     const { getOrInitializeLeaveBalance } =
       await import("@/lib/leave-balance.server");
     const bal = await getOrInitializeLeaveBalance(
@@ -408,6 +449,9 @@ export async function decide(
     throw err;
   }
   if (conversionAudit) await conversionAudit();
+  if (result?.status === "approved") {
+    await flagDraftRunsForRecalc(db, request.date);
+  }
   if (onBehalf) {
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -661,6 +705,7 @@ export async function decideCancellation(
     },
   ]);
   if (cancelled) {
+    await flagDraftRunsForRecalc(db, request.date);
     await notifyRunsReady(db, request as { employee_id: string; date: string });
   }
   return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
@@ -698,7 +743,12 @@ async function assertPayrollOpenForApproval(
  */
 async function balanceGateForApproval(
   db: Db,
-  request: { employee_id: string; date: string; code_id: string },
+  request: {
+    employee_id: string;
+    date: string;
+    code_id: string;
+    slot?: string | null;
+  },
   teamId: string | null,
 ): Promise<{ weight: number; enforce: boolean }> {
   const { data: leaveRules } = await db
@@ -712,7 +762,7 @@ async function balanceGateForApproval(
     .select("short_code, payroll_treatment")
     .eq("id", request.code_id)
     .maybeSingle();
-  const weight = await resolveCodeWeight(db, request.code_id);
+  const weight = await resolveCodeWeight(db, request.code_id, request.slot);
   const shortCode = String(codeRow?.short_code ?? "");
 
   if (!rule) {
@@ -775,7 +825,7 @@ export async function override(
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, code_id, status, request_kind")
+    .select("id, employee_id, date, slot, code_id, status, request_kind")
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
@@ -904,5 +954,6 @@ export async function override(
   }
 
   await notify(db, notifications);
+  if (approving) await flagDraftRunsForRecalc(db, request.date);
   await notifyRunsReady(db, request as { employee_id: string; date: string });
 }
