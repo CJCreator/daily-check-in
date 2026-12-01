@@ -73,8 +73,8 @@ describe("ESI is decided per ESI Contribution Period on the contractual wage", (
       overtimeHours: 15,
     });
     expect(slip.gross_pay).toBe(22884.62);
-    // 0.75% of the full gross, overtime included.
-    expect(slip.deduction_esi).toBe(round2(22884.62 * 0.0075));
+    // 0.75% of the full gross, overtime included, rounded up to the rupee (171.63 -> 172).
+    expect(slip.deduction_esi).toBe(Math.ceil(22884.62 * 0.0075));
   });
 
   it("does not cover an employee whose contractual wage is above the ceiling, even if loss of pay drops gross below it", () => {
@@ -112,7 +112,7 @@ describe("ESI is decided per ESI Contribution Period on the contractual wage", (
       fullPeriod: true,
       esiContractualWage: aug,
     });
-    expect(augSlip.deduction_esi).toBe(round2(23000 * 0.0075));
+    expect(augSlip.deduction_esi).toBe(173); // 172.50 rounded up to the rupee
 
     // October starts a new period: the wage on 1 October is ₹23,000, so not covered.
     const oct = esiContractualWageFor({

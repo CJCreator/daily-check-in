@@ -11,7 +11,13 @@ import {
 import { dbError } from "@/lib/server-utils.server";
 import { creditsByRunAndEmployee } from "@/lib/payroll-reports";
 import { supabaseOneTimeLineStore } from "@/lib/payroll-lines.server";
-import { loadPreviousEmployerIncome } from "@/lib/tax-payroll.server";
+import {
+  employerNpsMonthlyFor,
+  loadPreviousEmployerIncome,
+  loadSeparationSlips,
+  taxableClaimsByRunAndEmployee,
+  withSeparationIncome,
+} from "@/lib/tax-payroll.server";
 import type { Tables } from "@/integrations/supabase/types";
 
 type PublishedPayslip = Pick<
@@ -48,26 +54,43 @@ export async function publishedPayslipsForYear(
     .lte("period_end", end);
   if (runError) throw dbError(runError, "Could not load payroll runs.");
   const runIds = ((runs ?? []) as { id: string }[]).map((r) => r.id);
-  if (runIds.length === 0) return [];
-  const { data, error } = await db
-    .from("payslips")
-    .select(
-      "payroll_run_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+  let runRows: (PublishedPayslip & {
+    id?: string;
+    employee_id?: string;
+    payroll_run_id: string | null;
+  })[] = [];
+  if (runIds.length > 0) {
+    const { data, error } = await db
+      .from("payslips")
+      .select(
+        "id, employee_id, payroll_run_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+      )
+      .eq("employee_id", employeeId)
+      .in("payroll_run_id", runIds)
+      .order("period_end");
+    if (error) throw dbError(error, "Could not load payslips.");
+    runRows = (data ?? []) as typeof runRows;
+  }
+  // Settlement income (bug 5): taxable leave encashment and gratuity on the separation payslip,
+  // and an off-cycle separation payslip that belongs to no run.
+  const rows = (
+    await withSeparationIncome(
+      db,
+      runRows,
+      await loadSeparationSlips(db, [employeeId], start, { through: end }),
+      runIds,
     )
-    .eq("employee_id", employeeId)
-    .in("payroll_run_id", runIds)
-    .order("period_end");
-  if (error) throw dbError(error, "Could not load payslips.");
-  const rows = (data ?? []) as (PublishedPayslip & {
-    payroll_run_id: string;
-  })[];
+  ).sort((a, b) => String(a.period_end).localeCompare(String(b.period_end)));
   if (rows.length === 0) return [];
 
   const credits = creditsByRunAndEmployee(
     await supabaseOneTimeLineStore(db).listForRuns(runIds),
   );
-  return rows.map(({ payroll_run_id, ...slip }) => {
-    const extra = credits.get(`${payroll_run_id}|${employeeId}`);
+  // Taxable reimbursement claims (0136) paid in the run are taxable salary too (bug 8).
+  const claims = await taxableClaimsByRunAndEmployee(db, runIds, [employeeId]);
+  return rows.map(({ payroll_run_id, id: _id, employee_id: _e, ...slip }) => {
+    const key = `${payroll_run_id}|${employeeId}`;
+    const extra = (credits.get(key) ?? 0) + (claims.get(key) ?? 0);
     return extra
       ? {
           ...slip,
@@ -178,6 +201,10 @@ export async function renderForm16(
     cutoffDate:
       (profile?.tax_verification_cutoff_date as string | null) || "02-15",
     previousEmployer: previousByEmployee.get(employeeId) ?? null,
+    // Section 80CCD(2): the monthly employer NPS over the months actually paid (0 today).
+    employerNpsForYear:
+      employerNpsMonthlyFor({ id: employeeId }) *
+      new Set(payslips.map((p) => p.period_end.slice(0, 7))).size,
   };
   const result = buildForm16(input);
   const professionalTax = payslips.reduce(

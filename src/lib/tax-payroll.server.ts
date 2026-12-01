@@ -7,6 +7,9 @@
  * late finalize of an earlier month, or a retry can never double count. payroll_ytd_accumulators is
  * the stored copy of the same sums, rebuilt (not incremented) at finalize.
  *
+ * One-Time Earnings credits and taxable reimbursement claims paid by those runs are added to the
+ * run's payslip gross, since both are taxable pay outside gross_pay.
+ *
  * Previous Employer Income (Form 12B, migration 0126) is added on top of those sums for the tax
  * projection only, in loadRunTaxInputs. The stored accumulators stay this employer's own figures.
  */
@@ -24,6 +27,11 @@ import {
   type YtdTotals,
 } from "@/lib/tax-declarations";
 import { dbError } from "@/lib/server-utils.server";
+import {
+  exitCauseOf,
+  gratuityPaidUnderAct,
+  settlementTaxableLumpSums,
+} from "@/lib/fnf";
 
 type Db = any;
 
@@ -43,6 +51,275 @@ export type RunTaxInputs = {
   missingDeclaration: { employeeId: string; employeeName: string }[];
   fingerprint: string;
 };
+
+/* ------------------------------------------------- Settlement lump sums (separation payslips) */
+
+/** disbursement_channel of the Synthesized Separation Payslip. */
+export const SEPARATION_CHANNEL = "off_cycle_settlement";
+
+const SLIP_MONEY_FIELDS = [
+  "gross_pay",
+  "basic_wage",
+  "hra",
+  "deduction_pf",
+  "deduction_esi",
+  "deduction_pt",
+  "deduction_tds",
+] as const;
+
+/**
+ * Bug 5: the separation payslip keeps leave encashment and gratuity (migration 0127) outside
+ * gross_pay, while its deduction_tds includes the tax on them. The taxable part (the same
+ * exemptions the settlement TDS used: settlementTaxableLumpSums in fnf.ts) belongs in the year's
+ * income, Form 16 and 24Q. Pure, so it can be tested on its own.
+ */
+export function separationTaxableIncome(args: {
+  leaveEncashment: number;
+  gratuity: number;
+  monthlyBasic: number;
+  gratuityUnderAct: boolean;
+}): number {
+  const t = settlementTaxableLumpSums(args);
+  return round2(t.taxableEncashment + t.taxableGratuity);
+}
+
+/** The separation payslip fields the settlement tax reads (0127 columns may be absent). */
+export type SeparationSlipFields = {
+  employee_id?: string | null;
+  fnf_settlement_id?: string | null;
+  leave_encashment?: number | string | null;
+  gratuity?: number | string | null;
+  base_salary?: number | string | null;
+};
+
+/**
+ * The taxable part of each slip's settlement lump sums, keyed by the slip object. Slips with no
+ * leave encashment or gratuity (every slip before 0127) are left out. Reads what the settlement
+ * used: the tenure and exit cause on the settlement, the minimum years in fnf_settings, and the
+ * monthly basic (the slip's base salary times the team rule's basic percentage).
+ */
+export async function separationTaxableBySlip<T extends SeparationSlipFields>(
+  db: Db,
+  slips: readonly T[],
+): Promise<Map<T, number>> {
+  const out = new Map<T, number>();
+  const withLumpSums = slips.filter(
+    (s) => Number(s.leave_encashment ?? 0) > 0 || Number(s.gratuity ?? 0) > 0,
+  );
+  if (withLumpSums.length === 0) return out;
+
+  const settlementIds = [
+    ...new Set(
+      withLumpSums.map((s) => s.fnf_settlement_id).filter(Boolean) as string[],
+    ),
+  ];
+  const employeeIds = [
+    ...new Set(withLumpSums.map((s) => String(s.employee_id))),
+  ];
+  const [settlementsRes, settingsRes, employeesRes, rulesRes] =
+    await Promise.all([
+      settlementIds.length
+        ? db.from("fnf_settlements").select("*").in("id", settlementIds)
+        : Promise.resolve({ data: [], error: null }),
+      db.from("fnf_settings").select("*"),
+      db
+        .from("employees")
+        .select("id, team_id, base_salary")
+        .in("id", employeeIds),
+      db.from("salary_rules").select("*"),
+    ]);
+  for (const res of [settlementsRes, settingsRes, employeesRes, rulesRes])
+    if (res?.error)
+      throw dbError(res.error, "Could not load the settlement details for tax.");
+
+  const settlementById = new Map<string, any>(
+    ((settlementsRes.data ?? []) as any[]).map((r) => [String(r.id), r]),
+  );
+  const employeeById = new Map<string, any>(
+    ((employeesRes.data ?? []) as any[]).map((r) => [String(r.id), r]),
+  );
+  const settingsRow = ((settingsRes.data ?? []) as any[])[0];
+  const minYears = Number(settingsRow?.gratuity_min_years ?? 5);
+  const { buildSnapshot, ruleFor } = await import("@/lib/payroll");
+  const snapshot = buildSnapshot((rulesRes.data ?? []) as any[]);
+
+  for (const slip of withLumpSums) {
+    const employee = employeeById.get(String(slip.employee_id));
+    const settlement = slip.fnf_settlement_id
+      ? settlementById.get(String(slip.fnf_settlement_id))
+      : undefined;
+    const rule = ruleFor(snapshot, employee?.team_id ?? null);
+    const baseSalary =
+      Number(slip.base_salary ?? 0) > 0
+        ? Number(slip.base_salary)
+        : Number(employee?.base_salary ?? 0);
+    const gratuity = Number(slip.gratuity ?? 0);
+    out.set(
+      slip,
+      separationTaxableIncome({
+        leaveEncashment: Number(slip.leave_encashment ?? 0),
+        gratuity,
+        monthlyBasic: round2((baseSalary * rule.basic_percentage) / 100),
+        // No settlement row found: no proof the gratuity is under the Act, so fully taxable.
+        gratuityUnderAct: settlement
+          ? gratuityPaidUnderAct({
+              gratuity,
+              completedYears: Number(settlement.gratuity_years ?? 0),
+              minYears,
+              exitCause: exitCauseOf(settlement.exit_cause),
+            })
+          : false,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
+ * Separation payslips of these employees with a period end in [from, toExclusive) (or up to and
+ * including `toInclusive`). select("*") so the lump-sum columns are read when 0127 is applied and
+ * simply absent before it.
+ */
+export async function loadSeparationSlips(
+  db: Db,
+  employeeIds: string[],
+  from: string,
+  to: { before?: string; through?: string },
+): Promise<any[]> {
+  if (employeeIds.length === 0) return [];
+  let query = db
+    .from("payslips")
+    .select("*")
+    .eq("disbursement_channel", SEPARATION_CHANNEL)
+    .in("employee_id", employeeIds)
+    .gte("period_end", from);
+  if (to.before) query = query.lt("period_end", to.before);
+  if (to.through) query = query.lte("period_end", to.through);
+  const { data, error } = await query;
+  if (error) throw dbError(error, "Could not load separation payslips.");
+  return (data ?? []) as any[];
+}
+
+/**
+ * Folds settlement income into the year's payslip rows (bug 5):
+ *  - a separation slip tied to one of `runIds` is already in `rows` (matched by id): its taxable
+ *    lump sums are added to its gross_pay;
+ *  - an off-cycle separation slip with no run (payroll_run_id NULL) is added, with its taxable
+ *    lump sums in gross_pay. When the employee already has a slip for that month, it is merged
+ *    into it, so the month count does not grow.
+ * Slips tied to a run that is not in `runIds` (a draft) are left for that run.
+ */
+export async function withSeparationIncome<
+  R extends { employee_id?: string | null; period_end?: string | null },
+>(db: Db, rows: R[], separationSlips: any[], runIds: readonly string[]): Promise<R[]> {
+  const counted = new Set(runIds);
+  const relevant = separationSlips.filter(
+    (s) => !s.payroll_run_id || counted.has(String(s.payroll_run_id)),
+  );
+  if (relevant.length === 0) return rows;
+  const taxable = await separationTaxableBySlip(db, relevant);
+  const out = [...rows];
+  const byId = new Map<string, any>();
+  for (const r of out as any[]) if (r.id) byId.set(String(r.id), r);
+  for (const slip of relevant) {
+    const extra = taxable.get(slip) ?? 0;
+    if (slip.payroll_run_id) {
+      const row = byId.get(String(slip.id));
+      if (row && extra)
+        row.gross_pay = round2(Number(row.gross_pay ?? 0) + extra);
+      continue;
+    }
+    const month = String(slip.period_end ?? "").slice(0, 7);
+    const sameMonth = (out as any[]).find(
+      (r) =>
+        String(r.employee_id) === String(slip.employee_id) &&
+        String(r.period_end ?? "").slice(0, 7) === month,
+    );
+    if (sameMonth) {
+      for (const f of SLIP_MONEY_FIELDS)
+        sameMonth[f] = round2(Number(sameMonth[f] ?? 0) + Number(slip[f] ?? 0));
+      sameMonth.gross_pay = round2(Number(sameMonth.gross_pay) + extra);
+      continue;
+    }
+    const added: any = {
+      id: slip.id,
+      payroll_run_id: null,
+      employee_id: slip.employee_id,
+      period_end: slip.period_end,
+    };
+    for (const f of SLIP_MONEY_FIELDS) added[f] = Number(slip[f] ?? 0);
+    added.gross_pay = round2(added.gross_pay + extra);
+    out.push(added as R);
+  }
+  return out;
+}
+
+/* ------------------------------------------------- Taxable reimbursement claims */
+
+/** Before migration 0136 `reimbursement_claims.taxable` does not exist. */
+function isClaimTaxableColumnMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: string; message?: string };
+  if (e.code === "42703" || e.code === "PGRST204") return true;
+  return /column .* does not exist|could not find .* column/i.test(
+    String(e.message ?? ""),
+  );
+}
+
+/**
+ * Taxable reimbursement claims (Claim Category flag, migration 0136) paid by these runs, keyed
+ * "runId|employeeId". They are taxable pay outside gross_pay, so the year-to-date income and
+ * Form 16 add them to that run's payslip, the same way as One-Time Earnings credits: each claim
+ * counts once, in the run that paid it. Before 0136 the column is missing: none.
+ */
+export async function taxableClaimsByRunAndEmployee(
+  db: Db,
+  runIds: string[],
+  employeeIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (runIds.length === 0 || employeeIds.length === 0) return out;
+  let failure: unknown = null;
+  const { fetchAll } = await import("@/lib/fetch-all.server");
+  const rows = await fetchAll<any>(async (from, to) => {
+    const result = await db
+      .from("reimbursement_claims")
+      .select("id, payroll_run_id, employee_id, amount, taxable")
+      .eq("status", "paid")
+      .eq("taxable", true)
+      .in("payroll_run_id", runIds)
+      .in("employee_id", employeeIds)
+      .order("id")
+      .range(from, to);
+    if (result.error) {
+      failure = result.error;
+      return { data: [], error: null };
+    }
+    return result;
+  });
+  if (failure) {
+    if (isClaimTaxableColumnMissing(failure)) return out;
+    throw dbError(failure as any, "Could not load reimbursement claims.");
+  }
+  for (const row of rows) {
+    if (row.taxable !== true) continue;
+    const key = `${row.payroll_run_id}|${row.employee_id}`;
+    out.set(key, round2((out.get(key) ?? 0) + Number(row.amount ?? 0)));
+  }
+  return out;
+}
+
+/* ------------------------------------------------- Employer NPS (section 80CCD(2)) */
+
+/**
+ * Employer NPS contribution per month for an employee, fed to the TDS engine (employerNpsMonthly)
+ * by payroll and, times the months paid, to Form 16. No salary set-up field holds it today (owner,
+ * Dec 2026: the company does not pay employer NPS yet), so it is 0. When a salary field is added,
+ * read it here and both payroll and Form 16 pick it up.
+ */
+export function employerNpsMonthlyFor(_employee: { id: string }): number {
+  return 0;
+}
 
 /* ------------------------------------------------- Previous Employer Income (Form 12B) */
 
@@ -178,14 +455,13 @@ async function priorPayslips(
   const runIds = ((runs ?? []) as { id: string }[])
     .map((r) => r.id)
     .filter((id) => id !== excludeRunId);
-  if (runIds.length === 0) return out;
 
   const { fetchAll } = await import("@/lib/fetch-all.server");
-  const rows = await fetchAll<any>((from, to) =>
+  const runRows = runIds.length === 0 ? [] : await fetchAll<any>((from, to) =>
     db
       .from("payslips")
       .select(
-        "payroll_run_id, employee_id, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+        "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
       )
       .in("payroll_run_id", runIds)
       .in("employee_id", employeeIds)
@@ -201,10 +477,21 @@ async function priorPayslips(
   const { supabaseOneTimeLineStore } =
     await import("@/lib/payroll-lines.server");
   const credits = creditsByRunAndEmployee(
-    await supabaseOneTimeLineStore(db).listForRuns(runIds),
+    runIds.length ? await supabaseOneTimeLineStore(db).listForRuns(runIds) : [],
+  );
+  // Taxable reimbursement claims paid by those runs (0136), counted the same way (bug 8).
+  const claims = await taxableClaimsByRunAndEmployee(db, runIds, employeeIds);
+  // Settlement income (bug 5): taxable leave encashment and gratuity on separation slips, and
+  // off-cycle separation slips that belong to no run.
+  const rows = await withSeparationIncome(
+    db,
+    runRows,
+    await loadSeparationSlips(db, employeeIds, start, { before: beforePeriodEnd }),
+    runIds,
   );
   for (const row of rows) {
-    const extra = credits.get(`${row.payroll_run_id}|${row.employee_id}`);
+    const key = `${row.payroll_run_id}|${row.employee_id}`;
+    const extra = (credits.get(key) ?? 0) + (claims.get(key) ?? 0);
     if (extra) {
       row.gross_pay =
         Math.round((Number(row.gross_pay ?? 0) + extra) * 100) / 100;

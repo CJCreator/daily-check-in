@@ -238,10 +238,10 @@ test("Payroll: ESI calculation (at, below, and above ₹21,000 gross threshold)"
   assert.equal(below.gross_pay, 18000);
   assert.equal(below.deduction_esi, 135);
 
-  // Exactly at ₹21,000: gross = 21000 -> 0.75% = 157.50
+  // Exactly at ₹21,000: gross = 21000 -> 0.75% = 157.50, rounded up to the rupee (ESIC)
   const exact = computePayslip({ ...baseInput, baseSalary: 21000 });
   assert.equal(exact.gross_pay, 21000);
-  assert.equal(exact.deduction_esi, 157.5);
+  assert.equal(exact.deduction_esi, 158);
 
   // Above ₹21,000: gross = 21001 -> ESI = 0
   const above = computePayslip({ ...baseInput, baseSalary: 21001 });

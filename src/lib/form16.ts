@@ -55,6 +55,11 @@ export type Form16Input = {
   cutoffDate?: string;
   /** Form 12B figures from a previous employer in the same financial year, if any. */
   previousEmployer?: Form16PreviousEmployer | null;
+  /**
+   * Employer NPS contribution (section 80CCD(2)) actually paid in the year, INR. Default 0: no
+   * salary set-up field holds it yet. The TDS engine caps it by regime.
+   */
+  employerNpsForYear?: number;
 };
 
 export type Form16MonthRow = {
@@ -103,6 +108,7 @@ function yearEndTax(params: {
   lastPeriodEnd: string | undefined;
   cutoffDate: string;
   isPostCutoff?: boolean;
+  employerNpsForYear?: number;
 }): TaxComputationResult {
   return calculateProjectedMonthlyTds({
     ytdGross: params.gross,
@@ -115,6 +121,8 @@ function yearEndTax(params: {
     hraMonthly: params.hra / 12,
     ytdPt: params.pt,
     ptMonthly: 0,
+    // The engine annualises the monthly figure (x 12), so the year's actual total / 12.
+    employerNpsMonthly: Math.max(0, Number(params.employerNpsForYear ?? 0)) / 12,
     currentDate: params.lastPeriodEnd,
     cutoffDate: params.cutoffDate,
     isPostCutoff: params.isPostCutoff,
@@ -153,6 +161,7 @@ export function buildForm16(input: Form16Input): Form16Result {
     ytdPt: totals.pt,
     ytdTds: totals.tds,
     declarations: input.declarations,
+    employerNps: Math.max(0, Number(input.employerNpsForYear ?? 0)),
   });
   // Part A is what this employer paid and deducted.
   document.partA.summaryOfTaxDeducted = {
@@ -172,6 +181,7 @@ export function buildForm16(input: Form16Input): Form16Result {
     declarations: input.declarations,
     lastPeriodEnd: ordered.at(-1)?.period_end,
     cutoffDate: input.cutoffDate || "02-15",
+    employerNpsForYear: input.employerNpsForYear ?? 0,
   };
   const tax = yearEndTax(common);
   const asDeclared = yearEndTax({ ...common, isPostCutoff: false });

@@ -23,6 +23,7 @@ import {
   type StatutoryEmployee,
 } from "@/lib/payroll-reports.functions";
 import { generateEpfEcrFile } from "@/lib/payroll-reports";
+import { esiContribution } from "@/lib/payroll";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (...p: string[]) => readFileSync(join(ROOT, ...p), "utf8");
@@ -282,7 +283,34 @@ describe("ESIC working paper", () => {
     expect(records[0]!.employerContribution).toBe(585);
   });
 
-  it("counts the employer share only where ESI was deducted", () => {
+  it("counts the employer share from coverage, not from the employee share (bug 13)", () => {
+    // Covered, but no employee share was taken (for example a low-wage exemption or a manual
+    // override). The employer share is still due on the wages paid, rounded up to the rupee.
+    const { records } = buildEsicWorkingPaper({
+      payslips: [
+        { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 4321, deduction_esi: 0, payable_days: 10 },
+      ],
+      employees,
+      periodEnd: "2026-12-31",
+      esiWageCeilingFor: () => 21_000,
+      salaryHistory: new Map(),
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]!.employeeContribution).toBe(0);
+    // 3.25% of 4,321 = 140.4325 -> 141.
+    expect(records[0]!.employerContribution).toBe(141);
+  });
+
+  it("rounds contributions up to the next rupee, and leaves an exact rupee alone", () => {
+    expect(esiContribution(20000, 0.75)).toBe(150);
+    expect(esiContribution(20000, 3.25)).toBe(650);
+    expect(esiContribution(18001, 0.75)).toBe(136); // 135.0075
+    expect(esiContribution(18001, 3.25)).toBe(586); // 585.0325
+    expect(esiContribution(0, 3.25)).toBe(0);
+    expect(esiContribution(-5, 0.75)).toBe(0);
+  });
+
+  it("has no employer share on a month with no wages", () => {
     const { records } = buildEsicWorkingPaper({
       payslips: [
         { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 0, deduction_esi: 0, payable_days: 0 },

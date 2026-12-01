@@ -227,8 +227,8 @@ test("Ticket 03: Statutory ESIC inclusion - Overtime Allowance is included in Gr
   });
   assert.equal(withOt.gross_pay, 19730.77);
   assert.equal(withOt.overtime_allowance, 1730.77);
-  // CRITICAL STATUTORY REQUIREMENT: ESIC is computed on the entire Gross Pay (19,730.77 * 0.75% = 147.98)
-  assert.equal(withOt.deduction_esi, 147.98);
+  // CRITICAL STATUTORY REQUIREMENT: ESIC is computed on the entire Gross Pay (19,730.77 * 0.75% = 147.98, rounded up to 148)
+  assert.equal(withOt.deduction_esi, 148);
   assert.ok(withOt.deduction_esi > withoutOt.deduction_esi);
 
   // Scenario B: Overtime pushes Gross Pay above ESIC statutory ceiling of ₹21,000

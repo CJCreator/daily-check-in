@@ -505,6 +505,19 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
 }
 
 /**
+ * An ESI contribution (employee 0.75% or employer 3.25% of the month's wages), rounded UP to the
+ * next whole rupee, as ESIC requires contributions to be rounded to the next higher rupee (rule
+ * reference to be confirmed with the CA). The tiny tolerance keeps an exact rupee (for example 0.75% of 20,000
+ * = 150) from becoming 151 through floating-point noise. The payslip and the ESIC working paper
+ * both use this, so they always agree.
+ */
+export function esiContribution(wages: number, ratePercent: number): number {
+  const raw = (Math.max(0, Number(wages) || 0) * Number(ratePercent || 0)) / 100;
+  if (!(raw > 0)) return 0;
+  return Math.ceil(raw - 1e-7);
+}
+
+/**
  * First day of the ESI Contribution Period that contains `dateIso` (yyyy-mm-dd):
  * 1 April for April-September, 1 October for October-March.
  */
@@ -867,6 +880,31 @@ export type DeductionsOverride = {
 };
 
 /** Casual-leave-category weight used per short code in the period (L1). */
+/**
+ * Leave charged against the allowance per code, from the dated attendance slots (bug 6): a
+ * half-day slot weighs at most 0.5, the same rule as leaveSlotWeight in leave-balance.server.ts
+ * and the day-weight sums below. Entries that are not leave (present, PH, WO) weigh nothing.
+ */
+export function casualWeightByCodeFromSlots(
+  datedAttendance: readonly { code: string; slot?: string | null }[],
+  treatmentMap?: CodeTreatmentMap,
+): Map<string, number> {
+  const codeWeight = new Map<string, number>();
+  const used = new Map<string, number>();
+  for (const entry of datedAttendance) {
+    let w = codeWeight.get(entry.code);
+    if (w === undefined) {
+      w = summarize([entry.code], treatmentMap).casual_leave;
+      codeWeight.set(entry.code, w);
+    }
+    if (!(w > 0)) continue;
+    const weighted =
+      entry.slot && entry.slot !== "full_day" ? Math.min(0.5, w) : w;
+    used.set(entry.code, round2((used.get(entry.code) ?? 0) + weighted));
+  }
+  return used;
+}
+
 function casualWeightByCode(
   approvedCodes: string[],
   treatmentMap?: CodeTreatmentMap,
@@ -1016,6 +1054,16 @@ export function computePayslip(input: {
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
+  // Bug 6: with dated slots, a half-day leave counts 0.5 against the allowance, not 1.
+  const hasDatedSlots = Boolean(
+    input.datedAttendance && input.datedAttendance.length > 0,
+  );
+  const casualUsedByCode = hasDatedSlots
+    ? casualWeightByCodeFromSlots(input.datedAttendance!, input.codeTreatmentMap)
+    : casualWeightByCode(input.approvedCodes, input.codeTreatmentMap);
+  const casualUsedTotal = hasDatedSlots
+    ? round2([...casualUsedByCode.values()].reduce((t, w) => t + w, 0))
+    : summary.casual_leave;
 
   let divisor: number;
   if (rule.pay_divisor_strategy === "actual_calendar_days") {
@@ -1291,16 +1339,13 @@ export function computePayslip(input: {
     if (input.leaveAvailableByCode) {
       // L1: each leave code is charged only against its own balance.
       let excess = 0;
-      for (const [code, used] of casualWeightByCode(
-        input.approvedCodes,
-        input.codeTreatmentMap,
-      )) {
+      for (const [code, used] of casualUsedByCode) {
         const allowance = input.leaveAvailableByCode[code] ?? clAllowance;
         excess += Math.max(0, used - allowance);
       }
       casualExcess = round2(excess);
     } else {
-      casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
+      casualExcess = Math.max(0, round2(casualUsedTotal - clAllowance));
     }
     const lateLop = Math.floor(
       summary.late / Math.max(1, rule.late_arrivals_per_lop),
@@ -1386,7 +1431,7 @@ export function computePayslip(input: {
     input.isEsiEligible !== false &&
     esiCoverageWage <= (rule.esi_wage_ceiling ?? 21000)
   ) {
-    autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
+    autoEsi = esiContribution(gross, rule.esi_rate_percentage ?? 0.75);
   }
 
   // 3. Statutory Professional Tax (PT)
@@ -1531,7 +1576,7 @@ export function computePayslip(input: {
     week_offs: summary.week_off,
     on_duty_wfh_days: summary.on_duty,
     comp_off_days: summary.comp_leave,
-    casual_leave_days: summary.casual_leave,
+    casual_leave_days: casualUsedTotal,
     late_arrivals: summary.late,
     loss_of_pay_days: lossOfPay,
     payable_days: payable,

@@ -14,6 +14,7 @@ import {
   buildCompanyProfileSnapshot,
   buildLeaveRulesSnapshot,
   buildSnapshot,
+  casualWeightByCodeFromSlots,
   computeAvailableLeaveBalance,
   computePeriodForMonth,
   computePayslip,
@@ -51,6 +52,7 @@ import {
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
 import { dbError } from "@/lib/server-utils.server";
+import { leaveSlotWeight } from "@/lib/leave-balance.server";
 
 export type PayrollContext = { supabase: UserClient; userId: string };
 
@@ -84,25 +86,19 @@ function isMissingColumnError(error: unknown): boolean {
 
 /**
  * Taxable reimbursement claims (Claim Category flag, migration 0136) are taxable pay, so TDS
- * applies to them. Returns, per employee:
- *  - thisRun: the taxable part of the claims this run pays;
- *  - earlierThisYear: taxable claims already paid by finalized or published runs earlier in the
- *    same financial year. Payslip year-to-date totals hold gross pay only, so without this the
- *    later months' TDS projection would forget the claim and hand the tax back.
+ * applies to them. Returns the taxable part of the claims this run pays, per employee, and the
+ * taxable claim ids. Claims paid by earlier runs this financial year are in the year-to-date gross
+ * (taxableClaimsByRunAndEmployee in tax-payroll.server.ts), so they are not loaded here.
  * Before 0136 the column is missing and every claim is non-taxable, exactly as before.
  */
 async function loadTaxableClaimTotals(
   db: AdminClient,
-  run: { id: string; period_end: string },
-  employeeIds: string[],
   byEmployee: Map<string, { items: { claim_id: string; amount: number }[] }>,
 ): Promise<{
   thisRun: Map<string, number>;
-  earlierThisYear: Map<string, number>;
   taxableIds: Set<string>;
 }> {
   const thisRun = new Map<string, number>();
-  const earlierThisYear = new Map<string, number>();
   const taxableIds = new Set<string>();
 
   const claimIds: string[] = [];
@@ -115,7 +111,7 @@ async function loadTaxableClaimTotals(
       .in("id", claimIds);
     if (error) {
       if (isMissingColumnError(error))
-        return { thisRun, earlierThisYear, taxableIds };
+        return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
     }
     for (const row of (data ?? []) as any[])
@@ -128,54 +124,7 @@ async function loadTaxableClaimTotals(
     }
   }
 
-  if (employeeIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
-  const { financialYearBounds, financialYearOf } =
-    await import("@/lib/tax-declarations");
-  const { start } = financialYearBounds(financialYearOf(run.period_end));
-  const { data: runs, error: runError } = await db
-    .from("payroll_runs")
-    .select("id")
-    .in("status", ["finalized", "published"])
-    .gte("period_end", start)
-    .lt("period_end", run.period_end);
-  if (runError) throw dbError(runError, "Could not load payroll runs.");
-  const runIds = ((runs ?? []) as { id: string }[])
-    .map((r) => r.id)
-    .filter((id) => id !== run.id);
-  if (runIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
-  // Paged and ordered so a busy year never stops silently at the 1,000-row cap.
-  let paidError: unknown = null;
-  const { fetchAll } = await import("@/lib/fetch-all.server");
-  const paid = await fetchAll<any>(async (from, to) => {
-    const result = await (db as any)
-      .from("reimbursement_claims")
-      .select("id, employee_id, amount, taxable")
-      .eq("status", "paid")
-      .eq("taxable", true)
-      .in("payroll_run_id", runIds)
-      .in("employee_id", employeeIds)
-      .order("id")
-      .range(from, to);
-    if (result.error) {
-      paidError = result.error;
-      return { data: [], error: null };
-    }
-    return result;
-  });
-  if (paidError) {
-    if (isMissingColumnError(paidError))
-      return { thisRun, earlierThisYear, taxableIds };
-    throw dbError(paidError as any, "Could not load reimbursement claims.");
-  }
-  for (const row of paid) {
-    if (row.taxable !== true) continue;
-    const id = String(row.employee_id);
-    earlierThisYear.set(
-      id,
-      round2((earlierThisYear.get(id) ?? 0) + Number(row.amount ?? 0)),
-    );
-  }
-  return { thisRun, earlierThisYear, taxableIds };
+  return { thisRun, taxableIds };
 }
 
 /* ------------------------------------------------ pay-period overlaps */
@@ -321,21 +270,47 @@ export function needsRecalcFinalizeError(run: {
 }
 
 /**
- * After a recalculation the run is up to date again. Its own update, so a missing column (before
- * migration 0134) or any failure here never breaks the recalculation itself.
+ * Called just before a recalculation reads attendance (bug 14). Clears the flag only when it is
+ * set, and says whether it was. A correction saved while the calculation runs sets the flag again,
+ * and nothing clears it after the calculation, so that correction is never lost. Its own update,
+ * so a missing column (before migration 0134) or any failure here never breaks the recalculation:
+ * it reads as "was not set".
  */
 export async function clearNeedsRecalc(
+  db: AdminClient,
+  runId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await (db as any)
+      .from("payroll_runs")
+      .update({ needs_recalc: false })
+      .eq("id", runId)
+      .eq("needs_recalc", true)
+      .select("id");
+    if (error) {
+      console.warn("Could not clear needs_recalc:", error.message);
+      return false;
+    }
+    return Array.isArray(data) && data.length > 0;
+  } catch (err) {
+    console.warn("Could not clear needs_recalc:", err);
+    return false;
+  }
+}
+
+/** A recalculation that cleared the flag and then failed puts it back, so finalize still refuses. */
+export async function restoreNeedsRecalc(
   db: AdminClient,
   runId: string,
 ): Promise<void> {
   try {
     const { error } = await (db as any)
       .from("payroll_runs")
-      .update({ needs_recalc: false })
+      .update({ needs_recalc: true })
       .eq("id", runId);
-    if (error) console.warn("Could not clear needs_recalc:", error.message);
+    if (error) console.warn("Could not restore needs_recalc:", error.message);
   } catch (err) {
-    console.warn("Could not clear needs_recalc:", err);
+    console.warn("Could not restore needs_recalc:", err);
   }
 }
 
@@ -594,6 +569,24 @@ export async function calculatePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
 ) {
+  const recalc: { db: AdminClient | null; cleared: boolean } = {
+    db: null,
+    cleared: false,
+  };
+  try {
+    return await calculatePayrollRunBody(data, context, recalc);
+  } catch (err) {
+    if (recalc.cleared && recalc.db)
+      await restoreNeedsRecalc(recalc.db, data.runId);
+    throw err;
+  }
+}
+
+async function calculatePayrollRunBody(
+  data: { runId: string },
+  context: PayrollContext,
+  recalc: { db: AdminClient | null; cleared: boolean },
+) {
   await requirePermission(
     context.supabase,
     "payroll.run",
@@ -635,6 +628,11 @@ export async function calculatePayrollRunCore(
       `${messages.join(" ")} Resolve or override all blockers before calculating payroll.`,
     );
   }
+
+  // Bug 14: clear "needs recalculation" before anything is read, never after. A correction saved
+  // while this runs sets it again and stays set; a failure below puts it back (the wrapper).
+  recalc.db = db;
+  recalc.cleared = await clearNeedsRecalc(db, run.id);
 
   const { getTodayInIst } = await import("@/lib/timezone");
   const today = getTodayInIst();
@@ -897,14 +895,13 @@ export async function calculatePayrollRunCore(
   }
   const taxableClaims = await loadTaxableClaimTotals(
     db,
-    run,
-    employees.map((e) => e.id),
     reimbursementInputs.byEmployee,
   );
 
   // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
   // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
-  const { loadRunTaxInputs } = await import("@/lib/tax-payroll.server");
+  const { loadRunTaxInputs, employerNpsMonthlyFor } =
+    await import("@/lib/tax-payroll.server");
   const taxInputs = await loadRunTaxInputs(db, run, employees);
   for (const missing of taxInputs.missingDeclaration) {
     itemsRequiringAttention.push({
@@ -989,10 +986,11 @@ export async function calculatePayrollRunCore(
       employee_id: string;
       date: string;
       code_id: string;
+      slot?: string | null;
     }>((rangeFrom, rangeTo) =>
       db
         .from("leave_requests")
-        .select("employee_id, date, code_id")
+        .select("employee_id, date, code_id, slot")
         .in("code_id", leaveCodeIds)
         .eq("status", "approved")
         .gte("date", yearStart)
@@ -1002,7 +1000,11 @@ export async function calculatePayrollRunCore(
     for (const row of approvedLeaveRows) {
       const bal = balanceByEmployee.get(row.employee_id)?.get(row.code_id);
       if (!bal) continue;
-      const weight = codeWeightById.get(row.code_id) ?? 1.0;
+      // Bug 6: a half-day request uses 0.5 (leaveSlotWeight), the same as this run's slots.
+      const weight = leaveSlotWeight(
+        codeWeightById.get(row.code_id) ?? 1.0,
+        row.slot,
+      );
       bal.used += weight;
     }
   }
@@ -1128,11 +1130,22 @@ export async function calculatePayrollRunCore(
     const leaveAvailableByCode: Record<string, number> = {};
     const empPools = balanceByEmployee.get(employee.id);
     if (empPools) {
-      const currentRunUsed = new Map<string, number>();
-      for (const c of codes) {
-        const w = summarize([c], codeTreatmentMap).casual_leave;
-        if (w > 0) currentRunUsed.set(c, (currentRunUsed.get(c) ?? 0) + w);
-      }
+      // Bug 6: this run's approved leave per code, a half-day slot counting 0.5 (the same
+      // weighting computePayslip charges against the allowance and the balance pools use).
+      const currentRunUsed = casualWeightByCodeFromSlots(
+        entries
+          .filter(
+            (entry: any) =>
+              entry.employee_id === employee.id &&
+              entry.approval_state === "approved",
+          )
+          .map((entry: any) => ({
+            code: shortById.get(entry.code_id) ?? "",
+            slot: (entry.slot ?? "full_day") as string,
+          }))
+          .filter((entry: { code: string }) => entry.code !== ""),
+        codeTreatmentMap,
+      );
       for (const [codeId, pool] of empPools) {
         const shortCode = shortCodeById.get(codeId);
         if (!shortCode) continue;
@@ -1199,9 +1212,9 @@ export async function calculatePayrollRunCore(
     // working overtime out of raw sessions.
     const approvedOtHours =
       runOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
-    const taxableClaimTotal =
-      (taxableClaims.thisRun.get(employee.id) ?? 0) +
-      (taxableClaims.earlierThisYear.get(employee.id) ?? 0);
+    // Only this run's taxable claims: earlier runs' are already in the year-to-date gross
+    // (loadRunTaxInputs, bug 8), so adding them here would count them twice.
+    const taxableClaimTotal = taxableClaims.thisRun.get(employee.id) ?? 0;
     const oneTimeSums = sumOneTimeLines(
       oneTime.byEmployee.get(employee.id) ?? [],
     );
@@ -1227,8 +1240,8 @@ export async function calculatePayrollRunCore(
               ...employeeTax.taxProfile,
               // Taxable reimbursement claims (0136) are taxable pay counted once, like one-time
               // credits: added to the year's income, never to the monthly gross that the
-              // projection multiplies by the months left. This includes the taxable claims paid
-              // by earlier runs this financial year, which the payslip year-to-date does not hold.
+              // projection multiplies by the months left. Claims paid by earlier runs this
+              // financial year are already in ytdGross (loadRunTaxInputs).
               ...(taxableClaimTotal > 0
                 ? {
                     ytdGross: round2(
@@ -1239,6 +1252,8 @@ export async function calculatePayrollRunCore(
                 : {}),
               // Section 16(iii): PT already deducted this financial year (old regime only).
               ytdPt: Number(employeeTaxInput?.ytd?.pt ?? 0),
+              // Section 80CCD(2) employer NPS (0 until a salary field feeds it).
+              employerNpsMonthly: employerNpsMonthlyFor(employee),
             },
           }
         : {}),
@@ -1438,7 +1453,6 @@ export async function calculatePayrollRunCore(
     })
     .eq("id", run.id);
   if (markError) throw dbError(markError, "Could not update payroll runs.");
-  await clearNeedsRecalc(db, run.id);
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
