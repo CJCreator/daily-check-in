@@ -1,8 +1,6 @@
 import { setDefaultTimeout } from "bun:test";
 
 import { describe, it, expect } from "bun:test";
-import fs from "fs";
-import path from "path";
 import { readReportSources } from "./report-sources";
 import { QueryClient } from "@tanstack/react-query";
 

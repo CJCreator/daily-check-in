@@ -6,7 +6,7 @@ import { TEST_IDS, seedDatabase } from "../fixtures/seed";
 import { AUTH_FIXTURES } from "../fixtures/auth-fixtures";
 import { getTodayInIst } from "../../src/lib/timezone";
 
-test("Integration RLS: Negative tests against permission matrix", async (t) => {
+test("Integration RLS: Negative tests against permission matrix", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
 

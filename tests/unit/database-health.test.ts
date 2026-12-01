@@ -41,7 +41,7 @@ function createMockDb(overrides?: {
           }
           return chain;
         },
-        eq: (col: string, val: any) => {
+        eq: (_col: string, val: any) => {
           if (tableName === "payroll_runs" && val === "draft") {
             const data = overrides?.duplicateRuns ?? [];
             return Promise.resolve({ data, error: null });
@@ -63,7 +63,7 @@ function createMockDb(overrides?: {
       };
       return chain;
     },
-    rpc: (name: string, args: any) => {
+    rpc: (name: string, _args: any) => {
       if (overrides?.rpcResponses?.[name]) {
         return Promise.resolve(overrides.rpcResponses[name]);
       }
@@ -77,8 +77,8 @@ describe("Database Health & Integrity Checks", () => {
     const mockDb = createMockDb();
     // Simulate privileged client where tax masking throws error on unprivileged read
     const unprivilegedClient = {
-      from: (t: string) => ({
-        select: (c: string) => ({
+      from: (_t: string) => ({
+        select: (_c: string) => ({
           limit: () =>
             Promise.resolve({
               data: null,

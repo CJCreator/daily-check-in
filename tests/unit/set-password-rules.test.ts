@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { PASSWORD_RULES } from "@/routes/set-password";
 import { validatePasswordComplexity } from "@/lib/security";

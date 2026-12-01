@@ -35,7 +35,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
     setSystemTime(new Date("2026-10-01T06:00:00.000Z"));
     db = new InMemoryTestDatabase();
     await seedDatabase(db);
-    client = db.createClient();
+    client = db.createSupabaseClient();
     context.supabase = client;
     db.tables.company_holidays = [
       ...db.tables.company_holidays,
@@ -152,7 +152,7 @@ describe("Saving a holiday lists approved leave on that date", () => {
       { id: "r3", employee_id: "e1", date: "2027-01-26", status: "pending" },
       { id: "r4", employee_id: "e1", date: "2027-01-27", status: "approved" },
     ];
-    const client = db.createClient();
+    const client = db.createSupabaseClient();
     const all = await findApprovedLeaveOnDate(client, "2027-01-26", null);
     expect(all).toEqual([
       { employeeName: "Asha", date: "2027-01-26" },
@@ -208,13 +208,13 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
 
   it("shrinks the carry when more December leave is approved", async () => {
     // closing 6 -> capped 5. Using 3 more gives closing 3.
-    await recordLeaveConsumption(db.createClient(), "e1", 2026, 3, "c1");
+    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
     expect(carry()).toBe(3);
   });
 
   it("grows it back (up to the cap) when December leave is cancelled", async () => {
-    await recordLeaveConsumption(db.createClient(), "e1", 2026, 3, "c1");
-    await restoreLeaveConsumption(db.createClient(), "e1", 2026, 3, "c1");
+    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
+    await restoreLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
     expect(carry()).toBe(5);
   });
 
@@ -222,7 +222,7 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
     db.tables.leave_balances = db.tables.leave_balances.filter(
       (b: any) => b.year === 2026,
     );
-    await recordLeaveConsumption(db.createClient(), "e1", 2026, 1, "c1");
+    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 1, "c1");
     expect(db.tables.leave_balances).toHaveLength(1);
   });
 });
@@ -264,14 +264,14 @@ describe("Comp-off expiry handles half-day usage", () => {
 
   it("a half-used credit loses only its unused half", async () => {
     const db = setup(0.5);
-    const r = await expireStaleCompOffCredits(db.createClient(), "2026-06-01");
+    const r = await expireStaleCompOffCredits(db.createSupabaseClient(), "2026-06-01");
     expect(r.decrementedDays).toBe(1.5);
     expect(db.tables.leave_balances[0].accrued_days).toBe(0.5);
   });
 
   it("whole-day usage still works as before", async () => {
     const db = setup(1);
-    const r = await expireStaleCompOffCredits(db.createClient(), "2026-06-01");
+    const r = await expireStaleCompOffCredits(db.createSupabaseClient(), "2026-06-01");
     expect(r.decrementedDays).toBe(1);
     expect(db.tables.comp_off_credits.find((c: any) => c.id === "k1").status).toBe(
       "approved",

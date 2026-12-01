@@ -8,8 +8,6 @@ import {
 import { filterDisbursablePayslips } from "@/features/payroll/helpers";
 import {
   loadPayslipsForRunAndStatutoryReports,
-  exportEpfEcrFn,
-  exportEsicReturnFn,
 } from "@/lib/payroll-reports.functions";
 import type { Payslip } from "@/lib/payroll";
 

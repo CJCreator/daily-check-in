@@ -411,7 +411,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         },
         {
           persona: "employee",
-          extraSeed: async (tx, f) => {
+          extraSeed: async (_tx, f) => {
             id = f.leaveRequestId;
           },
         },

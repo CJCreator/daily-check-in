@@ -231,7 +231,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("puts the old values back when the audit row cannot be written", async () => {
-      await inTx({ seedAccrued: 3 }, async (tx, db, s) => {
+      await inTx({ seedAccrued: 3 }, async (tx, _db, s) => {
         // An audit table that refuses the insert.
         const failing = adapter(tx, { refuseAudit: true });
         // Caught explicitly: bun's expect(promise).rejects never settled with this thenable

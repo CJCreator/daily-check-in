@@ -2,11 +2,8 @@ import { describe, expect, it } from "bun:test";
 import {
   calculateAnnualIncomeTax,
   calculateHraExemption,
-  calculateProgressiveTax,
   calculateProjectedMonthlyTds,
   generateForm16Data,
-  NEW_REGIME_SLABS_FY2025_26,
-  OLD_REGIME_SLABS_FY2025_26,
 } from "@/lib/tax";
 import { computePayslip, DEFAULT_RULE } from "@/lib/payroll";
 

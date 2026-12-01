@@ -14,7 +14,6 @@ import {
   RoleChangeError,
   type RoleRowStore,
 } from "../../src/lib/role-grants.server";
-import type { Role } from "../../src/lib/roles";
 
 type Row = Record<string, any>;
 

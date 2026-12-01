@@ -134,7 +134,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 /** A stand-in for the service-role client: rpc() runs the SQL function over a real connection. */
 function rpcClient(pool: any) {
   return {
-    async rpc(name: string, args: { _user_id: string; _role: string }) {
+    async rpc(_name: string, args: { _user_id: string; _role: string }) {
       await jitter();
       try {
         const rows = await pool`

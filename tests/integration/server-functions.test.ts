@@ -10,7 +10,6 @@ import { notify } from "../../src/lib/notify.server";
 test("Server Functions: Bulk onboarding validation, duplicate detection, and partial commit", async () => {
   const db = new InMemoryTestDatabase();
   await seedDatabase(db);
-  const admin = db.createClient(); // service role for admin execution
 
   // Setup existing employees
   const existingEmails = new Set(

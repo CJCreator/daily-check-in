@@ -6,9 +6,7 @@ import {
   sweepWorkSessions,
 } from "@/lib/worktime.server";
 import {
-  istInstant,
   cappedWorkedMinutes,
-  grossMinutes,
   totalBreakMinutes,
 } from "@/lib/worktime";
 
@@ -118,7 +116,7 @@ describe("WP6 / F47 & F61: Work Sessions, Breaks, and Sweep Hardening", () => {
 
     // Verify sweep on Sunday skips checkin reminder
     // (mocking getTodayInIst by running with employee on five_day week)
-    const res = await sweepWorkSessions(client, pastCheckinGrace);
+    await sweepWorkSessions(client, pastCheckinGrace);
     // If today is a weekday in reality, week_off_pattern check specifically protects on weekends
     // Let's test that when date is Sunday, no notifications are sent
     const { data: notifications } = await client

@@ -5,7 +5,6 @@ import {
   computePayslip,
   resolveSalarySubPeriods,
   DEFAULT_RULE,
-  round2,
   type RuleParams,
 } from "../../src/lib/payroll";
 

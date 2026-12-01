@@ -8,7 +8,6 @@ import {
   computePeriodForMonth,
   round2,
   DEFAULT_RULE,
-  toParams,
   ruleFor,
   isWeekOff,
   formatMoney,

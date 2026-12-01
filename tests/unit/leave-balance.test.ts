@@ -302,9 +302,6 @@ test("Leave Balance: re-running rollover does not overwrite an already-rolled-ov
 
 test("Leave Balance Property 2: Non-negative balance invariant (fast-check)", () => {
   // A ledger model simulating arbitrary sequences of accrual and consumption
-  type Event =
-    { type: "accrue"; amount: number } | { type: "consume"; amount: number };
-
   fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 10 }), // initial opening / carry-forward

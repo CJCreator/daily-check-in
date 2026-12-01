@@ -11,7 +11,7 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
-import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();

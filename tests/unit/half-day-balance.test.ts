@@ -111,7 +111,7 @@ describe("Pending requests are counted per slot", () => {
   });
 
   it("a half-day pending request counts 0.5, only for its own year", async () => {
-    const days = await pendingLeaveDays(db.createClient(), {
+    const days = await pendingLeaveDays(db.createSupabaseClient(), {
       employeeId: EMP,
       codeId: CL,
       year: 2027,
@@ -122,7 +122,7 @@ describe("Pending requests are counted per slot", () => {
 
   it("leaves out the request's own dates and slot, but counts the other half of the day", async () => {
     // A new second-half request on 2027-01-05: the pending first half there is a separate request.
-    const secondHalf = await pendingLeaveDays(db.createClient(), {
+    const secondHalf = await pendingLeaveDays(db.createSupabaseClient(), {
       employeeId: EMP,
       codeId: CL,
       year: 2027,
@@ -133,7 +133,7 @@ describe("Pending requests are counted per slot", () => {
     expect(secondHalf).toBe(2);
 
     // A full-day request on 2027-01-04 and 2027-01-05 overlaps both pending rows there.
-    const fullDay = await pendingLeaveDays(db.createClient(), {
+    const fullDay = await pendingLeaveDays(db.createSupabaseClient(), {
       employeeId: EMP,
       codeId: CL,
       year: 2027,
@@ -143,7 +143,7 @@ describe("Pending requests are counted per slot", () => {
     });
     expect(fullDay).toBe(0.5);
 
-    const excluded = await pendingLeaveDays(db.createClient(), {
+    const excluded = await pendingLeaveDays(db.createSupabaseClient(), {
       employeeId: EMP,
       codeId: CL,
       year: 2027,
@@ -157,7 +157,7 @@ describe("Pending requests are counted per slot", () => {
 describe("First-time balance creation is safe under races", () => {
   it("two first reads at once end with one row and the same balance", async () => {
     const db = new InMemoryTestDatabase();
-    const client = db.createClient();
+    const client = db.createSupabaseClient();
     const results = await Promise.all([
       getOrInitializeLeaveBalance(client, EMP, 2027, CL),
       getOrInitializeLeaveBalance(client, EMP, 2027, CL),
@@ -244,7 +244,7 @@ describe("Restoring an approved half-day leave gives back 0.5", () => {
         used_days: 1.5,
       },
     ];
-    await restoreApprovedLeaveBalance(db.createClient(), {
+    await restoreApprovedLeaveBalance(db.createSupabaseClient(), {
       id: "r-half",
       employee_id: EMP,
       date: "2027-01-05",
@@ -327,7 +327,7 @@ describe("Leave before the join date is refused on the server", () => {
         codeId: CL,
         note: "Trip",
         context: {
-          supabase: db.createClient(),
+          supabase: db.createSupabaseClient(),
           userId: TEST_IDS.users.employee,
         },
       }),
@@ -403,7 +403,7 @@ describe("Leave before the join date is refused on the server", () => {
       },
     ];
     const ctx = {
-      supabase: db.createClient(),
+      supabase: db.createSupabaseClient(),
       userId: TEST_IDS.users.employee,
     };
 

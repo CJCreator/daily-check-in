@@ -204,7 +204,12 @@ function makeDb(
       from: (bucket: string) => ({
         createSignedUrl: async (p: string, seconds: number, o?: { download?: string }) => {
           if (opts.storageFails) return { data: null, error: { message: "nope" } };
-          signed.push({ bucket, path: p, seconds, download: o?.download });
+          signed.push({
+            bucket,
+            path: p,
+            seconds,
+            ...(o?.download !== undefined ? { download: o.download } : {}),
+          });
           return {
             data: { signedUrl: `https://storage.example/${bucket}/${p}?sig=x&exp=${seconds}` },
             error: null,
