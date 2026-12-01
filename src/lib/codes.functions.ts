@@ -110,7 +110,8 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       const { error: updateError } = await db
         .from("attendance_codes")
-        .update(payload)
+        // is_encashable (0128) is not in the generated types yet.
+        .update(payload as any)
         .eq("id", codeId);
 
       if (updateError)
@@ -140,7 +141,7 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       const { data: created, error: insertError } = await db
         .from("attendance_codes")
-        .insert(payload)
+        .insert(payload as any)
         .select("id")
         .single();
 

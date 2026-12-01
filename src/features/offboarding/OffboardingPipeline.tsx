@@ -183,7 +183,8 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
                                           : "text-muted-foreground"
                                       }
                                     >
-                                      Pay by {formatIstDay(s.final_dues_deadline)}
+                                      Pay by{" "}
+                                      {formatIstDay(s.final_dues_deadline)}
                                       {isFinalDuesOverdue(
                                         s.final_dues_deadline,
                                         getTodayInIst(),

@@ -7,6 +7,8 @@ import {
   computeFnfSettlement,
   DEFAULT_FNF_SETTINGS,
   addDaysIso,
+  exitCauseOf,
+  gratuityPaidUnderAct,
   alumniAccessUntil,
   finalDuesDeadline,
   isArchivedStatus,
@@ -75,7 +77,10 @@ export async function finalDuesDeadlineFor(
   exitDate: string,
 ): Promise<string> {
   const { data: salaryRules } = await db.from("salary_rules").select("*");
-  const rule = ruleFor(buildSnapshot(salaryRules ?? []), employee.team_id ?? null);
+  const rule = ruleFor(
+    buildSnapshot(salaryRules ?? []),
+    employee.team_id ?? null,
+  );
   const { data: holidays } = await db
     .from("company_holidays")
     .select("date, location_id")
@@ -242,7 +247,9 @@ export async function calculateFnfDraftCore(
   const exitYear = Number(settlement.last_working_day.slice(0, 4));
   let { data: allCodes, error: codesErr } = await db
     .from("attendance_codes")
-    .select("id, short_code, label, is_comp_off_credit_target, is_encashable" as any);
+    .select(
+      "id, short_code, label, is_comp_off_credit_target, is_encashable" as any,
+    );
   if (codesErr && isMissingColumnError(codesErr, "is_encashable")) {
     ({ data: allCodes, error: codesErr } = await db
       .from("attendance_codes")
@@ -270,7 +277,10 @@ export async function calculateFnfDraftCore(
     const code = b.code_id ? codeById.get(b.code_id) : undefined;
     if (code && !isEncashableCode(code)) {
       if (days > 0)
-        excludedLeave.push({ code: String(code.short_code ?? b.code_id), days });
+        excludedLeave.push({
+          code: String(code.short_code ?? b.code_id),
+          days,
+        });
       continue;
     }
     totalLeaveBalance += days;
@@ -349,6 +359,7 @@ export async function calculateFnfDraftCore(
     daysMultiplier: settings.gratuity_days_multiplier,
     monthDivisor: settings.gratuity_month_divisor,
     forceWaiveTenure: gratuityWaived,
+    exitCause: exitCauseOf((settlement as any).exit_cause),
   });
 
   // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
@@ -565,8 +576,12 @@ export async function calculateFnfDraftCore(
   const statutoryDeductions = round2(deductionPf + deductionEsi + deductionPt);
 
   // 8. TDS from the full tax engine, projecting the year including the settlement.
-  const gratuityUnderAct =
-    gratuity > 0 && completedYears >= Number(settings.gratuity_min_years);
+  const gratuityUnderAct = gratuityPaidUnderAct({
+    gratuity,
+    completedYears,
+    minYears: Number(settings.gratuity_min_years),
+    exitCause: exitCauseOf((settlement as any).exit_cause),
+  });
   const lumpSums = settlementTaxableLumpSums({
     leaveEncashment,
     gratuity,
@@ -660,7 +675,8 @@ export async function calculateFnfDraftCore(
     deduction_pt: deductionPt,
     statutory_deductions: statutoryDeductions,
     computed_tds: tax.tds,
-    tds_source: overrides.settlementTds !== undefined ? "hr_entered" : tax.source,
+    tds_source:
+      overrides.settlementTds !== undefined ? "hr_entered" : tax.source,
     tds_basis: { ...tax.basis, ...lumpSums },
     tds_taken: totals.tdsTaken,
     tds_shortfall: totals.tdsShortfall,
@@ -709,11 +725,16 @@ export async function leaverOneTimeLines(
   db: AdminClient,
   employeeId: string,
   lastWorkingDay: string,
-): Promise<{ credits: number; deductions: number; lines: LeaverOneTimeLine[] }> {
+): Promise<{
+  credits: number;
+  deductions: number;
+  lines: LeaverOneTimeLine[];
+}> {
   const runIds = await draftRunIdsCovering(db, lastWorkingDay);
   const empty = { credits: 0, deductions: 0, lines: [] as LeaverOneTimeLine[] };
   if (runIds.length === 0) return empty;
-  const { supabaseOneTimeLineStore } = await import("@/lib/payroll-lines.server");
+  const { supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
   const store = supabaseOneTimeLineStore(db);
   const lines: LeaverOneTimeLine[] = [];
   for (const runId of runIds) {
@@ -757,7 +778,8 @@ export async function removeLeaverOneTimeLines(
     settlement.last_working_day,
   );
   if (lines.length === 0) return 0;
-  const { supabaseOneTimeLineStore } = await import("@/lib/payroll-lines.server");
+  const { supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
   const store = supabaseOneTimeLineStore(db);
   let removed = 0;
   for (const line of lines) if (await store.remove(line.id)) removed += 1;
@@ -818,7 +840,16 @@ async function settlementTdsFromEngine(
   );
   const input = inputs.byEmployee.get(employee.id);
   const profile = input?.resolved.taxProfile;
-  const ytd = { ...(input?.ytd ?? { gross: 0, tds: 0, basic: 0, hra: 0, pt: 0, monthsProcessed: 0 }) } as any;
+  const ytd = {
+    ...(input?.ytd ?? {
+      gross: 0,
+      tds: 0,
+      basic: 0,
+      hra: 0,
+      pt: 0,
+      monthsProcessed: 0,
+    }),
+  } as any;
   // The exit month paid in a finalised run is not in the year-to-date yet (it ends on this date).
   if (lockedSlip) {
     ytd.gross = round2(Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0));
@@ -876,7 +907,11 @@ async function settlementTdsFromEngine(
     return {
       tds: round2(monthPart + marginal),
       source: "flat_monthly_plus_engine",
-      basis: { ...basis, flatMonthlyTds: flat, marginalTaxOnLumpSums: marginal },
+      basis: {
+        ...basis,
+        flatMonthlyTds: flat,
+        marginalTaxOnLumpSums: marginal,
+      },
     };
   }
   return {
@@ -1308,7 +1343,8 @@ export async function finalizeAndSettleFnfCore(
     return completeSettledFnf(db, settlement, actorUserId);
   }
   // Wave 4 item 6: a Notice Buyout above zero needs its approval line before finalising.
-  const { assertNoticeBuyoutApproved } = await import("@/lib/offboarding.server");
+  const { assertNoticeBuyoutApproved } =
+    await import("@/lib/offboarding.server");
   assertNoticeBuyoutApproved(settlement);
 
   const { data: employee } = await db
@@ -1449,16 +1485,13 @@ export async function finalizeAndSettleFnfCore(
       settlement[column] == null ? null : Number(settlement[column]);
   }
 
-  const { data: rpcData, error: rpcErr } = await (db as any).rpc(
-    FINALIZE_RPC,
-    {
-      _settlement_id: settlement.id,
-      _actor_user_id: actorUserId,
-      _expected: expected,
-      _payslip: payslip,
-      _owner_override: selfConfirm,
-    },
-  );
+  const { data: rpcData, error: rpcErr } = await (db as any).rpc(FINALIZE_RPC, {
+    _settlement_id: settlement.id,
+    _actor_user_id: actorUserId,
+    _expected: expected,
+    _payslip: payslip,
+    _owner_override: selfConfirm,
+  });
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       settled_at?: string;
@@ -1585,16 +1618,13 @@ async function completeSettledFnf(
     });
   }
 
-  const { data: rpcData, error: rpcErr } = await (db as any).rpc(
-    FINALIZE_RPC,
-    {
-      _settlement_id: settlement.id,
-      _actor_user_id: actorUserId,
-      _expected: {},
-      _payslip: payslip,
-      _owner_override: false,
-    },
-  );
+  const { data: rpcData, error: rpcErr } = await (db as any).rpc(FINALIZE_RPC, {
+    _settlement_id: settlement.id,
+    _actor_user_id: actorUserId,
+    _expected: {},
+    _payslip: payslip,
+    _owner_override: false,
+  });
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       cancelled?: { employee_id: string; date: string }[];
@@ -1803,7 +1833,9 @@ export function fnfPendingAttendanceMessage(
   days: { date: string; code: string }[],
 ): string {
   const list = days
-    .map((d) => (d.code ? `${formatIstDay(d.date)} (${d.code})` : formatIstDay(d.date)))
+    .map((d) =>
+      d.code ? `${formatIstDay(d.date)} (${d.code})` : formatIstDay(d.date),
+    )
     .join(", ");
   return `Attendance in the exit month is still awaiting approval: ${list}. Approve or reject these days first, so they are not counted as unpaid days by mistake.`;
 }
@@ -1811,7 +1843,20 @@ export function fnfPendingAttendanceMessage(
 /** 2026-06-15 -> "15 Jun 2026" (an IST calendar date; no time zone conversion). */
 export function formatIstDay(iso: string): string {
   const [y, m, d] = iso.split("-");
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
   if (!y || !m || !d) return iso;
   return `${Number(d)} ${months[Number(m) - 1] ?? m} ${y}`;
 }
@@ -1918,4 +1963,3 @@ export async function alertOverdueFnfSettlementsCore(
   }
   return alerted;
 }
-

@@ -55,25 +55,33 @@ export async function scopeEmployees(
   const { data } = await q.order("name");
   const employees = (data ?? []) as Tables<"employees">[];
 
-  // Also query settled fnf_settlements to exclude settled leavers
-  let settledEmployeeIds = new Set<string>();
+  // Exclude leavers whose CURRENT exit is already settled. A settlement counts only when it is for
+  // the employee's current last_working_day: a rehired person (last_working_day cleared on rehire,
+  // 0130) keeps an old settled settlement from the earlier stint and must still be paid.
+  const settledExitKeys = new Set<string>();
   try {
     const { data: settledFnf } = await db
       .from("fnf_settlements")
-      .select("employee_id")
+      .select("employee_id, last_working_day")
       .eq("status", "settled");
-    settledEmployeeIds = new Set(
-      ((settledFnf ?? []) as Array<{ employee_id: string | null }>)
-        .map((s) => s.employee_id)
-        .filter((id): id is string => Boolean(id)),
-    );
+    for (const s of (settledFnf ?? []) as Array<{
+      employee_id: string | null;
+      last_working_day?: string | null;
+    }>) {
+      if (s.employee_id && s.last_working_day)
+        settledExitKeys.add(`${s.employee_id}|${s.last_working_day}`);
+    }
   } catch {
     // If table or mock client has no fnf_settlements
   }
 
   const filtered = employees.filter((emp) => {
     if (isArchivedStatus(emp.offboarding_status)) return false;
-    if (settledEmployeeIds.has(emp.id)) return false;
+    if (
+      emp.last_working_day &&
+      settledExitKeys.has(`${emp.id}|${emp.last_working_day}`)
+    )
+      return false;
     if (periodStart) {
       if (emp.last_working_day && emp.last_working_day < periodStart)
         return false;
