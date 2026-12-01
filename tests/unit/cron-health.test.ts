@@ -32,10 +32,15 @@ const stateOf = (runs: JobRun[], job: string) =>
 describe("assessJobHealth", () => {
   it("covers every scheduled job the application defines", () => {
     expect(SCHEDULED_JOBS.map((j) => j.name).sort()).toEqual([
+      "alumni_expiry",
       "approval_timeouts",
+      "compoff_expiry",
+      "document_expiry",
       "leave_accrual",
       "leave_rollover",
       "offboarding_advance",
+      "probation_review",
+      "retention",
       "work_sessions",
     ]);
   });

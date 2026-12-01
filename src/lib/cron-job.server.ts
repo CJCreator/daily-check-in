@@ -149,6 +149,20 @@ async function pingHeartbeat(
   }
 }
 
+/**
+ * Each job pings its own dead-man switch (ADR-0006), so one healthy job cannot hide another that
+ * stopped. `CRON_HEARTBEAT_URL_<JOB_NAME>` (for example CRON_HEARTBEAT_URL_WORK_SESSIONS) wins;
+ * otherwise the job name is added to the end of `CRON_HEARTBEAT_URL` (Healthchecks.io slug style:
+ * `<base>/work-sessions`).
+ */
+export function heartbeatUrlFor(jobName: string): string | undefined {
+  const own = process.env[`CRON_HEARTBEAT_URL_${jobName.toUpperCase()}`];
+  if (own) return own;
+  const base = process.env["CRON_HEARTBEAT_URL"];
+  if (!base) return undefined;
+  return `${base.replace(/\/+$/, "")}/${jobName.replace(/_/g, "-")}`;
+}
+
 function errorMessage(error: unknown): string {
   if (
     error &&
@@ -179,6 +193,21 @@ export async function runCronJob(
   const notifyFailure = dependencies.notifyHrOfFailure ?? notifyHrOfFailure;
   const now = dependencies.now ?? (() => new Date());
 
+  // A rejected call is recorded as a failed run, so a wrong or rotated secret shows on the
+  // health page instead of hiding behind a quiet 401.
+  const reject = async (): Promise<Response> => {
+    const at = now().toISOString();
+    await recordCronRun(client, {
+      job_name: job.name,
+      status: "failure",
+      error_message: "Rejected: the scheduler sent a wrong or missing secret (401)",
+      items_processed: 0,
+      started_at: at,
+      completed_at: at,
+    });
+    return new Response("Unauthorized", { status: 401 });
+  };
+
   const platformDenied = await authenticate(request);
   if (platformDenied) {
     // In production with platform secret configured, disable database secret lookup
@@ -187,12 +216,12 @@ export async function runCronJob(
       process.env["NODE_ENV"] === "production" &&
       process.env["CRON_SECRET"]
     ) {
-      return new Response("Unauthorized", { status: 401 });
+      return reject();
     }
 
     const authorized = await databaseSecretMatches(client, job.name, token);
     if (!authorized) {
-      return new Response("Unauthorized", { status: 401 });
+      return reject();
     }
   }
 
@@ -211,7 +240,7 @@ export async function runCronJob(
     });
 
     if (job.heartbeat) {
-      const heartbeatUrl = process.env["CRON_HEARTBEAT_URL"];
+      const heartbeatUrl = heartbeatUrlFor(job.name);
       if (heartbeatUrl) {
         await pingHeartbeat(
           dependencies.fetch ?? fetch,
