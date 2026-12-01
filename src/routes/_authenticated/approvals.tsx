@@ -17,6 +17,7 @@ import {
   isEscalatedToHr,
 } from "@/features/approvals/components/ResolveOnBehalfDialog";
 import { SkipLevelSection } from "@/features/approvals/components/SkipLevelSection";
+import { UnconfirmedDaysSection } from "@/features/approvals/components/UnconfirmedDaysSection";
 import { WaitingSection } from "@/features/approvals/components/WaitingSection";
 import {
   REJECTION_PRESET_REASONS,
@@ -292,6 +293,8 @@ function ApprovalsPage() {
       <ReimbursementSection />
 
       <OvertimeSection />
+
+      <UnconfirmedDaysSection />
 
       {canApproveCompOff && (
         <CompOffCreditsSection

@@ -306,6 +306,38 @@ async function loadRun(db: AdminClient, runId: string) {
   return data as any;
 }
 
+export const NEEDS_RECALC_MESSAGE =
+  "Attendance changed since this run was calculated. Recalculate first.";
+
+/**
+ * The finalize refusal for a run marked "needs recalculation" (migration 0134). Before 0134 the
+ * column is missing, `needs_recalc` is undefined, and there is nothing to refuse.
+ */
+export function needsRecalcFinalizeError(run: {
+  needs_recalc?: boolean | null;
+}): string | null {
+  return run.needs_recalc === true ? NEEDS_RECALC_MESSAGE : null;
+}
+
+/**
+ * After a recalculation the run is up to date again. Its own update, so a missing column (before
+ * migration 0134) or any failure here never breaks the recalculation itself.
+ */
+export async function clearNeedsRecalc(
+  db: AdminClient,
+  runId: string,
+): Promise<void> {
+  try {
+    const { error } = await (db as any)
+      .from("payroll_runs")
+      .update({ needs_recalc: false })
+      .eq("id", runId);
+    if (error) console.warn("Could not clear needs_recalc:", error.message);
+  } catch (err) {
+    console.warn("Could not clear needs_recalc:", err);
+  }
+}
+
 async function blockersFor(
   db: AdminClient,
   run: any,
@@ -659,6 +691,13 @@ export async function calculatePayrollRunCore(
         employeeName: string;
         message: string;
       }
+    | {
+        kind: "unconfirmed_day";
+        employeeId: string;
+        employeeName: string;
+        date: string;
+        message: string;
+      }
   )[] = [];
   for (const c of (codes ?? []) as any[]) {
     const shortCode = c.short_code as string;
@@ -983,6 +1022,32 @@ export async function calculatePayrollRunCore(
     }
   }
 
+  // Unconfirmed Days: the draft counts them as the attendance entry says, but the run cannot be
+  // finalized until each one is confirmed. Listed here so the draft says so.
+  {
+    const { loadOpenUnconfirmedDays, formatIstDay } =
+      await import("@/lib/worktime.server");
+    const nameById = new Map<string, string>(
+      employees.map((e) => [e.id as string, e.name as string]),
+    );
+    const open = await loadOpenUnconfirmedDays(
+      db,
+      employees.map((e) => e.id),
+      run.period_start,
+      run.period_end,
+    );
+    for (const day of open) {
+      const name = nameById.get(day.employeeId) ?? "Employee";
+      itemsRequiringAttention.push({
+        kind: "unconfirmed_day",
+        employeeId: day.employeeId,
+        employeeName: name,
+        date: day.date,
+        message: `${name} did not log out on ${formatIstDay(day.date)}. The day is unconfirmed; confirm it in Approvals, then recalculate. The run cannot be finalized until then.`,
+      });
+    }
+  }
+
   const rows = employees.map((employee) => {
     const start =
       employee.join_date > run.period_start
@@ -1301,6 +1366,7 @@ export async function calculatePayrollRunCore(
     })
     .eq("id", run.id);
   if (markError) throw dbError(markError, "Could not update payroll runs.");
+  await clearNeedsRecalc(db, run.id);
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -1642,6 +1708,10 @@ export async function finalizePayrollRunCore(
     .eq("payroll_run_id", run.id);
   if (!count) throw new Error("Calculate the run before finalizing it.");
 
+  // Correction window (migration 0134): an override on the draft period marked it stale.
+  const recalcProblem = needsRecalcFinalizeError(run);
+  if (recalcProblem) throw new Error(recalcProblem);
+
   const employees = await scopeEmployees(
     db,
     run.team_id,
@@ -1649,6 +1719,26 @@ export async function finalizePayrollRunCore(
     run.period_end,
   );
   if (employees.length > 0) {
+    // Unconfirmed Days: nobody has said yet how these days count, so nothing is finalized.
+    const { loadOpenUnconfirmedDays, unconfirmedDaysFinalizeError } =
+      await import("@/lib/worktime.server");
+    const openDays = await loadOpenUnconfirmedDays(
+      db,
+      employees.map((e) => e.id),
+      run.period_start,
+      run.period_end,
+    );
+    const nameById = new Map<string, string>(
+      employees.map((e) => [e.id as string, e.name as string]),
+    );
+    const unconfirmedProblem = unconfirmedDaysFinalizeError(
+      openDays.map((d) => ({
+        employeeName: nameById.get(d.employeeId) ?? "Employee",
+        date: d.date,
+      })),
+    );
+    if (unconfirmedProblem) throw new Error(unconfirmedProblem);
+
     const { data: modifiedAttendance } = await db
       .from("attendance_entries")
       .select("id")
