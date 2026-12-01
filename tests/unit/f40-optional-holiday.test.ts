@@ -49,10 +49,17 @@ describe("F40: optional holiday claims go through approval and a configurable qu
         year: 2026,
       },
     ];
-    // CL (TEST_IDS.codes.requiresApproval) is the only requires_approval
-    // code in the seed, so it becomes the claim target once PH (which the
-    // seed marks requires_approval: false) is excluded — exercising the
+    // HR designates the leave type optional-holiday claims use (W5-5: kept in
+    // app_config; claims are refused until HR picks one). CL
+    // (TEST_IDS.codes.requiresApproval) requires approval, which exercises the
     // "always through the approval chain, never auto-approved" fix.
+    db.tables.app_config = [
+      ...(db.tables.app_config ?? []),
+      {
+        key: "optional_holiday_leave_code_id",
+        value: TEST_IDS.codes.requiresApproval,
+      },
+    ];
   });
 
   afterEach(() => setSystemTime());

@@ -25,7 +25,7 @@ export function ClaimFlags({ claim }: { claim: ClaimRow }) {
     <div className="mt-1 flex flex-wrap gap-1.5">
       {claim.possible_duplicate_of && (
         <span
-          className="rounded-sm border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+          className="rounded-sm border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
           title="Matches an earlier claim by the same employee on amount, date and category, or on bill number."
         >
           Possible duplicate

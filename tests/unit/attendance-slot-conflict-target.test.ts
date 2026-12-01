@@ -43,7 +43,7 @@ describe("attendance_entries conflict target is slot-aware", () => {
     );
   });
 
-  it("0117 is the newest definition of transition_request", () => {
+  it("0135 is the newest definition of transition_request and keeps the slot-aware target", () => {
     const files = readdirSync(join(ROOT, "drizzle/migrations"))
       .filter((f) => /^\d{4}_.*\.sql$/.test(f))
       .sort();
@@ -52,9 +52,14 @@ describe("attendance_entries conflict target is slot-aware", () => {
         "FUNCTION public.transition_request(",
       ),
     );
-    expect(defining[defining.length - 1]).toBe(
-      "0117_transition_request_slot_conflict.sql",
+    // 0133 (final-stage escalation) and 0135 (half-day weight) redefine it on top of the 0117 body.
+    const newest = defining[defining.length - 1]!;
+    expect(newest).toBe("0135_half_day_weight.sql");
+    const sql = readFileSync(join(ROOT, "drizzle/migrations", newest), "utf8");
+    expect(sql).toContain(
+      "ON CONFLICT (employee_id, date, slot) DO UPDATE SET",
     );
+    expect(sql).not.toContain("ON CONFLICT (employee_id, date) DO UPDATE");
     // Reads every migration file; give it more than the default 5 s on a slow disk.
   }, 30_000);
 

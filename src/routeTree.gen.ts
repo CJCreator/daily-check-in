@@ -12,8 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as MfaRouteImport } from './routes/mfa'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedAccessRouteImport } from './routes/_authenticated/access'
 import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
@@ -78,14 +78,14 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
-  id: '/robots.txt',
-  path: '/robots.txt',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MfaRoute = MfaRouteImport.update({
   id: '/mfa',
   path: '/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetPasswordRoute = SetPasswordRouteImport.update({
@@ -361,8 +361,8 @@ const ApiPublicCronWorkSessionsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/robots.txt': typeof RobotsDottxtRoute
   '/mfa': typeof MfaRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
@@ -416,8 +416,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/robots.txt': typeof RobotsDottxtRoute
   '/mfa': typeof MfaRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
@@ -473,8 +473,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
-  '/robots.txt': typeof RobotsDottxtRoute
   '/mfa': typeof MfaRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/set-password': typeof SetPasswordRoute
   '/_authenticated/access': typeof AuthenticatedAccessRoute
   '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
@@ -530,8 +530,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
-    | '/robots.txt'
     | '/mfa'
+    | '/robots.txt'
     | '/set-password'
     | '/access'
     | '/approvals'
@@ -585,8 +585,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
-    | '/robots.txt'
     | '/mfa'
+    | '/robots.txt'
     | '/set-password'
     | '/access'
     | '/approvals'
@@ -641,8 +641,8 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
-    | '/robots.txt'
     | '/mfa'
+    | '/robots.txt'
     | '/set-password'
     | '/_authenticated/access'
     | '/_authenticated/approvals'
@@ -698,8 +698,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
-  RobotsDottxtRoute: typeof RobotsDottxtRoute
   MfaRoute: typeof MfaRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SetPasswordRoute: typeof SetPasswordRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronAlumniExpiryRoute: typeof ApiPublicCronAlumniExpiryRoute
@@ -737,18 +737,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/robots.txt': {
-      id: '/robots.txt'
-      path: '/robots.txt'
-      fullPath: '/robots.txt'
-      preLoaderRoute: typeof RobotsDottxtRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/mfa': {
       id: '/mfa'
       path: '/mfa'
       fullPath: '/mfa'
       preLoaderRoute: typeof MfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/set-password': {
@@ -1187,8 +1187,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
-  RobotsDottxtRoute: RobotsDottxtRoute,
   MfaRoute: MfaRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SetPasswordRoute: SetPasswordRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronAlumniExpiryRoute: ApiPublicCronAlumniExpiryRoute,

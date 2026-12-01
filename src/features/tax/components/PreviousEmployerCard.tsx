@@ -117,7 +117,7 @@ function PreviousEmployerFields({
       }}
     >
       {!view.available && (
-        <p role="alert" className="text-sm text-amber-700">
+        <p role="alert" className="text-sm text-amber-800 dark:text-amber-400">
           Saving is not available yet. A database update has to be applied
           first. Ask your administrator.
         </p>

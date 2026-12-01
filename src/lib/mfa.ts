@@ -9,7 +9,7 @@
  * The decision itself is a pure function so the gate in
  * src/routes/_authenticated/route.tsx and the unit test share one rule.
  */
-import type { Role } from "@/lib/roles";
+import { hasRole, type Role } from "@/lib/roles";
 
 /** Roles that may not open any signed-in page without Two-Step Sign-In. */
 export const TWO_STEP_REQUIRED_ROLES: readonly Role[] = ["hr_admin", "admin"];
@@ -24,7 +24,9 @@ export type AssuranceLevel = "aal1" | "aal2";
 export type TwoStepDecision = "allow" | "enrol" | "challenge";
 
 export function requiresTwoStep(roles: readonly string[]): boolean {
-  return roles.some((r) => (TWO_STEP_REQUIRED_ROLES as readonly string[]).includes(r));
+  return TWO_STEP_REQUIRED_ROLES.some((role) =>
+    hasRole(roles as readonly Role[], role),
+  );
 }
 
 /**

@@ -147,8 +147,8 @@ async function autoCheckOutSession(
   const breakTotal = derived.breakMinutes;
   const workedMinutes = derived.netMinutes;
 
-  // Unconfirmed Day (CONTEXT.md): the day is neither paid nor docked until the employee or their
-  // manager confirms it. It is no longer downgraded to INC (a silent half-day). The attendance
+  // Unconfirmed Day (CONTEXT.md): the day is neither paid nor docked until the manager confirms
+  // it. It is no longer downgraded to INC (a silent half-day). The attendance
   // entry is left as it is; payroll refuses to finalize while the flag is still set.
   // `is_missing_punch` exists since migration 0049, so this works before and after 0132.
   await db
