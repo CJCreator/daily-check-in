@@ -1046,7 +1046,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             const gate = new Promise<void>((r) => (release = r));
             const run = sql
               .begin(async (tx: any) => {
-                await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: who.userId, role: "authenticated" })}, true)`;
+                await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: who.userId, role: "authenticated", aal: "aal2" })}, true)`;
                 await tx`SELECT set_config('request.jwt.claim.sub', ${who.userId}, true)`;
                 await tx.unsafe("SET LOCAL ROLE authenticated");
                 const result = await transition(tx, claimId, action, comment);
