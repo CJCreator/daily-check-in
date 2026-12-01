@@ -275,7 +275,7 @@ flowchart TD
 
 - **Company Profile Master**: Singleton entity record storing registered corporate title, brand alias, CIN, GSTIN, PAN, corporate registered office, and authorized signatory.
 - **Shift & Location Management**: Multi-location branch directory mapping localized shifts, work patterns, and regional holiday calendars.
-- **Scheduled Automation Health (Dead-Man's Snitch)**: Real-time telemetry dashboard monitoring nightly `pg_cron` jobs (`approval-timeouts`, `leave-accrual`, `leave-rollover`, `retention`, `alumni-expiry`) with manual trigger overrides and failure alerts.
+- **Scheduled Automation Health (Dead-Man's Snitch)**: Real-time telemetry dashboard watching the app's scheduled jobs. There are 10 in all (work sessions, approval timeouts, offboarding advance, leave accrual, leave rollover, alumni expiry, retention, document expiry, probation review, stale bulk-upload cleanup); the dashboard flags late or failing runs for the first five and offers manual trigger overrides and failure alerts.
 - **Statutory Data Retention & Archival**: Configurable data retention policies (e.g. 8 years for payroll and statutory tax records) with automated archival staging and irreversible purge safety locks.
 - **Immutable Append-Only Audit Log**: Comprehensive security and operational event trail recording actor identities, roles, IP metadata, before/after values, and timestamps.
 

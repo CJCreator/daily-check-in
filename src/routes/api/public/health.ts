@@ -24,8 +24,12 @@ export const Route = createFileRoute("/api/public/health")({
                 headers: { apikey: key },
                 signal: controller.signal,
               });
-              // Any HTTP response (even 4xx) means the database gateway is reachable.
-              database = res.status < 500 ? "up" : "down";
+              // A 401 or 403 means our key was rejected, so the database is not
+              // usable from here: report down. Other 4xx still prove the gateway is reachable.
+              database =
+                res.status < 500 && res.status !== 401 && res.status !== 403
+                  ? "up"
+                  : "down";
             } finally {
               clearTimeout(timeout);
             }

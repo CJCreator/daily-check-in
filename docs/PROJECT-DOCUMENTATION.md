@@ -326,10 +326,13 @@ joins; `base_salary` is additionally protected by column-level grant revocation;
 UPDATE on `leave_requests` is denied outright so state transitions can only happen through
 server functions.
 
-Scheduled jobs: one — the approval-timeout sweep, `pg_cron` job at `15 1 * * *` UTC calling
-`/api/public/cron/approval-timeouts` with a bearer token stored in `cron_secrets`. It writes
-a `cron_job_runs` row per execution (including no-ops). On failure the row records the error
-and the requests simply remain pending until the next run; there is no alerting yet (ADR 0006).
+Scheduled jobs: ten `pg_cron` jobs — work-sessions-hourly, approval-timeouts-daily (`15 1 * * *` UTC),
+offboarding-advance-daily, leave-accrual-monthly, leave-rollover-annual, alumni-expiry-daily,
+retention-weekly, document-expiry-daily, probation-review-daily and purge-stale-bulk-uploads. Each calls
+its `/api/public/cron/...` address with a bearer token stored in `cron_secrets`. Runs are logged in
+`cron_job_runs` (including no-ops). The System Health screen watches five of them for being late or
+failing (`SCHEDULED_JOBS` in `src/lib/cron-health.ts`); on failure the row records the error
+and the work simply waits until the next run (ADR 0006).
 There are no Supabase edge functions — all server logic is TanStack server functions.
 
 Design system: implemented per `CONTEXT.md` — `StatusChip`, `Panel`/`StatRow`, dense data
