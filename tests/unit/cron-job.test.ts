@@ -19,7 +19,20 @@ function fakeClient(options: { dbToken?: string; hrAdmins?: string[] } = {}) {
   const client = {
     from(table: string) {
       if (table === "cron_job_runs") {
+        const chain: any = {
+          eq: () => chain,
+          like: () => chain,
+          gte: () => chain,
+          limit: async () => ({
+            data: runs.filter(
+              (r) =>
+                r["status"] === "failure" &&
+                String(r["error_message"]).startsWith("Rejected"),
+            ),
+          }),
+        };
         return {
+          select: () => chain,
           insert: async (row: Row) => {
             runs.push(row);
             return { error: null };
@@ -509,4 +522,29 @@ test("Cron Job: each job pings its own heartbeat address", () => {
     if (keep.own === undefined) delete process.env["CRON_HEARTBEAT_URL_RETENTION"];
     else process.env["CRON_HEARTBEAT_URL_RETENTION"] = keep.own;
   }
+});
+
+test("Cron Job: a rejected call is recorded only for known jobs, once per 10 minutes", async () => {
+  const fake = fakeClient({ dbToken: "right" });
+  const deny = async () => new Response("Unauthorized", { status: 401 });
+  const call = (name: string, at: Date) =>
+    runCronJob(
+      { name, handler: async () => ({ itemsProcessed: 0 }) },
+      request("wrong"),
+      {
+        client: fake.client,
+        authenticate: deny,
+        notifyHrOfFailure: async () => {},
+        now: () => at,
+      },
+    );
+  const t0 = new Date("2026-01-01T00:00:00Z");
+
+  await call("not_a_real_job", t0);
+  assert.equal(fake.runs.length, 0, "unknown job names are not recorded");
+
+  await call("work_sessions", t0);
+  await call("work_sessions", t0);
+  await call("work_sessions", t0);
+  assert.equal(fake.runs.length, 1, "a flood writes one row");
 });
