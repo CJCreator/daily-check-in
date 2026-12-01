@@ -36,6 +36,7 @@ function makeDb(seed: Record<string, Row[]>) {
   };
   const authCalls: { userId: string; ban: string }[] = [];
   let failUnban = false;
+  let failSettlementDelete = false;
 
   const matches = (row: Row, filters: Filter[]) =>
     filters.every((f) =>
@@ -68,6 +69,8 @@ function makeDb(seed: Record<string, Row[]>) {
         };
       }
       if (action === "delete") {
+        if (table === "fnf_settlements" && failSettlementDelete)
+          return { data: null, error: { message: "lock refused" } };
         tables[table] = rows.filter((r) => !matches(r, filters));
         return { data: null, error: null };
       }
@@ -129,6 +132,9 @@ function makeDb(seed: Record<string, Row[]>) {
     authCalls,
     setFailUnban: (v: boolean) => {
       failUnban = v;
+    },
+    setFailSettlementDelete: (v: boolean) => {
+      failSettlementDelete = v;
     },
   };
 }
@@ -310,6 +316,39 @@ describe("Resignation Withdrawal", () => {
         failingAudit,
       ),
     ).rejects.toThrow("Audit log write failed.");
+  });
+
+  it("keeps the clearance sign-offs and the exit when the settlement cannot be removed", async () => {
+    const { db, tables, setFailSettlementDelete } = makeDb({
+      employees: [pendingEmployee],
+      fnf_settlements: [
+        {
+          id: "s1",
+          employee_id: "e1",
+          status: "draft",
+          last_working_day: "2026-11-30",
+        },
+      ],
+      fnf_clearances: [
+        {
+          id: "c1",
+          settlement_id: "s1",
+          checkpoint_name: "IT",
+          status: "cleared",
+        },
+      ],
+    });
+    setFailSettlementDelete(true);
+    await expect(
+      withdrawPendingExit(
+        db,
+        { employeeId: "e1", reason: "Changed mind", actorUserId: "hr-1" },
+        auditSpy().audit,
+      ),
+    ).rejects.toThrow("Could not cancel the draft settlement.");
+    expect(tables.fnf_clearances).toHaveLength(1);
+    expect(tables.fnf_settlements).toHaveLength(1);
+    expect(tables.employees[0].offboarding_status).toBe("clearance_pending");
   });
 });
 

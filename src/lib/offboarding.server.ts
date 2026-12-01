@@ -224,13 +224,9 @@ export async function withdrawPendingExit(
     if (clrErr) throw dbError(clrErr, "Could not load fnf clearances.");
     cancelledClearances = (clearances ?? []) as any[];
 
-    const { error: delClrErr } = await db
-      .from("fnf_clearances")
-      .delete()
-      .in("settlement_id", draftIds);
-    if (delClrErr)
-      throw dbError(delClrErr, "Could not cancel the clearance checkpoints.");
-
+    // The settlement goes first: if the lock refuses it (finalised meanwhile), the clearance
+    // sign-offs are still intact. Its checkpoints cascade with it (0019); the explicit delete
+    // after it covers any left behind.
     const { error: delSetErr } = await db
       .from("fnf_settlements")
       .delete()
@@ -238,6 +234,13 @@ export async function withdrawPendingExit(
       .neq("status", "settled");
     if (delSetErr)
       throw dbError(delSetErr, "Could not cancel the draft settlement.");
+
+    const { error: delClrErr } = await db
+      .from("fnf_clearances")
+      .delete()
+      .in("settlement_id", draftIds);
+    if (delClrErr)
+      throw dbError(delClrErr, "Could not cancel the clearance checkpoints.");
   }
 
   const { data: moved, error: updErr } = await db
