@@ -159,20 +159,36 @@ export function computeCompletedYears(
   joinDateStr: string,
   lwdStr: string,
 ): { completedYears: number; roundedYears: number } {
-  const join = new Date(joinDateStr + "T00:00:00Z");
-  const lwd = new Date(lwdStr + "T00:00:00Z");
-  const diffTime = lwd.getTime() - join.getTime();
-  if (diffTime <= 0) return { completedYears: 0, roundedYears: 0 };
+  const DAY = 86_400_000;
+  const join = Date.parse(joinDateStr + "T00:00:00Z");
+  const lwd = Date.parse(lwdStr + "T00:00:00Z");
+  if (!Number.isFinite(join) || !Number.isFinite(lwd) || lwd < join)
+    return { completedYears: 0, roundedYears: 0 };
 
-  const totalDays = diffTime / (1000 * 60 * 60 * 24);
-  const fullYears = Math.floor(totalDays / 365.25);
-  const remainingDays = totalDays % 365.25;
+  // Service counts both the start day and the Last Working Day, so it runs up to the day after the
+  // LWD. A year is complete on its calendar anniversary: join 2020-01-01 with LWD 2024-12-31 is
+  // exactly 5 years. Leap years are handled by the calendar, not by a 365.25-day average. A
+  // 29 February start has its anniversary on 1 March in other years (Date.UTC rolls it over).
+  const end = lwd + DAY;
+  const [y, m, d] = joinDateStr.split("-").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  const anniversary = (n: number) => Date.UTC(y + n, m - 1, d);
+  let fullYears = 0;
+  while (anniversary(fullYears + 1) <= end) fullYears += 1;
 
-  // completedYears: exact tenure (fractional, never rounded up) — for eligibility
-  const completedYears = totalDays / 365.25;
-  // roundedYears: a final part-year of 182 days (6 months) or more counts as a full year — for the
+  // completedYears: exact tenure (whole years plus the part-year, never rounded up), for
+  // eligibility. Exactly N years gives N.
+  const yearStart = anniversary(fullYears);
+  const remainingDays = Math.round((end - yearStart) / DAY);
+  const yearLength = Math.round((anniversary(fullYears + 1) - yearStart) / DAY);
+  const completedYears = fullYears + remainingDays / yearLength;
+  // roundedYears: a final part-year of 182 days (6 months) or more counts as a full year, for the
   // amount. Owner's company policy (wave 4 item 3), more generous than the Act; pinned by
-  // tests/unit/gratuity-rules.test.ts. Do not change without the owner.
+  // tests/unit/gratuity-rules.test.ts. Do not change without the owner. The part-year is counted
+  // inclusively, the same as eligibility.
   const roundedYears = remainingDays >= 182 ? fullYears + 1 : fullYears;
 
   return { completedYears, roundedYears };

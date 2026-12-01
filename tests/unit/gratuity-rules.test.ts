@@ -30,13 +30,14 @@ describe("rounding of the final part-year (owner's policy, pinned)", () => {
     expect(t.roundedYears).toBe(5);
   });
 
-  test("the threshold is a part-year of 182 days or more", () => {
-    // 2020-01-01 to 2025-07-01: about 181.75 days into the sixth year, still 5.
-    expect(computeCompletedYears("2020-01-01", "2025-07-01").roundedYears).toBe(
+  test("the threshold is a part-year of 182 days or more, counting the LWD itself", () => {
+    // Service counts the Last Working Day too. LWD 2025-06-30: 2025-01-01..2025-06-30 is 181 days
+    // into the sixth year, still 5.
+    expect(computeCompletedYears("2020-01-01", "2025-06-30").roundedYears).toBe(
       5,
     );
-    // One day later it is 182.75 days, so 6.
-    expect(computeCompletedYears("2020-01-01", "2025-07-02").roundedYears).toBe(
+    // LWD 2025-07-01 is 182 days, so 6. (Before inclusive counting this flipped one day later.)
+    expect(computeCompletedYears("2020-01-01", "2025-07-01").roundedYears).toBe(
       6,
     );
   });
@@ -51,6 +52,59 @@ describe("rounding of the final part-year (owner's policy, pinned)", () => {
   test("the amount uses the rounded years: 15 x basic x years / 26", () => {
     const t = computeCompletedYears("2020-01-01", "2025-08-01");
     expect(computeGratuity({ basicWage: 26000, ...t })).toBe(90000);
+  });
+});
+
+describe("tenure counts service inclusively, on calendar anniversaries", () => {
+  test("exactly 5 years (join 2020-01-01, LWD 2024-12-31) is eligible", () => {
+    const t = computeCompletedYears("2020-01-01", "2024-12-31");
+    expect(t.completedYears).toBe(5);
+    expect(t.roundedYears).toBe(5);
+    expect(computeGratuity({ basicWage: 26000, ...t, minYears: 5 })).toBe(75000);
+  });
+
+  test("5 years less a day (LWD 2024-12-30) is not eligible", () => {
+    const t = computeCompletedYears("2020-01-01", "2024-12-30");
+    expect(t.completedYears).toBeLessThan(5);
+    expect(t.completedYears).toBeGreaterThan(4.99);
+    expect(computeGratuity({ basicWage: 26000, ...t, minYears: 5 })).toBe(0);
+  });
+
+  test("a mid-month start completes on the day before its anniversary", () => {
+    expect(computeCompletedYears("2019-07-15", "2024-07-14").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2019-07-15", "2024-07-13").completedYears,
+    ).toBeLessThan(5);
+  });
+
+  test("leap years: the calendar decides, not a 365.25-day average", () => {
+    // Spans two 29 Februaries (2020, 2024).
+    expect(computeCompletedYears("2019-03-01", "2024-02-29").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2019-03-01", "2024-02-28").completedYears,
+    ).toBeLessThan(5);
+  });
+
+  test("a 29 February start has its anniversary on 1 March in other years", () => {
+    // 2020-02-29 + 5 years falls on 1 March 2025, so service through 28 February 2025 completes it.
+    expect(computeCompletedYears("2020-02-29", "2025-02-28").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2020-02-29", "2025-02-27").completedYears,
+    ).toBeLessThan(5);
+    // In a leap year the anniversary is 29 February itself.
+    expect(computeCompletedYears("2020-02-29", "2024-02-28").completedYears).toBe(4);
+  });
+
+  test("eligibility and amount use the same count", () => {
+    // 5 years and 181 days: eligible, still 5 for the amount.
+    const t = computeCompletedYears("2020-01-01", "2025-06-30");
+    expect(t.completedYears).toBeGreaterThanOrEqual(5);
+    expect(t.roundedYears).toBe(5);
+    // LWD before the start: nothing.
+    expect(computeCompletedYears("2025-01-02", "2025-01-01")).toEqual({
+      completedYears: 0,
+      roundedYears: 0,
+    });
   });
 });
 

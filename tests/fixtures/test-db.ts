@@ -405,6 +405,8 @@ export class MockTableQuery {
   private filters: QueryFilter[] = [];
   private selectedColumns: string = "*";
   private limitCount?: number;
+  private rangeFrom?: number;
+  private rangeTo?: number;
   private sortField?: string;
   private sortAscending: boolean = true;
   private orClause?: string;
@@ -488,6 +490,13 @@ export class MockTableQuery {
 
   limit(n: number) {
     this.limitCount = n;
+    return this;
+  }
+
+  /** PostgREST paging: rows from..to, both inclusive. */
+  range(from: number, to: number) {
+    this.rangeFrom = from;
+    this.rangeTo = to;
     return this;
   }
 
@@ -890,6 +899,10 @@ export class MockTableQuery {
         if (va > vb) return this.sortAscending ? 1 : -1;
         return 0;
       });
+    }
+
+    if (this.rangeFrom !== undefined) {
+      matched = matched.slice(this.rangeFrom, (this.rangeTo ?? Infinity) + 1);
     }
 
     if (this.limitCount !== undefined) {

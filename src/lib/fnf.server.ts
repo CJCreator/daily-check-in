@@ -202,6 +202,12 @@ export type FnfDraftOverrides = {
   noticeWaived?: boolean | undefined;
   gratuityWaived?: boolean | undefined;
   settlementTds?: number | undefined;
+  /**
+   * Death or Disability Exit entered on the form. `undefined` uses the stored exit_cause; `null`
+   * means the form cleared it. Without this a first save read the old (empty) cause, so a death
+   * or disability gratuity was taxed in full.
+   */
+  exitCause?: string | null | undefined;
 };
 
 export async function calculateFnfDraftCore(
@@ -334,6 +340,11 @@ export async function calculateFnfDraftCore(
   // SRV-01: a waiver entered on the form applies to this save, not the previous one.
   const noticeWaived = overrides.noticeWaived ?? settlement.notice_waived;
   const gratuityWaived = overrides.gratuityWaived ?? settlement.gratuity_waived;
+  const exitCause = exitCauseOf(
+    overrides.exitCause !== undefined
+      ? overrides.exitCause
+      : (settlement as any).exit_cause,
+  );
 
   const noticeRecovery = computeNoticeRecovery({
     grossSalary: baseSalary,
@@ -359,14 +370,14 @@ export async function calculateFnfDraftCore(
     daysMultiplier: settings.gratuity_days_multiplier,
     monthDivisor: settings.gratuity_month_divisor,
     forceWaiveTenure: gratuityWaived,
-    exitCause: exitCauseOf((settlement as any).exit_cause),
+    exitCause,
   });
 
   // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
   // Check whether an issued payslip in a finalized/published payroll run covers the exit period up to LWD
   const { data: lockedRuns } = await db
     .from("payroll_runs")
-    .select("id")
+    .select("id, period_end")
     .lte("period_start", settlement.last_working_day)
     .gte("period_end", settlement.last_working_day)
     .in("status", ["finalized", "published"]);
@@ -375,14 +386,22 @@ export async function calculateFnfDraftCore(
   if (lockedRuns && lockedRuns.length > 0) {
     const { data: slip } = await db
       .from("payslips")
-      .select("id, gross_pay, basic_wage, hra, deduction_pt, deduction_tds")
+      .select(
+        "id, payroll_run_id, gross_pay, basic_wage, hra, deduction_pt, deduction_tds",
+      )
       .eq("employee_id", employee.id)
+      .neq("disbursement_channel", "off_cycle_settlement")
       .in(
         "payroll_run_id",
         lockedRuns.map((r: any) => r.id),
       )
       .maybeSingle();
-    lockedSlip = slip;
+    if (slip) {
+      const run = (lockedRuns as any[]).find(
+        (r) => r.id === (slip as any).payroll_run_id,
+      );
+      lockedSlip = { ...slip, run_period_end: run?.period_end ?? null };
+    }
   }
 
   const exitMonthAlreadyPaid = Boolean(lockedSlip);
@@ -398,6 +417,9 @@ export async function calculateFnfDraftCore(
   let exitMonthSlip: any = null;
   // Exit-month attendance still awaiting approval: listed for HR, never silently Loss of Pay.
   let pendingAttendance: { date: string; code: string }[] = [];
+  // Exit-month overtime: approved hours are paid with the exit month; pending hours are not.
+  let approvedOtHours = 0;
+  let pendingOvertimeHours = 0;
   if (!exitMonthAlreadyPaid) {
     const monthKey = settlement.last_working_day.slice(0, 7);
     const exitMonthStart = isoDate(monthStart(monthKey));
@@ -439,7 +461,7 @@ export async function calculateFnfDraftCore(
 
     const { data: exitMonthEntries } = await db
       .from("attendance_entries")
-      .select("date, code_id, approval_state")
+      .select("employee_id, date, code_id, approval_state, slot")
       .eq("employee_id", employee.id)
       .gte("date", scopeStart)
       .lte("date", settlement.last_working_day);
@@ -478,19 +500,76 @@ export async function calculateFnfDraftCore(
     ) {
       periodDates.push(new Date(ms).toISOString().slice(0, 10));
     }
+    const markedDates = new Set<string>(
+      approvedEntries
+        .filter((e: any) => shortById.has(e.code_id))
+        .map((e: any) => e.date as string),
+    );
+    const holidayDates = holidayDatesForEmployee(
+      holidayRows,
+      employee.location_id,
+    );
+    const employeeIsWeekOff = (d: string) =>
+      isWeekOff(
+        d,
+        employeeRule.week_off_pattern,
+        employeeRule.custom_week_off_days,
+      );
     const calendar = payrollCalendarForEmployee({
       periodDates,
       start: scopeStart,
       countUntil: settlement.last_working_day,
-      markedDates: new Set(approvedEntries.map((e: any) => e.date as string)),
-      holidayDates: holidayDatesForEmployee(holidayRows, employee.location_id),
-      isWeekOff: (d) =>
-        isWeekOff(
-          d,
-          employeeRule.week_off_pattern,
-          employeeRule.custom_week_off_days,
-        ),
+      markedDates,
+      holidayDates,
+      isWeekOff: employeeIsWeekOff,
     });
+    const exitMonthCodesAll = [...approvedCodes, ...calendar.implicitCodes];
+
+    // The same inputs a payroll run gives computePayslip (payroll-inputs.server.ts): each leave
+    // code's balance (approved leave the person has balance for is paid, not Loss of Pay), dated
+    // attendance with half-day slots (a half day counts as half), and approved overtime.
+    const { loadLeavePools, leaveAvailableForEmployee, datedAttendanceForEmployee } =
+      await import("@/lib/payroll-inputs.server");
+    const { pools, shortCodeById } = await loadLeavePools(db, {
+      codes: (exitMonthCodes ?? []) as any[],
+      codeTreatmentMap,
+      year: Number(exitMonthStart.slice(0, 4)),
+      // Leave used up to the Last Working Day; leave after it is withdrawn at settlement.
+      asOf: settlement.last_working_day,
+      employeeIds: [employee.id],
+    });
+    const datedAttendance = datedAttendanceForEmployee({
+      employeeId: employee.id,
+      entries: (exitMonthEntries ?? []) as any[],
+      shortById,
+      holidayDates,
+      markedDates,
+      periodDates,
+      start: scopeStart,
+      countUntil: settlement.last_working_day,
+      isWeekOff: employeeIsWeekOff,
+    });
+    const leaveAvailableByCode = leaveAvailableForEmployee({
+      pools,
+      employeeId: employee.id,
+      codes: exitMonthCodesAll,
+      // Bug 6: half-day leave slots count 0.5, as in a payroll run.
+      datedAttendance,
+      codeTreatmentMap,
+      shortCodeById,
+    });
+    // Overtime Allowance only for manager-approved hours (0124), as in a payroll run. Before 0124
+    // nothing is approved, so nothing is paid. Hours still waiting are reported to HR.
+    const { prepareRunOvertime } = await import("@/lib/overtime-approval.server");
+    const exitOvertime = await prepareRunOvertime(db as any, {
+      employees: [{ id: employee.id, team_id: employee.team_id ?? null }],
+      periodStart: scopeStart,
+      periodEnd: settlement.last_working_day,
+      ruleFor: (teamId) => ruleFor(ruleSnapshot, teamId),
+    });
+    approvedOtHours = exitOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
+    pendingOvertimeHours =
+      exitOvertime.pendingHoursByEmployee.get(employee.id) ?? 0;
 
     // W2-6: Professional Tax follows the state of the employee's work location, the same as a
     // payroll run. No location reads as null (company default, flagged for HR to fix).
@@ -523,10 +602,14 @@ export async function calculateFnfDraftCore(
     });
 
     exitMonthSlip = computePayslip({
-      approvedCodes: [...approvedCodes, ...calendar.implicitCodes],
+      approvedCodes: exitMonthCodesAll,
       scopedDays,
       baseSalary,
       rule: employeeRule,
+      leaveAvailableByCode,
+      datedAttendance,
+      scopedPeriod: { start: scopeStart, end: settlement.last_working_day },
+      approvedOtHours,
       isPfEligible: employee.is_pf_eligible,
       pfCapped: employee.pf_capped,
       isEsiEligible: employee.is_esi_eligible,
@@ -580,7 +663,7 @@ export async function calculateFnfDraftCore(
     gratuity,
     completedYears,
     minYears: Number(settings.gratuity_min_years),
-    exitCause: exitCauseOf((settlement as any).exit_cause),
+    exitCause,
   });
   const lumpSums = settlementTaxableLumpSums({
     leaveEncashment,
@@ -667,6 +750,8 @@ export async function calculateFnfDraftCore(
     notice_divisor: noticeDivisor,
     encashment_divisor: divisor,
     pending_attendance: pendingAttendance,
+    approved_overtime_hours: approvedOtHours,
+    pending_overtime_hours: pendingOvertimeHours,
     one_time_credits: oneTime.credits,
     one_time_deductions: oneTime.deductions,
     one_time_lines: oneTime.lines,
@@ -850,9 +935,32 @@ async function settlementTdsFromEngine(
       monthsProcessed: 0,
     }),
   } as any;
-  // The exit month paid in a finalised run is not in the year-to-date yet (it ends on this date).
-  if (lockedSlip) {
-    ytd.gross = round2(Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0));
+  // The exit month paid in a finalised run is not in the year-to-date yet when its run ends on the
+  // exit month's last day (the year-to-date reads runs ending before it). A run with a payroll
+  // cutoff day ends earlier and is already counted there, with its credits, so it is not added again.
+  const lockedAlreadyInYtd =
+    !!lockedSlip?.run_period_end &&
+    String(lockedSlip.run_period_end) < exitMonthEnd;
+  if (lockedSlip && !lockedAlreadyInYtd) {
+    // One-Time Earnings credits paid with that run are taxable salary outside gross_pay, the same
+    // as the year-to-date adds for earlier runs (tax-payroll.server.ts priorPayslips).
+    let lockedCredits = 0;
+    if (lockedSlip.payroll_run_id) {
+      const { creditsByRunAndEmployee } = await import("@/lib/payroll-reports");
+      const { supabaseOneTimeLineStore } =
+        await import("@/lib/payroll-lines.server");
+      const credits = creditsByRunAndEmployee(
+        await supabaseOneTimeLineStore(db).listForRuns([
+          String(lockedSlip.payroll_run_id),
+        ]),
+      );
+      lockedCredits = Number(
+        credits.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0,
+      );
+    }
+    ytd.gross = round2(
+      Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0) + lockedCredits,
+    );
     ytd.basic = round2(Number(ytd.basic) + Number(lockedSlip.basic_wage ?? 0));
     ytd.hra = round2(Number(ytd.hra) + Number(lockedSlip.hra ?? 0));
     ytd.pt = round2(Number(ytd.pt) + Number(lockedSlip.deduction_pt ?? 0));
@@ -1125,6 +1233,9 @@ export function buildSeparationPayslip(args: {
     basic_wage: num(slip.basic_wage),
     hra: num(slip.hra),
     special_allowance: num(slip.special_allowance),
+    // Approved exit-month overtime is in gross_pay; shown on its own line, as on a run's payslip.
+    overtime_hours: num(slip.overtime_hours),
+    overtime_allowance: num(slip.overtime_allowance),
     deduction_pf: pfTaken,
     deduction_esi: esiTaken,
     deduction_pt: ptTaken,
@@ -1188,6 +1299,32 @@ export function isFinalizeRpcMissing(error: unknown): boolean {
     /\bfinalize_fnf_settlement\b/.test(message) &&
     /could not find|does not exist|unknown function/i.test(message)
   );
+}
+
+export const FNF_OWN_SETTLEMENT_REFUSED =
+  "You cannot prepare or confirm your own full and final settlement. A different HR or Admin user must do it.";
+export const FNF_PREPARED_BY_LEAVER =
+  "This settlement was prepared by the employee who is leaving. Save the draft again, then a different HR user must prepare it before it can be confirmed.";
+
+/**
+ * Nobody works on their own exit: refuses when the acting user is the settlement's own employee
+ * (employees.user_id), whatever their role, the Owner Override included. Migration 0140 makes the
+ * database finalize function refuse the same; this check works before it is applied.
+ */
+export async function assertNotOwnSettlement(
+  db: AdminClient,
+  employeeId: string,
+  actorUserId: string | null | undefined,
+): Promise<void> {
+  if (!actorUserId) return;
+  const { data, error } = await db
+    .from("employees")
+    .select("user_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load employee details.");
+  const own = (data as any)?.user_id;
+  if (own && own === actorUserId) throw new Error(FNF_OWN_SETTLEMENT_REFUSED);
 }
 
 /** Prepare step: HR only (people.offboard at org scope). The actor id comes from the session. */
@@ -1336,6 +1473,9 @@ export async function finalizeAndSettleFnfCore(
     .single();
   if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
 
+  // Nobody prepares or confirms their own exit (the Owner Override included).
+  await assertNotOwnSettlement(db, settlement.employee_id, actorUserId);
+
   if (settlement.status === "settled") {
     if (!actorUserId) {
       throw new Error("Sign in to finalize a full and final settlement.");
@@ -1462,6 +1602,11 @@ export async function finalizeAndSettleFnfCore(
     return { ok: true as const, stage: "prepared" as const };
   }
 
+  // A settlement the leaver prepared themselves (before this check existed) cannot be confirmed.
+  if (employee?.user_id && settlement.prepared_by_user_id === employee.user_id) {
+    throw new Error(FNF_PREPARED_BY_LEAVER);
+  }
+
   // Same person confirming: only the Owner Override. Checked before anything is written.
   const selfConfirm = settlement.prepared_by_user_id === actorUserId;
   if (selfConfirm) {
@@ -1469,15 +1614,18 @@ export async function finalizeAndSettleFnfCore(
     if (isOwner !== true) throw new Error(FNF_SELF_CONFIRM_REFUSED);
   }
 
-  const payslip = recomputed.exit_month_already_paid
-    ? null
-    : buildSeparationPayslip({
-        settlementId: settlement.id,
-        employeeId: settlement.employee_id,
-        employeeName: employee?.name || recomputed.employee_name || "",
-        baseSalary: Number(employee?.base_salary || 0),
-        draft: recomputed,
-      });
+  // The Synthesized Separation Payslip is always written, even when a finalized run already paid
+  // the exit month: leave encashment, gratuity and settlement TDS must sit on a payslip row for
+  // Form 16 and 24Q to find. In that case the slip carries no wages (gross 0); it cannot join the
+  // locked run (one slip per run and employee, and finalized runs refuse new slips), so the
+  // database function stores it with no payroll run (off-cycle, period = the exit month).
+  const payslip = buildSeparationPayslip({
+    settlementId: settlement.id,
+    employeeId: settlement.employee_id,
+    employeeName: employee?.name || recomputed.employee_name || "",
+    baseSalary: Number(employee?.base_salary || 0),
+    draft: recomputed,
+  });
 
   const expected: Record<string, number | null> = {};
   for (const { column } of DRAFT_FIGURES) {
@@ -1515,13 +1663,15 @@ export async function finalizeAndSettleFnfCore(
   return finalizeStepByStep(db, {
     settlement,
     actorUserId,
-    payslip:
-      payslip &&
-      preMigrationSeparationPayslip(
-        payslip,
-        recomputed,
-        Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
-      ),
+    // Before 0127 the slip has no encashment or gratuity columns, so an exit month already paid
+    // keeps the old behaviour (no separation slip).
+    payslip: recomputed.exit_month_already_paid
+      ? null
+      : preMigrationSeparationPayslip(
+          payslip,
+          recomputed,
+          Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
+        ),
     lockFirst: true,
   });
 }
