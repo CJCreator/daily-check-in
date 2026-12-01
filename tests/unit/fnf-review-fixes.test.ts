@@ -140,3 +140,77 @@ describe("Death or disability gratuity on the first save (finding 4)", () => {
     expect(cleared.computed_tds).toBeGreaterThan(stored.computed_tds);
   });
 });
+
+describe("Exit month already paid by a locked run: its one-time credits (finding 11)", () => {
+  let db: InMemoryTestDatabase;
+  let client: any;
+  beforeEach(() => {
+    db = new InMemoryTestDatabase();
+    client = db.createClient();
+    seed(db, { base_salary: 200000 });
+    db.tables.employee_previous_employer_income = [
+      {
+        employee_id: EMP,
+        financial_year: "2026-27",
+        previous_gross: 1800000,
+        previous_tds: 100000,
+        employer_name: "Earlier Co",
+      },
+    ];
+    db.tables.leave_balances = [
+      { id: "lb-pl", employee_id: EMP, code_id: "code-pl", year: 2026, accrued_days: 400, used_days: 0, carried_forward_days: 0 },
+    ];
+    db.tables.payroll_runs = [
+      { id: "run-june", status: "finalized", period_start: "2026-06-01", period_end: "2026-06-30" },
+    ];
+    db.tables.payslips = [
+      {
+        id: "slip-june",
+        payroll_run_id: "run-june",
+        employee_id: EMP,
+        period_start: "2026-06-01",
+        period_end: "2026-06-30",
+        gross_pay: 200000,
+        basic_wage: 100000,
+        hra: 40000,
+        deduction_pt: 200,
+        deduction_tds: 0,
+        disbursement_channel: "regular_cycle",
+      },
+    ];
+    db.tables.payroll_one_time_lines = [];
+  });
+
+  it("counts the locked run's credits as income already paid", async () => {
+    const without = await calculateFnfDraftCore(client, SET);
+    expect(without.exit_month_already_paid).toBe(true);
+    db.tables.payroll_one_time_lines = [
+      {
+        id: "otl-1",
+        employee_id: EMP,
+        payroll_run_id: "run-june",
+        kind: "bonus",
+        direction: "credit",
+        amount: 500000,
+        reason: "Joining bonus",
+        source_run_id: null,
+      },
+    ];
+    const withCredit = await calculateFnfDraftCore(client, SET);
+    expect((withCredit.tds_basis as any).ytdGross).toBe(
+      (without.tds_basis as any).ytdGross + 500000,
+    );
+    expect(withCredit.computed_tds).toBeGreaterThan(without.computed_tds);
+  });
+
+  it("a locked run ending before the month end (payroll cutoff) is counted once", async () => {
+    db.tables.payroll_runs[0].period_start = "2026-05-26";
+    db.tables.payroll_runs[0].period_end = "2026-06-25";
+    db.tables.payslips[0].period_start = "2026-05-26";
+    db.tables.payslips[0].period_end = "2026-06-25";
+    const draft = await calculateFnfDraftCore(client, SET);
+    expect(draft.exit_month_already_paid).toBe(true);
+    // Previous employer 18,00,000 + the locked slip 2,00,000, once.
+    expect((draft.tds_basis as any).ytdGross).toBe(2000000);
+  });
+});

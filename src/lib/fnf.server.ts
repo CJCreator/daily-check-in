@@ -377,7 +377,7 @@ export async function calculateFnfDraftCore(
   // Check whether an issued payslip in a finalized/published payroll run covers the exit period up to LWD
   const { data: lockedRuns } = await db
     .from("payroll_runs")
-    .select("id")
+    .select("id, period_end")
     .lte("period_start", settlement.last_working_day)
     .gte("period_end", settlement.last_working_day)
     .in("status", ["finalized", "published"]);
@@ -386,14 +386,22 @@ export async function calculateFnfDraftCore(
   if (lockedRuns && lockedRuns.length > 0) {
     const { data: slip } = await db
       .from("payslips")
-      .select("id, gross_pay, basic_wage, hra, deduction_pt, deduction_tds")
+      .select(
+        "id, payroll_run_id, gross_pay, basic_wage, hra, deduction_pt, deduction_tds",
+      )
       .eq("employee_id", employee.id)
+      .neq("disbursement_channel", "off_cycle_settlement")
       .in(
         "payroll_run_id",
         lockedRuns.map((r: any) => r.id),
       )
       .maybeSingle();
-    lockedSlip = slip;
+    if (slip) {
+      const run = (lockedRuns as any[]).find(
+        (r) => r.id === (slip as any).payroll_run_id,
+      );
+      lockedSlip = { ...slip, run_period_end: run?.period_end ?? null };
+    }
   }
 
   const exitMonthAlreadyPaid = Boolean(lockedSlip);
@@ -861,9 +869,32 @@ async function settlementTdsFromEngine(
       monthsProcessed: 0,
     }),
   } as any;
-  // The exit month paid in a finalised run is not in the year-to-date yet (it ends on this date).
-  if (lockedSlip) {
-    ytd.gross = round2(Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0));
+  // The exit month paid in a finalised run is not in the year-to-date yet when its run ends on the
+  // exit month's last day (the year-to-date reads runs ending before it). A run with a payroll
+  // cutoff day ends earlier and is already counted there, with its credits, so it is not added again.
+  const lockedAlreadyInYtd =
+    !!lockedSlip?.run_period_end &&
+    String(lockedSlip.run_period_end) < exitMonthEnd;
+  if (lockedSlip && !lockedAlreadyInYtd) {
+    // One-Time Earnings credits paid with that run are taxable salary outside gross_pay, the same
+    // as the year-to-date adds for earlier runs (tax-payroll.server.ts priorPayslips).
+    let lockedCredits = 0;
+    if (lockedSlip.payroll_run_id) {
+      const { creditsByRunAndEmployee } = await import("@/lib/payroll-reports");
+      const { supabaseOneTimeLineStore } =
+        await import("@/lib/payroll-lines.server");
+      const credits = creditsByRunAndEmployee(
+        await supabaseOneTimeLineStore(db).listForRuns([
+          String(lockedSlip.payroll_run_id),
+        ]),
+      );
+      lockedCredits = Number(
+        credits.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0,
+      );
+    }
+    ytd.gross = round2(
+      Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0) + lockedCredits,
+    );
     ytd.basic = round2(Number(ytd.basic) + Number(lockedSlip.basic_wage ?? 0));
     ytd.hra = round2(Number(ytd.hra) + Number(lockedSlip.hra ?? 0));
     ytd.pt = round2(Number(ytd.pt) + Number(lockedSlip.deduction_pt ?? 0));
