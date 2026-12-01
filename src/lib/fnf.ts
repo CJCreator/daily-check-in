@@ -30,7 +30,7 @@ export function alumniAccessUntil(
   ).toISOString();
 }
 
-export type FnfStatus = "draft" | "approved" | "settled";
+export type FnfStatus = "draft" | "settled";
 
 export type EncashmentWageBasis = "basic_only" | "gross_salary";
 export type EncashmentDivisor =
@@ -40,6 +40,11 @@ export type FnfSettings = {
   id: number;
   encashment_wage_basis: EncashmentWageBasis;
   encashment_divisor: EncashmentDivisor;
+  /**
+   * Divisor for the notice-pay recovery, a setting of its own (migration 0128). Absent or null
+   * (before 0128, or never set) means "same as encashment_divisor", the behaviour until now.
+   */
+  notice_divisor?: EncashmentDivisor | null;
   default_notice_days: number;
   gratuity_min_years: number;
   gratuity_statutory_cap: number;
@@ -100,6 +105,13 @@ export type FnfSettlement = {
   notice_recovery_amount: number;
   notice_waived: boolean;
   notice_waiver_reason: string | null;
+  /** Notice Buyout approval line (wave 4 item 6, migration 0131). */
+  notice_buyout_approved_by?: string | null;
+  notice_buyout_approved_at?: string | null;
+  notice_buyout_reason?: string | null;
+  notice_buyout_approved_amount?: number | null;
+  /** Final Dues Deadline, stored after migration 0128. */
+  final_dues_deadline?: string | null;
   prorated_salary_amount: number;
   prorated_payable_days: number;
   encashed_days: number;
@@ -205,6 +217,126 @@ export function resolveDivisor({
   return standardDays || 30;
 }
 
+/** The divisor type used for notice pay: its own setting, else the encashment divisor. */
+export function noticeDivisorType(settings: {
+  encashment_divisor: EncashmentDivisor | string;
+  notice_divisor?: EncashmentDivisor | string | null;
+}): EncashmentDivisor {
+  const valid = ["standard_days", "calendar_days", "fixed_30_days"];
+  const own = settings.notice_divisor;
+  if (own && valid.includes(own)) return own as EncashmentDivisor;
+  return (
+    valid.includes(settings.encashment_divisor)
+      ? settings.encashment_divisor
+      : "standard_days"
+  ) as EncashmentDivisor;
+}
+
+/**
+ * Whether a leave balance is paid out at exit (CONTEXT.md: Encashable Leave Type).
+ *
+ * After migration 0128 every attendance code carries is_encashable (true or false) and only true
+ * is paid. A code without the flag at all (before 0128) keeps the old rule: every leave balance
+ * except Comp-Off is paid. Comp-Off is never paid, whatever the flag says.
+ */
+export function isEncashableCode(code: {
+  short_code?: string | null;
+  is_comp_off_credit_target?: boolean | null;
+  is_encashable?: boolean | null;
+}): boolean {
+  if (code.is_comp_off_credit_target || code.short_code === "CCL") return false;
+  if (typeof code.is_encashable === "boolean") return code.is_encashable;
+  return true;
+}
+
+/** Section 10(10AA)(ii) ceiling on tax-free leave encashment at exit (non-government), INR. */
+export const LEAVE_ENCASHMENT_EXEMPTION_LIMIT = 2500000;
+/** Section 10(10)(ii) ceiling on tax-free gratuity, INR. */
+export const GRATUITY_EXEMPTION_LIMIT = 2000000;
+
+/**
+ * The taxable part of the settlement's lump sums, for the settlement TDS.
+ *
+ * Assumptions to confirm with the CA (kept simple on purpose):
+ *  - Leave encashment (section 10(10AA)(ii)): exempt up to the least of the amount paid,
+ *    INR 25 lakh and 10 months of basic pay (basic is taken as "salary"; DA is not modelled).
+ *    Exemptions used with earlier employers are not known, so they are not deducted.
+ *  - Gratuity (section 10(10)(ii)): exempt up to INR 20 lakh when it is paid under the Payment of
+ *    Gratuity Act, that is when the tenure rule is met. Gratuity paid only because HR waived the
+ *    tenure rule is ex gratia and fully taxable.
+ * Both exemptions apply under the old and the new regime.
+ */
+export function settlementTaxableLumpSums(args: {
+  leaveEncashment: number;
+  gratuity: number;
+  monthlyBasic: number;
+  gratuityUnderAct: boolean;
+}): {
+  encashmentExempt: number;
+  gratuityExempt: number;
+  taxableEncashment: number;
+  taxableGratuity: number;
+} {
+  const encash = Math.max(0, round2(args.leaveEncashment));
+  const gratuity = Math.max(0, round2(args.gratuity));
+  const encashmentExempt = round2(
+    Math.min(
+      encash,
+      LEAVE_ENCASHMENT_EXEMPTION_LIMIT,
+      Math.max(0, 10 * args.monthlyBasic),
+    ),
+  );
+  const gratuityExempt = args.gratuityUnderAct
+    ? round2(Math.min(gratuity, GRATUITY_EXEMPTION_LIMIT))
+    : 0;
+  return {
+    encashmentExempt,
+    gratuityExempt,
+    taxableEncashment: round2(encash - encashmentExempt),
+    taxableGratuity: round2(gratuity - gratuityExempt),
+  };
+}
+
+/** Adds days to a YYYY-MM-DD date (calendar arithmetic, no time zone involved). */
+export function addDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Final Dues Deadline (CONTEXT.md): the Exit Date plus two working days. Holidays and week-offs
+ * are skipped; the caller says which dates are not working days for this employee. Dates are IST
+ * calendar dates (YYYY-MM-DD), so no time zone conversion happens here.
+ */
+export function finalDuesDeadline(
+  exitDate: string,
+  isNonWorkingDay: (isoDate: string) => boolean,
+  workingDays: number = 2,
+): string {
+  let date = exitDate;
+  let counted = 0;
+  // A year of non-working days in a row is impossible; the cap only guards a bad calendar.
+  for (let guard = 0; counted < workingDays && guard < 366; guard += 1) {
+    date = addDaysIso(date, 1);
+    if (!isNonWorkingDay(date)) counted += 1;
+  }
+  return date;
+}
+
+/**
+ * Overdue: today (IST) is after the Final Dues Deadline and the settlement is not finalised yet.
+ * Nothing is blocked by this; it only flags the settlement and alerts HR.
+ */
+export function isFinalDuesOverdue(
+  deadline: string | null | undefined,
+  todayIst: string,
+  status: string | null | undefined,
+): boolean {
+  if (!deadline || status === "settled") return false;
+  return todayIst > deadline;
+}
+
 /**
  * Calculates leave encashment payout.
  */
@@ -253,6 +385,18 @@ export function computeNoticeRecovery({
 
 /**
  * Comprehensive F&F Settlement calculation reconciling earnings, recoveries, taxes, and deficit.
+ *
+ * Order in which amounts are taken from the earnings (wave 4 item 2):
+ *   1. the exit month's statutory deductions (employee PF, ESI, PT), the same figures the
+ *      Synthesized Separation Payslip and the ECR show;
+ *   2. TDS, so a TDS shortfall is never dropped;
+ *   3. recoveries: notice, then assets, then one-time deduction lines.
+ * Whatever cannot be taken (normally only recoveries) becomes the Recovery Demand. A part of TDS or
+ * statutory deductions that could not be withheld is reported as tdsShortfall/statutoryShortfall
+ * and is also added to the Recovery Demand, so it is never lost.
+ *
+ * With no statutory deductions and no one-time lines (all default to 0) the results are the same
+ * as before whenever TDS fits in the payout.
  */
 export function computeFnfSettlement({
   proratedSalary,
@@ -261,6 +405,9 @@ export function computeFnfSettlement({
   noticeRecovery,
   assetRecovery,
   settlementTds,
+  statutoryDeductions = 0,
+  oneTimeCredits = 0,
+  oneTimeDeductions = 0,
 }: {
   proratedSalary: number;
   leaveEncashment: number;
@@ -268,38 +415,61 @@ export function computeFnfSettlement({
   noticeRecovery: number;
   assetRecovery: number;
   settlementTds: number;
+  /** Exit-month employee PF + ESI + PT. 0 when the exit month was paid in a regular run. */
+  statutoryDeductions?: number;
+  /** One-time credit lines (bonus, arrears...) the leaver had in the exit month's draft run. */
+  oneTimeCredits?: number;
+  /** One-time deduction lines the leaver had in the exit month's draft run. */
+  oneTimeDeductions?: number;
 }): {
   totalEarnings: number;
   totalRecoveries: number;
   grossSettlement: number;
   netSettlement: number;
   recoveryDemandAmount: number;
+  statutoryTaken: number;
+  statutoryShortfall: number;
+  tdsTaken: number;
+  tdsShortfall: number;
+  recoveriesTaken: number;
 } {
-  const totalEarnings = round2(proratedSalary + leaveEncashment + gratuity);
-  const totalRecoveries = round2(noticeRecovery + assetRecovery);
+  const pos = (v: number) => Math.max(0, round2(Number(v) || 0));
+  const totalEarnings = round2(
+    pos(proratedSalary) +
+      pos(leaveEncashment) +
+      pos(gratuity) +
+      pos(oneTimeCredits),
+  );
+  const totalRecoveries = round2(
+    pos(noticeRecovery) + pos(assetRecovery) + pos(oneTimeDeductions),
+  );
+  const statutory = pos(statutoryDeductions);
+  const tds = pos(settlementTds);
 
-  // If recoveries exceed total earnings, net settlement floors at ₹0.00
-  // and the remaining deficit becomes a formal Recovery Demand.
-  if (totalRecoveries > totalEarnings) {
-    const recoveryDemandAmount = round2(totalRecoveries - totalEarnings);
-    return {
-      totalEarnings,
-      totalRecoveries,
-      grossSettlement: 0,
-      netSettlement: 0,
-      recoveryDemandAmount,
-    };
-  }
-
-  const grossSettlement = round2(totalEarnings - totalRecoveries);
-  const netSettlement = Math.max(0, round2(grossSettlement - settlementTds));
+  const statutoryTaken = round2(Math.min(totalEarnings, statutory));
+  const afterStatutory = round2(totalEarnings - statutoryTaken);
+  const tdsTaken = round2(Math.min(afterStatutory, tds));
+  const available = round2(afterStatutory - tdsTaken);
+  const recoveriesTaken = round2(Math.min(available, totalRecoveries));
+  const netSettlement = round2(available - recoveriesTaken);
+  const statutoryShortfall = round2(statutory - statutoryTaken);
+  const tdsShortfall = round2(tds - tdsTaken);
+  const recoveryDemandAmount = round2(
+    totalRecoveries - recoveriesTaken + tdsShortfall + statutoryShortfall,
+  );
 
   return {
     totalEarnings,
     totalRecoveries,
-    grossSettlement,
-    netSettlement,
-    recoveryDemandAmount: 0,
+    // Earnings less recoveries, before statutory deductions and TDS (floors at 0).
+    grossSettlement: Math.max(0, round2(totalEarnings - totalRecoveries)),
+    netSettlement: netSettlement + 0,
+    recoveryDemandAmount: recoveryDemandAmount + 0,
+    statutoryTaken,
+    statutoryShortfall,
+    tdsTaken,
+    tdsShortfall,
+    recoveriesTaken,
   };
 }
 

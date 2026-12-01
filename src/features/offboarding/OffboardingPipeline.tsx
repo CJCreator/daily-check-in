@@ -5,9 +5,10 @@ import { DataTableFrame } from "@/components/ui/data-table-frame";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { isArchivedStatus } from "@/lib/fnf";
+import { isArchivedStatus, isFinalDuesOverdue } from "@/lib/fnf";
+import { getTodayInIst } from "@/lib/timezone";
 
-import { formatMoney } from "./format";
+import { formatIstDay, formatMoney } from "./format";
 import type { OffboardingState } from "./types";
 
 export function OffboardingPipeline({ o }: { o: OffboardingState }) {
@@ -110,7 +111,12 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
                         </tr>
                       ) : (
                         filteredEmployees.map((e) => {
-                          const s = e.settlement;
+                          // final_dues_deadline arrives with migration 0128 (not in the generated types yet).
+                          const s = e.settlement as
+                            | (NonNullable<typeof e.settlement> & {
+                                final_dues_deadline?: string | null;
+                              })
+                            | null;
                           const isSettled = isArchivedStatus(
                             e.offboarding_status,
                           );
@@ -164,6 +170,27 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
                                 <div className="text-muted-foreground">
                                   Resigned: {e.resignation_date || "—"}
                                 </div>
+                                {s?.final_dues_deadline &&
+                                  s.status !== "settled" && (
+                                    <div
+                                      className={
+                                        isFinalDuesOverdue(
+                                          s.final_dues_deadline,
+                                          getTodayInIst(),
+                                          s.status,
+                                        )
+                                          ? "text-rose-700 dark:text-rose-300 font-semibold"
+                                          : "text-muted-foreground"
+                                      }
+                                    >
+                                      Pay by {formatIstDay(s.final_dues_deadline)}
+                                      {isFinalDuesOverdue(
+                                        s.final_dues_deadline,
+                                        getTodayInIst(),
+                                        s.status,
+                                      ) && " (overdue)"}
+                                    </div>
+                                  )}
                               </td>
                               <td className="px-3 py-2.5 text-right tabular-nums text-xs">
                                 {s ? (
