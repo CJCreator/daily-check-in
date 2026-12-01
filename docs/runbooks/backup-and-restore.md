@@ -129,6 +129,7 @@ Do this only when production data is lost or damaged and the owner has said yes.
    - It ends with `Database restore completed`, the number of login rows and `Files restored: N`.
 7. **Check that someone can still run the system** (ADR 0005). If the script prints `WARNING: user_roles is empty`, **do not open sign-in yet**: the next person to sign up would become the administrator. Grant admin first with `scripts/grant-admin.ts` (see `docs/runbooks/admin-recovery.md`).
 8. **Switch the app over.** In Vercel, point `SUPABASE_URL`, the anon key and the service key at the new project, then redeploy.
+   - Cron secrets are not backed up; they are re-created from the environment settings after a restore.
    - The restore gives the scheduled jobs fresh secrets and blanks `app_base_url`. Set `app_base_url` again, and update the cron secrets in Vercel and GitHub.
    - Everyone keeps their password and must sign in again. Authenticator apps should keep working too, but this is not yet proven on a new project. If HR or Admin codes are refused, follow `docs/runbooks/admin-recovery.md`.
    - Restoring the logins on hosted Supabase needs the `postgres` user to be allowed to write the sign-in tables (`auth.users`). If the restore stops with a permission error on `auth`, ask Supabase support. Nothing will have been kept, so it is safe to run again.

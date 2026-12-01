@@ -12,6 +12,7 @@ import { describe, it, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { skipWithoutDb } from "./skip-guard";
+import { SQUASHED_SYNC_MIGRATIONS } from "../../scripts/e2e/migrations";
 
 const root = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -20,21 +21,8 @@ const root = join(
 );
 const migrationsDir = join(root, "drizzle", "migrations");
 
-// Exclude historical Lovable sync consolidated snapshots that duplicate granular migrations (0065-0076)
-const SQUASHED_SYNC_MIGRATIONS = new Set([
-  "0065_scope_company_profile_shift_reads.sql",
-  "0066_leave_requests_no_direct_insert_revoke_browser_writes_team_lead_role_check.sql",
-  "0067_permissions_catalogue.sql",
-  "0068_visibility_and_write_authority_on_permissions.sql",
-  "0069_app_role_admin_and_hr_policies_on_permissions.sql",
-  "0070_drop_unused_helpers_hr_only_employee_writes_transition_request.sql",
-  "0071_one_session_atomic_accrual_alumni_state.sql",
-  "0072_payroll_immutability_leave_cancellation_fnf_second_person.sql",
-  "0073_regularization_payroll_lock_scope_tax_server_writes.sql",
-  "0074_employee_documents_asset_register.sql",
-  "0075_data_retention_hr_letters.sql",
-  "0076_onboarding_checklist_locations_holiday_calendars.sql",
-]);
+// Historical Lovable sync consolidated snapshots (0065-0076) are excluded; the list is shared
+// with the e2e tooling in scripts/e2e/migrations.ts.
 
 const migrationFiles = readdirSync(migrationsDir)
   .filter((f) => /^\d{4}_.*\.sql$/.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
