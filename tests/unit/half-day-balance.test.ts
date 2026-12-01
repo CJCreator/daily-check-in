@@ -10,6 +10,11 @@ import {
   pendingLeaveDays,
 } from "@/lib/leave-balance.server";
 import { restoreApprovedLeaveBalance } from "@/lib/leave-approval.server";
+import {
+  casualWeightByCodeFromSlots,
+  computePayslip,
+  DEFAULT_RULE,
+} from "@/lib/payroll";
 
 const ROOT = join(import.meta.dir, "../..");
 const EMP = TEST_IDS.employees.employee;
@@ -424,5 +429,80 @@ describe("Leave before the join date is refused on the server", () => {
     ).rejects.toThrow(
       "Insufficient leave balance. Requested 0.5 day(s), but only 0 day(s) available.",
     );
+  });
+});
+
+/* ------------------------------------------------ bug 6: regular payroll charges 0.5 */
+
+/** June 2026 with every day present, except the given days, which are half CL + half present. */
+function juneWithHalfDayLeave(halfDays: number[]) {
+  const dated: { date: string; code: string; slot?: any }[] = [];
+  for (let d = 1; d <= 30; d++) {
+    const date = `2026-06-${String(d).padStart(2, "0")}`;
+    if (halfDays.includes(d)) {
+      dated.push({ date, code: "CL", slot: "first_half" });
+      dated.push({ date, code: "P", slot: "second_half" });
+    } else {
+      dated.push({ date, code: "P", slot: "full_day" });
+    }
+  }
+  return dated;
+}
+
+function slipFor(
+  dated: { date: string; code: string; slot?: any }[],
+  leave: {
+    leaveAvailableByCode?: Record<string, number>;
+    availableLeaveBalance?: number;
+  },
+) {
+  return computePayslip({
+    approvedCodes: dated.map((e) => e.code),
+    datedAttendance: dated,
+    scopedDays: 30,
+    baseSalary: 30000,
+    rule: DEFAULT_RULE,
+    fullPeriod: true,
+    calendarDaysInPeriod: 30,
+    periodMonth: 6,
+    periodYear: 2026,
+    ...leave,
+  });
+}
+
+describe("Half-Day Leave in regular payroll (bug 6)", () => {
+  it("a new joiner with 0.5 CL who takes one approved half-day has no loss of pay", () => {
+    const slip = slipFor(juneWithHalfDayLeave([10]), {
+      leaveAvailableByCode: { CL: 0.5 },
+    });
+    expect(slip.casual_leave_days).toBe(0.5);
+    expect(slip.loss_of_pay_days).toBe(0);
+    expect(slip.gross_pay).toBe(30000);
+  });
+
+  it("two half-days against an allowance of 1 cost no loss of pay", () => {
+    const dated = juneWithHalfDayLeave([10, 17]);
+    expect(
+      slipFor(dated, { leaveAvailableByCode: { CL: 1 } }).loss_of_pay_days,
+    ).toBe(0);
+    // The same through the single-pool path.
+    const pooled = slipFor(dated, { availableLeaveBalance: 1 });
+    expect(pooled.casual_leave_days).toBe(1);
+    expect(pooled.loss_of_pay_days).toBe(0);
+  });
+
+  it("three half-days against an allowance of 1 cost half a day", () => {
+    const slip = slipFor(juneWithHalfDayLeave([3, 10, 17]), {
+      leaveAvailableByCode: { CL: 1 },
+    });
+    expect(slip.loss_of_pay_days).toBe(0.5);
+  });
+
+  it("counts this run's leave per slot when working out the balance left", () => {
+    expect(
+      casualWeightByCodeFromSlots(juneWithHalfDayLeave([3, 10])).get("CL"),
+    ).toBe(1);
+    const src = readFileSync(join(ROOT, "src/lib/payroll.server.ts"), "utf8");
+    expect(src).toContain("const currentRunUsed = casualWeightByCodeFromSlots(");
   });
 });

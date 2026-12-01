@@ -14,6 +14,7 @@ import {
   buildCompanyProfileSnapshot,
   buildLeaveRulesSnapshot,
   buildSnapshot,
+  casualWeightByCodeFromSlots,
   computeAvailableLeaveBalance,
   computePeriodForMonth,
   computePayslip,
@@ -1177,11 +1178,22 @@ async function calculatePayrollRunBody(
     const leaveAvailableByCode: Record<string, number> = {};
     const empPools = balanceByEmployee.get(employee.id);
     if (empPools) {
-      const currentRunUsed = new Map<string, number>();
-      for (const c of codes) {
-        const w = summarize([c], codeTreatmentMap).casual_leave;
-        if (w > 0) currentRunUsed.set(c, (currentRunUsed.get(c) ?? 0) + w);
-      }
+      // Bug 6: this run's approved leave per code, a half-day slot counting 0.5 (the same
+      // weighting computePayslip charges against the allowance and the balance pools use).
+      const currentRunUsed = casualWeightByCodeFromSlots(
+        entries
+          .filter(
+            (entry: any) =>
+              entry.employee_id === employee.id &&
+              entry.approval_state === "approved",
+          )
+          .map((entry: any) => ({
+            code: shortById.get(entry.code_id) ?? "",
+            slot: (entry.slot ?? "full_day") as string,
+          }))
+          .filter((entry: { code: string }) => entry.code !== ""),
+        codeTreatmentMap,
+      );
       for (const [codeId, pool] of empPools) {
         const shortCode = shortCodeById.get(codeId);
         if (!shortCode) continue;
