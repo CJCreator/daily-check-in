@@ -51,8 +51,9 @@ type Mode = "worked" | "absent";
 /**
  * Unconfirmed Days (CONTEXT.md): days closed automatically because the employee forgot to log
  * out. They are neither paid nor docked until confirmed here, and payroll cannot be finalized
- * while any is open. Shows the caller's own days and those of people whose attendance they
- * manage; the server checks the same rule. Hidden when there is nothing to confirm.
+ * while any is open. The manager confirms (CONTEXT.md): shows only days of people whose
+ * attendance the caller manages, never their own; the server checks the same rule. Hidden when
+ * there is nothing to confirm.
  */
 export function UnconfirmedDaysSection() {
   const queryClient = useQueryClient();
@@ -104,8 +105,6 @@ export function UnconfirmedDaysSection() {
     setNote("");
   };
 
-  const who = (day: UnconfirmedDay) => (day.isSelf ? "You" : day.employeeName);
-
   return (
     <>
       <h2 className="mt-8 mb-2 text-sm font-semibold tracking-tight text-foreground">
@@ -113,9 +112,10 @@ export function UnconfirmedDaysSection() {
         {query.isSuccess ? ` (${query.data.length})` : ""}
       </h2>
       <p className="mb-2 text-xs text-muted-foreground">
-        Days where nobody logged out, so the system did it automatically. They
-        are not paid or docked until you confirm the actual log-out time or mark
-        the day absent. Payroll cannot be finalized while any are open.
+        Days where someone in your team did not log out, so the system did it
+        automatically. They are not paid or docked until you confirm the actual
+        log-out time or mark the day absent. Payroll cannot be finalized while
+        any are open.
       </p>
       <div className="space-y-2.5">
         <QueryState
@@ -130,7 +130,7 @@ export function UnconfirmedDaysSection() {
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
-                    {day.isSelf ? "You" : day.employeeName}
+                    {day.employeeName}
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">
                     {formatIstDate(day.date)}
@@ -179,8 +179,8 @@ export function UnconfirmedDaysSection() {
             <DialogDescription>
               {open
                 ? open.mode === "absent"
-                  ? `${who(open.day)} will be marked absent (unpaid) on ${formatIstDate(open.day.date)}. Paid leave cannot be chosen here; if the day should be paid leave, ask HR before confirming.`
-                  : `Enter when ${open.day.isSelf ? "you" : open.day.employeeName} actually logged in and out on ${formatIstDate(open.day.date)} (IST). The day is then paid as worked. Automatic log-outs never count as overtime.`
+                  ? `${open.day.employeeName} will be marked absent (unpaid) on ${formatIstDate(open.day.date)}. Paid leave cannot be chosen here; if the day should be paid leave, ask HR before confirming.`
+                  : `Enter when ${open.day.employeeName} actually logged in and out on ${formatIstDate(open.day.date)} (IST). The day is then paid as worked. Automatic log-outs never count as overtime.`
                 : ""}
             </DialogDescription>
           </DialogHeader>

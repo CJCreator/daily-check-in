@@ -253,28 +253,30 @@ describe("confirming a day", () => {
     ).toEqual({ error: "The check-out time cannot be in the future." });
   });
 
-  it("lets the employee or someone who manages their attendance confirm, nobody else", () => {
+  it("only the manager (or HR) confirms; never the employee themself", () => {
     const base = {
       found: true,
       stillOpen: true,
       isSelf: false,
-      mayCorrect: false,
+      mayCorrect: true,
       payrollLocked: false,
     };
-    expect(confirmUnconfirmedDayError({ ...base, isSelf: true })).toBeNull();
+    expect(confirmUnconfirmedDayError(base)).toBeNull();
     expect(
-      confirmUnconfirmedDayError({ ...base, mayCorrect: true }),
-    ).toBeNull();
-    expect(confirmUnconfirmedDayError(base)).toContain("only your own days");
+      confirmUnconfirmedDayError({ ...base, mayCorrect: false }),
+    ).toContain("only for people whose attendance you manage");
+    // Own day refused even for someone who could correct attendance.
+    expect(confirmUnconfirmedDayError({ ...base, isSelf: true })).toContain(
+      "Your manager confirms",
+    );
     expect(
-      confirmUnconfirmedDayError({ ...base, isSelf: true, stillOpen: false }),
-    ).toContain("already confirmed");
+      confirmUnconfirmedDayError({ ...base, isSelf: true, mayCorrect: false }),
+    ).toContain("Your manager confirms");
+    expect(confirmUnconfirmedDayError({ ...base, stillOpen: false })).toContain(
+      "already confirmed",
+    );
     expect(
-      confirmUnconfirmedDayError({
-        ...base,
-        isSelf: true,
-        payrollLocked: true,
-      }),
+      confirmUnconfirmedDayError({ ...base, payrollLocked: true }),
     ).toContain("finalized or published");
     expect(confirmUnconfirmedDayError({ ...base, found: false })).toContain(
       "not found",
@@ -414,7 +416,9 @@ describe("payroll finalize", () => {
     expect(message).toStartWith(
       "2 Unconfirmed days still need confirming in this period: Asha Rao on 3 Oct 2026, Rahul Verma on 10 Oct 2026.",
     );
-    expect(message).toContain("Approvals");
+    expect(message).toContain(
+      "Ask each person's manager to confirm the day in Approvals",
+    );
     expect(formatIstDay("2026-01-05")).toBe("5 Jan 2026");
   });
 

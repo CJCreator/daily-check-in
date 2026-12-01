@@ -177,7 +177,6 @@ export type UnconfirmedDay = {
   date: string;
   checkInAt: string;
   checkOutAt: string | null;
-  isSelf: boolean;
 };
 
 export type ConfirmUnconfirmedDayInput = {
@@ -256,8 +255,8 @@ export function confirmedTimes(params: {
 }
 
 /**
- * Who may confirm an Unconfirmed Day: the employee for their own day, or someone with
- * attendance.correct over the employee (their manager or HR). Nobody else.
+ * Who may confirm an Unconfirmed Day (CONTEXT.md: the manager confirms): only someone with
+ * attendance.correct over the employee (their manager or HR). Never the employee themself.
  */
 export function confirmUnconfirmedDayError(params: {
   found: boolean;
@@ -269,8 +268,10 @@ export function confirmUnconfirmedDayError(params: {
   if (!params.found) return "This day was not found.";
   if (!params.stillOpen)
     return "This day was already confirmed. Reload to see the latest.";
-  if (!params.isSelf && !params.mayCorrect)
-    return "You can confirm only your own days, or days for people whose attendance you manage.";
+  if (params.isSelf)
+    return "Your manager confirms your unconfirmed days. Ask them to confirm this one.";
+  if (!params.mayCorrect)
+    return "You can confirm days only for people whose attendance you manage.";
   if (params.payrollLocked)
     return "This day is in a finalized or published payroll period, so it can no longer be changed.";
   return null;
@@ -301,7 +302,7 @@ export function unconfirmedDaysFinalizeError(
     .map((d) => `${d.employeeName} on ${formatIstDay(d.date)}`);
   const more = sorted.length > 20 ? `, and ${sorted.length - 20} more` : "";
   const noun = sorted.length === 1 ? "day still needs" : "days still need";
-  return `${sorted.length} Unconfirmed ${noun} confirming in this period: ${shown.join(", ")}${more}. These people forgot to check out, so it is not yet known how the day counts. Ask the employee or their manager to confirm each day in Approvals, recalculate the run, then finalize.`;
+  return `${sorted.length} Unconfirmed ${noun} confirming in this period: ${shown.join(", ")}${more}. These people forgot to check out, so it is not yet known how the day counts. Ask each person's manager to confirm the day in Approvals, recalculate the run, then finalize.`;
 }
 
 /** Open Unconfirmed Days for these employees in the date range (inclusive). */
@@ -434,8 +435,9 @@ export async function listUnconfirmedDaysCore(
   const allowed = new Set<string>();
   await Promise.all(
     ids.map(async (id) => {
-      if (id === me) allowed.add(id);
-      else if (await hasPermission(context.supabase, "attendance.correct", id))
+      // Never the caller's own days: the manager confirms those.
+      if (id === me) return;
+      if (await hasPermission(context.supabase, "attendance.correct", id))
         allowed.add(id);
     }),
   );
@@ -461,14 +463,13 @@ export async function listUnconfirmedDaysCore(
         date: r.date as string,
         checkInAt: r.check_in_at as string,
         checkOutAt: (r.check_out_at ?? null) as string | null,
-        isSelf: r.employee_id === me,
       })),
   };
 }
 
 /**
- * Confirms how an Unconfirmed Day counts. The actor comes from the session; the employee may
- * confirm their own day, anyone else needs attendance.correct over the employee. Refused inside a
+ * Confirms how an Unconfirmed Day counts. The actor comes from the session and needs
+ * attendance.correct over the employee; nobody confirms their own day. Refused inside a
  * finalized or published payroll period. Written only while the day is still open, so two people
  * confirming at once cannot both win. Marks draft runs covering the day as needing recalculation
  * and records a critical audit row.
@@ -634,7 +635,6 @@ export async function confirmUnconfirmedDayCore(
         employeeId: session.employee_id,
         date: session.date,
         outcome: data.outcome,
-        onBehalf: !isSelf,
         before: {
           checkInAt: session.check_in_at,
           checkOutAt: session.check_out_at,
@@ -647,7 +647,7 @@ export async function confirmUnconfirmedDayCore(
     { critical: true },
   );
 
-  if (!isSelf) {
+  {
     const { employeeUserId } = await import("@/lib/notify.server");
     const userId = await employeeUserId(db, session.employee_id);
     await notify(db, [
@@ -846,7 +846,7 @@ async function closeStaleWorkSessions(
         entityId: `${person.id}:${session.date}`,
         message: `You did not log out on ${day}, so you were logged out automatically at ${shortTime(
           shift.end_time,
-        )}. The day is unconfirmed: it is not paid or docked until you or your manager confirm your actual log-out time, or mark it absent.`,
+        )}. The day is unconfirmed: it is not paid or docked until your manager confirms your actual log-out time, or marks it absent. Tell your manager when you actually logged out.`,
       });
     }
     try {
