@@ -27,6 +27,11 @@ Administrative capabilities (payroll runs, salary configurations, employee manag
 
 ## Addendum (2026-09-29): first-sign-up bootstrap
 
+> **Update: this bootstrap was removed in migration 0115.** A brand-new database no longer makes the
+> first person to sign up an administrator. Nobody can sign up on their own any more; the first admin
+> is created with `scripts/grant-admin.ts` (see `docs/runbooks/admin-recovery.md`). Point 2 and the
+> "Consequence" in point 3 below describe the old behaviour and no longer apply. They are kept as history.
+
 The guardrails above stop the application from removing the last HR admin. They do not cover the
 database trigger that creates accounts, `handle_new_user()` on `auth.users`, which has three
 behaviours (pinned by `tests/integration/real-db-signup-closed.test.ts`, run against real Postgres):

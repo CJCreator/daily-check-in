@@ -1,5 +1,9 @@
 # CheckInDaily: Finalized Swarm Multi-Agent Execution Plan
 
+> **Superseded by `docs/swarm/`.** This file is kept as history only. Use the plans in `docs/swarm/` for current work.
+> The split-shift design in this plan (several sessions in one day, with a "split" marker on the calendar) was dropped,
+> because the app keeps one Work Session per day.
+
 A fully finalized, decision-locked multi-agent swarm architecture to resolve all findings (**F-01** through **F-15**) and statutory enhancements (**E-01** through **E-06**). All architectural decisions, statutory rounding rules, and interaction patterns have been validated and incorporated.
 
 ---
