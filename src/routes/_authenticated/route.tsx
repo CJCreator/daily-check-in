@@ -1,8 +1,10 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { HealthGate } from "@/components/HealthGate";
+import { supabase } from "@/integrations/supabase/client";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
+import { decideTwoStep } from "@/lib/mfa";
 import { LEGACY_REDIRECTS, resolveGuardRedirect } from "@/lib/nav";
 
 // Note on ssr: false:
@@ -30,6 +32,21 @@ export const Route = createFileRoute("/_authenticated")({
 
     const roles = me.roles;
     const employee = me.employee;
+
+    // Two-Step Sign-In: checked before every other branch (alumni included) so no
+    // signed-in page opens for HR or Admin until the session has passed the
+    // authenticator code check (aal2). Read fresh on every navigation, never from
+    // the query cache, so the level is the one in the session's current token.
+    // A failed lookup leaves the levels unknown, which sends HR and Admin to /mfa.
+    const { data: aal, error: aalError } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const twoStep = decideTwoStep({
+      roles,
+      currentLevel: aalError ? null : aal?.currentLevel,
+      nextLevel: aalError ? null : aal?.nextLevel,
+    });
+    if (twoStep !== "allow") throw redirect({ to: "/mfa" });
+
     const isSettledAlumni = isArchivedStatus(employee?.offboarding_status);
 
     // Settled alumni open only the alumni nav (ALUMNI_PATHS in nav.ts): Alumni Vault, payslips,
