@@ -178,12 +178,13 @@ export const finalizePayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).finalizePayrollRunCore(
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).finalizePayrollRunCore(
       data,
       context,
-    ),
-  );
+    );
+  });
 
 export const deletePayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -201,9 +202,13 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     if (!input?.runId) throw new Error("Missing run.");
     return { runId: String(input.runId) };
   })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).publishPayrollRunCore(data, context),
-  );
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).publishPayrollRunCore(
+      data,
+      context,
+    );
+  });
 
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -407,8 +407,9 @@ export const exportPayrollRegisterXlsxFn = createServerFn({ method: "POST" })
 export const exportBankPayoutBatchXlsxFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { runId: string }) => ({ runId: input.runId }))
-  .handler(async ({ data, context }) =>
-    exportBankPayoutBatchCore(data, context, {
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return exportBankPayoutBatchCore(data, context, {
       db: async () => (await adminDb()) as unknown as BankFileDb,
       audit: criticalAudit,
       build: async (header, rows) => {
@@ -417,8 +418,8 @@ export const exportBankPayoutBatchXlsxFn = createServerFn({ method: "POST" })
         return buildBankPayoutBatchXlsx(header, rows);
       },
       batches: batchStore,
-    }),
-  );
+    });
+  });
 
 export const listPaymentBatchesFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

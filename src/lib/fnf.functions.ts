@@ -836,6 +836,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       "fnf.settle",
       "Only HR / Admin can perform this action.",
     );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
     // Wave 4: the preparer confirming their own settlement (payroll owner only) gives a reason,

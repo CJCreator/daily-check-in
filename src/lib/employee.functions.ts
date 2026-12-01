@@ -441,6 +441,7 @@ export const approveBankDetailChange = createServerFn({ method: "POST" })
       "salary.edit",
       "Only someone with salary permission can approve a bank detail change.",
     );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const bank = await import("@/lib/bank-detail-change.server");
     await bank.approveBankDetailChange(db, {
@@ -508,6 +509,7 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
     const { supabase, userId: callerId } = context;
     const core = await import("@/lib/role-grants.server");
     const actor = await core.loadRoleActor(supabase, callerId);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const target = await core.resolveRoleTarget(db, data.userId);
 
@@ -588,6 +590,7 @@ export const addEmployeeRole = createServerFn({ method: "POST" })
     const { supabase, userId: callerId } = context;
     const core = await import("@/lib/role-grants.server");
     const actor = await core.loadRoleActor(supabase, callerId);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const target = await core.resolveRoleTarget(db, data.userId);
     const result = await core.grantRole(
@@ -615,6 +618,7 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
     const { supabase, userId: callerId } = context;
     const core = await import("@/lib/role-grants.server");
     const actor = await core.loadRoleActor(supabase, callerId);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const target = await core.resolveRoleTarget(db, data.userId);
 

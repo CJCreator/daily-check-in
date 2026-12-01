@@ -163,6 +163,7 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ChangeRoleResult> => {
     const permissions = await requireAccess(context.supabase);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const { data: employee, error } = await db
       .from("employees")

@@ -125,9 +125,13 @@ const setPayrollOwner = createServerFn({ method: "POST" })
       reason: String(input.reason ?? ""),
     };
   })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).setPayrollOwnerCore(data, context),
-  );
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).setPayrollOwnerCore(
+      data,
+      context,
+    );
+  });
 
 const OWNER_CONFIRM_PHRASE = "PUBLISH AS OWNER";
 
