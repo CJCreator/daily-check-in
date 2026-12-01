@@ -113,6 +113,48 @@ export async function assertHolidayNotInLockedPayroll(
   }
 }
 
+/** One approved leave day that falls on a date HR has just made a holiday. */
+export type ApprovedLeaveOnHoliday = {
+  employeeName: string;
+  date: string;
+};
+
+/**
+ * Approved leave on `date`, for the employees the holiday applies to (everyone
+ * when `locationId` is null, otherwise only that location). Read-only: nothing
+ * is changed. Exported for unit tests.
+ */
+export async function findApprovedLeaveOnDate(
+  db: any,
+  date: string,
+  locationId: string | null,
+): Promise<ApprovedLeaveOnHoliday[]> {
+  const { data: requests } = await db
+    .from("leave_requests")
+    .select("employee_id, date, status")
+    .eq("date", date)
+    .eq("status", "approved");
+  const rows = (requests ?? []) as Array<{ employee_id: string; date: string }>;
+  if (rows.length === 0) return [];
+
+  const ids = [...new Set(rows.map((r) => r.employee_id))];
+  const { data: people } = await db
+    .from("employees")
+    .select("id, name, location_id")
+    .in("id", ids);
+  const byId = new Map<string, { name: string; location_id: string | null }>();
+  for (const p of (people ?? []) as any[]) byId.set(p.id, p);
+
+  const out: ApprovedLeaveOnHoliday[] = [];
+  for (const r of rows) {
+    const person = byId.get(r.employee_id);
+    if (!person) continue;
+    if (locationId && person.location_id !== locationId) continue;
+    out.push({ employeeName: person.name, date: r.date });
+  }
+  return out.sort((a, b) => a.employeeName.localeCompare(b.employeeName));
+}
+
 /** The unique rule is one row per date for all locations plus one per date per location. */
 async function assertLocationUsable(
   db: AdminClient,
@@ -221,7 +263,13 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
       metadata: { ...payload },
     });
 
-    return { ok: true as const };
+    // Leave that was already approved on this date is NOT changed. HR gets
+    // the list so they can decide what to do with each one.
+    const leaveOnThatDate = data.is_optional
+      ? []
+      : await findApprovedLeaveOnDate(db, data.holiday_date, data.location_id);
+
+    return { ok: true as const, leaveOnThatDate };
   });
 
 /* ----------------------------------------------------------- delete holiday */
@@ -368,6 +416,70 @@ export async function resolveOptionalHolidayQuota(
     : 2;
 }
 
+/** Where HR's choice is kept: the existing key/value `app_config` table. */
+export const OPTIONAL_HOLIDAY_CODE_KEY = "optional_holiday_leave_code_id";
+
+/** The leave code HR designated for optional holidays, or null if none yet. */
+export async function resolveOptionalHolidayCodeId(
+  db: any,
+): Promise<string | null> {
+  const { data } = await db
+    .from("app_config")
+    .select("value")
+    .eq("key", OPTIONAL_HOLIDAY_CODE_KEY)
+    .maybeSingle();
+  const v = typeof data?.value === "string" ? data.value.trim() : "";
+  return v || null;
+}
+
+/** Exported for unit tests. Saves HR's choice after checking the code is usable. */
+export async function setOptionalHolidayCodeCore(db: any, codeId: string) {
+  const { data: code } = await db
+    .from("attendance_codes")
+    .select("id, archived, requires_approval")
+    .eq("id", codeId)
+    .maybeSingle();
+  if (!code) throw new Error("That leave type was not found.");
+  if (code.archived) throw new Error("That leave type is archived.");
+  if (!code.requires_approval) {
+    throw new Error(
+      "Optional holiday claims need approval, so pick a leave type that requires approval.",
+    );
+  }
+  const { error } = await db.from("app_config").upsert(
+    {
+      key: OPTIONAL_HOLIDAY_CODE_KEY,
+      value: codeId,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "key" },
+  );
+  if (error)
+    throw dbError(error, "Could not save the optional holiday leave type.");
+}
+
+/** Anyone signed in can see which leave type was chosen (just the id). */
+export const getOptionalHolidayCode = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const db = await admin();
+    return { codeId: await resolveOptionalHolidayCodeId(db) };
+  });
+
+export const setOptionalHolidayCode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ codeId: fields.id("Leave type") })))
+  .handler(async ({ data, context }) => {
+    await requirePermission(
+      context.supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
+    const db = await admin();
+    await setOptionalHolidayCodeCore(db, data.codeId);
+    return { ok: true as const };
+  });
+
 /** Any signed-in user may read the configured quota (Settings/company_profile
  * itself is HR-only per F3, so this exposes just the one number).
  * SRV-17: intentionally NOT permission-gated. The only value returned is the
@@ -414,6 +526,26 @@ export async function claimOptionalHolidayCore({
     .maybeSingle();
 
   if (!employee) throw new Error("Employee record not found.");
+
+  // The server refuses leave before the join date for normal requests; an
+  // optional-holiday claim is leave too, so it gets the same check.
+  const joinDate = employee.join_date
+    ? String(employee.join_date).slice(0, 10)
+    : null;
+  if (joinDate && holiday.date < joinDate) {
+    throw new Error(
+      `You can't request leave before your join date (${joinDate}).`,
+    );
+  }
+
+  // Optional holidays use only the leave type HR chose. Until HR has chosen
+  // one, claims are refused (there is no quiet fallback to Casual Leave).
+  const designatedCodeId = await resolveOptionalHolidayCodeId(db);
+  if (!designatedCodeId) {
+    throw new Error(
+      "HR hasn't chosen which leave type optional holidays use yet, so this can't be claimed. Ask HR to pick one on the Holidays page.",
+    );
+  }
 
   // WP 6.8: a location's own holiday can only be claimed by people at that location.
   if (holiday.location_id && holiday.location_id !== employee.location_id) {
@@ -468,24 +600,16 @@ export async function claimOptionalHolidayCore({
     );
   }
 
-  // F40: the destination code must require approval — an optional
-  // holiday claim always goes through the normal approval chain
-  // (decision D5), never auto-approved regardless of which code is
-  // picked. HR configures approval-required codes on the Codes screen;
-  // PH is preferred if it has been configured to require approval,
-  // otherwise CL, otherwise any other approval-required code.
-  const { data: codes } = await db
+  // An optional holiday claim always goes through the normal approval chain
+  // (decision D5), so the code HR chose must still exist and need approval.
+  const { data: code } = await db
     .from("attendance_codes")
     .select("*")
-    .eq("archived", false)
-    .eq("requires_approval", true);
-  const code =
-    (codes ?? []).find((c: any) => c.short_code === "PH") ??
-    (codes ?? []).find((c: any) => c.short_code === "CL") ??
-    codes?.[0];
-  if (!code) {
+    .eq("id", designatedCodeId)
+    .maybeSingle();
+  if (!code || code.archived || !code.requires_approval) {
     throw new Error(
-      "No approval-required attendance code is configured for optional holiday claims. Ask HR to mark one (e.g. Paid Holiday) as requiring approval on the Codes screen.",
+      "The leave type HR chose for optional holidays is no longer available. Ask HR to pick another one on the Holidays page.",
     );
   }
 

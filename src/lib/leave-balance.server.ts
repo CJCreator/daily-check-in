@@ -275,6 +275,73 @@ export async function pendingLeaveDays(
 }
 
 /**
+ * After leave in `year` changes (usually December, after the year-end rollover
+ * has already created next year's row), bring next year's carried-forward
+ * days back in line: min(closing balance of `year`, the code's carry cap).
+ * Carry-forward changes next year's closing balance too, so this keeps going
+ * while later years exist. Does nothing when next year's row doesn't exist
+ * yet (the rollover will compute it then). Exported for unit tests.
+ */
+export async function recalculateCarryForward(
+  db: Db,
+  employeeId: string,
+  codeId: string,
+  year: number,
+): Promise<void> {
+  const { data: employee } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+  const cap = await resolveCarryForwardCapForCode(
+    db,
+    codeId,
+    employee?.team_id ?? null,
+  );
+
+  let fromYear = year;
+  for (let hop = 0; hop < 10; hop++) {
+    const { data: from, error: fromErr } = await db
+      .from("leave_balances")
+      .select("carried_forward_days, accrued_days, used_days")
+      .eq("employee_id", employeeId)
+      .eq("code_id", codeId)
+      .eq("year", fromYear)
+      .maybeSingle();
+    if (fromErr) throw dbError(fromErr, "Could not load leave balances.");
+    if (!from) return;
+
+    const { data: next, error: nextErr } = await db
+      .from("leave_balances")
+      .select("id, carried_forward_days")
+      .eq("employee_id", employeeId)
+      .eq("code_id", codeId)
+      .eq("year", fromYear + 1)
+      .maybeSingle();
+    if (nextErr) throw dbError(nextErr, "Could not load leave balances.");
+    if (!next) return;
+
+    const closing =
+      Number(from.carried_forward_days ?? 0) +
+      Number(from.accrued_days ?? 0) -
+      Number(from.used_days ?? 0);
+    const wanted = Math.min(Math.max(0, closing), cap);
+    const current = Number(next.carried_forward_days ?? 0);
+    if (wanted === current) return;
+
+    const { error: updErr } = await db
+      .from("leave_balances")
+      .update({
+        carried_forward_days: wanted,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", next.id);
+    if (updErr) throw dbError(updErr, "Could not update leave balances.");
+    fromYear += 1;
+  }
+}
+
+/**
  * Record approved leave consumption in the ledger.
  * Uses conditional update and retry loop to prevent lost updates under concurrency.
  */
@@ -304,6 +371,7 @@ export async function recordLeaveConsumption(
 
     if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
+      await recalculateCarryForward(db, employeeId, codeId, year);
       return;
     }
   }
@@ -342,6 +410,7 @@ export async function restoreLeaveConsumption(
 
     if (error) throw dbError(error, "Could not load leave balances.");
     if (data && data.length > 0) {
+      await recalculateCarryForward(db, employeeId, codeId, year);
       return;
     }
   }
@@ -1117,12 +1186,16 @@ export async function expireStaleCompOffCredits(
       return (a.created_at ?? "").localeCompare(b.created_at ?? "");
     });
 
-    const usedDays = Math.floor(Number(balance?.used_days ?? 0));
+    // Each credit is worth one day. Usage can be a half day (0.5), so a credit
+    // may be partly used: only its unused part is lost when it expires.
+    let usageLeft = Number(balance?.used_days ?? 0);
     let unavailedExpiredInGroup = 0;
 
     for (let i = 0; i < credits.length; i++) {
-      if (i < usedDays) {
-        // Availed token: already consumed, does not expire unavailed
+      const consumed = Math.min(1, Math.max(0, usageLeft));
+      usageLeft -= consumed;
+      if (consumed >= 1) {
+        // Fully used: already consumed, does not expire unavailed
         continue;
       }
       const credit = credits[i];
@@ -1139,7 +1212,7 @@ export async function expireStaleCompOffCredits(
         if (updErr) throw dbError(updErr, "Could not update comp off credits.");
 
         expiredCount++;
-        unavailedExpiredInGroup++;
+        unavailedExpiredInGroup += 1 - consumed;
       }
     }
 
