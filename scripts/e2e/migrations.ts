@@ -25,10 +25,31 @@ export const LEDGER_TABLE = "applied_migrations";
 
 export const MIGRATION_FILE = /^\d{4}_.*\.sql$/;
 
-/** Migration file names, in order, 0000 first. */
+/**
+ * Historical Lovable-sync consolidated snapshots (0065-0076) that repeat the granular migrations
+ * next to them. Replaying them on a fresh database fails (e.g. 0066 re-adds
+ * leave_requests_status_check), so a from-scratch replay skips them. Shared with
+ * tests/integration/apply-migrations.test.ts so the two lists cannot drift.
+ */
+export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
+  "0065_scope_company_profile_shift_reads.sql",
+  "0066_leave_requests_no_direct_insert_revoke_browser_writes_team_lead_role_check.sql",
+  "0067_permissions_catalogue.sql",
+  "0068_visibility_and_write_authority_on_permissions.sql",
+  "0069_app_role_admin_and_hr_policies_on_permissions.sql",
+  "0070_drop_unused_helpers_hr_only_employee_writes_transition_request.sql",
+  "0071_one_session_atomic_accrual_alumni_state.sql",
+  "0072_payroll_immutability_leave_cancellation_fnf_second_person.sql",
+  "0073_regularization_payroll_lock_scope_tax_server_writes.sql",
+  "0074_employee_documents_asset_register.sql",
+  "0075_data_retention_hr_letters.sql",
+  "0076_onboarding_checklist_locations_holiday_calendars.sql",
+]);
+
+/** Migration file names, in order, 0000 first. Squashed sync snapshots are left out. */
 export function listMigrationFiles(dir: string = MIGRATIONS_DIR): string[] {
   return readdirSync(dir)
-    .filter((f) => MIGRATION_FILE.test(f))
+    .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
     .sort();
 }
 
