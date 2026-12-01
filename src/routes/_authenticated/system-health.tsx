@@ -17,7 +17,6 @@ import { SweepsTab } from "@/features/system-health/SweepsTab";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import {
   cronRunsQuery,
-  isHrAdmin,
   latestCronRunQuery,
   meQuery,
 } from "@/lib/data";
@@ -47,8 +46,7 @@ export const Route = createFileRoute("/_authenticated/system-health")({
 function SystemHealthPage() {
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
-  const isHr = isHrAdmin(me?.roles ?? []);
-  // Database and performance internals need the system-health permission, not just HR access.
+  // The same permission as the menu entry opens the whole page.
   const canSeeInternals = holdsAtLeast(me?.roles ?? [], "system.health", "org");
 
   const [activeTab, setActiveTab] = useState<
@@ -82,7 +80,7 @@ function SystemHealthPage() {
   const dbHealthResult = useQuery({
     queryKey: ["admin", "database-health"],
     queryFn: async () => getDbHealthServer(),
-    enabled: isHr && canSeeInternals,
+    enabled: canSeeInternals,
     staleTime: 60_000,
   });
   const {
@@ -120,24 +118,21 @@ function SystemHealthPage() {
     },
   });
 
-  if (!isHr) {
+  if (!canSeeInternals) {
     return (
-      <AppShell>
+      <AppShell title="System Health">
         <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You need HR / Admin privileges to access System Health.
+          You don't have access to System Health.
         </div>
       </AppShell>
     );
   }
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-[1600px] space-y-6 p-4 md:p-6">
+    <AppShell title="System Health">
+      <div className="mx-auto max-w-[1600px] space-y-6 md:p-2">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-base font-semibold tracking-tight">
-              System Health
-            </h1>
             <p className="text-xs text-muted-foreground">
               Monitor background approval sweeps, inspect execution logs, and
               job health. Leave balance adjustments live under Policies.
