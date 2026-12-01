@@ -384,7 +384,7 @@ describe("taxable reimbursement claims (job A)", () => {
   });
   it("treats a missing taxable column (before 0136) as all non-taxable", () => {
     expect(src).toMatch(
-      /if \(isMissingColumnError\(error\)\)\s*return \{ thisRun, earlierThisYear, taxableIds \}/,
+      /if \(isMissingColumnError\(error\)\)\s*return \{ thisRun, taxableIds \}/,
     );
   });
 

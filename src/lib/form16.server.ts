@@ -14,6 +14,7 @@ import { supabaseOneTimeLineStore } from "@/lib/payroll-lines.server";
 import {
   employerNpsMonthlyFor,
   loadPreviousEmployerIncome,
+  taxableClaimsByRunAndEmployee,
 } from "@/lib/tax-payroll.server";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -69,8 +70,11 @@ export async function publishedPayslipsForYear(
   const credits = creditsByRunAndEmployee(
     await supabaseOneTimeLineStore(db).listForRuns(runIds),
   );
+  // Taxable reimbursement claims (0136) paid in the run are taxable salary too (bug 8).
+  const claims = await taxableClaimsByRunAndEmployee(db, runIds, [employeeId]);
   return rows.map(({ payroll_run_id, ...slip }) => {
-    const extra = credits.get(`${payroll_run_id}|${employeeId}`);
+    const key = `${payroll_run_id}|${employeeId}`;
+    const extra = (credits.get(key) ?? 0) + (claims.get(key) ?? 0);
     return extra
       ? {
           ...slip,

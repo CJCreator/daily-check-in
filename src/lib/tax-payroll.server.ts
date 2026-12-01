@@ -7,6 +7,9 @@
  * late finalize of an earlier month, or a retry can never double count. payroll_ytd_accumulators is
  * the stored copy of the same sums, rebuilt (not incremented) at finalize.
  *
+ * One-Time Earnings credits and taxable reimbursement claims paid by those runs are added to the
+ * run's payslip gross, since both are taxable pay outside gross_pay.
+ *
  * Previous Employer Income (Form 12B, migration 0126) is added on top of those sums for the tax
  * projection only, in loadRunTaxInputs. The stored accumulators stay this employer's own figures.
  */
@@ -43,6 +46,61 @@ export type RunTaxInputs = {
   missingDeclaration: { employeeId: string; employeeName: string }[];
   fingerprint: string;
 };
+
+/* ------------------------------------------------- Taxable reimbursement claims */
+
+/** Before migration 0136 `reimbursement_claims.taxable` does not exist. */
+function isClaimTaxableColumnMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: string; message?: string };
+  if (e.code === "42703" || e.code === "PGRST204") return true;
+  return /column .* does not exist|could not find .* column/i.test(
+    String(e.message ?? ""),
+  );
+}
+
+/**
+ * Taxable reimbursement claims (Claim Category flag, migration 0136) paid by these runs, keyed
+ * "runId|employeeId". They are taxable pay outside gross_pay, so the year-to-date income and
+ * Form 16 add them to that run's payslip, the same way as One-Time Earnings credits: each claim
+ * counts once, in the run that paid it. Before 0136 the column is missing: none.
+ */
+export async function taxableClaimsByRunAndEmployee(
+  db: Db,
+  runIds: string[],
+  employeeIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (runIds.length === 0 || employeeIds.length === 0) return out;
+  let failure: unknown = null;
+  const { fetchAll } = await import("@/lib/fetch-all.server");
+  const rows = await fetchAll<any>(async (from, to) => {
+    const result = await db
+      .from("reimbursement_claims")
+      .select("id, payroll_run_id, employee_id, amount, taxable")
+      .eq("status", "paid")
+      .eq("taxable", true)
+      .in("payroll_run_id", runIds)
+      .in("employee_id", employeeIds)
+      .order("id")
+      .range(from, to);
+    if (result.error) {
+      failure = result.error;
+      return { data: [], error: null };
+    }
+    return result;
+  });
+  if (failure) {
+    if (isClaimTaxableColumnMissing(failure)) return out;
+    throw dbError(failure as any, "Could not load reimbursement claims.");
+  }
+  for (const row of rows) {
+    if (row.taxable !== true) continue;
+    const key = `${row.payroll_run_id}|${row.employee_id}`;
+    out.set(key, round2((out.get(key) ?? 0) + Number(row.amount ?? 0)));
+  }
+  return out;
+}
 
 /* ------------------------------------------------- Employer NPS (section 80CCD(2)) */
 
@@ -215,8 +273,11 @@ async function priorPayslips(
   const credits = creditsByRunAndEmployee(
     await supabaseOneTimeLineStore(db).listForRuns(runIds),
   );
+  // Taxable reimbursement claims paid by those runs (0136), counted the same way (bug 8).
+  const claims = await taxableClaimsByRunAndEmployee(db, runIds, employeeIds);
   for (const row of rows) {
-    const extra = credits.get(`${row.payroll_run_id}|${row.employee_id}`);
+    const key = `${row.payroll_run_id}|${row.employee_id}`;
+    const extra = (credits.get(key) ?? 0) + (claims.get(key) ?? 0);
     if (extra) {
       row.gross_pay =
         Math.round((Number(row.gross_pay ?? 0) + extra) * 100) / 100;

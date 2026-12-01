@@ -85,25 +85,19 @@ function isMissingColumnError(error: unknown): boolean {
 
 /**
  * Taxable reimbursement claims (Claim Category flag, migration 0136) are taxable pay, so TDS
- * applies to them. Returns, per employee:
- *  - thisRun: the taxable part of the claims this run pays;
- *  - earlierThisYear: taxable claims already paid by finalized or published runs earlier in the
- *    same financial year. Payslip year-to-date totals hold gross pay only, so without this the
- *    later months' TDS projection would forget the claim and hand the tax back.
+ * applies to them. Returns the taxable part of the claims this run pays, per employee, and the
+ * taxable claim ids. Claims paid by earlier runs this financial year are in the year-to-date gross
+ * (taxableClaimsByRunAndEmployee in tax-payroll.server.ts), so they are not loaded here.
  * Before 0136 the column is missing and every claim is non-taxable, exactly as before.
  */
 async function loadTaxableClaimTotals(
   db: AdminClient,
-  run: { id: string; period_end: string },
-  employeeIds: string[],
   byEmployee: Map<string, { items: { claim_id: string; amount: number }[] }>,
 ): Promise<{
   thisRun: Map<string, number>;
-  earlierThisYear: Map<string, number>;
   taxableIds: Set<string>;
 }> {
   const thisRun = new Map<string, number>();
-  const earlierThisYear = new Map<string, number>();
   const taxableIds = new Set<string>();
 
   const claimIds: string[] = [];
@@ -116,7 +110,7 @@ async function loadTaxableClaimTotals(
       .in("id", claimIds);
     if (error) {
       if (isMissingColumnError(error))
-        return { thisRun, earlierThisYear, taxableIds };
+        return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
     }
     for (const row of (data ?? []) as any[])
@@ -129,54 +123,7 @@ async function loadTaxableClaimTotals(
     }
   }
 
-  if (employeeIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
-  const { financialYearBounds, financialYearOf } =
-    await import("@/lib/tax-declarations");
-  const { start } = financialYearBounds(financialYearOf(run.period_end));
-  const { data: runs, error: runError } = await db
-    .from("payroll_runs")
-    .select("id")
-    .in("status", ["finalized", "published"])
-    .gte("period_end", start)
-    .lt("period_end", run.period_end);
-  if (runError) throw dbError(runError, "Could not load payroll runs.");
-  const runIds = ((runs ?? []) as { id: string }[])
-    .map((r) => r.id)
-    .filter((id) => id !== run.id);
-  if (runIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
-  // Paged and ordered so a busy year never stops silently at the 1,000-row cap.
-  let paidError: unknown = null;
-  const { fetchAll } = await import("@/lib/fetch-all.server");
-  const paid = await fetchAll<any>(async (from, to) => {
-    const result = await (db as any)
-      .from("reimbursement_claims")
-      .select("id, employee_id, amount, taxable")
-      .eq("status", "paid")
-      .eq("taxable", true)
-      .in("payroll_run_id", runIds)
-      .in("employee_id", employeeIds)
-      .order("id")
-      .range(from, to);
-    if (result.error) {
-      paidError = result.error;
-      return { data: [], error: null };
-    }
-    return result;
-  });
-  if (paidError) {
-    if (isMissingColumnError(paidError))
-      return { thisRun, earlierThisYear, taxableIds };
-    throw dbError(paidError as any, "Could not load reimbursement claims.");
-  }
-  for (const row of paid) {
-    if (row.taxable !== true) continue;
-    const id = String(row.employee_id);
-    earlierThisYear.set(
-      id,
-      round2((earlierThisYear.get(id) ?? 0) + Number(row.amount ?? 0)),
-    );
-  }
-  return { thisRun, earlierThisYear, taxableIds };
+  return { thisRun, taxableIds };
 }
 
 /* ------------------------------------------------ pay-period overlaps */
@@ -947,8 +894,6 @@ async function calculatePayrollRunBody(
   }
   const taxableClaims = await loadTaxableClaimTotals(
     db,
-    run,
-    employees.map((e) => e.id),
     reimbursementInputs.byEmployee,
   );
 
@@ -1261,9 +1206,9 @@ async function calculatePayrollRunBody(
     // working overtime out of raw sessions.
     const approvedOtHours =
       runOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
-    const taxableClaimTotal =
-      (taxableClaims.thisRun.get(employee.id) ?? 0) +
-      (taxableClaims.earlierThisYear.get(employee.id) ?? 0);
+    // Only this run's taxable claims: earlier runs' are already in the year-to-date gross
+    // (loadRunTaxInputs, bug 8), so adding them here would count them twice.
+    const taxableClaimTotal = taxableClaims.thisRun.get(employee.id) ?? 0;
     const oneTimeSums = sumOneTimeLines(
       oneTime.byEmployee.get(employee.id) ?? [],
     );
@@ -1289,8 +1234,8 @@ async function calculatePayrollRunBody(
               ...employeeTax.taxProfile,
               // Taxable reimbursement claims (0136) are taxable pay counted once, like one-time
               // credits: added to the year's income, never to the monthly gross that the
-              // projection multiplies by the months left. This includes the taxable claims paid
-              // by earlier runs this financial year, which the payslip year-to-date does not hold.
+              // projection multiplies by the months left. Claims paid by earlier runs this
+              // financial year are already in ytdGross (loadRunTaxInputs).
               ...(taxableClaimTotal > 0
                 ? {
                     ytdGross: round2(

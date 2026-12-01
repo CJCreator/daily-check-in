@@ -282,6 +282,44 @@ describe("Form 16 salary includes One-Time Earnings", () => {
     expect(result.balanceTax).toBe(0);
   });
 
+  it("the loader adds taxable claims paid by each run once; before 0136 nothing changes (bug 8)", async () => {
+    const runs = [
+      { id: "r1", status: "published", period_end: "2026-04-30" },
+      { id: "r2", status: "published", period_end: "2026-05-31" },
+    ];
+    const payslips = [
+      slip("r1", "e1", "2026-04-30"),
+      slip("r2", "e1", "2026-05-31"),
+    ];
+    const claims = [
+      { id: "c1", payroll_run_id: "r1", employee_id: "e1", amount: 2000, taxable: true, status: "paid" },
+      { id: "c2", payroll_run_id: "r1", employee_id: "e1", amount: 700, taxable: false, status: "paid" },
+      { id: "c3", payroll_run_id: "r2", employee_id: "e2", amount: 900, taxable: true, status: "paid" },
+      { id: "c4", payroll_run_id: "r2", employee_id: "e1", amount: 300, taxable: true, status: "approved" },
+    ];
+    const withClaims = await publishedPayslipsForYear(
+      fakeDb({ payroll_runs: runs, payslips, reimbursement_claims: claims }),
+      "e1",
+      "2026-27",
+    );
+    expect(withClaims.map((p) => Number(p.gross_pay))).toEqual([52000, 50000]);
+
+    const before0136 = await publishedPayslipsForYear(
+      fakeDb(
+        { payroll_runs: runs, payslips, reimbursement_claims: claims },
+        {
+          reimbursement_claims: {
+            code: "42703",
+            message: "column reimbursement_claims.taxable does not exist",
+          },
+        },
+      ),
+      "e1",
+      "2026-27",
+    );
+    expect(before0136.map((p) => Number(p.gross_pay))).toEqual([50000, 50000]);
+  });
+
   it("the loader adds credits (not recoveries) to gross_pay; no table means no change", async () => {
     const runs = [
       { id: "r1", status: "published", period_end: "2026-04-30" },
