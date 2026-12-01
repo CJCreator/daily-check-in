@@ -49,3 +49,12 @@ The initial attendance time-tracking model assumed a single check-in and check-o
 
 - **Applied in:** migration 0049 (`work_session_corrections`, `work_patterns`, punch columns). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
 - **Verified by:** Migration 0049 could not be applied as first written (wrong column names in its attendance-code seed); it was repaired in place (N1) and `tests/unit/migration-payroll-treatments.test.ts` guards the treatment values it and later migrations write.
+
+## Amendment (2026-12-01): one Work Session per day
+
+The multi-punch model above is not in use. Migration 0079 made `work_sessions(employee_id, date)` unique again, so each employee has at most one Work Session per day. A second check-in on the same day is refused, and a closed day stays closed. Split shifts and several punches a day are not supported. Daily worked time is the one session's `worked_minutes`.
+
+Related rules for the Work Clock:
+
+- Check-in on a day with approved leave asks for confirmation and then cancels the leave, the same as Start Day. A half-day leave on the other half does not collide.
+- Clearing today's attendance also closes today's open Work Session.

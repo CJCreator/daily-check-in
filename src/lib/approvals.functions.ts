@@ -2018,6 +2018,79 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     return { ok: true as const, count: changedCells.length };
   });
 
+/**
+ * Approved leave on the day that a punch collides with. A full-day punch collides
+ * with any approved leave. A half-day punch collides only with leave on the same
+ * half. `null` (the Work Clock, which has no half) collides only with full-day
+ * leave, so a half-day leave on the other half is left alone.
+ */
+export function collidingApprovedLeave<
+  T extends { status?: string | null; slot?: string | null },
+>(requests: T[], punchSlot: string | null): T[] {
+  return requests.filter((r) => {
+    if (r.status !== "approved") return false;
+    const rSlot = r.slot ?? "full_day";
+    if (punchSlot === null) return rSlot === "full_day";
+    if (punchSlot === "full_day" || rSlot === "full_day") return true;
+    return rSlot === punchSlot;
+  });
+}
+
+/**
+ * The one confirm-and-cancel flow for Start Day and the Work Clock: refuses with
+ * LEAVE_COLLISION until the employee confirms, then withdraws the colliding leave.
+ */
+export async function resolveApprovedLeaveCollision(
+  db: any,
+  flowFns: any,
+  params: {
+    employeeId: string;
+    requests: { id: string; status?: string | null; slot?: string | null }[];
+    punchSlot: string | null;
+    confirmCancelLeave: boolean;
+  },
+): Promise<void> {
+  const colliding = collidingApprovedLeave(params.requests, params.punchSlot);
+  if (colliding.length === 0) return;
+  if (!params.confirmCancelLeave) {
+    throw new Error(
+      "LEAVE_COLLISION: You have an approved leave for today. Explicit confirmation is required to cancel your leave and start the day.",
+    );
+  }
+  const { supersedeLeaveRequest } =
+    await import("@/lib/attendance-correction.server");
+  for (const req of colliding) {
+    await supersedeLeaveRequest(db, flowFns, {
+      requestId: req.id,
+      actorEmployeeId: params.employeeId,
+      actorRole: "employee",
+      comment: "Superseded by employee Start Day confirmation",
+    });
+  }
+}
+
+/** The Work Clock's check: approved leave today that blocks a check-in until confirmed. */
+export async function resolveWorkClockLeaveCollision(
+  db: any,
+  employeeId: string,
+  date: string,
+  confirmCancelLeave: boolean,
+): Promise<void> {
+  const { data: requests } = await db
+    .from("leave_requests")
+    .select("id, status, slot")
+    .eq("employee_id", employeeId)
+    .eq("date", date)
+    .eq("status", "approved");
+  if (collidingApprovedLeave(requests ?? [], null).length === 0) return;
+  await resolveApprovedLeaveCollision(db, await flow(), {
+    employeeId,
+    requests: requests ?? [],
+    punchSlot: null,
+    confirmCancelLeave,
+  });
+}
+
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -2087,7 +2160,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
       throw new Error("This attendance code cannot be self-marked.");
     }
 
-    const { payrollLockState, supersedeLeaveRequest } =
+    const { payrollLockState } =
       await import("@/lib/attendance-correction.server");
     const punchLock = await payrollLockState(db, [employee.id], [today]);
     if (punchLock.locked) {
@@ -2138,27 +2211,12 @@ export const punchAttendance = createServerFn({ method: "POST" })
     }
 
     // A full-day punch can collide with two approved half-day leaves.
-    const approvedReqs = (activeRequests ?? []).filter((r: any) => {
-      if (r.status !== "approved") return false;
-      const rSlot = r.slot ?? "full_day";
-      if (punchSlot === "full_day" || rSlot === "full_day") return true;
-      return rSlot === punchSlot;
+    await resolveApprovedLeaveCollision(db, flowFns, {
+      employeeId: employee.id,
+      requests: activeRequests ?? [],
+      punchSlot,
+      confirmCancelLeave: data.confirmCancelLeave,
     });
-    if (approvedReqs.length > 0) {
-      if (!data.confirmCancelLeave) {
-        throw new Error(
-          "LEAVE_COLLISION: You have an approved leave for today. Explicit confirmation is required to cancel your leave and start the day.",
-        );
-      }
-      for (const approvedReq of approvedReqs) {
-        await supersedeLeaveRequest(db, flowFns, {
-          requestId: approvedReq.id,
-          actorEmployeeId: employee.id,
-          actorRole: "employee",
-          comment: "Superseded by employee Start Day confirmation",
-        });
-      }
-    }
 
     let createdLeaveId: string | null = null;
     if (isWfhApproval && !pendingReq) {
@@ -2219,6 +2277,20 @@ export const punchAttendance = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+/** Closes the employee's open Work Session for the given day, if there is one. */
+export async function closeTodaysOpenSession(db: any, employeeId: string, date: string) {
+  const { data: open } = await db
+    .from("work_sessions")
+    .select("id")
+    .eq("employee_id", employeeId)
+    .eq("date", date)
+    .is("check_out_at", null)
+    .maybeSingle();
+  if (!open) return;
+  const { checkOutWorkSessionCore } = await import("@/lib/worktime.functions");
+  await checkOutWorkSessionCore(db, { id: employeeId }, date);
+}
+
 export const clearAttendanceEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { date: string }) => {
@@ -2260,6 +2332,7 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
     }[];
 
     if (dayRows.length === 0) {
+      await closeTodaysOpenSession(db, employee.id, data.date);
       return { ok: true as const };
     }
 
@@ -2290,6 +2363,9 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
 
     // A draft payroll run covering today now needs recalculating.
     await flagDraftRunsForRecalc(db, [data.date]);
+
+    // One Work Session a day: clearing the day also closes today's open session.
+    await closeTodaysOpenSession(db, employee.id, data.date);
 
     return { ok: true as const };
   });
