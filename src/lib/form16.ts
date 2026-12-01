@@ -72,9 +72,9 @@ export function buildForm16(input: Form16Input): Form16Result {
     ytdGross: totals.gross,
     ytdBasic: totals.basic,
     ytdHra: totals.hra,
-    // Professional tax is shown on its own line below. The engine does not deduct it from taxable
-    // income, so it is not passed in as a section 16 deduction here.
-    ytdPt: 0,
+    // Section 16(iii): Professional Tax paid in the year. Deducted from taxable income under the
+    // old regime only; under the new regime the engine ignores it and it is shown for information.
+    ytdPt: totals.pt,
     ytdTds: totals.tds,
     declarations: input.declarations,
   });
@@ -209,6 +209,14 @@ export function form16Lines(
       b.deductionsUnderSection16.standardDeduction,
     ),
   );
+  if (b.deductionsUnderSection16.professionalTax > 0) {
+    lines.push(
+      row(
+        "Professional tax, section 16(iii)",
+        b.deductionsUnderSection16.professionalTax,
+      ),
+    );
+  }
   lines.push(
     row("Income chargeable under salaries", b.incomeChargeableUnderSalaries),
   );
@@ -217,6 +225,8 @@ export function form16Lines(
     lines.push(row("Section 80C", via.section80C));
     lines.push(row("Section 80D", via.section80D));
     lines.push(row("Section 80CCD(1B)", via.section80CCD_1B));
+    if (via.section80CCD_2 > 0)
+      lines.push(row("Section 80CCD(2), employer NPS", via.section80CCD_2));
     lines.push(row("Section 80E", via.section80E));
     lines.push(row("Section 80G", via.section80G));
     lines.push(row("Section 80TTA", via.section80TTA));
@@ -246,10 +256,13 @@ export function form16Lines(
     indent: 8,
     bold: true,
   });
-  if (professionalTax > 0) {
+  if (
+    professionalTax > 0 &&
+    doc.partB.deductionsUnderSection16.professionalTax === 0
+  ) {
     lines.push({
       kind: "text",
-      text: `Professional tax deducted (for information): ₹ ${formatMoney(professionalTax)}`,
+      text: `Professional tax deducted (for information, not deductible under the new regime): ₹ ${formatMoney(professionalTax)}`,
       size: 9,
       indent: 8,
     });

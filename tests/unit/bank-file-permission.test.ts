@@ -4,9 +4,16 @@ import {
   PAYROLL_EXPORT_DENIED_MESSAGE,
   type BankFileDb,
 } from "../../src/lib/exportPayrollXlsx.functions";
+import {
+  PAYMENT_BATCH_EXISTS_MESSAGE,
+  type PaymentBatch,
+  type PaymentBatchStore,
+} from "../../src/lib/payment-batch.server";
 
 const tables: Record<string, any[]> = {
-  payroll_runs: [{ id: "run-1", period_start: "2026-10-01" }],
+  payroll_runs: [
+    { id: "run-1", period_start: "2026-10-01", status: "finalized" },
+  ],
   payslips: [
     {
       payroll_run_id: "run-1",
@@ -55,6 +62,48 @@ function fakeDb(): BankFileDb {
   } as BankFileDb;
 }
 
+/** A fresh in-memory batch store that allows one active batch per run. */
+function memoryBatchStore(): PaymentBatchStore {
+  const rows: PaymentBatch[] = [];
+  return {
+    async create({ runId, createdBy, employeeCount, totalAmount }) {
+      if (rows.some((r) => r.payrollRunId === runId && r.status === "active"))
+        throw new Error(PAYMENT_BATCH_EXISTS_MESSAGE);
+      const b: PaymentBatch = {
+        id: `b${rows.length + 1}`,
+        payrollRunId: runId,
+        status: "active",
+        employeeCount,
+        totalAmount,
+        createdBy,
+        createdAt: new Date().toISOString(),
+        cancelledBy: null,
+        cancelledAt: null,
+        cancelReason: null,
+      };
+      rows.push(b);
+      return b;
+    },
+    async cancel({ batchId, cancelledBy, reason }) {
+      const b = rows.find((r) => r.id === batchId && r.status === "active");
+      if (!b) throw new Error("not active");
+      Object.assign(b, {
+        status: "cancelled",
+        cancelledBy,
+        cancelledAt: new Date().toISOString(),
+        cancelReason: reason,
+      });
+      return b;
+    },
+    async list(runId) {
+      return {
+        available: true,
+        batches: rows.filter((r) => r.payrollRunId === runId),
+      };
+    },
+  };
+}
+
 const supabase = (allowed: boolean) => ({
   rpc: async () => ({ data: allowed, error: null }),
 });
@@ -67,6 +116,7 @@ function deps(auditFails = false) {
     audits,
     d: {
       db: async () => fakeDb(),
+      batches: async () => memoryBatchStore(),
       audit: async (entry: any) => {
         if (auditFails) throw new Error("audit down");
         audits.push(entry);
@@ -138,12 +188,19 @@ describe("bank payout file", () => {
       { supabase: supabase(true), userId: "u1" },
       d,
     );
-    expect(audits.length).toBe(1);
-    expect(audits[0].action).toBe("read_statutory_identifiers");
-    expect(audits[0].actorUserId).toBe("u1");
-    expect(audits[0].metadata.payrollRunId).toBe("run-1");
-    expect(audits[0].metadata.count).toBe(1);
-    const text = JSON.stringify(audits[0]);
+    // One statutory-read entry, plus the Payment Batch entry (no bank details in either).
+    const reads = audits.filter(
+      (a) => a.action === "read_statutory_identifiers",
+    );
+    expect(reads.length).toBe(1);
+    expect(reads[0].actorUserId).toBe("u1");
+    expect(reads[0].metadata.payrollRunId).toBe("run-1");
+    expect(reads[0].metadata.count).toBe(1);
+    expect(audits.map((a) => a.action)).toEqual([
+      "payment_batch_created",
+      "read_statutory_identifiers",
+    ]);
+    const text = JSON.stringify(audits);
     expect(text).not.toContain("111");
     expect(text).not.toContain("HDFC0001");
   });

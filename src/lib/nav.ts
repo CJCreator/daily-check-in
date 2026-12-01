@@ -94,7 +94,8 @@ export type NavOptions = {
 };
 
 const SELF = (perm: PermissionKey): readonly NavGrant[] => [[perm, "self"]];
-const ORG = (perm: PermissionKey): readonly NavGrant[] => [[perm, "org"]];
+const ORG = (...perms: PermissionKey[]): readonly NavGrant[] =>
+  perms.map((perm): NavGrant => [perm, "org"]);
 
 /**
  * The registry. Array order is display order inside the primary bar and inside each hub.
@@ -253,7 +254,8 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     path: "/employees/offboarding",
     label: "Offboarding & F&F",
     keywords: ["exit", "full and final", "settlement"],
-    requires: ORG("people.offboard"),
+    // fnf.settle: Admin opens it confirm-only, to confirm settlements HR prepared.
+    requires: ORG("people.offboard", "fnf.settle"),
     placement: "people",
     layout: "wide",
   },
@@ -292,7 +294,8 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     path: "/payroll-runs",
     label: "Payroll Runs",
     keywords: ["payroll draft", "publish"],
-    requires: ORG("payroll.run"),
+    // payroll.publish: Admin opens it confirm-only, to publish runs HR finalized.
+    requires: ORG("payroll.run", "payroll.publish"),
     placement: "payroll",
     layout: "wide",
   },
@@ -582,8 +585,7 @@ export function findNavRoute(path: string): NavRoute | undefined {
   const clean = cleanPathOf(path);
   let best: NavRoute | undefined;
   for (const route of NAV_ROUTES) {
-    const matches =
-      clean === route.path || clean.startsWith(`${route.path}/`);
+    const matches = clean === route.path || clean.startsWith(`${route.path}/`);
     if (matches && (!best || route.path.length > best.path.length)) {
       best = route;
     }
