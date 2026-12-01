@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { formatDateIst, formatNumberIn } from "@/lib/format";
 import { toastError } from "@/lib/friendly-error";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -105,7 +106,8 @@ interface Props {
   initial: DeclarationFields;
   readOnly: boolean;
   saving: boolean;
-  onSave: (declaration: DeclarationFields) => void;
+  /** May return a promise; the unsaved-changes warning clears only once it resolves. */
+  onSave: (declaration: DeclarationFields) => void | Promise<unknown>;
   financialYear?: string;
   /** Company tax verification cutoff (MM-DD); the 15 Feb default when absent. */
   cutoff?: string | null;
@@ -219,8 +221,15 @@ export function DeclarationForm({
     try {
       const declaration = normalizeDeclaration(form);
       setError(null);
-      onSave(declaration);
-      setBaseline(JSON.stringify(form));
+      const snapshot = JSON.stringify(form);
+      const result = onSave(declaration);
+      // Reset the baseline only after the server confirms; a failed save keeps the warning.
+      if (result && typeof (result as Promise<unknown>).then === "function") {
+        (result as Promise<unknown>).then(
+          () => setBaseline(snapshot),
+          () => {},
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the declaration.");
     }
@@ -489,30 +498,26 @@ export function DeclarationForm({
                 <span>Standard Deduction:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {newRegimeSim.annualTaxResult.standardDeduction.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(newRegimeSim.annualTaxResult.standardDeduction)}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {newRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(newRegimeSim.annualTaxResult.netTaxableIncome)}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
                 <span>Projected Annual Tax:</span>
                 <span className="text-primary tabular-nums">
-                  ₹{newAnnualTax.toLocaleString("en-IN")}
+                  ₹{formatNumberIn(newAnnualTax)}
                 </span>
               </div>
               <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
-                  ₹{newMonthlyTds.toLocaleString("en-IN")}/mo
+                  ₹{formatNumberIn(newMonthlyTds)}/mo
                 </span>
               </div>
             </div>
@@ -554,30 +559,26 @@ export function DeclarationForm({
                 <span>Total Deductions:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {oldRegimeSim.annualTaxResult.totalDeductions.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(oldRegimeSim.annualTaxResult.totalDeductions)}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {oldRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(oldRegimeSim.annualTaxResult.netTaxableIncome)}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
                 <span>Projected Annual Tax:</span>
                 <span className="text-primary tabular-nums">
-                  ₹{oldAnnualTax.toLocaleString("en-IN")}
+                  ₹{formatNumberIn(oldAnnualTax)}
                 </span>
               </div>
               <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
-                  ₹{oldMonthlyTds.toLocaleString("en-IN")}/mo
+                  ₹{formatNumberIn(oldMonthlyTds)}/mo
                 </span>
               </div>
             </div>
@@ -603,11 +604,11 @@ export function DeclarationForm({
               <strong className="text-foreground">Variance Insight:</strong>{" "}
               Section 115BAC (New Regime with ₹75k standard deduction) saves{" "}
               <strong className="text-foreground">
-                ₹{annualVariance.toLocaleString("en-IN")}
+                ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
               in annual tax (~
               <strong className="text-foreground">
-                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+                ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
               TDS variance) over Old Regime.
             </p>
@@ -616,11 +617,11 @@ export function DeclarationForm({
               <strong className="text-foreground">Variance Insight:</strong> Old
               Regime saves{" "}
               <strong className="text-foreground">
-                ₹{annualVariance.toLocaleString("en-IN")}
+                ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
               in annual tax (~
               <strong className="text-foreground">
-                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+                ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
               TDS variance) with your declared investments.
             </p>
@@ -677,7 +678,7 @@ export function DeclarationForm({
                     {verifiedAmount > 0 && (
                       <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                         Verified by HR: ₹
-                        {verifiedAmount.toLocaleString("en-IN")}
+                        {formatNumberIn(verifiedAmount)}
                       </span>
                     )}
                   </div>
@@ -700,9 +701,7 @@ export function DeclarationForm({
                 {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
                   <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                     Verified by HR: ₹
-                    {Number(initial.annual_rent_paid_verified).toLocaleString(
-                      "en-IN",
-                    )}
+                    {formatNumberIn(Number(initial.annual_rent_paid_verified))}
                   </span>
                 )}
               </div>
@@ -782,10 +781,10 @@ export function DeclarationForm({
                     </div>
                     <div className="text-[11px] text-muted-foreground">
                       Uploaded:{" "}
-                      {new Date(doc.uploadedAt).toLocaleDateString("en-IN")}
+                      {formatDateIst(doc.uploadedAt)}
                       {doc.amount !== undefined && doc.amount > 0 && (
                         <span className="ml-2 font-medium text-foreground">
-                          • Claimed: ₹{doc.amount.toLocaleString("en-IN")}
+                          • Claimed: ₹{formatNumberIn(doc.amount)}
                         </span>
                       )}
                     </div>
@@ -928,7 +927,7 @@ export function DeclarationForm({
                 >
                   <span>{label} Verified:</span>
                   <span className="text-muted-foreground font-normal">
-                    Decl: ₹{Number(form[key] || 0).toLocaleString("en-IN")}
+                    Decl: ₹{formatNumberIn(Number(form[key] || 0))}
                   </span>
                 </Label>
                 <Input
@@ -950,9 +949,7 @@ export function DeclarationForm({
                 <span>Rent Verified:</span>
                 <span className="text-muted-foreground font-normal">
                   Decl: ₹
-                  {Number(form["annual_rent_paid"] || 0).toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(Number(form["annual_rent_paid"] || 0))}
                 </span>
               </Label>
               <Input

@@ -1,3 +1,4 @@
+import { formatRupees } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
@@ -229,7 +230,7 @@ export function PayslipTable({
                       title={(payslip.manual_deductions as any).sub_periods
                         .map(
                           (sp: any) =>
-                            `${sp.startDate} to ${sp.endDate}: ₹${formatMoney(Number(sp.baseSalary))} (₹${Number(sp.dailyRate).toFixed(2)}/day) => ₹${formatMoney(Number(sp.grossPay))}`,
+                            `${sp.startDate} to ${sp.endDate}: ${formatRupees(Number(sp.baseSalary), { decimals: 2 })} (${formatRupees(Number(sp.dailyRate), { decimals: 2 })}/day) => ${formatRupees(Number(sp.grossPay), { decimals: 2 })}`,
                         )
                         .join("\n")}
                     >

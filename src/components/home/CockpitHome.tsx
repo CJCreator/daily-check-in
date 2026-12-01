@@ -1,3 +1,4 @@
+import { formatWeekdayDayIst } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -35,7 +36,7 @@ import {
   ownLeaveBalancesQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
-import { currentMonthKey, isoDate } from "@/lib/month";
+import { currentMonthKey } from "@/lib/month";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   BREAK_LABEL,
@@ -456,13 +457,12 @@ export function CockpitHome() {
     }
   };
 
-  // Two-week rolling view
+  // Rolling 10-day strip ending today (India time), not the device clock.
   const rollingDays = useMemo(() => {
     const list = [];
     for (let i = 9; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const iso = isoDate(d);
+      const iso = addDaysIso(today, -i);
+      const d = new Date(`${iso}T12:00:00Z`);
       const entry = monthEntries.find((e) => e.date === iso);
       const code = entry ? codeById.get(entry.code_id) : null;
       const displayCode = formatRollingDayCode(
@@ -474,10 +474,7 @@ export function CockpitHome() {
       );
       list.push({
         date: iso,
-        label: d.toLocaleDateString("en-IN", {
-          weekday: "short",
-          day: "numeric",
-        }),
+        label: formatWeekdayDayIst(iso),
         isToday: iso === today,
         code: displayCode,
         color: code?.color,

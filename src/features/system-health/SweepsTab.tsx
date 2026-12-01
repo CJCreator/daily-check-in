@@ -1,3 +1,4 @@
+import { formatDateTimeIst } from "@/lib/format";
 import { Activity, AlertTriangle, CheckCircle, Clock } from "lucide-react";
 
 import { QueryState } from "@/components/QueryState";
@@ -57,7 +58,7 @@ export function SweepsTab({
               </div>
               <div className="mt-0.5 text-[11px] text-muted-foreground">
                 {latestCron
-                  ? new Date(latestCron.started_at).toLocaleString()
+                  ? formatDateTimeIst(latestCron.started_at)
                   : "No logged executions"}
               </div>
             </div>
@@ -121,7 +122,7 @@ export function SweepsTab({
                   {cronRuns.map((run) => (
                     <tr key={run.id} className="hover:bg-muted/10">
                       <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap">
-                        {new Date(run.started_at).toLocaleString()}
+                        {formatDateTimeIst(run.started_at)}
                       </td>
                       <td className="px-3 py-2 font-mono text-muted-foreground">
                         {run.job_name}

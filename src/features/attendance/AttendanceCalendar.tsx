@@ -1,3 +1,4 @@
+import { formatMonthLongIst, formatWeekdayLongIst, yearInIst } from "@/lib/format";
 import type * as React from "react";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -141,13 +142,9 @@ export function AttendanceCalendar({
           const state = (entry?.approval_state ?? null) as VisibleStatus | null;
           const future = date > today;
           const isToday = date === today;
-          const weekdayName = day.toLocaleDateString("en-US", {
-            weekday: "long",
-          });
-          const monthName = day.toLocaleDateString("en-US", {
-            month: "long",
-          });
-          const yearStr = day.getFullYear();
+          const weekdayName = formatWeekdayLongIst(date);
+          const monthName = formatMonthLongIst(date);
+          const yearStr = yearInIst(date);
 
           const hasMultipleSessions = (sessionCountMap.get(date) ?? 0) > 1;
           const customGlyphLabel = customLabelMap.get(date);
