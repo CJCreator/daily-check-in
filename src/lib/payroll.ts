@@ -1607,6 +1607,8 @@ export type PayrollRun = {
   calculated_at?: string | null;
   finalized_at: string | null;
   published_at: string | null;
+  /** Set by 0134 when attendance changed after a draft run was calculated; absent before it. */
+  needs_recalc?: boolean | null;
   items_requiring_attention?: Array<{
     kind: string;
     codeId?: string;

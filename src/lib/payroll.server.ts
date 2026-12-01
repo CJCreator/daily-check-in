@@ -43,6 +43,7 @@ import {
   requirePermission,
   type UserClient,
 } from "@/lib/authz.server";
+import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
 import {
   holidayDatesForEmployee,
@@ -699,6 +700,12 @@ export async function calculatePayrollRunCore(
         message: string;
       }
     | {
+        kind: "pf_coverage_check";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
         kind: "pt_needs_fixing";
         employeeId: string;
         employeeName: string;
@@ -1204,7 +1211,7 @@ export async function calculatePayrollRunCore(
       // One salary for the whole period: use the salary in force then (a future-dated revision
       // must not change an earlier month). Several sub-periods are prorated from salarySubPeriods.
       baseSalary:
-        salarySubPeriods.length === 1
+        salarySubPeriods.length === 1 && salarySubPeriods[0]
           ? salarySubPeriods[0].baseSalary
           : Number(employee.base_salary ?? 0),
       rule: employeeRule,
@@ -1252,7 +1259,34 @@ export async function calculatePayrollRunCore(
       workLocation: employee.location_id
         ? { state: stateByLocation.get(employee.location_id) ?? null }
         : null,
+      periodStart: run.period_start,
+      periodEnd: run.period_end,
     });
+
+    // Warning only (never blocks): PF is off, but basic pay is at or under the statutory PF wage
+    // ceiling for this period, where PF membership is usually compulsory.
+    if (!employee.is_pf_eligible) {
+      const monthlyBasic = round2(
+        (Number(employee.base_salary ?? 0) *
+          (Number(employeeRule.basic_percentage) || 50)) /
+          100,
+      );
+      if (
+        monthlyBasic > 0 &&
+        pfCoverageMandatory({
+          monthlyPfWage: monthlyBasic,
+          periodStart: run.period_start,
+          periodEnd: run.period_end,
+        })
+      ) {
+        itemsRequiringAttention.push({
+          kind: "pf_coverage_check",
+          employeeId: employee.id,
+          employeeName: employee.name,
+          message: `${employee.name}: PF is off, but monthly basic of ₹${monthlyBasic.toLocaleString("en-IN", { maximumFractionDigits: 2 })} is within the PF wage ceiling of ₹${epfWageCeilingFor(run.period_start, run.period_end).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`,
+        });
+      }
+    }
 
     if (breakdown.pt_needs_fixing_reason) {
       itemsRequiringAttention.push({

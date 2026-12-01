@@ -128,6 +128,7 @@ function TaxDeclarationPage() {
                 saving={save.isPending}
                 onSave={(declaration) => save.mutate(declaration)}
                 financialYear={view.financialYear}
+                cutoff={view.cutoff}
                 employeeId={view.employeeId}
                 isHr={isHr}
               />

@@ -153,7 +153,7 @@ export type EpfEcrRecord = {
 };
 
 export type EsicReturnRecord = {
-  ipNumber: string; // 17-digit insurance number
+  ipNumber: string; // 10-digit insurance number
   ipName: string;
   paidDays: number;
   totalMonthlyWages: number;
@@ -445,7 +445,7 @@ export function generateEpfEcrFile(records: EpfEcrRecord[]): string {
  */
 export function generateEsicReturnCsv(records: EsicReturnRecord[]): string {
   const headers = [
-    "IP Number (17-digit)",
+    "IP Number (10-digit)",
     "IP Name",
     "No of Days for which wages paid",
     "Total Monthly Wages",

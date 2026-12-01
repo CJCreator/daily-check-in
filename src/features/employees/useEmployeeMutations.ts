@@ -12,7 +12,6 @@ import {
   updateTeamDepartment as updateTeamDepartmentFn,
   recordSalaryRevision as recordSalaryRevisionFn,
 } from "@/lib/employee.functions";
-import { setBaseSalary } from "@/lib/payroll.functions";
 import { reasonRequired } from "@/lib/role-grants";
 import { queryKeys } from "@/lib/queryKeys";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -32,7 +31,6 @@ export function useEmployeeMutations({
   setTeamDepartment: (s: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const saveSalaryFn = useServerFn(setBaseSalary);
   const reviseSalaryFn = useServerFn(recordSalaryRevisionFn);
   const saveEmployeeServer = useServerFn(saveEmployeeFn);
   const addEmployeeRoleServer = useServerFn(addEmployeeRoleFn);
@@ -41,26 +39,6 @@ export function useEmployeeMutations({
   const assignTeamServer = useServerFn(assignTeamFn);
   const createTeamServer = useServerFn(createTeamFn);
   const updateTeamDepartmentServer = useServerFn(updateTeamDepartmentFn);
-
-  const saveSalary = useMutation({
-    mutationFn: async ({ id, amount }: { id: string; amount: string }) => {
-      const trimmed = amount.trim();
-      return saveSalaryFn({
-        data: {
-          employeeId: id,
-          amount: trimmed === "" ? null : Number(trimmed),
-        },
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.statutory.baseSalaries(),
-      });
-      setSalaryDraft(null);
-      toast.success("Base salary saved");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   /**
    * Salary Revision: a new base salary with an effective date and a reason. A revision dated
@@ -298,7 +276,6 @@ export function useEmployeeMutations({
   });
 
   return {
-    saveSalary,
     reviseSalary,
     saveEmployee,
     addTeam,

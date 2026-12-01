@@ -139,23 +139,23 @@ export function RunToolbar({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" disabled={isExportingReport}>
-                <FileText className="mr-1.5 size-4" /> Statutory Reports
+                <FileText className="mr-1.5 size-4" /> Statutory working papers
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel>Compliance Returns</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => handleExportReport("ecr")}>
-                EPFO ECR Text (#~#)
+                ECR working paper (text)
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleExportReport("esic")}>
-                ESIC Return (CSV)
+                ESIC working paper (CSV)
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleExportReport("pt")}>
-                Karnataka PT Form 5 (CSV)
+                PT working papers by state (CSV)
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleExportReport("form24q")}>
-                Form 24Q Annexure-II (CSV)
+                24Q working paper (CSV)
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => handleExportReport("summary")}>

@@ -25,7 +25,7 @@ import {
 } from "@/lib/employee.functions";
 import { getTodayInIst } from "@/lib/timezone";
 
-import type { SalaryDraft } from "./SalaryDialog";
+export type SalaryDraft = { id: string; name: string; amount: string };
 
 const inr = new Intl.NumberFormat("en-IN", {
   style: "currency",

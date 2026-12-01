@@ -29,8 +29,10 @@ export type TaxDeclarationView = {
   /** False when the employee has not filed one for the year. */
   filed: boolean;
   status: string | null;
-  /** True after the 15 Feb cutoff: regime, declarations and proofs can no longer change. */
+  /** True after the cutoff: regime, declarations and proofs can no longer change. */
   locked: boolean;
+  /** Company tax verification cutoff (MM-DD), default 15 Feb. */
+  cutoff: string;
   updatedAt: string | null;
   declaration: DeclarationFields;
 };
@@ -79,21 +81,59 @@ async function myEmployee(
 
 /* ------------------------------------------------------- regime lock and proofs */
 
-/** Last day (IST) to change a year's regime, declarations or proofs: 15 Feb of its closing year. */
-export function proofCutoffDate(financialYear: string): string {
-  return `${Number(financialYear.slice(0, 4)) + 1}-02-15`;
+/** Default cutoff (MM-DD) when Company Profile has no tax verification cutoff date. */
+export const DEFAULT_TAX_CUTOFF = "02-15";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A valid MM-DD cutoff, else the 15 Feb default. Same setting Form 16 uses. */
+export function normalizeCutoff(cutoff: string | null | undefined): string {
+  const value = String(cutoff ?? "").trim();
+  const m = /^(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return DEFAULT_TAX_CUTOFF;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return DEFAULT_TAX_CUTOFF;
+  return value;
 }
 
-/** True once today (an IST date, YYYY-MM-DD) is after the 15 Feb cutoff. 15 Feb itself is still open. */
+/**
+ * Last day (IST) to change a year's regime, declarations or proofs: the company's tax verification
+ * cutoff (MM-DD, default 15 Feb) inside that financial year (Jan-Mar fall in its closing year).
+ */
+export function proofCutoffDate(financialYear: string, cutoff?: string | null): string {
+  const mmdd = normalizeCutoff(cutoff);
+  const startYear = Number(financialYear.slice(0, 4));
+  const year = Number(mmdd.slice(0, 2)) >= 4 ? startYear : startYear + 1;
+  return `${year}-${mmdd}`;
+}
+
+/** True once today (an IST date, YYYY-MM-DD) is after the cutoff. The cutoff day itself is still open. */
 export function isDeclarationLocked(
   financialYear: string,
   todayIst: string,
+  cutoff?: string | null,
 ): boolean {
-  return todayIst > proofCutoffDate(financialYear);
+  return todayIst > proofCutoffDate(financialYear, cutoff);
 }
 
-export function cutoffLabel(financialYear: string): string {
-  return `15 Feb ${Number(financialYear.slice(0, 4)) + 1}`;
+export function cutoffLabel(financialYear: string, cutoff?: string | null): string {
+  const date = proofCutoffDate(financialYear, cutoff);
+  return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
+}
+
+/** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
+export async function loadTaxCutoff(db: any): Promise<string> {
+  try {
+    const { data } = await db
+      .from("company_profile")
+      .select("tax_verification_cutoff_date")
+      .eq("id", 1)
+      .maybeSingle();
+    return normalizeCutoff((data as any)?.tax_verification_cutoff_date);
+  } catch {
+    return DEFAULT_TAX_CUTOFF;
+  }
 }
 
 /** The current and next financial year, decided on the IST date. */
@@ -103,19 +143,20 @@ export function openFinancialYears(todayIst: string): [string, string] {
   return [current, next];
 }
 
-/** Refuses years other than current or next, and anything after the 15 Feb cutoff. */
+/** Refuses years other than current or next, and anything after the cutoff (default 15 Feb). */
 export function assertDeclarationEditable(
   financialYear: string,
   todayIst: string,
+  cutoff?: string | null,
 ): void {
   const [current, next] = openFinancialYears(todayIst);
   if (financialYear !== current && financialYear !== next)
     throw new Error(
       `You can declare for ${current} or ${next}. Other years are closed.`,
     );
-  if (isDeclarationLocked(financialYear, todayIst))
+  if (isDeclarationLocked(financialYear, todayIst, cutoff))
     throw new Error(
-      `Tax declarations for ${financialYear} closed on ${cutoffLabel(financialYear)}. Ask HR if something needs to change.`,
+      `Tax declarations for ${financialYear} closed on ${cutoffLabel(financialYear, cutoff)}. Ask HR if something needs to change.`,
     );
 }
 
@@ -196,6 +237,7 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
     if (!employee) throw new Error("Employee not found.");
+    const cutoff = await loadTaxCutoff(db);
 
     if (!isSelf) {
       const { recordAuditLog } = await import("@/lib/security");
@@ -217,7 +259,9 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
       locked: isDeclarationLocked(
         data.financialYear,
         (await import("@/lib/timezone")).getTodayInIst(),
+        cutoff,
       ),
+      cutoff,
       updatedAt: (row as any)?.updated_at ?? null,
       declaration: row ? rowToDeclaration(row) : { ...DEFAULT_DECLARATION },
     };
@@ -233,9 +277,13 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
     const { getTodayInIst } = await import("@/lib/timezone");
-    assertDeclarationEditable(data.financialYear, getTodayInIst());
-
     const db = await admin();
+    assertDeclarationEditable(
+      data.financialYear,
+      getTodayInIst(),
+      await loadTaxCutoff(db),
+    );
+
     const d = data.declaration;
     const { error } = await db.from("employee_tax_declarations").upsert(
       {
@@ -351,7 +399,7 @@ export const downloadForm16 = createServerFn({ method: "POST" })
     for (let i = 0; i < bytes.length; i += 0x8000)
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return {
-      fileName: `Form16-${data.financialYear}-${employeeName.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
+      fileName: `Form16-working-paper-${data.financialYear}-${employeeName.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
       base64: btoa(binary),
     };
   });
@@ -369,7 +417,7 @@ export async function handleUploadTaxProof(
   todayIst?: string,
 ) {
   const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
-  assertDeclarationEditable(data.financialYear, today);
+  assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
   assertStoredDocumentRef(data.fileUrl, employeeId);
 
   const { data: decl } = await db
@@ -625,7 +673,12 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
     const { getTodayInIst } = await import("@/lib/timezone");
-    assertDeclarationEditable(data.financialYear, getTodayInIst());
+    const db = await admin();
+    assertDeclarationEditable(
+      data.financialYear,
+      getTodayInIst(),
+      await loadTaxCutoff(db),
+    );
     const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
     if (bytes.byteLength > PROOF_MAX_BYTES)
       throw new Error("The file is too large. Keep it under 5 MB.");
@@ -634,7 +687,6 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
       data.fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_") ||
       "proof";
     const path = `${me.id}/tax-proof-${crypto.randomUUID()}-${safeName}${ext}`;
-    const db = await admin();
     const { error } = await db.storage
       .from("employee-documents")
       .upload(path, bytes, { contentType: data.contentType, upsert: false });

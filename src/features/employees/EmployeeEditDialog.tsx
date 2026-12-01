@@ -375,7 +375,8 @@ export function EmployeeEditDialog({
                           setDraft({ ...draft, pf_capped: e.target.checked })
                         }
                       />
-                      Cap at ₹15k wage ceiling (₹1,800/mo)
+                      Cap at the PF wage ceiling (₹15,000 before 17 Sep 2026,
+                      ₹25,000 from then)
                     </label>
                   )}
                   <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">

@@ -43,6 +43,7 @@ import { toUserMessage } from "@/lib/user-message";
 import { AttentionPanel } from "@/features/payroll/components/AttentionPanel";
 import { BlockersPanel } from "@/features/payroll/components/BlockersPanel";
 import { ConflictsBanner } from "@/features/payroll/components/ConflictsBanner";
+import { RecalcBanner } from "@/features/payroll/components/RecalcBanner";
 import { DeleteDraftDialog } from "@/features/payroll/components/DeleteDraftDialog";
 import { FinalizeDialog } from "@/features/payroll/components/FinalizeDialog";
 import { ItemizedDeductionsDialog } from "@/features/payroll/components/ItemizedDeductionsDialog";
@@ -359,6 +360,11 @@ function HrPayrollRunsPage() {
                       setSelectedId={setSelectedId}
                     />
                   )}
+                  {/* needs_recalc arrives with 0134; before it the column is absent and this hides. */}
+                  <RecalcBanner
+                    needsRecalc={selected.needs_recalc}
+                    status={selected.status}
+                  />
                   <RunToolbar
                     selected={selected}
                     payslips={payslips}

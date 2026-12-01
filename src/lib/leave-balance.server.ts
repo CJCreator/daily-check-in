@@ -337,7 +337,64 @@ export async function recalculateCarryForward(
       })
       .eq("id", next.id);
     if (updErr) throw dbError(updErr, "Could not update leave balances.");
+    // Owner decision: the recalculation overwrites next year's carry (even a hand edit), but HR
+    // is told so a deliberate edit is never lost silently.
+    await notifyHrCarryForwardChanged(db, {
+      employeeId,
+      codeId,
+      year: fromYear + 1,
+      oldValue: current,
+      newValue: wanted,
+    });
     fromYear += 1;
+  }
+}
+
+/** Tells HR and Admin users that a carried-forward balance was changed. Never throws. */
+async function notifyHrCarryForwardChanged(
+  db: Db,
+  change: {
+    employeeId: string;
+    codeId: string;
+    year: number;
+    oldValue: number;
+    newValue: number;
+  },
+): Promise<void> {
+  try {
+    const [{ data: emp }, { data: code }] = await Promise.all([
+      db
+        .from("employees")
+        .select("name")
+        .eq("id", change.employeeId)
+        .maybeSingle(),
+      db
+        .from("attendance_codes")
+        .select("short_code, label")
+        .eq("id", change.codeId)
+        .maybeSingle(),
+    ]);
+    const employeeName = (emp as any)?.name ?? "An employee";
+    const leaveType =
+      (code as any)?.label ?? (code as any)?.short_code ?? "leave";
+    const fmt = (n: number) =>
+      n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    const { notify, usersWithRole } = await import("@/lib/notify.server");
+    const hr = await usersWithRole(db, "hr_admin");
+    const admins = await usersWithRole(db, "admin");
+    const recipients = [...new Set([...hr, ...admins])];
+    await notify(
+      db,
+      recipients.map((userId) => ({
+        userId,
+        type: "leave_carry_forward_changed",
+        entityType: "employee",
+        entityId: change.employeeId,
+        message: `${employeeName}: ${leaveType} carried into ${change.year} changed from ${fmt(change.oldValue)} to ${fmt(change.newValue)} day(s) because last year's balance changed. Any hand edit to this number was replaced.`,
+      })),
+    );
+  } catch (err) {
+    console.warn("Could not notify HR about a carry-forward change:", err);
   }
 }
 

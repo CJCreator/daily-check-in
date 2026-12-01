@@ -209,7 +209,7 @@ describe("Payroll Reporting & Analytics Engine", () => {
   });
 
   describe("generateEsicReturnCsv", () => {
-    it("generates 17-digit IP number CSV with contribution breakdown and formula protection", () => {
+    it("generates 10-digit IP number CSV with contribution breakdown and formula protection", () => {
       const records: EsicReturnRecord[] = [
         {
           ipNumber: "=12345678901234567", // Formula injection attempt
@@ -225,7 +225,7 @@ describe("Payroll Reporting & Analytics Engine", () => {
       const lines = csv.split("\r\n");
 
       expect(lines.length).toBe(2);
-      expect(lines[0]).toContain("IP Number (17-digit)");
+      expect(lines[0]).toContain("IP Number (10-digit)");
       expect(lines[1]).toContain("'=12345678901234567"); // Escaped
       expect(lines[1]).toContain("Rahul Verma");
       expect(lines[1]).toContain("18000.00");

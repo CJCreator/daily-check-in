@@ -105,6 +105,8 @@ interface Props {
   saving: boolean;
   onSave: (declaration: DeclarationFields) => void;
   financialYear?: string;
+  /** Company tax verification cutoff (MM-DD); the 15 Feb default when absent. */
+  cutoff?: string | null;
   employeeId?: string;
   isHr?: boolean;
 }
@@ -115,6 +117,7 @@ export function DeclarationForm({
   saving,
   onSave,
   financialYear,
+  cutoff,
   employeeId,
   isHr,
 }: Props) {
@@ -143,11 +146,12 @@ export function DeclarationForm({
   const [error, setError] = useState<string | null>(null);
   const [simulatedSalary, setSimulatedSalary] = useState<string>("1200000");
   const old = form["regime"] === "old";
-  // After the 15 Feb cutoff (IST) the owner can no longer change anything. The server enforces it too.
+  // After the company's tax cutoff (IST, default 15 Feb) the owner can no longer change anything.
+  // The server enforces it too.
   const locked =
     !readOnly &&
     Boolean(financialYear) &&
-    isDeclarationLocked(financialYear as string, getTodayInIst());
+    isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
   const frozen = readOnly || locked;
 
   // Proof documents state
@@ -1020,7 +1024,7 @@ export function DeclarationForm({
         >
           <Clock className="h-4 w-4 shrink-0" />
           This declaration is locked. Changes closed on{" "}
-          {cutoffLabel(financialYear as string)}. Ask HR if something needs to
+          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something needs to
           change.
         </p>
       )}
