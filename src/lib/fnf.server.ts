@@ -949,7 +949,7 @@ export const DRAFT_FIGURES = [
   {
     column: "notice_recovery_amount",
     computed: "notice_recovery_amount",
-    label: "notice recovery",
+    label: "Notice Buyout",
   },
   {
     column: "asset_recovery_amount",
@@ -1307,6 +1307,9 @@ export async function finalizeAndSettleFnfCore(
     }
     return completeSettledFnf(db, settlement, actorUserId);
   }
+  // Wave 4 item 6: a Notice Buyout above zero needs its approval line before finalising.
+  const { assertNoticeBuyoutApproved } = await import("@/lib/offboarding.server");
+  assertNoticeBuyoutApproved(settlement);
 
   const { data: employee } = await db
     .from("employees")

@@ -89,7 +89,7 @@ export function ImpactDialog({ o }: { o: OffboardingState }) {
                   <p className="text-[11px] text-muted-foreground">
                     Includes ₹
                     {formatMoney(activeCalculation.notice_recovery_amount)}{" "}
-                    notice shortfall and ₹
+                    Notice Buyout and ₹
                     {formatMoney(activeCalculation.asset_recovery_amount)}{" "}
                     clearance asset deductions.
                   </p>

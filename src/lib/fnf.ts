@@ -30,7 +30,7 @@ export function alumniAccessUntil(
   ).toISOString();
 }
 
-export type FnfStatus = "draft" | "approved" | "settled";
+export type FnfStatus = "draft" | "settled";
 
 export type EncashmentWageBasis = "basic_only" | "gross_salary";
 export type EncashmentDivisor =
@@ -105,6 +105,13 @@ export type FnfSettlement = {
   notice_recovery_amount: number;
   notice_waived: boolean;
   notice_waiver_reason: string | null;
+  /** Notice Buyout approval line (wave 4 item 6, migration 0131). */
+  notice_buyout_approved_by?: string | null;
+  notice_buyout_approved_at?: string | null;
+  notice_buyout_reason?: string | null;
+  notice_buyout_approved_amount?: number | null;
+  /** Final Dues Deadline, stored after migration 0128. */
+  final_dues_deadline?: string | null;
   prorated_salary_amount: number;
   prorated_payable_days: number;
   encashed_days: number;

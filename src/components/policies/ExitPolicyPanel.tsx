@@ -184,7 +184,7 @@ export function ExitPolicyPanel() {
               </Select>
               <p className="text-[11px] text-muted-foreground">
                 Denominator used to derive per-day wage value for encashment and
-                notice recovery.
+                Notice Buyout.
               </p>
             </div>
           </div>

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { FileCheck, FileText, ShieldCheck } from "lucide-react";
 
-import { formatMoney } from "./format";
+import { formatIstDay, formatMoney } from "./format";
 import type { OffboardingState } from "./types";
 
 export function SettlementDialog({ o }: { o: OffboardingState }) {
@@ -64,6 +64,46 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                 </div>
               )}
 
+              {activeCalculation.final_dues_deadline && (
+                <div
+                  data-testid="settlement-deadline"
+                  className={
+                    activeCalculation.final_dues_overdue
+                      ? "rounded-md border border-rose-500/50 bg-rose-500/10 p-3 text-xs font-medium text-rose-800 dark:text-rose-300"
+                      : "rounded-md border p-3 text-xs text-muted-foreground"
+                  }
+                >
+                  Final Dues Deadline:{" "}
+                  {formatIstDay(activeCalculation.final_dues_deadline)} (Exit
+                  Date plus 2 working days).
+                  {activeCalculation.final_dues_overdue &&
+                    " Overdue: this settlement should already have been paid."}
+                </div>
+              )}
+
+              {(activeCalculation.pending_attendance?.length ?? 0) > 0 && (
+                <div
+                  data-testid="settlement-pending-attendance"
+                  className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-1"
+                >
+                  <div className="font-semibold">
+                    Attendance awaiting approval in the exit month
+                  </div>
+                  <p>
+                    These days are not paid until they are approved. Approve or
+                    reject them before finalising:{" "}
+                    {activeCalculation.pending_attendance
+                      .map((d: { date: string; code: string }) =>
+                        d.code
+                          ? `${formatIstDay(d.date)} (${d.code})`
+                          : formatIstDay(d.date),
+                      )
+                      .join(", ")}
+                    .
+                  </p>
+                </div>
+              )}
+
               {/* Earnings Block */}
               <div className="rounded-md border p-4 bg-muted/20 space-y-2">
                 <h4 className="font-semibold text-foreground text-sm border-b pb-1">
@@ -92,6 +132,26 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                     {formatMoney(activeCalculation.leave_encashment_amount)}
                   </span>
                 </div>
+                {(activeCalculation.excluded_leave?.length ?? 0) > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Not paid out (not an Encashable Leave Type):{" "}
+                    {activeCalculation.excluded_leave
+                      .map(
+                        (l: { code: string; days: number }) =>
+                          `${l.code} ${l.days} days`,
+                      )
+                      .join(", ")}
+                    .
+                  </p>
+                )}
+                {Number(activeCalculation.one_time_credits ?? 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span>One-time earnings from the exit month's run</span>
+                    <span className="font-semibold tabular-nums">
+                      {formatMoney(Number(activeCalculation.one_time_credits))}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
                   <div>
                     <span>
@@ -129,7 +189,7 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                 <div className="flex justify-between items-center">
                   <div>
                     <span>
-                      Notice Shortfall ({activeCalculation.shortfall_days} Days
+                      Notice Buyout ({activeCalculation.shortfall_days} Days
                       Shortfall)
                     </span>
                     <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
@@ -138,7 +198,7 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                         onCheckedChange={setNoticeWaived}
                         id="not-waive"
                       />
-                      <label htmlFor="not-waive">Waive notice recovery</label>
+                      <label htmlFor="not-waive">Waive Notice Buyout</label>
                     </div>
                   </div>
                   <span className="font-semibold tabular-nums text-rose-600">
@@ -151,15 +211,68 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                     -{formatMoney(activeCalculation.asset_recovery_amount)}
                   </span>
                 </div>
+                {Number(activeCalculation.one_time_deductions ?? 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span>One-time deductions from the exit month's run</span>
+                    <span className="font-semibold tabular-nums text-rose-600">
+                      -
+                      {formatMoney(
+                        Number(activeCalculation.one_time_deductions),
+                      )}
+                    </span>
+                  </div>
+                )}
+                {Number(activeCalculation.statutory_deductions ?? 0) > 0 && (
+                  <div
+                    className="flex justify-between"
+                    data-testid="settlement-statutory"
+                  >
+                    <span>
+                      Exit-month PF, ESI and Professional Tax (PF{" "}
+                      {formatMoney(Number(activeCalculation.deduction_pf ?? 0))}
+                      , ESI{" "}
+                      {formatMoney(Number(activeCalculation.deduction_esi ?? 0))}
+                      , PT{" "}
+                      {formatMoney(Number(activeCalculation.deduction_pt ?? 0))})
+                    </span>
+                    <span className="font-semibold tabular-nums text-rose-600">
+                      -
+                      {formatMoney(
+                        Number(activeCalculation.statutory_deductions),
+                      )}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
-                  <span>Tax Deducted at Source (TDS)</span>
+                  <div>
+                    <span>Tax Deducted at Source (TDS)</span>
+                    <div className="text-[11px] text-muted-foreground">
+                      Tax engine figure for the year including this settlement:{" "}
+                      {formatMoney(Number(activeCalculation.computed_tds ?? 0))}
+                    </div>
+                  </div>
                   <Input
                     type="number"
                     value={overrideTds ?? 0}
                     onChange={(e) => setOverrideTds(Number(e.target.value))}
                     className="h-7 w-28 text-xs text-right"
+                    aria-label="TDS for this settlement"
                   />
                 </div>
+                {(overrideTds ?? 0) <
+                  Number(activeCalculation.computed_tds ?? 0) && (
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                    The TDS entered is lower than the tax engine figure. The
+                    difference stays unpaid tax for this employee.
+                  </p>
+                )}
+                {Number(activeCalculation.tds_shortfall ?? 0) > 0 && (
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                    {formatMoney(Number(activeCalculation.tds_shortfall))} of TDS
+                    could not be withheld from this payout. It is added to the
+                    amount the employee owes.
+                  </p>
+                )}
                 <div className="border-t pt-1 flex justify-between font-bold text-foreground">
                   <span>Total Recoveries</span>
                   <span className="tabular-nums text-rose-600">
