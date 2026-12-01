@@ -40,6 +40,14 @@ import {
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
 import {
+  computeProfessionalTax,
+  parsePtStateRules,
+  type PtBasis,
+  type PtSlab,
+  type PtStateRules,
+  type PtWorkLocation,
+} from "@/lib/professional-tax";
+import {
   calculateProjectedMonthlyTds,
   type TaxDeclarations,
   type TaxRegime,
@@ -52,23 +60,16 @@ export type WeekOffPattern =
 export type PayDivisorStrategy =
   "fixed_standard_days" | "actual_calendar_days" | "actual_working_days";
 
-export type PtSlabMonthOverride = {
-  month: number; // 1-12 (e.g. 2 for February)
-  amount: number; // e.g. 300
-};
-
-export type PtSlabGenderExemption = {
-  gender: string; // e.g. 'female'
-  max_gross: number; // e.g. 25000
-};
-
-export type PtSlab = {
-  min_gross: number;
-  max_gross: number | null;
-  amount: number;
-  month_override?: PtSlabMonthOverride | null | undefined;
-  gender_exemption?: PtSlabGenderExemption | null | undefined;
-};
+export type {
+  PtSlab,
+  PtSlabGenderExemption,
+  PtSlabMonthOverride,
+  PtStateRule,
+  PtStateRules,
+  PtWorkLocation,
+  PtBasis,
+} from "@/lib/professional-tax";
+export { matchPtSlab } from "@/lib/professional-tax";
 
 export type RuleParams = {
   standard_days_per_period: number;
@@ -88,6 +89,11 @@ export type RuleParams = {
   pay_divisor_strategy: PayDivisorStrategy;
   hra_percentage: number;
   pt_slabs: PtSlab[] | null;
+  /**
+   * PT slabs per state (migration 0125). Optional: missing before 0125 and on older run
+   * snapshots, which means every employee gets the company default (today's behaviour).
+   */
+  pt_state_rules?: PtStateRules | null | undefined;
   ot_daily_threshold_hours: number;
   ot_weekly_threshold_hours: number;
   ot_multiplier: number;
@@ -118,6 +124,7 @@ export type SalaryRule = {
   pay_divisor_strategy?: PayDivisorStrategy | string | null;
   hra_percentage?: number | null;
   pt_slabs?: PtSlab[] | any;
+  pt_state_rules?: PtStateRules | null | undefined;
   ot_daily_threshold_hours?: number | null;
   ot_weekly_threshold_hours?: number | null;
   ot_multiplier?: number | null;
@@ -263,6 +270,9 @@ export function toParams(
     pt_slabs: Array.isArray(rule?.pt_slabs)
       ? rule.pt_slabs
       : (fallback.pt_slabs ?? null),
+    pt_state_rules:
+      parsePtStateRules(rule?.pt_state_rules) ??
+      parsePtStateRules(fallback.pt_state_rules),
     ot_daily_threshold_hours: Number(
       rule?.ot_daily_threshold_hours ??
         fallback.ot_daily_threshold_hours ??
@@ -453,6 +463,8 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
     pay_divisor_strategy: r.pay_divisor_strategy ?? null,
     hra_percentage: num(r.hra_percentage),
     pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+    // Absent before migration 0125: parses to null, so the company default applies.
+    pt_state_rules: parsePtStateRules(r.pt_state_rules),
     ot_daily_threshold_hours: num(r.ot_daily_threshold_hours),
     ot_weekly_threshold_hours: num(r.ot_weekly_threshold_hours),
     ot_multiplier: num(r.ot_multiplier),
@@ -514,28 +526,6 @@ export function esiContractualWageFor(args: {
   });
 }
 
-/**
- * Professional Tax slab for a gross, with no gap for paise: slabs are sorted by min_gross and a
- * slab covers gross >= its min and < the next slab's min. The top slab's max_gross (if any) is
- * read up to the next whole rupee, so ₹10,000.50 still falls in a top slab that ends at ₹10,000.
- */
-export function matchPtSlab(slabs: PtSlab[], gross: number): PtSlab | undefined {
-  const sorted = [...slabs]
-    .filter((s) => s && Number.isFinite(Number(s.min_gross)))
-    .sort((a, b) => Number(a.min_gross) - Number(b.min_gross));
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const slab = sorted[i]!;
-    if (gross < Number(slab.min_gross)) continue;
-    if (i === sorted.length - 1) {
-      const max = slab.max_gross;
-      if (max === null || max === undefined) return slab;
-      const upper = Number.isInteger(Number(max)) ? Number(max) + 1 : Number(max);
-      return gross < upper || gross <= Number(max) ? slab : undefined;
-    }
-    return slab;
-  }
-  return undefined;
-}
 
 /**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
@@ -612,6 +602,12 @@ export type PayslipBreakdown = {
   one_time_deductions?: number | undefined;
   /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
   one_time_deductions_unrecovered?: number | undefined;
+  /** How PT was worked out (state slabs, no-PT state, or the company default). */
+  pt_basis?: PtBasis | undefined;
+  /** Standard name of the work-location state PT followed; null when the default was used. */
+  pt_state?: string | null | undefined;
+  /** Set when the company default was used because the work state is missing or not set up. */
+  pt_needs_fixing_reason?: string | null | undefined;
 };
 
 /* ------------------------------------------------ one-time earnings */
@@ -942,6 +938,12 @@ export function computePayslip(input: {
   periodYear?: number | undefined;
   /** Employee gender for demographic exemptions (e.g. 'female') */
   gender?: string | null | undefined;
+  /**
+   * The employee's work location, for Professional Tax by state. `null` = no location set;
+   * `{ state: "" }` = location with no state. Omit it to use the company default PT (older
+   * callers). See computeProfessionalTax.
+   */
+  workLocation?: PtWorkLocation | undefined;
   /**
    * One-Time Earning credits (bonus, arrears, incentive, adjustment credit) for this run.
    * Paid on top of gross and taxable, but not PF, ESI or PT wages. See the TDS step below.
@@ -1326,39 +1328,19 @@ export function computePayslip(input: {
     runMonth = parseInt(input.scopedPeriod.start.slice(5, 7), 10);
   }
 
-  let autoPt = 0;
-  if (
-    rule.pt_slabs &&
-    Array.isArray(rule.pt_slabs) &&
-    rule.pt_slabs.length > 0
-  ) {
-    const matchedSlab = matchPtSlab(rule.pt_slabs, gross);
-    if (matchedSlab) {
-      const isGenderExempt = Boolean(
-        matchedSlab.gender_exemption &&
-        input.gender &&
-        matchedSlab.gender_exemption.gender.trim().toLowerCase() ===
-          input.gender.trim().toLowerCase() &&
-        (matchedSlab.gender_exemption.max_gross === null ||
-          matchedSlab.gender_exemption.max_gross === undefined ||
-          gross <= matchedSlab.gender_exemption.max_gross),
-      );
-
-      if (isGenderExempt) {
-        autoPt = 0;
-      } else if (
-        matchedSlab.month_override &&
-        runMonth !== undefined &&
-        runMonth === matchedSlab.month_override.month
-      ) {
-        autoPt = round2(matchedSlab.month_override.amount);
-      } else {
-        autoPt = round2(matchedSlab.amount);
-      }
-    }
-  } else if (gross >= rule.pt_threshold_gross) {
-    autoPt = round2(rule.pt_amount);
-  }
+  // PT follows the state of the employee's work location; the company default (pt_slabs, else
+  // the flat amount) applies when the location, its state, or the state's slabs are missing.
+  const ptResult = computeProfessionalTax({
+    gross,
+    month: runMonth,
+    gender: input.gender,
+    ptSlabs: rule.pt_slabs,
+    ptAmount: rule.pt_amount,
+    ptThresholdGross: rule.pt_threshold_gross,
+    ptStateRules: rule.pt_state_rules,
+    workLocation: input.workLocation,
+  });
+  const autoPt = ptResult.amount;
 
   // One-Time Earnings. Statutory choice for this release, kept deliberately simple:
   //  * Credits are NOT PF wages (bonus, incentive and adjustments are excluded from EPF basic
@@ -1509,6 +1491,14 @@ export function computePayslip(input: {
           one_time_deductions_unrecovered: round2(
             oneTimeDeductions - takenOneTimeDeductions,
           ),
+        }
+      : {}),
+    // Only when the caller said where the employee works, so older callers see the same shape.
+    ...(input.workLocation !== undefined
+      ? {
+          pt_basis: ptResult.basis,
+          pt_state: ptResult.state,
+          pt_needs_fixing_reason: ptResult.reason,
         }
       : {}),
   };

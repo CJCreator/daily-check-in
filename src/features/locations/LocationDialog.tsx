@@ -9,6 +9,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { INDIAN_STATES } from "@/lib/professional-tax";
+
+// Select items cannot use an empty value, so "no state" has its own marker.
+const NO_STATE = "__no_state__";
 
 export type LocationDraft = {
   id?: string;
@@ -38,7 +49,7 @@ export function LocationDialog({
           </DialogTitle>
           <DialogDescription>
             A location decides which holiday calendar applies to the people
-            assigned to it.
+            assigned to it. Its state decides their Professional Tax.
           </DialogDescription>
         </DialogHeader>
         {draft && (
@@ -79,14 +90,30 @@ export function LocationDialog({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="loc-state">State</Label>
-                <Input
-                  id="loc-state"
-                  value={draft.state}
-                  maxLength={100}
-                  onChange={(e) =>
-                    setDraft({ ...draft, state: e.target.value })
+                <Select
+                  value={draft.state.trim() ? draft.state : NO_STATE}
+                  onValueChange={(v) =>
+                    setDraft({ ...draft, state: v === NO_STATE ? "" : v })
                   }
-                />
+                >
+                  <SelectTrigger id="loc-state">
+                    <SelectValue placeholder="Choose a state" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_STATE}>Not set</SelectItem>
+                    {draft.state.trim() &&
+                      !INDIAN_STATES.some((s) => s.name === draft.state) && (
+                        <SelectItem value={draft.state}>
+                          {draft.state} (as typed earlier)
+                        </SelectItem>
+                      )}
+                    {INDIAN_STATES.map((s) => (
+                      <SelectItem key={s.code} value={s.name}>
+                        {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>

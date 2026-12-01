@@ -4,14 +4,18 @@ import {
   generatePayrollRunSummary,
   generateEpfEcrFile,
   generateEsicReturnCsv,
-  generatePtReturnCsv,
   generateForm24QCsv,
   type EpfEcrRecord,
   type EsicReturnRecord,
-  type PtReturnRecord,
   type Form24QRecord,
   type PayrollRunSummaryReport,
 } from "@/lib/payroll-reports";
+import {
+  buildPtReturnByState,
+  parsePtStateRules,
+  type PtReturnEmployee,
+  type PtReturnPayslip,
+} from "@/lib/professional-tax";
 import { requirePermission } from "@/lib/authz.server";
 
 type AdminClient = Awaited<
@@ -315,7 +319,9 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
   });
 
 /**
- * Server function: Generates Karnataka Professional Tax Form 5 Summary CSV.
+ * Server function: the Professional Tax return for a run, one CSV per work-location state, plus
+ * a list of employees whose PT used the company default because their state is missing or not
+ * set up (CONTEXT.md: PT is governed by the work location's state and returned per state).
  */
 export const exportPtReturnFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -333,7 +339,7 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
 
     const { data: run, error: runErr } = await db
       .from("payroll_runs")
-      .select("id, period_start, period_end, status")
+      .select("id, period_start, period_end, status, rule_snapshot")
       .eq("id", data.runId)
       .single();
     if (runErr || !run) throw new Error("Payroll run not found.");
@@ -343,50 +349,92 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
       data.runId,
       run.period_start,
       run.period_end,
-      "employee_id, gross_pay, deduction_pt",
+      "employee_id, employee_name, gross_pay, deduction_pt",
     );
 
-    const rateGroups = new Map<number, { count: number; total: number }>();
-    for (const p of payslips) {
-      const pt = Number(p.deduction_pt || 0);
-      const existing = rateGroups.get(pt) ?? { count: 0, total: 0 };
-      existing.count++;
-      existing.total += pt;
-      rateGroups.set(pt, existing);
+    // Each employee's state comes from their work location (employees.location_id ->
+    // locations.state). Both exist before migration 0125.
+    const empIds = [
+      ...new Set(
+        payslips.map((p: any) => p.employee_id).filter(Boolean) as string[],
+      ),
+    ];
+    const { data: emps, error: empErr } = empIds.length
+      ? await db
+          .from("employees")
+          .select("id, name, location_id")
+          .in("id", empIds)
+      : { data: [] as any[], error: null };
+    if (empErr) throw new Error("Could not load employees for the PT return.");
+    const locationIds = [
+      ...new Set(
+        ((emps ?? []) as any[])
+          .map((e) => e.location_id)
+          .filter(Boolean) as string[],
+      ),
+    ];
+    const { data: locs, error: locErr } = locationIds.length
+      ? await db.from("locations").select("id, state").in("id", locationIds)
+      : { data: [] as any[], error: null };
+    if (locErr) throw new Error("Could not load work locations for the PT return.");
+    const stateByLocation = new Map<string, string | null>(
+      ((locs ?? []) as any[]).map((l) => [l.id as string, l.state ?? null]),
+    );
+    const employees = new Map<string, PtReturnEmployee>();
+    for (const e of (emps ?? []) as any[]) {
+      employees.set(e.id, {
+        name: e.name ?? null,
+        location: e.location_id
+          ? { state: stateByLocation.get(e.location_id) ?? null }
+          : null,
+      });
     }
 
-    const records: PtReturnRecord[] = Array.from(rateGroups.entries())
-      .sort(([r1], [r2]) => r1 - r2)
-      .map(([rate, data]) => {
-        let slabRange: string;
-        if (rate === 0) {
-          slabRange = "Gross < INR 15,000 / Exempt";
-        } else if (rate === 200) {
-          slabRange = "Gross >= INR 15,000";
-        } else if (rate === 300) {
-          slabRange = "Gross >= INR 15,000 (Feb Surcharge)";
-        } else {
-          slabRange = `PT Rate INR ${rate}`;
-        }
-        return {
-          slabRange,
-          employeeCount: data.count,
-          ptRate: rate,
-          totalPt: data.total,
-        };
-      });
-    const monthStr = run.period_start.slice(0, 7);
-    const content = generatePtReturnCsv(monthStr, records);
-    const filename = `karnataka_pt_form5_${monthStr}.csv`;
+    // State slabs as frozen in the run; runs created before 0125 fall back to today's settings.
+    let ptStateRules = parsePtStateRules(
+      (run as any).rule_snapshot?.org?.pt_state_rules,
+    );
+    if (!ptStateRules) {
+      const { data: orgRule } = await db
+        .from("salary_rules")
+        .select("*")
+        .is("team_id", null)
+        .maybeSingle();
+      ptStateRules = parsePtStateRules((orgRule as any)?.pt_state_rules);
+    }
+
+    const monthStr = run.period_end.slice(0, 7);
+    const result = buildPtReturnByState({
+      monthStr,
+      payslips: payslips as PtReturnPayslip[],
+      employees,
+      ptStateRules,
+    });
+    const filenames = [
+      ...result.files.map((f) => f.filename),
+      ...(result.needsFixingFile ? [result.needsFixingFile.filename] : []),
+    ];
     await auditExport(
       db,
       context.userId,
       "statutory_export_pt_return",
       data.runId,
-      filename,
-      records.length,
+      filenames.join(", ") || null,
+      payslips.length,
     );
-    return { content, filename, recordCount: records.length };
+    return {
+      files: result.files.map((f) => ({
+        state: f.state,
+        filename: f.filename,
+        content: f.content,
+        employeeCount: f.employeeCount,
+        totalPt: f.totalPt,
+      })),
+      needsFixingFile: result.needsFixingFile,
+      needsFixingCount: result.needsFixing.length,
+      noPtStates: result.noPtStates,
+      recordCount: payslips.length,
+    };
   });
 
 /**

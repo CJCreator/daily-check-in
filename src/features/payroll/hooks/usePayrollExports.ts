@@ -43,11 +43,35 @@ export function usePayrollExports(
         downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
         toast.success(`Exported ESIC Return (${res.recordCount} records)`);
       } else if (type === "pt") {
+        // One PT return per work-location state, plus a list of people whose state needs fixing.
         const res = await exportPt({ data: { runId: selected.id } });
-        downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
-        toast.success(
-          `Exported Karnataka PT Form 5 (${res.recordCount} records)`,
-        );
+        for (const f of res.files) {
+          downloadTextFile(f.content, f.filename, "text/csv;charset=utf-8");
+        }
+        if (res.needsFixingFile) {
+          downloadTextFile(
+            res.needsFixingFile.content,
+            res.needsFixingFile.filename,
+            "text/csv;charset=utf-8",
+          );
+        }
+        const stateCount = res.files.length;
+        const noPtNote =
+          res.noPtStates.length > 0
+            ? ` No PT in ${res.noPtStates.join(", ")}, so no return there.`
+            : "";
+        if (stateCount > 0) {
+          toast.success(
+            `Downloaded the PT return for ${stateCount} ${stateCount === 1 ? "state" : "states"}: ${res.files.map((f) => f.state).join(", ")}.${noPtNote}`,
+          );
+        } else if (!res.needsFixingFile) {
+          toast.success(`No PT was deducted in any state this month.${noPtNote}`);
+        }
+        if (res.needsFixingCount > 0) {
+          toast.warning(
+            `${res.needsFixingCount} ${res.needsFixingCount === 1 ? "person has" : "people have"} no work state, or a state with no PT slabs. Their PT used the company default. Fix them using ${res.needsFixingFile?.filename ?? "the downloaded list"}.`,
+          );
+        }
       } else if (type === "form24q") {
         const res = await exportForm24Q({ data: { runId: selected.id } });
         downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");

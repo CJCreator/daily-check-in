@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/select";
 import type { RuleParams, WeekOffPattern } from "@/lib/payroll";
 
+import { PtStateRulesSection } from "./PtStateRulesSection";
+
 const WEEKDAY_LABELS = [
   { value: 0, label: "Sun" },
   { value: 1, label: "Mon" },
@@ -269,7 +271,11 @@ export function RuleFields({
 
         <div className="space-y-1.5 sm:col-span-3 border-t pt-3">
           <div className="flex items-center justify-between">
-            <Label>Professional Tax (PT) Slabs</Label>
+            <Label>
+              {isOrg
+                ? "Company default PT slabs (used when a person's work state is not set up)"
+                : "Default PT slabs for this team (used when a person's work state is not set up)"}
+            </Label>
             <Button
               type="button"
               variant="outline"
@@ -493,6 +499,12 @@ export function RuleFields({
           )}
         </div>
       </div>
+
+      {isOrg && (
+        <div className="border-t pt-4">
+          <PtStateRulesSection />
+        </div>
+      )}
 
       {isOrg && (
         <div className="border-t pt-4">
