@@ -13,7 +13,8 @@
  *
  *   Gross            = base_salary / standard_days_per_period * Payable Days
  *   Basic Wage       = Gross * (basic_percentage / 100)
- *   PF               = 12% of Basic Wage (capped at ₹1,800 if capped)
+ *   PF               = 12% of Basic Wage, capped at the PF wage ceiling (see epf-ceiling.ts:
+ *                      ₹15,000 before 17 Sep 2026, ₹25,000 from then, so ₹1,800 / ₹3,000 a month)
  *   ESI              = 0.75% of Gross for an employee covered in the ESI Contribution Period
  *                      (contractual monthly wage <= ₹21,000 at the period's start)
  *   PT               = slab amount for Gross (pt_slabs), else pt_amount if Gross >= pt_threshold_gross
@@ -39,6 +40,7 @@ import {
   type Summary,
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
+import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
 import {
   computeProfessionalTax,
   parsePtStateRules,
@@ -81,6 +83,12 @@ export type RuleParams = {
   max_cl_carry_forward: number;
   pf_rate_percentage: number;
   pf_wage_ceiling: number;
+  /**
+   * Set by ruleFor on runs created after the 2026 EPF ceiling change (RuleSnapshot.pfCeilingByDate).
+   * When true, a `pf_wage_ceiling` of 15,000 / 25,000 follows the statutory ceiling for the pay
+   * period (resolvePfWageCeiling). Absent on older runs, whose frozen ceiling is used as it stands.
+   */
+  pf_ceiling_by_date?: boolean | undefined;
   esi_rate_percentage: number;
   esi_wage_ceiling: number;
   week_off_pattern: WeekOffPattern;
@@ -207,6 +215,11 @@ export type SnapshotCompanyProfile = {
 export type RuleSnapshot = {
   org: RuleParams;
   teams: Record<string, RuleParams>;
+  /**
+   * True on runs created once the PF wage ceiling became date-effective (S.O. 5109(E), 2026).
+   * Older snapshots leave it out, so their PF keeps the ceiling they were calculated with.
+   */
+  pfCeilingByDate?: boolean;
   /** F23: attendance-code treatments as configured when the run was created. */
   codeTreatments?: SnapshotCodeTreatment[];
   /** F23: leave rules (per code/team) as configured when the run was created. */
@@ -254,6 +267,10 @@ export function toParams(
       rule?.pf_rate_percentage ?? fallback.pf_rate_percentage,
     ),
     pf_wage_ceiling: Number(rule?.pf_wage_ceiling ?? fallback.pf_wage_ceiling),
+    // Kept only when set (by ruleFor), so rules from older runs keep exactly their old shape.
+    ...((rule as Partial<RuleParams> | null | undefined)?.pf_ceiling_by_date === true
+      ? { pf_ceiling_by_date: true }
+      : {}),
     esi_rate_percentage: Number(
       rule?.esi_rate_percentage ?? fallback.esi_rate_percentage,
     ),
@@ -357,7 +374,7 @@ export function buildSnapshot(rules: SalaryRule[]): RuleSnapshot {
       teams[rule.team_id] = toParams(rule, org);
     }
   }
-  return { org, teams };
+  return { org, teams, pfCeilingByDate: true };
 }
 
 /** F23: build the code-treatments slice of `rule_snapshot` from `attendance_codes` rows. */
@@ -434,9 +451,11 @@ export function ruleFor(
   teamId: string | null,
 ): RuleParams {
   if (!snapshot) return DEFAULT_RULE;
-  if (teamId && snapshot.teams?.[teamId])
-    return toParams(snapshot.teams[teamId], snapshot.org);
-  return toParams(snapshot.org, DEFAULT_RULE);
+  const params =
+    teamId && snapshot.teams?.[teamId]
+      ? toParams(snapshot.teams[teamId], snapshot.org)
+      : toParams(snapshot.org, DEFAULT_RULE);
+  return snapshot.pfCeilingByDate ? { ...params, pf_ceiling_by_date: true } : params;
 }
 
 /**
@@ -865,6 +884,34 @@ function casualWeightByCode(
   return used;
 }
 
+/**
+ * The pay period the PF wage ceiling is read for: the given dates, else the span of the salary
+ * sub-periods (resolveSalarySubPeriods covers the run's period), else the calendar month of
+ * periodYear/periodMonth. Null when none is known (the configured ceiling is then used as is).
+ */
+function pfPeriodOf(input: {
+  periodStart?: string | undefined;
+  periodEnd?: string | undefined;
+  salarySubPeriods?: SalarySubPeriod[] | undefined;
+  periodYear?: number | undefined;
+  periodMonth?: number | undefined;
+}): { start: string; end: string } | null {
+  if (input.periodStart) {
+    return { start: input.periodStart, end: input.periodEnd ?? input.periodStart };
+  }
+  const subs = input.salarySubPeriods;
+  if (subs && subs.length > 0 && subs[0]!.startDate && subs[subs.length - 1]!.endDate) {
+    return { start: subs[0]!.startDate, end: subs[subs.length - 1]!.endDate };
+  }
+  const y = Number(input.periodYear);
+  const m = Number(input.periodMonth);
+  if (Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12 && y > 1900) {
+    const { from, to } = monthRange(`${y}-${String(m).padStart(2, "0")}`);
+    return { start: from, end: to };
+  }
+  return null;
+}
+
 export function computePayslip(input: {
   /** Short codes of every *approved* attendance entry in the period. */
   approvedCodes: string[];
@@ -881,6 +928,12 @@ export function computePayslip(input: {
   leaveAvailableByCode?: Record<string, number>;
   isPfEligible?: boolean;
   pfCapped?: boolean;
+  /**
+   * The pay period (yyyy-mm-dd), used for the date-effective PF wage ceiling. When left out it is
+   * taken from `salarySubPeriods` (which span the run's period), else from periodYear/periodMonth.
+   */
+  periodStart?: string | undefined;
+  periodEnd?: string | undefined;
   isEsiEligible?: boolean;
   /**
    * Contractual monthly wage at the start of the ESI Contribution Period (see
@@ -1307,8 +1360,13 @@ export function computePayslip(input: {
   // 1. Statutory PF (Parameterized % of Basic Wage, wage ceiling)
   let autoPf = 0;
   if (input.isPfEligible !== false) {
-    const pfCeiling =
-      rule.pf_wage_ceiling > 0 ? rule.pf_wage_ceiling : Infinity;
+    const period = pfPeriodOf(input);
+    const pfCeiling = resolvePfWageCeiling({
+      configured: rule.pf_wage_ceiling,
+      byDate: rule.pf_ceiling_by_date === true,
+      periodStart: period?.start,
+      periodEnd: period?.end,
+    }).epf;
     const pfWage =
       input.pfCapped !== false ? Math.min(basicWage, pfCeiling) : basicWage;
     autoPf = round2((pfWage * (rule.pf_rate_percentage ?? 12.0)) / 100);

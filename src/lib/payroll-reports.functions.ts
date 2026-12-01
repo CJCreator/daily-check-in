@@ -23,6 +23,7 @@ import {
   type PtReturnEmployee,
   type PtReturnPayslip,
 } from "@/lib/professional-tax";
+import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
 import { professionalTaxDeduction, type TaxRegime } from "@/lib/tax";
 import { financialYearOf } from "@/lib/tax-declarations";
 import { requirePermission } from "@/lib/authz.server";
@@ -229,8 +230,11 @@ function personName(
 
 /**
  * ECR working paper rows. Only PF members are included (PF deducted, or PF-eligible). EPF wages
- * follow the configured `pf_wage_ceiling` (0 = no ceiling) unless the person is on uncapped PF;
- * EPS and EDLI wages are capped at the same ceiling. NCP days are whole numbers.
+ * follow the PF wage ceiling (resolvePfWageCeiling: the configured `pf_wage_ceiling`, 0 = no
+ * ceiling, or the statutory ceiling by date on runs created after the 2026 change) unless the
+ * person is on uncapped PF. EPS and EDLI wages are never above the EPF wages, and when the period
+ * is given never above the statutory ceiling for it (₹15,000 before 17 Sep 2026, ₹25,000 from
+ * then), even when PF is paid on full basic. NCP days are whole numbers.
  * Anyone included without a UAN is listed in `missingUan` and left out of `records`.
  */
 export function buildEcrWorkingPaper(args: {
@@ -239,6 +243,11 @@ export function buildEcrWorkingPaper(args: {
   /** The configured PF wage ceiling for this employee (0 = no ceiling). */
   pfWageCeilingFor: (emp: StatutoryEmployee | undefined) => number;
   daysInMonth: number;
+  /** The run's period (yyyy-mm-dd). When given, EPS and EDLI wages are capped by law for it. */
+  periodStart?: string | undefined;
+  periodEnd?: string | undefined;
+  /** The run's snapshot has pfCeilingByDate (created after the 2026 ceiling change). */
+  pfCeilingByDate?: boolean | undefined;
 }): { records: EpfEcrRecord[]; missingUan: string[] } {
   const records: EpfEcrRecord[] = [];
   const missingUan: string[] = [];
@@ -258,16 +267,23 @@ export function buildEcrWorkingPaper(args: {
     }
 
     const basic = sumOf(person.slips, "basic_wage");
-    const ceiling = Math.max(0, Number(args.pfWageCeilingFor(emp) || 0));
+    const resolved = resolvePfWageCeiling({
+      configured: Math.max(0, Number(args.pfWageCeilingFor(emp) || 0)),
+      byDate: args.pfCeilingByDate === true,
+      periodStart: args.periodStart,
+      periodEnd: args.periodEnd,
+    });
     const epfWages = Math.round(
       employerPfWage({
         basic,
         pf,
-        pfWageCeiling: ceiling,
+        pfWageCeiling: Number.isFinite(resolved.epf) ? resolved.epf : 0,
         pfCapped: emp?.pf_capped ?? undefined,
       }),
     );
-    const epsWages = Math.round(ceiling > 0 ? Math.min(basic, ceiling) : basic);
+    const epsWages = Math.round(
+      Math.min(basic, epfWages, Number.isFinite(resolved.eps) ? resolved.eps : basic),
+    );
     const eeShare = Math.round(pf);
     const epsShare = Math.round((epsWages * EPS_RATE) / 100);
     const employerTotal = Math.round((epfWages * EMPLOYER_PF_RATE) / 100);
@@ -672,6 +688,11 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
       employees,
       pfWageCeilingFor: (emp) => ruleOf(emp).pf_wage_ceiling,
       daysInMonth: daysInMonthOf(run.period_start),
+      periodStart: run.period_start,
+      periodEnd: run.period_end,
+      pfCeilingByDate:
+        ((run as any).rule_snapshot as RuleSnapshot | null)?.pfCeilingByDate ===
+        true,
     });
     if (missingUan.length > 0)
       throw new Error(
