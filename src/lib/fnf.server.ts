@@ -1609,15 +1609,18 @@ export async function finalizeAndSettleFnfCore(
     if (isOwner !== true) throw new Error(FNF_SELF_CONFIRM_REFUSED);
   }
 
-  const payslip = recomputed.exit_month_already_paid
-    ? null
-    : buildSeparationPayslip({
-        settlementId: settlement.id,
-        employeeId: settlement.employee_id,
-        employeeName: employee?.name || recomputed.employee_name || "",
-        baseSalary: Number(employee?.base_salary || 0),
-        draft: recomputed,
-      });
+  // The Synthesized Separation Payslip is always written, even when a finalized run already paid
+  // the exit month: leave encashment, gratuity and settlement TDS must sit on a payslip row for
+  // Form 16 and 24Q to find. In that case the slip carries no wages (gross 0); it cannot join the
+  // locked run (one slip per run and employee, and finalized runs refuse new slips), so the
+  // database function stores it with no payroll run (off-cycle, period = the exit month).
+  const payslip = buildSeparationPayslip({
+    settlementId: settlement.id,
+    employeeId: settlement.employee_id,
+    employeeName: employee?.name || recomputed.employee_name || "",
+    baseSalary: Number(employee?.base_salary || 0),
+    draft: recomputed,
+  });
 
   const expected: Record<string, number | null> = {};
   for (const { column } of DRAFT_FIGURES) {
@@ -1655,13 +1658,15 @@ export async function finalizeAndSettleFnfCore(
   return finalizeStepByStep(db, {
     settlement,
     actorUserId,
-    payslip:
-      payslip &&
-      preMigrationSeparationPayslip(
-        payslip,
-        recomputed,
-        Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
-      ),
+    // Before 0127 the slip has no encashment or gratuity columns, so an exit month already paid
+    // keeps the old behaviour (no separation slip).
+    payslip: recomputed.exit_month_already_paid
+      ? null
+      : preMigrationSeparationPayslip(
+          payslip,
+          recomputed,
+          Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
+        ),
     lockFirst: true,
   });
 }

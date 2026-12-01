@@ -430,4 +430,46 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
     // Previous employer 18,00,000 + the locked slip 2,00,000, once.
     expect((draft.tds_basis as any).ytdGross).toBe(2000000);
   });
+
+  async function storeAndPrepare() {
+    const draft = await calculateFnfDraftCore(client, SET);
+    const row = db.tables.fnf_settlements[0];
+    for (const { column, computed } of DRAFT_FIGURES) row[column] = (draft as any)[computed];
+    await finalizeAndSettleFnfCore(client, SET, HR);
+    return draft;
+  }
+
+  it("still writes a separation payslip with the encashment, gratuity and TDS (finding 5)", async () => {
+    const draft = await storeAndPrepare();
+    expect(draft.leave_encashment_amount).toBeGreaterThan(0);
+    expect(draft.settlement_tds).toBeGreaterThan(0);
+    const calls: any[] = [];
+    client.rpc = async (name: string, args: any) => {
+      calls.push({ name, args });
+      return { data: { settled_at: "2026-06-20T10:00:00.000Z" }, error: null };
+    };
+    const result = await finalizeAndSettleFnfCore(client, SET, HR2);
+    expect(result.stage).toBe("settled");
+    const slip = calls[0].args._payslip;
+    expect(slip).not.toBeNull();
+    expect(slip.disbursement_channel).toBe("off_cycle_settlement");
+    expect(slip.fnf_settlement_id).toBe(SET);
+    expect(slip.period_start).toBe("2026-06-01");
+    expect(slip.period_end).toBe("2026-06-30");
+    // The wages were paid by the locked run: none on this slip.
+    expect(slip.gross_pay).toBe(0);
+    expect(slip.leave_encashment).toBe(draft.leave_encashment_amount);
+    expect(slip.gratuity).toBe(draft.gratuity_amount);
+    expect(slip.deduction_tds).toBe(draft.settlement_tds);
+    expect(slip.net_pay).toBe(draft.net_settlement);
+  });
+
+  it("before 0127 an already-paid exit month keeps the old behaviour (no slip)", async () => {
+    await storeAndPrepare();
+    // The in-memory client has no finalize function, as before 0127.
+    const before = db.tables.payslips.length;
+    const result = await finalizeAndSettleFnfCore(client, SET, HR2);
+    expect(result.stage).toBe("settled");
+    expect(db.tables.payslips.length).toBe(before);
+  });
 });
