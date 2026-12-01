@@ -681,22 +681,22 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
         throw new Error("Invalid action.");
-      if (
-        input.action === "reject" &&
-        (!input.comment || !input.comment.trim())
-      ) {
-        throw new Error("A reason is required to reject a request.");
+      const comment = input.comment ? String(input.comment).trim() : "";
+      if (!comment) {
+        throw new Error(
+          "A reason is required to resolve a request on behalf of the approver.",
+        );
       }
       return {
         requestId: String(input.requestId),
         action: input.action,
-        comment: input.comment
-          ? String(input.comment).slice(0, 300)
-          : "Force-resolved by HR Admin",
+        comment: comment.slice(0, 300),
       };
     },
   )
   .handler(async ({ data, context }) => {
+    // Resolve on Behalf: HR decides a stuck request in place of its approver. The actor and their
+    // permission come from the session, never from the input; the decision is audited in decide().
     const { supabase, userId } = context;
     const { roles, employee } = await myContext(supabase, userId);
     if (!employee)
@@ -704,7 +704,7 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
     await requireOrgPermission(
       supabase,
       "request.approve",
-      "Only HR Admins can force-resolve requests.",
+      "Only HR Admins can resolve requests on behalf of an approver.",
     );
 
     const db = await admin();
@@ -717,8 +717,9 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
         requestId: data.requestId,
         action: data.action,
         comment: data.comment,
+        onBehalf: true,
       },
-      { employeeId: employee.id, roles, client: supabase },
+      { employeeId: employee.id, userId, roles, client: supabase },
     );
   });
 

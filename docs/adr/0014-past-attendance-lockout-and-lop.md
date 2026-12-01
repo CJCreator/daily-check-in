@@ -21,4 +21,5 @@ Previously, the attendance system allowed employees to mark attendance on past d
 - Employees can only mark attendance for the current date in the operational timezone (`Asia/Kolkata`).
 - Past un-marked working days display a locked indicator for employees directing them to their manager.
 - Managers and HR Admins can review and update past un-marked entries up until the draft payroll run is generated for that period.
+- Amendment (correction window): the override window stays open while the period's payroll run is still a draft, not only until the draft is generated. A correction made on a draft period marks that run "needs recalculation" (`payroll_runs.needs_recalc`, migration 0134); the run screen shows a warning banner until the run is recalculated, which clears the flag. Finalised and published periods stay locked, including for withdrawing or superseding leave. If the flag column is not yet in the database, the correction still goes ahead without the flag.
 - Payroll generation logic (`calculatePayrollRun`) automatically calculates un-marked working days within the period as Loss of Pay (LOP), docking payable days cleanly and transparently.

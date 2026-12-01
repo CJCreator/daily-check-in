@@ -69,6 +69,114 @@ function dayCount(from: string, to: string): number {
   return Math.round((end - start) / 86_400_000) + 1;
 }
 
+/* ------------------------------------------------ taxable reimbursement claims */
+
+/** Before migration 0136 `reimbursement_claims.taxable` does not exist. */
+function isMissingColumnError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: string; message?: string };
+  if (e.code === "42703" || e.code === "PGRST204") return true;
+  return /column .* does not exist|could not find .* column/i.test(
+    String(e.message ?? ""),
+  );
+}
+
+/**
+ * Taxable reimbursement claims (Claim Category flag, migration 0136) are taxable pay, so TDS
+ * applies to them. Returns, per employee:
+ *  - thisRun: the taxable part of the claims this run pays;
+ *  - earlierThisYear: taxable claims already paid by finalized or published runs earlier in the
+ *    same financial year. Payslip year-to-date totals hold gross pay only, so without this the
+ *    later months' TDS projection would forget the claim and hand the tax back.
+ * Before 0136 the column is missing and every claim is non-taxable, exactly as before.
+ */
+async function loadTaxableClaimTotals(
+  db: AdminClient,
+  run: { id: string; period_end: string },
+  employeeIds: string[],
+  byEmployee: Map<string, { items: { claim_id: string; amount: number }[] }>,
+): Promise<{
+  thisRun: Map<string, number>;
+  earlierThisYear: Map<string, number>;
+  taxableIds: Set<string>;
+}> {
+  const thisRun = new Map<string, number>();
+  const earlierThisYear = new Map<string, number>();
+  const taxableIds = new Set<string>();
+
+  const claimIds: string[] = [];
+  for (const entry of byEmployee.values())
+    for (const item of entry.items) claimIds.push(String(item.claim_id));
+  if (claimIds.length > 0) {
+    const { data, error } = await (db as any)
+      .from("reimbursement_claims")
+      .select("id, taxable")
+      .in("id", claimIds);
+    if (error) {
+      if (isMissingColumnError(error))
+        return { thisRun, earlierThisYear, taxableIds };
+      throw dbError(error, "Could not load reimbursement claims.");
+    }
+    for (const row of (data ?? []) as any[])
+      if (row.taxable === true) taxableIds.add(String(row.id));
+    for (const [employeeId, entry] of byEmployee) {
+      const sum = entry.items
+        .filter((i) => taxableIds.has(String(i.claim_id)))
+        .reduce((s, i) => s + Number(i.amount ?? 0), 0);
+      if (sum > 0) thisRun.set(employeeId, round2(sum));
+    }
+  }
+
+  if (employeeIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
+  const { financialYearBounds, financialYearOf } =
+    await import("@/lib/tax-declarations");
+  const { start } = financialYearBounds(financialYearOf(run.period_end));
+  const { data: runs, error: runError } = await db
+    .from("payroll_runs")
+    .select("id")
+    .in("status", ["finalized", "published"])
+    .gte("period_end", start)
+    .lt("period_end", run.period_end);
+  if (runError) throw dbError(runError, "Could not load payroll runs.");
+  const runIds = ((runs ?? []) as { id: string }[])
+    .map((r) => r.id)
+    .filter((id) => id !== run.id);
+  if (runIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
+  // Paged and ordered so a busy year never stops silently at the 1,000-row cap.
+  let paidError: unknown = null;
+  const { fetchAll } = await import("@/lib/fetch-all.server");
+  const paid = await fetchAll<any>(async (from, to) => {
+    const result = await (db as any)
+      .from("reimbursement_claims")
+      .select("id, employee_id, amount, taxable")
+      .eq("status", "paid")
+      .eq("taxable", true)
+      .in("payroll_run_id", runIds)
+      .in("employee_id", employeeIds)
+      .order("id")
+      .range(from, to);
+    if (result.error) {
+      paidError = result.error;
+      return { data: [], error: null };
+    }
+    return result;
+  });
+  if (paidError) {
+    if (isMissingColumnError(paidError))
+      return { thisRun, earlierThisYear, taxableIds };
+    throw dbError(paidError as any, "Could not load reimbursement claims.");
+  }
+  for (const row of paid) {
+    if (row.taxable !== true) continue;
+    const id = String(row.employee_id);
+    earlierThisYear.set(
+      id,
+      round2((earlierThisYear.get(id) ?? 0) + Number(row.amount ?? 0)),
+    );
+  }
+  return { thisRun, earlierThisYear, taxableIds };
+}
+
 /* ------------------------------------------------ pay-period overlaps */
 
 async function payPeriodConflictsFor(db: AdminClient, runId: string) {
@@ -196,6 +304,38 @@ async function loadRun(db: AdminClient, runId: string) {
     .maybeSingle();
   if (!data) throw new Error("Payroll run not found.");
   return data as any;
+}
+
+export const NEEDS_RECALC_MESSAGE =
+  "Attendance changed since this run was calculated. Recalculate first.";
+
+/**
+ * The finalize refusal for a run marked "needs recalculation" (migration 0134). Before 0134 the
+ * column is missing, `needs_recalc` is undefined, and there is nothing to refuse.
+ */
+export function needsRecalcFinalizeError(run: {
+  needs_recalc?: boolean | null;
+}): string | null {
+  return run.needs_recalc === true ? NEEDS_RECALC_MESSAGE : null;
+}
+
+/**
+ * After a recalculation the run is up to date again. Its own update, so a missing column (before
+ * migration 0134) or any failure here never breaks the recalculation itself.
+ */
+export async function clearNeedsRecalc(
+  db: AdminClient,
+  runId: string,
+): Promise<void> {
+  try {
+    const { error } = await (db as any)
+      .from("payroll_runs")
+      .update({ needs_recalc: false })
+      .eq("id", runId);
+    if (error) console.warn("Could not clear needs_recalc:", error.message);
+  } catch (err) {
+    console.warn("Could not clear needs_recalc:", err);
+  }
 }
 
 async function blockersFor(
@@ -545,6 +685,19 @@ export async function calculatePayrollRunCore(
         employeeName: string;
         message: string;
       }
+    | {
+        kind: "overtime_pending";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
+        kind: "unconfirmed_day";
+        employeeId: string;
+        employeeName: string;
+        date: string;
+        message: string;
+      }
   )[] = [];
   for (const c of (codes ?? []) as any[]) {
     const shortCode = c.short_code as string;
@@ -699,6 +852,28 @@ export async function calculatePayrollRunCore(
 
   const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
 
+  // WP 6.7: approved, unpaid claims dated on or before the period end are paid on top of net pay.
+  // They are read fresh on every calculation and nothing is reserved here, so a recalculation
+  // never double counts or loses a claim, and a deleted draft releases them by itself. The claim is
+  // marked paid only when the run is finalized (finalize_payroll_run).
+  // Loaded before the tax inputs: claims from a taxable Claim Category (migration 0136) are
+  // taxable pay and feed the TDS projection below.
+  const { loadRunReimbursements } = await import("@/lib/reimbursements.server");
+  const reimbursementInputs = await loadRunReimbursements(
+    db,
+    run.period_end,
+    employees.map((e) => ({ id: e.id, name: e.name })),
+  );
+  for (const item of reimbursementInputs.attention) {
+    itemsRequiringAttention.push(item);
+  }
+  const taxableClaims = await loadTaxableClaimTotals(
+    db,
+    run,
+    employees.map((e) => e.id),
+    reimbursementInputs.byEmployee,
+  );
+
   // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
   // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
   const { loadRunTaxInputs } = await import("@/lib/tax-payroll.server");
@@ -710,20 +885,6 @@ export async function calculatePayrollRunCore(
       employeeName: missing.employeeName,
       message: `${missing.employeeName} has no tax declaration for ${taxInputs.financialYear}. TDS was worked out under the new regime with no investments.`,
     });
-  }
-
-  // WP 6.7: approved, unpaid claims dated on or before the period end are paid as a non-taxable
-  // earning. They are read fresh on every calculation and nothing is reserved here, so a recalculation
-  // never double counts or loses a claim, and a deleted draft releases them by itself. The claim is
-  // marked paid only when the run is finalized (finalize_payroll_run).
-  const { loadRunReimbursements } = await import("@/lib/reimbursements.server");
-  const reimbursementInputs = await loadRunReimbursements(
-    db,
-    run.period_end,
-    employees.map((e) => ({ id: e.id, name: e.name })),
-  );
-  for (const item of reimbursementInputs.attention) {
-    itemsRequiringAttention.push(item);
   }
 
   // One-Time Earnings (migration 0122): pick up pending Payroll Adjustments for the employees in
@@ -833,35 +994,58 @@ export async function calculatePayrollRunCore(
   const periodMonth = parseInt(run.period_end.slice(5, 7), 10);
   const periodYear = parseInt(run.period_end.slice(0, 4), 10);
 
-  // Fetch period work sessions to calculate overtime hours
-  const workSessionRows = await fetchAll<{
-    id: string;
-    employee_id: string;
-    date: string;
-    check_in_at: string;
-    check_out_at: string | null;
-    auto_checked_out: boolean;
-    worked_minutes: number | null;
-    break_minutes: number | null;
-    note: string | null;
-  }>((rangeFrom, rangeTo) =>
-    db
-      .from("work_sessions")
-      .select(
-        "id, employee_id, date, check_in_at, check_out_at, auto_checked_out, worked_minutes, break_minutes, note",
-      )
-      .gte("date", run.period_start)
-      .lte("date", run.period_end)
-      .range(rangeFrom, rangeTo),
-  );
-  const workSessionsByEmployee = new Map<string, any[]>();
-  for (const s of workSessionRows ?? []) {
-    let list = workSessionsByEmployee.get(s.employee_id);
-    if (!list) {
-      list = [];
-      workSessionsByEmployee.set(s.employee_id, list);
+  // Overtime Allowance is paid only for manager-approved hours (CONTEXT.md, migration 0124).
+  // Hours over the threshold in this period become pending overtime for the manager; approved
+  // hours are paid, capped at what the sessions show now. Sessions checked out automatically
+  // never produce overtime. BEFORE MIGRATION 0124 NO OVERTIME IS PAID AT ALL: the approvals table
+  // is missing, so there are no approved hours (the safe side for money).
+  const { prepareRunOvertime, withOvertimeFingerprint } =
+    await import("@/lib/overtime-approval.server");
+  const runOvertime = await prepareRunOvertime(db, {
+    employees: employees.map((e) => ({
+      id: e.id,
+      team_id: (e.team_id ?? null) as string | null,
+    })),
+    periodStart: run.period_start,
+    periodEnd: run.period_end,
+    ruleFor: (teamId) => ruleFor(snapshot, teamId),
+  });
+  for (const employee of employees) {
+    const pending = runOvertime.pendingHoursByEmployee.get(employee.id) ?? 0;
+    if (pending > 0) {
+      itemsRequiringAttention.push({
+        kind: "overtime_pending",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: ${pending.toLocaleString("en-IN", { maximumFractionDigits: 2 })} overtime hour(s) are waiting for a manager's approval and are not paid in this run. Recalculate after they are approved.`,
+      });
     }
-    list.push(s);
+  }
+
+  // Unconfirmed Days: the draft counts them as the attendance entry says, but the run cannot be
+  // finalized until each one is confirmed. Listed here so the draft says so.
+  {
+    const { loadOpenUnconfirmedDays, formatIstDay } =
+      await import("@/lib/worktime.server");
+    const nameById = new Map<string, string>(
+      employees.map((e) => [e.id as string, e.name as string]),
+    );
+    const open = await loadOpenUnconfirmedDays(
+      db,
+      employees.map((e) => e.id),
+      run.period_start,
+      run.period_end,
+    );
+    for (const day of open) {
+      const name = nameById.get(day.employeeId) ?? "Employee";
+      itemsRequiringAttention.push({
+        kind: "unconfirmed_day",
+        employeeId: day.employeeId,
+        employeeName: name,
+        date: day.date,
+        message: `${name} did not log out on ${formatIstDay(day.date)}. The day is unconfirmed; confirm it in Approvals, then recalculate. The run cannot be finalized until then.`,
+      });
+    }
   }
 
   const rows = employees.map((employee) => {
@@ -983,7 +1167,13 @@ export async function calculatePayrollRunCore(
       defaultBaseSalary: Number(employee.base_salary ?? 0),
       salaryHistory: empHistory,
     });
-    const employeeSessions = workSessionsByEmployee.get(employee.id) ?? [];
+    // Always a number (0 when nothing is approved), so computePayslip never falls back to
+    // working overtime out of raw sessions.
+    const approvedOtHours =
+      runOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
+    const taxableClaimTotal =
+      (taxableClaims.thisRun.get(employee.id) ?? 0) +
+      (taxableClaims.earlierThisYear.get(employee.id) ?? 0);
     const oneTimeSums = sumOneTimeLines(
       oneTime.byEmployee.get(employee.id) ?? [],
     );
@@ -1002,6 +1192,18 @@ export async function calculatePayrollRunCore(
         ? {
             taxProfile: {
               ...employeeTax.taxProfile,
+              // Taxable reimbursement claims (0136) are taxable pay counted once, like one-time
+              // credits: added to the year's income, never to the monthly gross that the
+              // projection multiplies by the months left. This includes the taxable claims paid
+              // by earlier runs this financial year, which the payslip year-to-date does not hold.
+              ...(taxableClaimTotal > 0
+                ? {
+                    ytdGross: round2(
+                      Number(employeeTax.taxProfile.ytdGross ?? 0) +
+                        taxableClaimTotal,
+                    ),
+                  }
+                : {}),
               // Section 16(iii): PT already deducted this financial year (old regime only).
               ytdPt: Number(employeeTaxInput?.ytd?.pt ?? 0),
             },
@@ -1015,7 +1217,7 @@ export async function calculatePayrollRunCore(
       salarySubPeriods,
       datedAttendance: empDatedAttendance,
       scopedPeriod: { start, end: countUntil },
-      workSessions: employeeSessions,
+      approvedOtHours,
       periodMonth,
       periodYear,
       gender: employee.gender ?? null,
@@ -1072,8 +1274,13 @@ export async function calculatePayrollRunCore(
       deductions: breakdown.total_deductions,
       reimbursements:
         reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
-      reimbursement_items:
-        reimbursementInputs.byEmployee.get(employee.id)?.items ?? [],
+      // Each item carries `taxable` so the payslip can list taxable claims separately.
+      reimbursement_items: (
+        reimbursementInputs.byEmployee.get(employee.id)?.items ?? []
+      ).map((item: any) => ({
+        ...item,
+        taxable: taxableClaims.taxableIds.has(String(item.claim_id)),
+      })),
       net_pay: netPayWithReimbursements(
         oneTimeNet === 0
           ? breakdown.gross_pay
@@ -1120,7 +1327,11 @@ export async function calculatePayrollRunCore(
     holidayFingerprintEntries(holidayRows),
     (codes ?? []) as any[],
     (leaveRuleRowsForFingerprint ?? []) as any[],
-    withOneTimeFingerprint(taxInputs.fingerprint, oneTime.fingerprint),
+    // Approved overtime is part of the inputs: an approval after calculation marks the run stale.
+    withOvertimeFingerprint(
+      withOneTimeFingerprint(taxInputs.fingerprint, oneTime.fingerprint),
+      runOvertime.fingerprint,
+    ),
     (salaryHistoryRows ?? []) as any[],
   );
 
@@ -1155,6 +1366,7 @@ export async function calculatePayrollRunCore(
     })
     .eq("id", run.id);
   if (markError) throw dbError(markError, "Could not update payroll runs.");
+  await clearNeedsRecalc(db, run.id);
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -1496,6 +1708,10 @@ export async function finalizePayrollRunCore(
     .eq("payroll_run_id", run.id);
   if (!count) throw new Error("Calculate the run before finalizing it.");
 
+  // Correction window (migration 0134): an override on the draft period marked it stale.
+  const recalcProblem = needsRecalcFinalizeError(run);
+  if (recalcProblem) throw new Error(recalcProblem);
+
   const employees = await scopeEmployees(
     db,
     run.team_id,
@@ -1503,6 +1719,26 @@ export async function finalizePayrollRunCore(
     run.period_end,
   );
   if (employees.length > 0) {
+    // Unconfirmed Days: nobody has said yet how these days count, so nothing is finalized.
+    const { loadOpenUnconfirmedDays, unconfirmedDaysFinalizeError } =
+      await import("@/lib/worktime.server");
+    const openDays = await loadOpenUnconfirmedDays(
+      db,
+      employees.map((e) => e.id),
+      run.period_start,
+      run.period_end,
+    );
+    const nameById = new Map<string, string>(
+      employees.map((e) => [e.id as string, e.name as string]),
+    );
+    const unconfirmedProblem = unconfirmedDaysFinalizeError(
+      openDays.map((d) => ({
+        employeeName: nameById.get(d.employeeId) ?? "Employee",
+        date: d.date,
+      })),
+    );
+    if (unconfirmedProblem) throw new Error(unconfirmedProblem);
+
     const { data: modifiedAttendance } = await db
       .from("attendance_entries")
       .select("id")
@@ -1582,25 +1818,43 @@ export async function finalizePayrollRunCore(
       supabaseOneTimeLineStore(db),
       run.id,
     );
+    const {
+      pendingOvertimeFinalizeError,
+      runOvertimeAtFinalize,
+      withOvertimeFingerprint,
+    } = await import("@/lib/overtime-approval.server");
+    const overtimeAtFinalize = await runOvertimeAtFinalize(
+      db,
+      employees.map((e: any) => e.id as string),
+      run.period_start,
+      run.period_end,
+    );
+    const overtimeProblem = pendingOvertimeFinalizeError(
+      overtimeAtFinalize.pendingDays,
+    );
+    if (overtimeProblem) throw new Error(overtimeProblem);
     const currentHash = await computeInputFingerprint(
       currentEntries,
       employees,
       holidayFingerprintEntries((currentHolidays ?? []) as any[]),
       (currentCodes ?? []) as any[],
       (currentLeaveRules ?? []) as any[],
-      withOneTimeFingerprint(
-        (
-          await (
-            await import("@/lib/tax-payroll.server")
-          ).loadRunTaxInputs(db, run, employees)
-        ).fingerprint,
-        runLines.fingerprint,
+      withOvertimeFingerprint(
+        withOneTimeFingerprint(
+          (
+            await (
+              await import("@/lib/tax-payroll.server")
+            ).loadRunTaxInputs(db, run, employees)
+          ).fingerprint,
+          runLines.fingerprint,
+        ),
+        overtimeAtFinalize.fingerprint,
       ),
       (currentSalaryHistory ?? []) as any[],
     );
     if (run.input_hash && currentHash !== run.input_hash) {
       throw new Error(
-        "Attendance, salary, code treatment, leave rules, one-time lines or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
+        "Attendance, salary, code treatment, leave rules, one-time lines, approved overtime or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
       );
     }
     if (runLines.lines.length > 0) {
@@ -1977,29 +2231,49 @@ export async function renderPayslipPdf(
     }
   }
 
-  // WP 6.7: approved reimbursement claims are paid on top of gross, outside the taxable gross.
+  // WP 6.7: approved reimbursement claims are paid on top of gross pay. Claims from a taxable
+  // Claim Category (0136, item tagged `taxable`) are listed apart: TDS was worked out on them.
+  // Payslips without the tag (older runs, or before 0136) list every claim as non-taxable.
   const reimbursementItems = Array.isArray(payslip.reimbursement_items)
     ? (payslip.reimbursement_items as any[])
     : [];
   if (Number(payslip.reimbursements ?? 0) > 0) {
-    lines.push({ kind: "gap", height: 4 });
-    lines.push({
-      kind: "text",
-      text: "Reimbursements (non-taxable)",
-      size: 10,
-      bold: true,
-      indent: 8,
-    });
-    for (const item of reimbursementItems) {
-      const label = `${item.category ?? "Claim"} ${item.expense_date ?? ""}`
-        .trim()
-        .padEnd(24, " ");
+    const groups: { title: string; items: any[] }[] = [
+      {
+        title: "Reimbursements (non-taxable)",
+        items: reimbursementItems.filter((i) => i?.taxable !== true),
+      },
+      {
+        title: "Reimbursements (taxable, TDS applied)",
+        items: reimbursementItems.filter((i) => i?.taxable === true),
+      },
+    ];
+    for (const [index, group] of groups.entries()) {
+      // An empty group is left out, except the plain heading for an old payslip with no items.
+      if (
+        group.items.length === 0 &&
+        !(index === 0 && reimbursementItems.length === 0)
+      )
+        continue;
+      lines.push({ kind: "gap", height: 4 });
       lines.push({
         kind: "text",
-        text: `${label} ₹ ${formatMoney(Number(item.amount))}`,
+        text: group.title,
         size: 10,
-        indent: 16,
+        bold: true,
+        indent: 8,
       });
+      for (const item of group.items) {
+        const label = `${item.category ?? "Claim"} ${item.expense_date ?? ""}`
+          .trim()
+          .padEnd(24, " ");
+        lines.push({
+          kind: "text",
+          text: `${label} ₹ ${formatMoney(Number(item.amount))}`,
+          size: 10,
+          indent: 16,
+        });
+      }
     }
     lines.push({
       kind: "text",
