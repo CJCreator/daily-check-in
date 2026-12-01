@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Calendar as CalendarIcon, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import { announce } from "@/components/LiveAnnouncer";
 
 import {
   Sheet,
@@ -223,10 +224,12 @@ export function LeaveRequestSheet({
           daysCount === 1 ? "" : "s"
         }!`,
       );
+      announce("Leave request submitted");
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {
       toast.error(err.message || "Failed to submit leave request");
+      announce(err.message || "Failed to submit leave request", "assertive");
     } finally {
       setSubmitting(false);
     }

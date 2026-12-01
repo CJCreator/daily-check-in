@@ -19,6 +19,7 @@ import { AppShell } from "@/components/AppShell";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { meQuery } from "@/lib/data";
 import { Toaster } from "@/components/ui/sonner";
+import { LiveAnnouncer } from "@/components/LiveAnnouncer";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundBody({ inShell }: { inShell: boolean }) {
@@ -204,6 +205,7 @@ function RootComponent() {
         <Outlet />
       </ErrorBoundary>
       <Toaster />
+      <LiveAnnouncer />
     </QueryClientProvider>
   );
 }
