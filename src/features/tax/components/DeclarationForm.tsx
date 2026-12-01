@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { toastError } from "@/lib/friendly-error";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -144,6 +146,8 @@ export function DeclarationForm({
     }),
   );
   const [error, setError] = useState<string | null>(null);
+  // What was last saved (or loaded); anything different is an unsaved change.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(form));
   const [simulatedSalary, setSimulatedSalary] = useState<string>("1200000");
   const old = form["regime"] === "old";
   // After the company's tax cutoff (IST, default 15 Feb) the owner can no longer change anything.
@@ -153,6 +157,7 @@ export function DeclarationForm({
     Boolean(financialYear) &&
     isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
   const frozen = readOnly || locked;
+  useUnsavedChangesWarning(!frozen && JSON.stringify(form) !== baseline);
 
   // Proof documents state
   const [proofDocs, setProofDocs] = useState<TaxProofDocument[]>(
@@ -215,6 +220,7 @@ export function DeclarationForm({
       const declaration = normalizeDeclaration(form);
       setError(null);
       onSave(declaration);
+      setBaseline(JSON.stringify(form));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the declaration.");
     }
@@ -234,7 +240,7 @@ export function DeclarationForm({
       });
       window.open(res.url, "_blank", "noopener,noreferrer");
     } catch (err: any) {
-      toast.error(err.message || "Could not open the proof.");
+      toastError(err, "Could not open the proof.");
     }
   }
 
@@ -277,7 +283,7 @@ export function DeclarationForm({
         queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to attach proof document.");
+      toastError(err, "Failed to attach proof document.");
     } finally {
       setIsUploadingProof(false);
     }
@@ -322,7 +328,7 @@ export function DeclarationForm({
       );
       queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to update verification status.");
+      toastError(err, "Failed to update verification status.");
     } finally {
       setIsVerifying(false);
     }

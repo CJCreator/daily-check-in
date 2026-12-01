@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { toastError } from "@/lib/friendly-error";
 
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
@@ -156,10 +158,24 @@ function OnboardPage() {
       );
       if (result?.checklistWarning) toast.warning(result.checklistWarning);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   const resendInvite = useServerFn(resendInvitation);
+  const formDirty = Boolean(
+    name.trim() ||
+    email.trim() ||
+    phone.trim() ||
+    employeeCode.trim() ||
+    joinDate ||
+    baseSalary.trim() ||
+    teamId ||
+    reportingManagerId ||
+    skipLevelManagerId ||
+    hrContactId,
+  );
+  useUnsavedChangesWarning(formDirty && !submit.isPending);
+
   const resendMutation = useMutation({
     mutationFn: async (employeeId: string) => {
       return resendInvite({ data: { employeeId } });
@@ -167,7 +183,7 @@ function OnboardPage() {
     onSuccess: () => {
       toast.success("Invitation resent successfully.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   if (!me) {

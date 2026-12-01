@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 
 import { AppShell } from "@/components/AppShell";
 import { LeaveBalancesPanel } from "@/components/policies/LeaveBalancesPanel";
@@ -42,6 +44,10 @@ function PoliciesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const tabs = getPolicyTabs(me?.roles ?? []);
+  // The policy panels own their forms, so watch for typing and clear on save or tab change.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesWarning(dirty);
+  useEffect(() => setDirty(false), [search.tab]);
 
   if (me && tabs.length === 0) {
     return (
@@ -58,7 +64,16 @@ function PoliciesPage() {
 
   return (
     <AppShell title="Policies">
-      <div className="space-y-6">
+      <div
+        className="space-y-6"
+        onInput={() => setDirty(true)}
+        onSubmit={() => setDirty(false)}
+        onClick={(e) => {
+          const btn = (e.target as HTMLElement).closest("button");
+          if (btn && /^\s*(save|apply|update|add|adjust|submit)/i.test(btn.textContent ?? ""))
+            setDirty(false);
+        }}
+      >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span>Other policies:</span>
           {OTHER_POLICIES.map((p) => (

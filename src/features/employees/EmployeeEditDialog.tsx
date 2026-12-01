@@ -18,6 +18,11 @@ import {
 } from "@/lib/employee.functions";
 import { ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+  UNSAVED_CHANGES_MESSAGE,
+  useUnsavedChangesWarning,
+} from "@/hooks/useUnsavedChangesWarning";
 
 import {
   roleShownChecked,
@@ -47,6 +52,17 @@ export function EmployeeEditDialog({
   isSoleActiveAdmin?: (empId?: string) => boolean;
 }) {
   const { data: locations = [] } = useQuery(locationsQuery);
+  // Snapshot taken when the dialog opens; any difference is an unsaved change.
+  const [baseline, setBaseline] = useState<string | null>(null);
+  const draftId = draft?.id ?? null;
+  const isOpen = !!draft;
+  useEffect(() => {
+    setBaseline(draft ? JSON.stringify(draft) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId, isOpen]);
+  const dirty =
+    baseline !== null && !!draft && JSON.stringify(draft) !== baseline;
+  useUnsavedChangesWarning(dirty);
   // When the viewer cannot reassign, the (disabled) select still shows the
   // real current team rather than falling back to "No team".
   const teamOptions = draft?.can_edit_team ? assignableTeams : teams;
@@ -72,7 +88,14 @@ export function EmployeeEditDialog({
       </p>
     ) : null;
   return (
-    <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
+    <Dialog
+      open={!!draft}
+      onOpenChange={(open) => {
+        if (open) return;
+        if (dirty && !window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
+        setDraft(null);
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
