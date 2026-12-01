@@ -33,7 +33,8 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   work_checkout_reminder: "/mark",
   unconfirmed_day: "/approvals",
   unconfirmed_day_confirmed: "/approvals",
-  leave_carry_forward_changed: "/balances-import",
+  leave_carry_forward_changed: "/policies",
+  fnf_overdue: "/employees/offboarding",
 };
 
 export interface NotificationDestination {
@@ -146,6 +147,30 @@ export const notificationsQuery = queryOptions({
     return (data ?? []) as Notification[];
   },
 });
+
+/** Full history for the /notifications page (the bell keeps the latest 30). */
+export const NOTIFICATION_HISTORY_LIMIT = 500;
+
+export const notificationsHistoryQuery = queryOptions({
+  queryKey: ["notifications", "history"],
+  queryFn: async (): Promise<Notification[]> => {
+    const { data, error } = await supabase
+      .from("notifications")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(NOTIFICATION_HISTORY_LIMIT);
+    if (error) throw dbError(error, "Could not load notifications.");
+    return (data ?? []) as Notification[];
+  },
+});
+
+/** Keeps the unread items when `unreadOnly` is on. */
+export function filterNotifications(
+  items: Notification[],
+  unreadOnly: boolean,
+): Notification[] {
+  return unreadOnly ? items.filter((n) => !n.read_at) : items;
+}
 
 export async function markNotificationsRead(ids: string[]) {
   if (ids.length === 0) return;

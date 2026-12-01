@@ -146,6 +146,15 @@ export function NotificationBell() {
                   Mark all read
                 </button>
               </div>
+              <div className="border-b px-3 py-1">
+                <Link
+                  to={"/notifications" as any}
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  See all notifications
+                </Link>
+              </div>
               <ul className="max-h-96 divide-y overflow-auto">
                 {items.map((item) => {
                   const dest = getNotificationDestination(item);
