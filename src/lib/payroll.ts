@@ -505,6 +505,19 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
 }
 
 /**
+ * An ESI contribution (employee 0.75% or employer 3.25% of the month's wages), rounded UP to the
+ * next whole rupee as ESIC requires (ESI (Central) Rules, rule 51: a contribution "shall be rounded
+ * to the next higher rupee"). The tiny tolerance keeps an exact rupee (for example 0.75% of 20,000
+ * = 150) from becoming 151 through floating-point noise. The payslip and the ESIC working paper
+ * both use this, so they always agree.
+ */
+export function esiContribution(wages: number, ratePercent: number): number {
+  const raw = (Math.max(0, Number(wages) || 0) * Number(ratePercent || 0)) / 100;
+  if (!(raw > 0)) return 0;
+  return Math.ceil(raw - 1e-7);
+}
+
+/**
  * First day of the ESI Contribution Period that contains `dateIso` (yyyy-mm-dd):
  * 1 April for April-September, 1 October for October-March.
  */
@@ -1386,7 +1399,7 @@ export function computePayslip(input: {
     input.isEsiEligible !== false &&
     esiCoverageWage <= (rule.esi_wage_ceiling ?? 21000)
   ) {
-    autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
+    autoEsi = esiContribution(gross, rule.esi_rate_percentage ?? 0.75);
   }
 
   // 3. Statutory Professional Tax (PT)

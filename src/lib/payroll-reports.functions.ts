@@ -13,6 +13,7 @@ import {
 } from "@/lib/payroll-reports";
 import {
   esiContractualWageFor,
+  esiContribution,
   ruleFor,
   type RuleParams,
   type RuleSnapshot,
@@ -316,7 +317,7 @@ export function buildEcrWorkingPaper(args: {
  * ESIC working paper rows. A person is included when ESI was deducted, or when they are
  * ESI-eligible and their contractual wage at the start of the ESI Contribution Period is within
  * the ceiling (esiContractualWageFor, the same rule the payroll calculation uses). The employer
- * share is counted only when ESI was actually deducted.
+ * share is worked out for everyone included (covered), rounded up to the next rupee.
  * Anyone included without an ESI IP number is listed in `missingIp` and left out of `records`.
  */
 export function buildEsicWorkingPaper(args: {
@@ -366,8 +367,10 @@ export function buildEsicWorkingPaper(args: {
       paidDays,
       totalMonthlyWages: gross,
       employeeContribution: eeContribution,
-      employerContribution:
-        eeContribution > 0 ? round2((gross * employerRate) / 100) : 0,
+      // Bug 13: the employer share follows coverage in the ESI Contribution Period, not whether
+      // an employee share was taken (a covered person on a low or zero wage month still has one
+      // when wages were paid), rounded up to the rupee like the payslip's employee share.
+      employerContribution: esiContribution(gross, employerRate),
       reasonForZeroWorkingDays:
         paidDays === 0 ? "Loss of pay / Leave" : undefined,
     });
