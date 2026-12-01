@@ -2106,7 +2106,7 @@ export async function renderPayslipPdf(
   }[],
 ) {
   const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
-  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } =
+  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2, payslipSettlementLines } =
     await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
@@ -2245,6 +2245,24 @@ export async function renderPayslipPdf(
     size: 10,
     indent: 8,
   });
+  // Separation slip (0127): settlement earnings and recoveries, shown only when non-zero.
+  const settlement = payslipSettlementLines(payslip as any);
+  if (settlement.leaveEncashment > 0) {
+    lines.push({
+      kind: "text",
+      text: `Leave encashment${" ".repeat(8)} ₹ ${formatMoney(settlement.leaveEncashment)}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+  if (settlement.gratuity > 0) {
+    lines.push({
+      kind: "text",
+      text: `Gratuity${" ".repeat(16)} ₹ ${formatMoney(settlement.gratuity)}`,
+      size: 10,
+      indent: 8,
+    });
+  }
   if (payslip.basic_wage !== null && payslip.basic_wage !== undefined) {
     lines.push({
       kind: "text",
@@ -2450,6 +2468,22 @@ export async function renderPayslipPdf(
     lines.push({
       kind: "text",
       text: `${otherLabel} ₹ ${formatMoney(Number(payslip.deduction_other ?? 0))}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+  if (settlement.noticeRecovery > 0) {
+    lines.push({
+      kind: "text",
+      text: `Notice recovery${" ".repeat(9)} ₹ ${formatMoney(settlement.noticeRecovery)}`,
+      size: 10,
+      indent: 8,
+    });
+  }
+  if (settlement.assetRecovery > 0) {
+    lines.push({
+      kind: "text",
+      text: `Asset recovery${" ".repeat(10)} ₹ ${formatMoney(settlement.assetRecovery)}`,
       size: 10,
       indent: 8,
     });

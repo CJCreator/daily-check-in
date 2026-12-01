@@ -120,6 +120,11 @@ export function mapPayslips(rows: any[]): Payslip[] {
     deduction_pt: Number(row.deduction_pt ?? 0),
     deduction_tds: Number(row.deduction_tds ?? 0),
     deduction_other: Number(row.deduction_other ?? 0),
+    // 0127 separation-slip lines: select("*") returns them once the migration has run; absent is 0.
+    leave_encashment: Number(row.leave_encashment ?? 0),
+    gratuity: Number(row.gratuity ?? 0),
+    notice_recovery: Number(row.notice_recovery ?? 0),
+    asset_recovery: Number(row.asset_recovery ?? 0),
     total_deductions: Number(row.total_deductions ?? row.deductions ?? 0),
     deductions: Number(row.deductions),
     net_pay: Number(row.net_pay),

@@ -1594,7 +1594,34 @@ export type Payslip = PayslipBreakdown & {
     description: string;
   }>;
   disbursement_channel?: string | null;
+  /** Separation-slip lines (0127). Absent before that migration; treat as 0. */
+  leave_encashment?: number | null;
+  gratuity?: number | null;
+  notice_recovery?: number | null;
+  asset_recovery?: number | null;
 };
+
+/**
+ * The 0127 settlement lines of a separation payslip, each as a number (absent or bad value is 0).
+ * Earnings are leave encashment and gratuity; recoveries are notice and asset recovery.
+ */
+export function payslipSettlementLines(p: {
+  leave_encashment?: unknown;
+  gratuity?: unknown;
+  notice_recovery?: unknown;
+  asset_recovery?: unknown;
+}) {
+  const n = (v: unknown) => {
+    const x = Number(v ?? 0);
+    return Number.isFinite(x) ? x : 0;
+  };
+  return {
+    leaveEncashment: n(p.leave_encashment),
+    gratuity: n(p.gratuity),
+    noticeRecovery: n(p.notice_recovery),
+    assetRecovery: n(p.asset_recovery),
+  };
+}
 
 export type PayrollRun = {
   id: string;
