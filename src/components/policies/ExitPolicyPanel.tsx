@@ -183,8 +183,46 @@ export function ExitPolicyPanel() {
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">
-                Denominator used to derive per-day wage value for encashment and
-                Notice Buyout.
+                Denominator used to derive per-day wage value for leave
+                encashment.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="notice-divisor">Notice pay divisor</Label>
+              <Select
+                value={fnfDraft.notice_divisor ?? "same"}
+                onValueChange={(
+                  val:
+                    | "same"
+                    | "standard_days"
+                    | "calendar_days"
+                    | "fixed_30_days",
+                ) =>
+                  setFnfDraft({
+                    ...fnfDraft,
+                    notice_divisor: val === "same" ? null : val,
+                  })
+                }
+              >
+                <SelectTrigger id="notice-divisor">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="same">Same as encashment</SelectItem>
+                  <SelectItem value="standard_days">
+                    Standard Rule Days (from Team Salary Rule)
+                  </SelectItem>
+                  <SelectItem value="fixed_30_days">
+                    Fixed 30 Days Basis
+                  </SelectItem>
+                  <SelectItem value="calendar_days">
+                    Actual Calendar Days in Exit Month
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Denominator for the per-day wage in the Notice Buyout.
               </p>
             </div>
           </div>

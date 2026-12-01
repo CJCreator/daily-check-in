@@ -24,9 +24,8 @@ export const issueSecureDocumentLink = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    const { issueSecureDocumentLinkAsHr } = await import(
-      "@/lib/secure-document-link.server"
-    );
+    const { issueSecureDocumentLinkAsHr } =
+      await import("@/lib/secure-document-link.server");
     return issueSecureDocumentLinkAsHr(
       { supabase: context.supabase, userId: context.userId },
       data,
@@ -43,9 +42,8 @@ export const revokeSecureDocumentLink = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    const { revokeSecureDocumentLinkAsHr } = await import(
-      "@/lib/secure-document-link.server"
-    );
+    const { revokeSecureDocumentLinkAsHr } =
+      await import("@/lib/secure-document-link.server");
     return revokeSecureDocumentLinkAsHr(
       { supabase: context.supabase, userId: context.userId },
       data,
@@ -59,9 +57,8 @@ export const listSecureDocumentLinks = createServerFn({ method: "POST" })
     return { employeeId: String(input.employeeId) };
   })
   .handler(async ({ data, context }) => {
-    const { listSecureDocumentLinksAsHr } = await import(
-      "@/lib/secure-document-link.server"
-    );
+    const { listSecureDocumentLinksAsHr } =
+      await import("@/lib/secure-document-link.server");
     return listSecureDocumentLinksAsHr(
       { supabase: context.supabase, userId: context.userId },
       data.employeeId,

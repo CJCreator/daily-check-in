@@ -308,8 +308,11 @@ export function validateGratuityInputs(input: {
   const exitCause = exitCauseOf(input.exit_cause);
   const noticeWaived = Boolean(input.notice_waived);
   const gratuityWaived = exitCause ? false : Boolean(input.gratuity_waived);
-  const noticeReason = noticeWaived ? cleanReason(input.notice_waiver_reason) : null;
-  if (noticeWaived && !noticeReason) throw new Error(NOTICE_WAIVER_REASON_REQUIRED);
+  const noticeReason = noticeWaived
+    ? cleanReason(input.notice_waiver_reason)
+    : null;
+  if (noticeWaived && !noticeReason)
+    throw new Error(NOTICE_WAIVER_REASON_REQUIRED);
   const gratuityReason = gratuityWaived
     ? cleanReason(input.gratuity_waiver_reason)
     : null;
@@ -318,7 +321,9 @@ export function validateGratuityInputs(input: {
   const text = (v: unknown) =>
     typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
   const nomineeName = exitCause ? text(input.nominee_name) : null;
-  const nomineeRelationship = exitCause ? text(input.nominee_relationship) : null;
+  const nomineeRelationship = exitCause
+    ? text(input.nominee_relationship)
+    : null;
   if (exitCause && (!nomineeName || !nomineeRelationship))
     throw new Error(NOMINEE_REQUIRED);
   return {

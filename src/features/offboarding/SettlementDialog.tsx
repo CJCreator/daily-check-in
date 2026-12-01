@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { FileCheck, FileText, ShieldCheck } from "lucide-react";
 
-import { formatIstDay, formatMoney } from "./format";
+import { exitCauseOf } from "@/lib/fnf";
+import { formatIstDateTime, formatIstDay, formatMoney } from "./format";
 import type { OffboardingState } from "./types";
 
 export function SettlementDialog({ o }: { o: OffboardingState }) {
@@ -33,7 +34,34 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
     finalizeMutation,
     setConfirmCheckbox,
     setImpactModalOpen,
+    noticeWaiverReason,
+    setNoticeWaiverReason,
+    gratuityWaiverReason,
+    setGratuityWaiverReason,
+    exitCause,
+    setExitCause,
+    nomineeName,
+    setNomineeName,
+    nomineeRelationship,
+    setNomineeRelationship,
+    ownerReason,
+    setOwnerReason,
+    buyoutReason,
+    setBuyoutReason,
+    approveBuyoutMutation,
+    selectedSettlement,
+    nameForUser,
+    myUserId,
   } = o;
+  const selfConfirm =
+    Boolean(activeCalculation?.prepared_by_user_id) &&
+    activeCalculation?.prepared_by_user_id === myUserId;
+  const hasBuyout =
+    Number(activeCalculation?.notice_recovery_amount ?? 0) > 0 && !noticeWaived;
+  const buyoutApproved =
+    Boolean(selectedSettlement?.notice_buyout_approved_at) &&
+    Number(selectedSettlement?.notice_buyout_approved_amount ?? -1) ===
+      Number(selectedSettlement?.notice_recovery_amount ?? 0);
   return (
     <>
       <Dialog open={settlementModalOpen} onOpenChange={setSettlementModalOpen}>
@@ -61,6 +89,32 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                     activeCalculation.prepared_by_user_id ||
                     "HR Admin"}
                   . Pending second HR confirmation.
+                </div>
+              )}
+
+              {activeCalculation.stored_only && (
+                <div className="rounded-md border p-3 text-xs text-muted-foreground">
+                  Showing the figures HR saved. Only HR can change or
+                  recalculate this settlement; you can confirm it.
+                </div>
+              )}
+
+              {selfConfirm && (
+                <div className="rounded-md border border-amber-500/50 p-3 space-y-1.5">
+                  <label
+                    htmlFor="owner-reason"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    You prepared this settlement. To confirm it yourself as the
+                    payroll owner, say why no one else can confirm it.
+                  </label>
+                  <Input
+                    id="owner-reason"
+                    value={ownerReason}
+                    onChange={(e) => setOwnerReason(e.target.value)}
+                    placeholder="e.g. The only other HR user is on leave until after the deadline"
+                    className="h-8 text-xs"
+                  />
                 </div>
               )}
 
@@ -158,21 +212,74 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                       Statutory Gratuity ({activeCalculation.completed_years}{" "}
                       Completed Years)
                     </span>
-                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
-                      <Switch
-                        checked={gratuityWaived}
-                        onCheckedChange={setGratuityWaived}
-                        id="grat-waive"
-                      />
-                      <label htmlFor="grat-waive">
-                        Waive 5-year tenure rule
-                      </label>
+                    <div className="flex items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
+                      <label htmlFor="exit-cause">Exit due to</label>
+                      <select
+                        id="exit-cause"
+                        value={exitCause ?? ""}
+                        onChange={(e) =>
+                          setExitCause(exitCauseOf(e.target.value))
+                        }
+                        className="h-7 rounded-md border bg-background px-2 text-xs"
+                      >
+                        <option value="">Any other reason</option>
+                        <option value="death">Death</option>
+                        <option value="disability">Disability</option>
+                      </select>
                     </div>
+                    {!exitCause && (
+                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
+                        <Switch
+                          checked={gratuityWaived}
+                          onCheckedChange={setGratuityWaived}
+                          id="grat-waive"
+                        />
+                        <label htmlFor="grat-waive">
+                          Waive 5-year tenure rule
+                        </label>
+                      </div>
+                    )}
                   </div>
                   <span className="font-semibold tabular-nums">
                     {formatMoney(activeCalculation.gratuity_amount)}
                   </span>
                 </div>
+                {exitCause && (
+                  <div
+                    data-testid="settlement-nominee"
+                    className="rounded border p-2 space-y-1.5"
+                  >
+                    <p className="text-[11px] text-muted-foreground">
+                      Gratuity is payable whatever the length of service, to the
+                      nominee or legal heir. Save the draft to recalculate.
+                    </p>
+                    <div className="flex gap-2">
+                      <Input
+                        aria-label="Nominee or legal heir"
+                        placeholder="Nominee or legal heir (full name)"
+                        value={nomineeName}
+                        onChange={(e) => setNomineeName(e.target.value)}
+                        className="h-7 text-xs"
+                      />
+                      <Input
+                        aria-label="Relationship to the employee"
+                        placeholder="Relationship (e.g. Spouse)"
+                        value={nomineeRelationship}
+                        onChange={(e) => setNomineeRelationship(e.target.value)}
+                        className="h-7 text-xs w-44"
+                      />
+                    </div>
+                  </div>
+                )}
+                {!exitCause && gratuityWaived && (
+                  <Input
+                    aria-label="Reason for waiving the 5-year gratuity rule"
+                    placeholder="Reason for waiving the 5-year rule (required)"
+                    value={gratuityWaiverReason}
+                    onChange={(e) => setGratuityWaiverReason(e.target.value)}
+                    className="h-7 text-xs"
+                  />
+                )}
                 <div className="border-t pt-1 flex justify-between font-bold text-foreground">
                   <span>Total Gross Earnings</span>
                   <span className="tabular-nums">
@@ -205,6 +312,63 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                     -{formatMoney(activeCalculation.notice_recovery_amount)}
                   </span>
                 </div>
+                {noticeWaived && (
+                  <Input
+                    aria-label="Reason for waiving the Notice Buyout"
+                    placeholder="Reason for waiving the Notice Buyout (required)"
+                    value={noticeWaiverReason}
+                    onChange={(e) => setNoticeWaiverReason(e.target.value)}
+                    className="h-7 text-xs"
+                  />
+                )}
+                {hasBuyout && (
+                  <div
+                    data-testid="settlement-buyout-approval"
+                    className="rounded border p-2 space-y-1.5 text-[11px]"
+                  >
+                    {buyoutApproved ? (
+                      <p className="text-emerald-800 dark:text-emerald-400">
+                        Notice Buyout approved by{" "}
+                        {nameForUser(
+                          selectedSettlement?.notice_buyout_approved_by,
+                        )}{" "}
+                        on{" "}
+                        {formatIstDateTime(
+                          selectedSettlement?.notice_buyout_approved_at,
+                        )}
+                        {selectedSettlement?.notice_buyout_reason
+                          ? `: ${selectedSettlement.notice_buyout_reason}`
+                          : "."}
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-amber-800 dark:text-amber-300">
+                          {selectedSettlement?.notice_buyout_approved_at
+                            ? "The Notice Buyout amount changed after it was approved. Approve the new amount."
+                            : "The Notice Buyout needs an approval before the settlement is finalised. Save the draft first."}
+                        </p>
+                        <div className="flex gap-2">
+                          <Input
+                            aria-label="Reason for approving the Notice Buyout"
+                            placeholder="Reason for approving (required)"
+                            value={buyoutReason}
+                            onChange={(e) => setBuyoutReason(e.target.value)}
+                            className="h-7 text-xs"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            onClick={() => approveBuyoutMutation.mutate()}
+                            disabled={approveBuyoutMutation.isPending}
+                          >
+                            Approve Notice Buyout
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span>Departmental Asset Recovery</span>
                   <span className="font-semibold tabular-nums text-rose-600">
@@ -231,9 +395,12 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                       Exit-month PF, ESI and Professional Tax (PF{" "}
                       {formatMoney(Number(activeCalculation.deduction_pf ?? 0))}
                       , ESI{" "}
-                      {formatMoney(Number(activeCalculation.deduction_esi ?? 0))}
+                      {formatMoney(
+                        Number(activeCalculation.deduction_esi ?? 0),
+                      )}
                       , PT{" "}
-                      {formatMoney(Number(activeCalculation.deduction_pt ?? 0))})
+                      {formatMoney(Number(activeCalculation.deduction_pt ?? 0))}
+                      )
                     </span>
                     <span className="font-semibold tabular-nums text-rose-600">
                       -
@@ -268,9 +435,9 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                 )}
                 {Number(activeCalculation.tds_shortfall ?? 0) > 0 && (
                   <p className="text-[11px] text-rose-700 dark:text-rose-300">
-                    {formatMoney(Number(activeCalculation.tds_shortfall))} of TDS
-                    could not be withheld from this payout. It is added to the
-                    amount the employee owes.
+                    {formatMoney(Number(activeCalculation.tds_shortfall))} of
+                    TDS could not be withheld from this payout. It is added to
+                    the amount the employee owes.
                   </p>
                 )}
                 <div className="border-t pt-1 flex justify-between font-bold text-foreground">

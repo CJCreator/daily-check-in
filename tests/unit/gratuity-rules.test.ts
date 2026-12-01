@@ -32,18 +32,20 @@ describe("rounding of the final part-year (owner's policy, pinned)", () => {
 
   test("the threshold is a part-year of 182 days or more", () => {
     // 2020-01-01 to 2025-07-01: about 181.75 days into the sixth year, still 5.
-    expect(computeCompletedYears("2020-01-01", "2025-07-01").roundedYears).toBe(5);
+    expect(computeCompletedYears("2020-01-01", "2025-07-01").roundedYears).toBe(
+      5,
+    );
     // One day later it is 182.75 days, so 6.
-    expect(computeCompletedYears("2020-01-01", "2025-07-02").roundedYears).toBe(6);
+    expect(computeCompletedYears("2020-01-01", "2025-07-02").roundedYears).toBe(
+      6,
+    );
   });
 
   test("eligibility uses the unrounded tenure: 4 years 7 months is not 5", () => {
     const t = computeCompletedYears("2021-01-01", "2025-08-01");
     expect(t.roundedYears).toBe(5);
     expect(t.completedYears).toBeLessThan(5);
-    expect(
-      computeGratuity({ basicWage: 26000, ...t, minYears: 5 }),
-    ).toBe(0);
+    expect(computeGratuity({ basicWage: 26000, ...t, minYears: 5 })).toBe(0);
   });
 
   test("the amount uses the rounded years: 15 x basic x years / 26", () => {
@@ -82,8 +84,12 @@ describe("Death or Disability Exit", () => {
   });
 
   test("skips the tenure rule; only death and disability count as a cause", () => {
-    expect(gratuityTenureSkipped({ gratuityWaived: false, exitCause: "death" })).toBe(true);
-    expect(gratuityTenureSkipped({ gratuityWaived: false, exitCause: null })).toBe(false);
+    expect(
+      gratuityTenureSkipped({ gratuityWaived: false, exitCause: "death" }),
+    ).toBe(true);
+    expect(
+      gratuityTenureSkipped({ gratuityWaived: false, exitCause: null }),
+    ).toBe(false);
     expect(exitCauseOf("Death")).toBeNull();
     expect(exitCauseOf("resignation")).toBeNull();
     expect(exitCauseOf("disability")).toBe("disability");
@@ -121,7 +127,10 @@ describe("waivers need a stored reason", () => {
       NOTICE_WAIVER_REASON_REQUIRED,
     );
     expect(() =>
-      validateGratuityInputs({ notice_waived: true, notice_waiver_reason: " ok " }),
+      validateGratuityInputs({
+        notice_waived: true,
+        notice_waiver_reason: " ok ",
+      }),
     ).toThrow(NOTICE_WAIVER_REASON_REQUIRED);
   });
 
@@ -138,8 +147,12 @@ describe("waivers need a stored reason", () => {
       gratuity_waived: true,
       gratuity_waiver_reason: "Long service before a group transfer",
     });
-    expect(ok.notice_waiver_reason).toBe("Joined a client early, agreed by CEO");
-    expect(ok.gratuity_waiver_reason).toBe("Long service before a group transfer");
+    expect(ok.notice_waiver_reason).toBe(
+      "Joined a client early, agreed by CEO",
+    );
+    expect(ok.gratuity_waiver_reason).toBe(
+      "Long service before a group transfer",
+    );
     expect(
       validateGratuityInputs({ notice_waiver_reason: "left over text" })
         .notice_waiver_reason,
@@ -176,7 +189,8 @@ describe("settlement routes (follow-ups)", () => {
         .notice_divisor,
     ).toBe("calendar_days");
     expect(
-      normalizeFnfSettingsInput({ notice_divisor: "bogus" } as any).notice_divisor,
+      normalizeFnfSettingsInput({ notice_divisor: "bogus" } as any)
+        .notice_divisor,
     ).toBeNull();
   });
 

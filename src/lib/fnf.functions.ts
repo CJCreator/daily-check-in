@@ -240,7 +240,8 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
     const db = await admin();
     await requireHrPreparer(db, context.userId);
     const row = { id: 1, ...data, updated_at: new Date().toISOString() };
-    let { error } = await db.from("fnf_settings").upsert(row);
+    // notice_divisor (0128) is not in the generated database types yet.
+    let { error } = await (db as any).from("fnf_settings").upsert(row);
     const { isMissingColumnError } = await import("@/lib/fnf.server");
     if (error && isMissingColumnError(error, "notice_divisor")) {
       // Before migration 0128: the notice divisor follows the encashment divisor.
@@ -760,12 +761,13 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     };
     if (has0129) {
-      update.exit_cause = data.exit_cause;
-      update.nominee_name = data.nominee_name;
-      update.nominee_relationship = data.nominee_relationship;
-      update.gratuity_waiver_reason = data.gratuity_waiver_reason;
+      update["exit_cause"] = data.exit_cause;
+      update["nominee_name"] = data.nominee_name;
+      update["nominee_relationship"] = data.nominee_relationship;
+      update["gratuity_waiver_reason"] = data.gratuity_waiver_reason;
     }
-    const { error: updErr } = await db
+    // The 0129 columns are not in the generated database types yet.
+    const { error: updErr } = await (db as any)
       .from("fnf_settlements")
       .update(update)
       .eq("id", data.settlement_id);
@@ -855,17 +857,19 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       if (isOwner === true) {
         if (!data.owner_reason) throw new Error(OWNER_CONFIRM_REASON_REQUIRED);
         if ("owner_confirm_reason" in current) {
-          const { error: reasonErr } = await db
+          const { error: reasonErr } = await (db as any)
             .from("fnf_settlements")
             .update({ owner_confirm_reason: data.owner_reason })
             .eq("id", data.settlement_id)
             .neq("status", "settled");
           if (reasonErr)
-            throw dbError(reasonErr, "Could not save the reason for confirming.");
+            throw dbError(
+              reasonErr,
+              "Could not save the reason for confirming.",
+            );
         }
-        const { recordCriticalAudit } = await import(
-          "@/lib/audit-events.server"
-        );
+        const { recordCriticalAudit } =
+          await import("@/lib/audit-events.server");
         await recordCriticalAudit(db, {
           actorUserId: context.userId,
           action: "fnf_owner_self_confirm_reason",
@@ -900,9 +904,8 @@ export const approveNoticeBuyout = createServerFn({ method: "POST" })
       "Only HR / Admin can approve a Notice Buyout.",
     );
     const db = await admin();
-    const { recordNoticeBuyoutApproval } = await import(
-      "@/lib/offboarding.server"
-    );
+    const { recordNoticeBuyoutApproval } =
+      await import("@/lib/offboarding.server");
     return recordNoticeBuyoutApproval(db as any, {
       settlementId: data.settlement_id,
       reason: data.reason,

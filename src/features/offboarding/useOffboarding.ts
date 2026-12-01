@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { employeesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
+  approveNoticeBuyout,
   calculateFnfDraft,
   finalizeAndSettleFnf,
   getFnfSettings,
@@ -18,7 +19,34 @@ import {
   saveFnfDraft,
   updateClearanceCheckpoint,
 } from "@/lib/fnf.functions";
-import { isArchivedStatus, type ClearanceStatus } from "@/lib/fnf";
+import {
+  exitCauseOf,
+  isArchivedStatus,
+  type ClearanceStatus,
+  type ExitCause,
+} from "@/lib/fnf";
+
+/**
+ * The figures HR saved, shaped like a calculation. Used when the live calculation is refused, for
+ * example for an Admin, who may confirm a settlement HR prepared but not recalculate it.
+ */
+function storedCalculation(s: any) {
+  const gross = Number(s.gross_settlement ?? 0);
+  const net = Number(s.net_settlement ?? 0);
+  const demand = Number(s.recovery_demand_amount ?? 0);
+  return {
+    ...s,
+    settlement_id: s.id,
+    shortfall_days: s.notice_shortfall_days,
+    completed_years: s.gratuity_years,
+    total_leave_balance: s.encashed_days,
+    total_earnings: gross,
+    total_recoveries: Math.round((gross - net + demand) * 100) / 100,
+    computed_tds: s.settlement_tds,
+    preparer_name: null,
+    stored_only: true,
+  };
+}
 
 export function useOffboarding() {
   const queryClient = useQueryClient();
@@ -43,6 +71,7 @@ export function useOffboarding() {
   const computeDraft = useServerFn(calculateFnfDraft);
   const persistDraft = useServerFn(saveFnfDraft);
   const lockSettlement = useServerFn(finalizeAndSettleFnf);
+  const approveBuyout = useServerFn(approveNoticeBuyout);
   const editClearance = useServerFn(updateClearanceCheckpoint);
   const getFnfPdf = useServerFn(renderFnfStatementPdf);
   const getRelievingPdf = useServerFn(renderRelievingLetterPdf);
@@ -126,6 +155,12 @@ export function useOffboarding() {
   const [noticeWaived, setNoticeWaived] = useState(false);
   const [noticeWaiverReason, setNoticeWaiverReason] = useState("");
   const [gratuityWaived, setGratuityWaived] = useState(false);
+  const [gratuityWaiverReason, setGratuityWaiverReason] = useState("");
+  const [exitCause, setExitCause] = useState<ExitCause | null>(null);
+  const [nomineeName, setNomineeName] = useState("");
+  const [nomineeRelationship, setNomineeRelationship] = useState("");
+  const [ownerReason, setOwnerReason] = useState("");
+  const [buyoutReason, setBuyoutReason] = useState("");
   const [impactModalOpen, setImpactModalOpen] = useState(false);
   const [confirmCheckbox, setConfirmCheckbox] = useState(false);
 
@@ -176,7 +211,11 @@ export function useOffboarding() {
           settlement_id: selectedSettlementId,
           notice_waived: noticeWaived,
           notice_waiver_reason: noticeWaiverReason,
-          gratuity_waived: gratuityWaived,
+          gratuity_waived: exitCause ? false : gratuityWaived,
+          gratuity_waiver_reason: gratuityWaiverReason,
+          exit_cause: exitCause,
+          nominee_name: nomineeName,
+          nominee_relationship: nomineeRelationship,
           ...(overrideTds === undefined ? {} : { settlement_tds: overrideTds }),
         },
       });
@@ -191,7 +230,12 @@ export function useOffboarding() {
   const finalizeMutation = useMutation({
     mutationFn: async () => {
       if (!selectedSettlementId) return;
-      return lockSettlement({ data: { settlement_id: selectedSettlementId } });
+      return lockSettlement({
+        data: {
+          settlement_id: selectedSettlementId,
+          owner_reason: ownerReason,
+        },
+      });
     },
     onSuccess: (result) => {
       refresh();
@@ -205,6 +249,34 @@ export function useOffboarding() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const approveBuyoutMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedSettlementId) return;
+      await approveBuyout({
+        data: { settlement_id: selectedSettlementId, reason: buyoutReason },
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      setBuyoutReason("");
+      toast.success("Notice Buyout approved.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  /** The stored settlement row being looked at (for the 0129 fields and the approval line). */
+  const selectedSettlement = useMemo(
+    () =>
+      employees.find((e: any) => e.settlement?.id === selectedSettlementId)
+        ?.settlement ?? null,
+    [employees, selectedSettlementId],
+  ) as any;
+
+  const nameForUser = (userId: string | null | undefined) =>
+    (userId &&
+      (allEmployees as any[]).find((e) => e.user_id === userId)?.name) ||
+    "an HR user";
 
   const openClearanceInspector = async (
     settlementId: string,
@@ -264,18 +336,38 @@ export function useOffboarding() {
     setSelectedEmployeeName(empName);
     setSettlementModalOpen(true);
     setCalcLoading(true);
+    const stored: any =
+      employees.find((e: any) => e.settlement?.id === settlementId)
+        ?.settlement ?? null;
+    const cause = exitCauseOf(stored?.exit_cause);
+    setExitCause(cause);
+    setNomineeName(stored?.nominee_name ?? "");
+    setNomineeRelationship(stored?.nominee_relationship ?? "");
+    setNoticeWaiverReason(stored?.notice_waiver_reason ?? "");
+    setGratuityWaiverReason(stored?.gratuity_waiver_reason ?? "");
+    setOwnerReason("");
+    setBuyoutReason("");
     try {
       const calc = await computeDraft({
         data: { settlement_id: settlementId },
       });
       setActiveCalculation(calc);
       setNoticeWaived(calc.notice_waived);
-      setNoticeWaiverReason("");
-      setGratuityWaived(calc.gratuity_waived);
+      // A death or disability exit is stored as a skipped tenure rule, not as an HR waiver.
+      setGratuityWaived(cause ? false : calc.gratuity_waived);
       setOverrideTds(calc.settlement_tds);
     } catch (e) {
-      toast.error((e as Error).message);
-      setSettlementModalOpen(false);
+      if (stored) {
+        // Admin: may confirm what HR prepared, from the saved figures, but not recalculate.
+        const calc = storedCalculation(stored);
+        setActiveCalculation(calc);
+        setNoticeWaived(Boolean(stored.notice_waived));
+        setGratuityWaived(cause ? false : Boolean(stored.gratuity_waived));
+        setOverrideTds(Number(stored.settlement_tds ?? 0));
+      } else {
+        toast.error((e as Error).message);
+        setSettlementModalOpen(false);
+      }
     } finally {
       setCalcLoading(false);
     }
@@ -352,6 +444,24 @@ export function useOffboarding() {
     setNoticeWaived,
     gratuityWaived,
     setGratuityWaived,
+    noticeWaiverReason,
+    setNoticeWaiverReason,
+    gratuityWaiverReason,
+    setGratuityWaiverReason,
+    exitCause,
+    setExitCause,
+    nomineeName,
+    setNomineeName,
+    nomineeRelationship,
+    setNomineeRelationship,
+    ownerReason,
+    setOwnerReason,
+    buyoutReason,
+    setBuyoutReason,
+    approveBuyoutMutation,
+    selectedSettlement,
+    nameForUser,
+    myUserId: (me as any)?.userId as string | undefined,
     impactModalOpen,
     setImpactModalOpen,
     confirmCheckbox,
