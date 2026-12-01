@@ -17,6 +17,7 @@ import { hasPermission, requirePermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/user-message";
 import { isArchivedStatus } from "@/lib/fnf";
+import { dayCount, round2 } from "@/lib/payroll";
 
 /* ---------------------------------------------------------- save guards */
 
@@ -1177,80 +1178,568 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
 
 /* ----------------------------------------------- salary history APIs (Phase 1) */
 
+/*
+ * Salary Revision (CONTEXT.md): a new base salary with an effective date and a reason.
+ *
+ *  - The first revision of an employee with no salary history also records their starting salary,
+ *    effective from their joining date, so payroll and the ESI Contribution Period decision can
+ *    read the wage in force before the raise.
+ *  - A revision dated into a month already paid by a published payroll run raises one Payroll
+ *    Adjustment per paid run (One-Time Earnings, migration 0122): the salary difference for the
+ *    days of that run on or after the effective date, paid (or recovered, for a reduction) in the
+ *    next draft run. Before migration 0122 such a revision is refused; a forward-dated one works.
+ *  - The effective date can't be before the joining date, nor on or before the last revision.
+ */
+
+export const SALARY_REASON_MESSAGE =
+  "Give a reason of 5 to 500 characters for this salary revision.";
+export const SALARY_AMOUNT_MESSAGE =
+  "Enter the new monthly base salary in rupees, more than zero.";
+export const SALARY_SAME_MESSAGE =
+  "The new salary is the same as the current one, so there is nothing to revise.";
+export const SALARY_NEEDS_JOIN_DATE_MESSAGE =
+  "Add this employee's joining date first, so their starting salary can be recorded before the revision.";
+export const SALARY_NO_PREVIOUS_MESSAGE =
+  "This employee had no salary on record for the months already paid. Pick an effective date after the last paid month.";
+
+const STARTING_SALARY_REASON =
+  "Starting salary (recorded when the first revision was made)";
+
+/** "1 Sep 2026" for a YYYY-MM-DD date (a calendar date, so no time-zone shift). */
+function formatDay(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** "September 2026" for a YYYY-MM-DD date. */
+function formatMonth(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+function formatRupees(amount: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+function dayBefore(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function isRealDate(iso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
+export type SalaryRevisionPaidRun = {
+  id: string;
+  status: string;
+  period_start: string;
+  period_end: string;
+};
+
+export type SalaryArrearsLine = {
+  sourceRunId: string;
+  direction: "credit" | "deduction";
+  amount: number;
+  days: number;
+  periodDays: number;
+  reason: string;
+};
+
+export type SalaryRevisionPlan = {
+  previousSalary: number | null;
+  /** Written first when the employee has no salary history yet. */
+  startingRow: {
+    effective_from: string;
+    effective_to: string;
+    base_salary: number;
+  } | null;
+  /** effective_to for the open history row, if there is one. */
+  closeOpenRowTo: string | null;
+  newRow: { effective_from: string; base_salary: number; reason: string };
+  /** True when the revision is in force today (IST), so employees.base_salary changes now. */
+  updateCurrentSalary: boolean;
+  arrears: SalaryArrearsLine[];
+};
+
+/**
+ * Decides what a salary revision writes, or why it is refused. Pure: the handler loads the
+ * inputs and carries out the plan.
+ *
+ * `paidRuns` are the finalized or published runs that paid this employee a payslip for a period
+ * ending on or after the effective date.
+ */
+export function planSalaryRevision(input: {
+  employee: {
+    name: string;
+    joinDate: string | null;
+    baseSalary: number | null;
+    archived: boolean;
+  };
+  history: readonly { effective_from: string; base_salary: number }[];
+  newBaseSalary: number;
+  effectiveFrom: string;
+  reason: string;
+  /** Today in IST (YYYY-MM-DD). */
+  today: string;
+  paidRuns: readonly SalaryRevisionPaidRun[];
+  /** False before migration 0122 (no one-time lines table). */
+  oneTimeAvailable: boolean;
+}): { ok: false; error: string } | { ok: true; plan: SalaryRevisionPlan } {
+  const refuse = (error: string) => ({ ok: false as const, error });
+  const reason = (input.reason ?? "").trim();
+  if (reason.length < 5 || reason.length > 500)
+    return refuse(SALARY_REASON_MESSAGE);
+  const newSalary = round2(Number(input.newBaseSalary));
+  if (!Number.isFinite(newSalary) || newSalary <= 0 || newSalary > 100000000)
+    return refuse(SALARY_AMOUNT_MESSAGE);
+  const effectiveFrom = input.effectiveFrom;
+  if (!isRealDate(effectiveFrom))
+    return refuse("Choose a valid effective date.");
+  if (input.employee.archived) return refuse(ARCHIVED_EMPLOYEE_MESSAGE);
+
+  const joinDate = input.employee.joinDate;
+  if (joinDate && effectiveFrom < joinDate)
+    return refuse(
+      `The effective date can't be before ${input.employee.name}'s joining date (${formatDay(joinDate)}).`,
+    );
+
+  const history = [...input.history].sort((a, b) =>
+    a.effective_from.localeCompare(b.effective_from),
+  );
+  const latest = history[history.length - 1];
+  if (latest && effectiveFrom <= latest.effective_from)
+    return refuse(
+      `The effective date must be after the last salary revision, which took effect on ${formatDay(latest.effective_from)}.`,
+    );
+
+  const current =
+    input.employee.baseSalary === null ||
+    input.employee.baseSalary === undefined
+      ? null
+      : Number(input.employee.baseSalary);
+  const previousSalary = latest
+    ? round2(Number(latest.base_salary))
+    : current !== null && current > 0
+      ? round2(current)
+      : null;
+  if (previousSalary !== null && previousSalary === newSalary)
+    return refuse(SALARY_SAME_MESSAGE);
+
+  let startingRow: SalaryRevisionPlan["startingRow"] = null;
+  if (!latest && previousSalary !== null) {
+    if (!joinDate) return refuse(SALARY_NEEDS_JOIN_DATE_MESSAGE);
+    // On the joining date itself the revision replaces the starting salary outright.
+    if (effectiveFrom > joinDate)
+      startingRow = {
+        effective_from: joinDate,
+        effective_to: dayBefore(effectiveFrom),
+        base_salary: previousSalary,
+      };
+  }
+
+  const affected = [...input.paidRuns]
+    .filter((r) => r.period_end >= effectiveFrom)
+    .sort((a, b) => a.period_start.localeCompare(b.period_start));
+  const arrears: SalaryArrearsLine[] = [];
+  if (affected.length > 0) {
+    const months = affected.map((r) => formatMonth(r.period_start)).join(", ");
+    const unpublished = affected.find((r) => r.status !== "published");
+    if (unpublished)
+      return refuse(
+        `The ${formatMonth(unpublished.period_start)} payroll run is finalized but not yet published. Publish it first, then record this back-dated revision.`,
+      );
+    if (!input.oneTimeAvailable)
+      return refuse(
+        `This revision goes back into ${months}, which ${affected.length === 1 ? "is" : "are"} already paid. Back-dated revisions need the one-time earnings database update (migration 0122). Ask your administrator to apply it, or pick an effective date after the last paid month.`,
+      );
+    if (previousSalary === null) return refuse(SALARY_NO_PREVIOUS_MESSAGE);
+
+    const diff = round2(newSalary - previousSalary);
+    for (const run of affected) {
+      const from =
+        effectiveFrom > run.period_start ? effectiveFrom : run.period_start;
+      const days = dayCount(from, run.period_end);
+      const periodDays = dayCount(run.period_start, run.period_end);
+      if (days <= 0 || periodDays <= 0) continue;
+      const amount = round2((Math.abs(diff) * days) / periodDays);
+      if (amount < 0.01) continue;
+      const direction = diff > 0 ? "credit" : "deduction";
+      const what = diff > 0 ? "Salary arrears" : "Salary recovery";
+      const share =
+        days === periodDays ? "full month" : `${days} of ${periodDays} days`;
+      const text = `${what} for ${formatMonth(run.period_start)} (${share}): base salary revised from ${formatRupees(previousSalary)} to ${formatRupees(newSalary)} effective ${formatDay(effectiveFrom)}. ${reason}`;
+      arrears.push({
+        sourceRunId: run.id,
+        direction,
+        amount,
+        days,
+        periodDays,
+        reason: text.length > 500 ? `${text.slice(0, 499)}…` : text,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    plan: {
+      previousSalary,
+      startingRow,
+      closeOpenRowTo: latest ? dayBefore(effectiveFrom) : null,
+      newRow: { effective_from: effectiveFrom, base_salary: newSalary, reason },
+      updateCurrentSalary: effectiveFrom <= input.today,
+      arrears,
+    },
+  };
+}
+
+type SalaryAuditEntry = {
+  actorUserId: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  metadata?: Record<string, unknown>;
+};
+
+/** What recordSalaryRevisionCore reads and writes. Production wiring is below; tests use doubles. */
+export type SalaryRevisionDeps = {
+  /** Throws a plain message unless the signed-in user holds salary.edit. */
+  requireSalaryEdit: (supabase: unknown) => Promise<void>;
+  today: () => string;
+  loadEmployee: (employeeId: string) => Promise<{
+    id: string;
+    name: string;
+    join_date: string | null;
+    base_salary: number | null;
+    is_archived?: boolean | null;
+    deleted_at?: string | null;
+    offboarding_status?: string | null;
+  } | null>;
+  loadHistory: (
+    employeeId: string,
+  ) => Promise<{ effective_from: string; base_salary: number }[]>;
+  /** Finalized or published runs with a payslip for this employee, ending on or after `from`. */
+  loadPaidRuns: (
+    employeeId: string,
+    from: string,
+  ) => Promise<SalaryRevisionPaidRun[]>;
+  /** False before migration 0122. */
+  oneTimeAvailable: (employeeId: string) => Promise<boolean>;
+  /** The actor's employees.id (revised_by points at employees), or null. */
+  actorEmployeeId: (userId: string) => Promise<string | null>;
+  /** Raises a pending Payroll Adjustment; returns its id. */
+  insertArrears: (line: {
+    employeeId: string;
+    sourceRunId: string;
+    direction: "credit" | "deduction";
+    amount: number;
+    reason: string;
+    createdBy: string;
+  }) => Promise<string>;
+  /** Cancels a pending Payroll Adjustment raised by this call when a later write fails. */
+  removeArrears: (id: string) => Promise<void>;
+  writeSalary: (args: {
+    employeeId: string;
+    plan: SalaryRevisionPlan;
+    revisedBy: string | null;
+  }) => Promise<void>;
+  recordCriticalAudit: (entry: SalaryAuditEntry) => Promise<void>;
+};
+
+/**
+ * Records a Salary Revision. salary.edit only (from the session), every refusal before any write,
+ * arrears raised as pending Payroll Adjustments, critical audit row.
+ */
+export async function recordSalaryRevisionCore(
+  data: {
+    employeeId: string;
+    newBaseSalary: number;
+    effectiveFrom: string;
+    reason: string;
+  },
+  context: { supabase: unknown; userId: string },
+  deps: SalaryRevisionDeps,
+): Promise<{
+  ok: true;
+  arrears: { amount: number; direction: string; month: string }[];
+  startingSalaryRecorded: boolean;
+  inForceNow: boolean;
+}> {
+  await deps.requireSalaryEdit(context.supabase);
+
+  const emp = await deps.loadEmployee(data.employeeId);
+  if (!emp) throw new Error("Employee not found.");
+  const history = await deps.loadHistory(data.employeeId);
+  const paidRuns = isRealDate(data.effectiveFrom)
+    ? await deps.loadPaidRuns(data.employeeId, data.effectiveFrom)
+    : [];
+  const oneTimeAvailable =
+    paidRuns.length > 0 ? await deps.oneTimeAvailable(data.employeeId) : true;
+
+  const decided = planSalaryRevision({
+    employee: {
+      name: emp.name,
+      joinDate: emp.join_date ?? null,
+      baseSalary:
+        emp.base_salary === null || emp.base_salary === undefined
+          ? null
+          : Number(emp.base_salary),
+      archived: isEmployeeArchived(emp),
+    },
+    history,
+    newBaseSalary: data.newBaseSalary,
+    effectiveFrom: data.effectiveFrom,
+    reason: data.reason,
+    today: deps.today(),
+    paidRuns,
+    oneTimeAvailable,
+  });
+  if (!decided.ok) throw new Error(decided.error);
+  const plan = decided.plan;
+
+  const revisedBy = await deps.actorEmployeeId(context.userId);
+
+  // Arrears first, so a refused adjustment leaves the salary untouched; undone if a later write fails.
+  const raised: string[] = [];
+  try {
+    for (const line of plan.arrears) {
+      raised.push(
+        await deps.insertArrears({
+          employeeId: data.employeeId,
+          sourceRunId: line.sourceRunId,
+          direction: line.direction,
+          amount: line.amount,
+          reason: line.reason,
+          createdBy: context.userId,
+        }),
+      );
+    }
+    await deps.writeSalary({ employeeId: data.employeeId, plan, revisedBy });
+  } catch (error) {
+    for (const id of raised) {
+      try {
+        await deps.removeArrears(id);
+      } catch {
+        console.error(`[salary-revision] could not cancel arrears line ${id}`);
+      }
+    }
+    throw error;
+  }
+
+  await deps.recordCriticalAudit({
+    actorUserId: context.userId,
+    action: "record_salary_revision",
+    entityType: "employee_salary_history",
+    entityId: data.employeeId,
+    metadata: {
+      previousSalary: plan.previousSalary,
+      newBaseSalary: plan.newRow.base_salary,
+      effectiveFrom: plan.newRow.effective_from,
+      reason: plan.newRow.reason,
+      startingSalaryRecorded: plan.startingRow !== null,
+      inForceNow: plan.updateCurrentSalary,
+      arrearsLineIds: raised,
+      arrears: plan.arrears.map((a) => ({
+        sourceRunId: a.sourceRunId,
+        direction: a.direction,
+        amount: a.amount,
+        days: a.days,
+        periodDays: a.periodDays,
+      })),
+    },
+  });
+
+  const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
+  return {
+    ok: true as const,
+    arrears: plan.arrears.map((a) => ({
+      amount: a.amount,
+      direction: a.direction,
+      month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
+    })),
+    startingSalaryRecorded: plan.startingRow !== null,
+    inForceNow: plan.updateCurrentSalary,
+  };
+}
+
+/** Production dependencies for recordSalaryRevisionCore (service role, critical audit). */
+async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
+  const db = await admin();
+  const { supabaseOneTimeLineStore } = await import(
+    "@/lib/payroll-lines.server"
+  );
+  const store = supabaseOneTimeLineStore(db);
+  const { getTodayInIst } = await import("@/lib/timezone");
+  return {
+    requireSalaryEdit: (supabase) =>
+      requirePermission(
+        supabase as Parameters<typeof requirePermission>[0],
+        "salary.edit",
+        "Only someone with salary permission can revise a salary.",
+      ),
+    today: getTodayInIst,
+    loadEmployee: async (employeeId) => {
+      const { data, error } = await db
+        .from("employees")
+        .select(
+          "id, name, join_date, base_salary, is_archived, deleted_at, offboarding_status",
+        )
+        .eq("id", employeeId)
+        .maybeSingle();
+      if (error) throw dbError(error, "Could not load the employee.");
+      return (data as any) ?? null;
+    },
+    loadHistory: async (employeeId) => {
+      const { data, error } = await db
+        .from("employee_salary_history")
+        .select("effective_from, base_salary")
+        .eq("employee_id", employeeId)
+        .order("effective_from", { ascending: true });
+      if (error)
+        throw dbError(error, "Could not load employee salary history.");
+      return (data ?? []).map((r) => ({
+        effective_from: String(r.effective_from),
+        base_salary: Number(r.base_salary),
+      }));
+    },
+    loadPaidRuns: async (employeeId, from) => {
+      const { data: slips, error: slipErr } = await db
+        .from("payslips")
+        .select("payroll_run_id")
+        .eq("employee_id", employeeId);
+      if (slipErr) throw dbError(slipErr, "Could not load the payslips.");
+      const runIds = [
+        ...new Set(
+          (slips ?? [])
+            .map((s) => s.payroll_run_id as string | null)
+            .filter((id): id is string => !!id),
+        ),
+      ];
+      if (runIds.length === 0) return [];
+      const { data: runs, error: runErr } = await db
+        .from("payroll_runs")
+        .select("id, status, period_start, period_end")
+        .in("id", runIds)
+        .in("status", ["finalized", "published"])
+        .gte("period_end", from);
+      if (runErr) throw dbError(runErr, "Could not load the payroll runs.");
+      return (runs ?? []) as SalaryRevisionPaidRun[];
+    },
+    oneTimeAvailable: async (employeeId) =>
+      (await store.listPending([employeeId])).available,
+    actorEmployeeId: async (userId) => {
+      const { data } = await db
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .maybeSingle();
+      return data?.id ?? null;
+    },
+    insertArrears: async (line) => {
+      const saved = await store.insert({
+        employeeId: line.employeeId,
+        kind: "adjustment",
+        direction: line.direction,
+        amount: line.amount,
+        reason: line.reason,
+        payrollRunId: null,
+        sourceRunId: line.sourceRunId,
+        createdBy: line.createdBy,
+      });
+      return saved.id;
+    },
+    removeArrears: async (id) => {
+      await store.remove(id);
+    },
+    writeSalary: async ({ employeeId, plan, revisedBy }) => {
+      if (plan.startingRow) {
+        const { error } = await db.from("employee_salary_history").insert({
+          employee_id: employeeId,
+          effective_from: plan.startingRow.effective_from,
+          effective_to: plan.startingRow.effective_to,
+          base_salary: plan.startingRow.base_salary,
+          reason: STARTING_SALARY_REASON,
+          revised_by: revisedBy,
+        });
+        if (error)
+          throw dbError(error, "Could not record the starting salary.");
+      }
+      if (plan.closeOpenRowTo) {
+        const { error } = await db
+          .from("employee_salary_history")
+          .update({ effective_to: plan.closeOpenRowTo })
+          .eq("employee_id", employeeId)
+          .is("effective_to", null);
+        if (error)
+          throw dbError(error, "Could not save employee salary history.");
+      }
+      const { error: histErr } = await db
+        .from("employee_salary_history")
+        .insert({
+          employee_id: employeeId,
+          effective_from: plan.newRow.effective_from,
+          effective_to: null,
+          base_salary: plan.newRow.base_salary,
+          reason: plan.newRow.reason,
+          revised_by: revisedBy,
+        });
+      if (histErr)
+        throw dbError(histErr, "Could not save employee salary history.");
+      // A forward-dated revision leaves today's salary alone; payroll reads it from the history.
+      if (plan.updateCurrentSalary) {
+        const { error } = await db
+          .from("employees")
+          .update({ base_salary: plan.newRow.base_salary })
+          .eq("id", employeeId);
+        if (error) throw dbError(error, "Could not update employee details.");
+      }
+    },
+    recordCriticalAudit: async (entry) => {
+      const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+      await recordCriticalAudit(db, entry);
+    },
+  };
+}
+
 export const recordSalaryRevision = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
     parseInput(
       z.object({
         employeeId: fields.id("Employee ID"),
-        newBaseSalary: z.number().positive("Base salary must be positive"),
-        effectiveFrom: fields.isoDate("Effective from date"),
-        reason: z.string().trim().min(1, "Reason is required").max(200),
+        newBaseSalary: z
+          .number({ invalid_type_error: SALARY_AMOUNT_MESSAGE })
+          .positive(SALARY_AMOUNT_MESSAGE),
+        effectiveFrom: fields.isoDate("Effective date"),
+        reason: z
+          .string()
+          .trim()
+          .min(5, SALARY_REASON_MESSAGE)
+          .max(500, SALARY_REASON_MESSAGE),
       }),
     ),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    await requirePermission(
-      supabase,
-      "salary.edit",
-      "Only HR Admins can perform this action.",
+    return recordSalaryRevisionCore(
+      data,
+      context,
+      await defaultSalaryRevisionDeps(),
     );
-    const db = await admin();
-
-    const { data: emp, error: empErr } = await db
-      .from("employees")
-      .select("id, name, base_salary")
-      .eq("id", data.employeeId)
-      .maybeSingle();
-
-    if (empErr || !emp) throw new Error("Employee not found.");
-
-    const previousSalary = emp.base_salary;
-
-    // 1. Update current base salary on employees table
-    const { error: updateErr } = await db
-      .from("employees")
-      .update({ base_salary: data.newBaseSalary })
-      .eq("id", data.employeeId);
-    if (updateErr)
-      throw dbError(updateErr, "Could not update employee details.");
-
-    // 2. Close any prior open salary record
-    await db
-      .from("employee_salary_history")
-      .update({ effective_to: data.effectiveFrom })
-      .eq("employee_id", data.employeeId)
-      .is("effective_to", null);
-
-    // 3. Insert new salary record into employee_salary_history
-    const { error: histErr } = await db.from("employee_salary_history").insert({
-      employee_id: data.employeeId,
-      effective_from: data.effectiveFrom,
-      effective_to: null,
-      base_salary: data.newBaseSalary,
-      reason: data.reason,
-      revised_by: userId,
-    });
-    if (histErr)
-      throw dbError(histErr, "Could not save employee salary history.");
-
-    // 4. Record audit log
-    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
-    await recordCriticalAudit(db, {
-      actorUserId: userId,
-      action: "record_salary_revision",
-      entityType: "employee_salary_history",
-      entityId: data.employeeId,
-      metadata: {
-        previousSalary,
-        newBaseSalary: data.newBaseSalary,
-        effectiveFrom: data.effectiveFrom,
-        reason: data.reason,
-      },
-    });
-
-    return { ok: true as const };
   });
 
 export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
