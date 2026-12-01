@@ -698,6 +698,12 @@ export async function calculatePayrollRunCore(
         date: string;
         message: string;
       }
+    | {
+        kind: "pt_needs_fixing";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
   )[] = [];
   for (const c of (codes ?? []) as any[]) {
     const shortCode = c.short_code as string;
@@ -809,6 +815,21 @@ export async function calculatePayrollRunCore(
     date: h.date as string,
     location_id: (h.location_id ?? null) as string | null,
   }));
+
+  // PT by state (0125): each employee's PT follows the state of their work location. Loaded once
+  // per calculation; locations.state predates 0125, so this works before and after it.
+  const { data: locationRows, error: locationsError } = await db
+    .from("locations")
+    .select("id, state");
+  if (locationsError) {
+    console.warn("Could not load location states for PT:", locationsError.message);
+  }
+  const stateByLocation = new Map<string, string | null>(
+    ((locationRows ?? []) as any[]).map((l) => [
+      l.id as string,
+      (l.state ?? null) as string | null,
+    ]),
+  );
 
   // F34: recalculation must keep only the deductions HR explicitly
   // overrode (setPayslipDeduction marks them in `manual_deductions`);
@@ -1180,7 +1201,12 @@ export async function calculatePayrollRunCore(
     const breakdown = computePayslip({
       approvedCodes: codes,
       scopedDays,
-      baseSalary: Number(employee.base_salary ?? 0),
+      // One salary for the whole period: use the salary in force then (a future-dated revision
+      // must not change an earlier month). Several sub-periods are prorated from salarySubPeriods.
+      baseSalary:
+        salarySubPeriods.length === 1
+          ? salarySubPeriods[0].baseSalary
+          : Number(employee.base_salary ?? 0),
       rule: employeeRule,
       leaveAvailableByCode,
       isPfEligible: employee.is_pf_eligible,
@@ -1223,7 +1249,19 @@ export async function calculatePayrollRunCore(
       gender: employee.gender ?? null,
       oneTimeCredits: oneTimeSums.credits,
       oneTimeDeductions: oneTimeSums.deductions,
+      workLocation: employee.location_id
+        ? { state: stateByLocation.get(employee.location_id) ?? null }
+        : null,
     });
+
+    if (breakdown.pt_needs_fixing_reason) {
+      itemsRequiringAttention.push({
+        kind: "pt_needs_fixing",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: ${breakdown.pt_needs_fixing_reason}`,
+      });
+    }
 
     // Net pay = gross + one-time credits - one-time deductions - statutory/other deductions
     // + reimbursements. Without lines both one-time terms are 0, so this is the old formula.

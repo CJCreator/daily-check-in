@@ -1559,6 +1559,8 @@ export type PayrollRun = {
     message?: string;
     /** Set for `reimbursement_receipt_archived`. */
     claimId?: string;
+    /** Set for `unconfirmed_day`. */
+    date?: string;
   }> | null;
 };
 
