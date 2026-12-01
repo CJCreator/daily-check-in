@@ -1,23 +1,35 @@
 /**
  * Disaster-recovery drill (REM-010).
  *
- * Takes one consistent snapshot of a SOURCE database, restores it into an empty, migrated TARGET
- * database with the replica-mode restore (scripts/restore-db.ts), and compares every table by
- * content digest: the row count plus a hash of every row, with numeric scale and timestamps
- * canonicalised. It also checks the restore's post-conditions: no source cron token reached the
- * target, and app_base_url is blank there.
+ * Rehearses the whole Complete Backup path on throwaway local databases:
+ *   1. one consistent snapshot of a SOURCE database: tables, logins (auth.users and friends) and
+ *      the storage listing;
+ *   2. the stored files: downloaded from DRILL_STORAGE_URL when set, otherwise a built-in set of
+ *      sample files, one per required bucket;
+ *   3. every file encrypted and "uploaded" to a local folder with a fresh random key, exactly as the
+ *      nightly job does, then fetched back, decrypted and checksum-verified;
+ *   4. restored into an empty, migrated TARGET database with the replica-mode restore
+ *      (scripts/restore-db.ts), logins included;
+ *   5. every table, and every login table, compared by content digest: the row count plus a hash
+ *      of every row, with numeric scale and timestamps canonicalised. Matching auth.users digests
+ *      mean every password hash came back, so every account can sign in with its old password.
+ * It also checks the restore's post-conditions: no source cron token reached the target, and
+ * app_base_url is blank there.
  *
- *   DRILL_SOURCE_DB_URL   direct Postgres connection to the source   (loopback only)
- *   DRILL_TARGET_DB_URL   direct Postgres connection to the target   (loopback only, empty, migrated)
- *   DRILL_SEED_FIXTURE=1  also seed the source with the 0098 drill fixture, if it is not seeded yet
+ *   DRILL_SOURCE_DB_URL          direct Postgres connection to the source   (loopback only)
+ *   DRILL_TARGET_DB_URL          direct Postgres connection to the target   (loopback only, empty, migrated)
+ *   DRILL_SEED_FIXTURE=1         also seed the source with the 0098 drill fixture, if it is not seeded yet
+ *   DRILL_STORAGE_URL            optional: the source's local Storage API     (loopback only)
+ *   DRILL_STORAGE_SERVICE_KEY    its local service key (required with DRILL_STORAGE_URL)
  *
  *   bun scripts/dr-drill.ts
  *
  * The drill refuses any host other than localhost, 127.0.0.1 or ::1. It never runs against a hosted
  * or production database. The working directory is backups/dr-drill-*, created owner-only and
  * removed in a finally block. Output holds counts, digests and pass/fail lines, never row data.
- * See docs/runbooks/backup-restore.md for a local rehearsal recipe.
+ * See docs/runbooks/backup-and-restore.md for the local rehearsal recipe.
  */
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import postgres from "postgres";
@@ -25,13 +37,60 @@ import postgres from "postgres";
 import {
   ALL_DATABASE_TABLES,
   assertLoopbackHosts,
+  assertStorageBaseUrl,
+  buildCompleteManifest,
   connectionHosts,
+  folderDestination,
+  listStorageObjects,
   primaryKeyColumns,
   quoteIdent,
+  REQUIRED_STORAGE_BUCKETS,
+  supabaseObjectFetcher,
+  uploadEncryptedBackup,
+  writeAuthSnapshot,
+  writeManifest,
   writeSnapshot,
+  writeStorageBackup,
   type Db,
+  type ObjectFetcher,
+  type StorageListing,
+  type TableManifestEntry,
 } from "./backup-db";
-import { executeReplicaRestore, type RestoreResult } from "./restore-db";
+import {
+  executeReplicaRestore,
+  fetchEncryptedBackup,
+  type RestoreResult,
+} from "./restore-db";
+
+/**
+ * The sample files used when the drill has no local Storage API: one per required bucket, with
+ * nested names like the app uses. Contents are made up; they hold no real data.
+ */
+export function drillFileFixture(): {
+  listing: StorageListing;
+  fetchObject: ObjectFetcher;
+} {
+  const files = new Map<string, Uint8Array>();
+  const listing: StorageListing = { buckets: [] };
+  for (const bucket of REQUIRED_STORAGE_BUCKETS) {
+    const name = `drill/${bucket}-sample.bin`;
+    files.set(`${bucket}/${name}`, crypto.randomBytes(2048));
+    listing.buckets.push({
+      id: bucket,
+      public: bucket === "branding",
+      objects: [{ name, contentType: "application/octet-stream" }],
+    });
+  }
+  return {
+    listing,
+    fetchObject: async (bucket, name) => files.get(`${bucket}/${name}`) ?? null,
+  };
+}
+
+/** Throws unless the Storage API URL is this machine. */
+export function assertLoopbackStorageUrl(url: string): void {
+  assertLoopbackHosts([assertStorageBaseUrl(url, "DRILL_STORAGE_URL").hostname]);
+}
 
 /**
  * Throws unless the URL connects only to a loopback host. The hosts are taken from postgres.js's own
@@ -158,7 +217,7 @@ export function buildDigestSql(
   table: string,
   columns: ColumnInfo[],
   pk: string[],
-  options: { columns?: string[]; where?: string } = {},
+  options: { columns?: string[]; where?: string; schema?: string } = {},
 ): { sql: string } {
   const selected = options.columns
     ? columns.filter((c) => options.columns!.includes(c.name))
@@ -191,7 +250,7 @@ export function buildDigestSql(
   const sql =
     `SELECT count(*)::int AS n, ` +
     `md5(coalesce(string_agg(x.row_txt, chr(30) ORDER BY ${orderBy}), '')) AS digest ` +
-    `FROM (SELECT ${select} FROM public.${quoteIdent(table)} AS t${where}) x`;
+    `FROM (SELECT ${select} FROM ${options.schema ?? "public"}.${quoteIdent(table)} AS t${where}) x`;
   return { sql };
 }
 
@@ -204,18 +263,22 @@ export interface TableDigest {
 export async function tableDigests(
   db: Db,
   tables: readonly string[],
+  schema = "public",
 ): Promise<Record<string, TableDigest>> {
   const out: Record<string, TableDigest> = {};
   for (const table of tables) {
     const columns: ColumnInfo[] = (
       await db.unsafe(
         `SELECT column_name AS name, data_type AS "dataType" FROM information_schema.columns
-          WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position`,
-        [table],
+          WHERE table_schema = $2 AND table_name = $1 ORDER BY ordinal_position`,
+        [table, schema],
       )
     ).map((r: any) => ({ name: String(r.name), dataType: String(r.dataType) }));
-    const pk = await primaryKeyColumns(db, table);
-    const { sql } = buildDigestSql(table, columns, pk, DIGEST_OPTIONS[table]);
+    const pk = await primaryKeyColumns(db, table, schema);
+    const { sql } = buildDigestSql(table, columns, pk, {
+      ...(schema === "public" ? DIGEST_OPTIONS[table] : {}),
+      schema,
+    });
     const [{ n, digest }] = await db.unsafe(sql);
     out[table] = { count: Number(n), digest: String(digest) };
   }
@@ -228,18 +291,27 @@ export interface DrillReport {
   mismatches: string[];
   failedChecks: string[];
   restore: RestoreResult;
+  /** Sign-in accounts compared by digest (auth.users rows). */
+  loginsCompared: number;
+  /** Stored files that came back byte for byte through encrypt, fetch and decrypt. */
+  filesVerified: number;
 }
 
 /**
- * Runs the drill: snapshot the source (with its digests, in the same transaction), restore into
- * the target, digest the target, and compare. The working directory is removed in all cases.
+ * Runs the drill: snapshot the source (tables, logins, storage listing and their digests, in the
+ * same transaction), back up the files, encrypt and fetch the whole backup back, restore into the
+ * target, digest the target, and compare. The working directory is removed in all cases.
+ *
+ * `files.fetchObject` downloads the source's stored files (listed from the source database);
+ * without it the drill uses drillFileFixture().
  */
 export async function runDrill(options: {
   source: postgres.Sql<any>;
   target: postgres.Sql<any>;
   workRoot: string;
+  files?: { fetchObject: ObjectFetcher } | undefined;
 }): Promise<DrillReport> {
-  const { source, target, workRoot } = options;
+  const { source, target, workRoot, files } = options;
   // Before any query or directory is created: the drill writes to both databases.
   assertLoopbackHosts(connectionHosts(source));
   assertLoopbackHosts(connectionHosts(target));
@@ -258,27 +330,85 @@ export async function runDrill(options: {
 
   fs.mkdirSync(workRoot, { recursive: true, mode: 0o700 });
   const workDir = fs.mkdtempSync(path.join(workRoot, "dr-drill-"));
+  const plainDir = path.join(workDir, "plain");
+  const sealedDir = path.join(workDir, "sealed");
+  const openedDir = path.join(workDir, "opened");
   try {
-    const snapshot = await source.begin(
+    const fixture = files ? null : drillFileFixture();
+    const snapshot = (await source.begin(
       "isolation level repeatable read read only",
       async (tx) => {
         await tx.unsafe("SET LOCAL TIME ZONE 'UTC'");
-        const manifest = await writeSnapshot(tx, workDir, ALL_DATABASE_TABLES);
+        const manifest = await writeSnapshot(tx, plainDir, ALL_DATABASE_TABLES);
+        const auth = await writeAuthSnapshot(tx, plainDir);
+        const listing = files ? await listStorageObjects(tx) : fixture!.listing;
         const digests = await tableDigests(tx, ALL_DATABASE_TABLES);
+        const authDigests = await tableDigests(tx, Object.keys(auth), "auth");
         const sourceTokens: string[] = (
           await tx`SELECT token FROM public.cron_secrets`
         ).map((r: any) => String(r.token));
-        return { manifest, digests, sourceTokens };
+        return { manifest, auth, listing, digests, authDigests, sourceTokens };
       },
+    )) as unknown as {
+      manifest: Awaited<ReturnType<typeof writeSnapshot>>;
+      auth: Record<string, TableManifestEntry>;
+      listing: StorageListing;
+      digests: Record<string, TableDigest>;
+      authDigests: Record<string, TableDigest>;
+      sourceTokens: string[];
+    };
+
+    // The files, then the same encrypt-upload-fetch-decrypt path as the nightly job, with a
+    // throwaway key and a local folder in place of the private bucket.
+    const buckets = await writeStorageBackup(
+      snapshot.listing,
+      files ? files.fetchObject : fixture!.fetchObject,
+      plainDir,
+    );
+    const complete = buildCompleteManifest(snapshot.manifest, snapshot.auth, buckets);
+    writeManifest(plainDir, complete);
+    const key = crypto.randomBytes(32);
+    const destination = folderDestination(sealedDir);
+    await uploadEncryptedBackup({
+      dir: plainDir,
+      manifest: complete,
+      destination,
+      key,
+      prefix: "drill",
+    });
+    fs.rmSync(plainDir, { recursive: true, force: true });
+    const opened = await fetchEncryptedBackup({
+      destination,
+      prefix: "drill",
+      key,
+      outDir: openedDir,
+    });
+    const filesVerified = Object.values(opened.storage?.buckets ?? {}).reduce(
+      (n, b) => n + Object.keys(b.objects).length,
+      0,
     );
 
     const restore = await executeReplicaRestore({
       sql: target,
-      backupDir: workDir,
+      backupDir: openedDir,
     });
 
     const restored = await tableDigests(target, ALL_DATABASE_TABLES);
+    const restoredAuth = await tableDigests(
+      target,
+      Object.keys(snapshot.auth),
+      "auth",
+    );
     const mismatches: string[] = [];
+    for (const table of Object.keys(snapshot.auth)) {
+      const a = snapshot.authDigests[table]!;
+      const b = restoredAuth[table]!;
+      if (a.count !== b.count || a.digest !== b.digest) {
+        mismatches.push(
+          `auth.${table}: source ${a.count} rows (digest ${a.digest.slice(0, 12)}), restored ${b.count} rows (digest ${b.digest.slice(0, 12)})`,
+        );
+      }
+    }
     for (const table of ALL_DATABASE_TABLES) {
       const a = snapshot.digests[table]!;
       const b = restored[table]!;
@@ -300,6 +430,17 @@ export async function runDrill(options: {
       SELECT count(*)::int AS n FROM public.app_config WHERE key = 'app_base_url'`;
     if (blankedLeft !== 0)
       failedChecks.push("app_base_url is not blank in the target");
+    const expectedFiles = Object.values(buckets).reduce((n, b) => n + b.count, 0);
+    if (filesVerified !== expectedFiles) {
+      failedChecks.push(
+        `${expectedFiles} files were backed up but ${filesVerified} came back`,
+      );
+    }
+    for (const bucket of REQUIRED_STORAGE_BUCKETS) {
+      if (!opened.storage?.buckets[bucket]) {
+        failedChecks.push(`the ${bucket} bucket is missing from the backup`);
+      }
+    }
 
     return {
       passed: mismatches.length === 0 && failedChecks.length === 0,
@@ -307,6 +448,8 @@ export async function runDrill(options: {
       mismatches,
       failedChecks,
       restore,
+      loginsCompared: snapshot.authDigests["users"]?.count ?? 0,
+      filesVerified,
     };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
@@ -327,9 +470,20 @@ function requireEnv(name: string): string {
 async function main() {
   const sourceUrl = requireEnv("DRILL_SOURCE_DB_URL");
   const targetUrl = requireEnv("DRILL_TARGET_DB_URL");
+  const storageUrl = process.env["DRILL_STORAGE_URL"];
+  let files: { fetchObject: ObjectFetcher } | undefined;
   try {
     assertLoopbackUrl(sourceUrl);
     assertLoopbackUrl(targetUrl);
+    if (storageUrl) {
+      assertLoopbackStorageUrl(storageUrl);
+      files = {
+        fetchObject: supabaseObjectFetcher(
+          storageUrl,
+          requireEnv("DRILL_STORAGE_SERVICE_KEY"),
+        ),
+      };
+    }
   } catch (err: any) {
     console.error(`[drill] ${err.message}`);
     process.exit(2);
@@ -357,9 +511,14 @@ async function main() {
       source,
       target,
       workRoot: path.resolve(process.cwd(), "backups"),
+      files,
     });
     console.log(
       `[drill] restore: ${report.restore.tablesRestored} tables, ${report.restore.totalRowsRestored} rows`,
+    );
+    console.log(
+      `[drill] logins: ${report.loginsCompared} accounts compared; files: ${report.filesVerified} ` +
+        `verified after encrypt and decrypt (${files ? "from the local Storage API" : "sample files"})`,
     );
     if (report.mismatches.length > 0) {
       failed = true;
