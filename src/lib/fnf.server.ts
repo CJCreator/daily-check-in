@@ -15,6 +15,7 @@ import {
   buildCodeTreatmentsSnapshot,
   buildSnapshot,
   computePayslip,
+  esiContractualWageFor,
   isWeekOff,
   ruleFor,
 } from "@/lib/payroll";
@@ -25,6 +26,8 @@ import {
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
 import { dbError } from "@/lib/server-utils.server";
+import { holdsAtLeast, ROLE_KEYS, type RoleKey } from "@/lib/permissions";
+import type { PtWorkLocation } from "@/lib/professional-tax";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -331,6 +334,36 @@ export async function calculateFnfDraftCore(
         ),
     });
 
+    // W2-6: Professional Tax follows the state of the employee's work location, the same as a
+    // payroll run. No location reads as null (company default, flagged for HR to fix).
+    let workLocation: PtWorkLocation = null;
+    if (employee.location_id) {
+      const { data: loc, error: locErr } = await db
+        .from("locations")
+        .select("id, state")
+        .eq("id", employee.location_id)
+        .maybeSingle();
+      if (locErr) throw dbError(locErr, "Could not load the work location.");
+      workLocation = { state: (loc as any)?.state ?? null };
+    }
+
+    // ESI coverage is decided on the contractual wage at the start of the ESI Contribution Period
+    // (or at joining), never on this month's gross, the same as a payroll run.
+    const { data: salaryHistoryRows, error: historyErr } = await db
+      .from("employee_salary_history")
+      .select("effective_from, base_salary")
+      .eq("employee_id", employee.id);
+    if (historyErr) throw dbError(historyErr, "Could not load salary history.");
+    const esiContractualWage = esiContractualWageFor({
+      periodEnd: exitMonthEndFull,
+      joinDate: employee.join_date ?? null,
+      defaultBaseSalary: baseSalary,
+      salaryHistory: ((salaryHistoryRows ?? []) as any[]).map((r) => ({
+        effective_from: String(r.effective_from),
+        base_salary: Number(r.base_salary),
+      })),
+    });
+
     exitMonthSlip = computePayslip({
       approvedCodes: [...approvedCodes, ...calendar.implicitCodes],
       scopedDays,
@@ -339,6 +372,11 @@ export async function calculateFnfDraftCore(
       isPfEligible: employee.is_pf_eligible,
       pfCapped: employee.pf_capped,
       isEsiEligible: employee.is_esi_eligible,
+      esiContractualWage,
+      workLocation,
+      // The PF wage ceiling depends on the period's dates (src/lib/epf-ceiling.ts).
+      periodStart: periodDates[0],
+      periodEnd: periodDates[periodDates.length - 1],
       codeTreatmentMap,
       fullPeriod,
       calendarDaysInPeriod: periodDates.length,
@@ -495,29 +533,318 @@ export const DRAFT_FIGURES = [
   },
 ] as const;
 
+/* ------------------------------------------------ separation payslip */
+
+type FnfDraft = Awaited<ReturnType<typeof calculateFnfDraftCore>>;
+
+/** The settlement figures the Synthesized Separation Payslip is built from. */
+export type SeparationPayslipDraft = Pick<
+  FnfDraft,
+  | "last_working_day"
+  | "exit_month_payslip"
+  | "prorated_payable_days"
+  | "prorated_salary_amount"
+  | "leave_encashment_amount"
+  | "gratuity_amount"
+  | "notice_recovery_amount"
+  | "asset_recovery_amount"
+  | "settlement_tds"
+  | "gross_settlement"
+  | "net_settlement"
+>;
+
+/** Payslip columns added by migration 0127. Before it runs they do not exist. */
+export const SEPARATION_PAYSLIP_0127_COLUMNS = [
+  "leave_encashment",
+  "gratuity",
+  "notice_recovery",
+  "asset_recovery",
+  "fnf_settlement_id",
+] as const;
+
 /**
- * Finalizing and settling an F&F settlement (Ticket 05).
- * 1. Auto-purges the departing employee from any active draft monthly payroll run in that period.
- * 2. Finalizing F&F inserts an immutable payslips record with disbursement_channel: 'off_cycle_settlement'.
- * 3. Locks settlement, deactivates employee, and opens alumni vault window.
+ * The Synthesized Separation Payslip (CONTEXT.md) for a settlement, complete: exit-month wages,
+ * leave encashment, gratuity, the recoveries and TDS actually taken, and net pay equal to the
+ * settlement's net. The payout reads:
+ *   gross_pay + leave_encashment + gratuity - total_deductions = net_pay = net_settlement.
+ *
+ * Recoveries are taken before TDS, notice first, then assets, as computeFnfSettlement does. When
+ * recoveries exceed the earnings, the slip shows what was taken and the rest stays on the
+ * settlement as its recovery demand.
+ *
+ * deduction_pf, deduction_esi and deduction_pt are the exit month's statutory figures, kept for the
+ * PF and ESI returns. The settlement formula (computeFnfSettlement) does not withhold them today, so
+ * they are not part of total_deductions. See the wave 4 item 1 report.
+ */
+export function buildSeparationPayslip(args: {
+  settlementId: string;
+  employeeId: string;
+  employeeName: string;
+  baseSalary: number;
+  draft: SeparationPayslipDraft;
+}) {
+  const { draft } = args;
+  const slip: any = draft.exit_month_payslip ?? {};
+  const monthKey = draft.last_working_day.slice(0, 7);
+  const num = (v: unknown) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const grossPay = round2(num(draft.prorated_salary_amount ?? slip.gross_pay));
+  const leaveEncashment = round2(num(draft.leave_encashment_amount));
+  const gratuity = round2(num(draft.gratuity_amount));
+  const earnings = round2(grossPay + leaveEncashment + gratuity);
+  const netPay = round2(num(draft.net_settlement));
+
+  const taken = Math.max(0, round2(earnings - netPay));
+  const tdsTaken = round2(
+    Math.max(
+      0,
+      Math.min(num(draft.settlement_tds), num(draft.gross_settlement), taken),
+    ),
+  );
+  const recoveriesTaken = Math.max(0, round2(taken - tdsTaken));
+  const noticeTaken = round2(
+    Math.min(num(draft.notice_recovery_amount), recoveriesTaken),
+  );
+  const assetTaken = round2(Math.max(0, recoveriesTaken - noticeTaken));
+
+  return {
+    employee_id: args.employeeId,
+    employee_name: args.employeeName,
+    period_start: isoDate(monthStart(monthKey)),
+    period_end: isoDate(monthEnd(monthKey)),
+    present_days: num(slip.present_days),
+    paid_holidays: num(slip.paid_holidays),
+    week_offs: num(slip.week_offs),
+    on_duty_wfh_days: num(slip.on_duty_wfh_days),
+    comp_off_days: num(slip.comp_off_days),
+    casual_leave_days: num(slip.casual_leave_days),
+    late_arrivals: num(slip.late_arrivals),
+    loss_of_pay_days: num(slip.loss_of_pay_days),
+    payable_days: num(draft.prorated_payable_days ?? slip.payable_days),
+    base_salary: round2(num(args.baseSalary)),
+    gross_pay: grossPay,
+    basic_wage: num(slip.basic_wage),
+    hra: num(slip.hra),
+    special_allowance: num(slip.special_allowance),
+    deduction_pf: num(slip.deduction_pf),
+    deduction_esi: num(slip.deduction_esi),
+    deduction_pt: num(slip.deduction_pt),
+    deduction_tds: tdsTaken,
+    deduction_other: 0,
+    total_deductions: taken,
+    deductions: taken,
+    net_pay: netPay,
+    leave_encashment: leaveEncashment,
+    gratuity,
+    notice_recovery: noticeTaken,
+    asset_recovery: assetTaken,
+    fnf_settlement_id: args.settlementId,
+    disbursement_channel: "off_cycle_settlement" as const,
+  };
+}
+
+export type SeparationPayslip = ReturnType<typeof buildSeparationPayslip>;
+
+/**
+ * Before migration 0127: the exit-month slip as it was written before, without the settlement
+ * columns (which do not exist yet). Its net is the exit month's own net, not the settlement net.
+ */
+function preMigrationSeparationPayslip(
+  full: SeparationPayslip,
+  draft: SeparationPayslipDraft,
+  settlementTds: number,
+) {
+  const slip: any = draft.exit_month_payslip ?? {};
+  const out: Record<string, unknown> = { ...full };
+  for (const col of SEPARATION_PAYSLIP_0127_COLUMNS) delete out[col];
+  out["deduction_tds"] = settlementTds;
+  out["deduction_other"] = Number(slip.deduction_other ?? 0);
+  out["total_deductions"] = Number(slip.total_deductions ?? 0);
+  out["deductions"] = Number(slip.deductions ?? 0);
+  out["net_pay"] = Number(slip.net_pay ?? 0);
+  return out;
+}
+
+/* ------------------------------------------------ finalize helpers */
+
+const FINALIZE_RPC = "finalize_fnf_settlement";
+
+export const FNF_PREPARE_HR_ONLY =
+  "Only HR can prepare a full and final settlement. An Admin can confirm one that HR has prepared.";
+export const FNF_SELF_CONFIRM_REFUSED =
+  "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.";
+export const FNF_SELF_CONFIRM_NEEDS_UPDATE =
+  "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm. (Confirming as the payroll owner needs a database update that has not been applied yet.)";
+
+/**
+ * True only when the error says the finalize function does not exist yet (migration 0127 not
+ * applied). Any other error, including one raised inside the function, is a real refusal.
+ */
+export function isFinalizeRpcMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (e.code === "PGRST202") return true;
+  const message = typeof e.message === "string" ? e.message : "";
+  return (
+    /\bfinalize_fnf_settlement\b/.test(message) &&
+    /could not find|does not exist|unknown function/i.test(message)
+  );
+}
+
+/** Prepare step: HR only (people.offboard at org scope). The actor id comes from the session. */
+export async function assertCanPrepareFnf(
+  db: AdminClient,
+  actorUserId: string,
+): Promise<void> {
+  const { data, error } = await db
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", actorUserId);
+  if (error) throw dbError(error, "Could not load user roles.");
+  const roles = ((data ?? []) as any[])
+    .map((r) => r.role as string)
+    .filter((r): r is RoleKey => (ROLE_KEYS as readonly string[]).includes(r));
+  if (!holdsAtLeast(roles, "people.offboard", "org")) {
+    throw new Error(FNF_PREPARE_HR_ONLY);
+  }
+}
+
+/**
+ * Owner Override flag (payroll_owners, migration 0123). `null` means the table is not there yet,
+ * which counts as "not the owner".
+ */
+export async function readFnfOwnerFlag(
+  db: AdminClient,
+  userId: string,
+): Promise<boolean | null> {
+  const { data, error } = await (db as any)
+    .from("payroll_owners")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    const code = (error as any).code;
+    const message = String((error as any).message ?? "");
+    if (
+      code === "42P01" ||
+      code === "PGRST205" ||
+      (/payroll_owners/.test(message) &&
+        /does not exist|could not find/i.test(message))
+    )
+      return null;
+    throw dbError(error, "Could not check the payroll owner.");
+  }
+  return !!data;
+}
+
+/** Whether a finalized or published payroll run already paid the exit month (no separation slip then). */
+async function exitMonthPaidInLockedRun(
+  db: AdminClient,
+  employeeId: string,
+  lastWorkingDay: string,
+): Promise<boolean> {
+  const { data: lockedRuns } = await db
+    .from("payroll_runs")
+    .select("id")
+    .lte("period_start", lastWorkingDay)
+    .gte("period_end", lastWorkingDay)
+    .in("status", ["finalized", "published"]);
+  if (!lockedRuns || lockedRuns.length === 0) return false;
+  const { data: slips } = await db
+    .from("payslips")
+    .select("id")
+    .eq("employee_id", employeeId)
+    .in(
+      "payroll_run_id",
+      lockedRuns.map((r: any) => r.id),
+    );
+  return (slips ?? []).length > 0;
+}
+
+async function separationSlipExists(
+  db: AdminClient,
+  employeeId: string,
+  lastWorkingDay: string,
+): Promise<boolean> {
+  const { data } = await db
+    .from("payslips")
+    .select("id")
+    .eq("employee_id", employeeId)
+    .eq("disbursement_channel", "off_cycle_settlement")
+    .eq("period_start", isoDate(monthStart(lastWorkingDay.slice(0, 7))));
+  return (data ?? []).length > 0;
+}
+
+/** A refusal raised inside the database function carries a plain-English message (code P0001). */
+function rpcError(error: any): Error {
+  if (error?.code === "P0001" && typeof error.message === "string") {
+    return new Error(error.message);
+  }
+  return dbError(
+    error,
+    "Could not finalise this settlement. Nothing was changed; try again.",
+  );
+}
+
+/** After the transaction commits: tell HR about draft runs the withdrawn leave touched. Best effort. */
+async function notifyAfterLeaveWithdrawn(
+  db: AdminClient,
+  cancelled: { employee_id: string; date: string }[],
+) {
+  if (cancelled.length === 0) return;
+  const { notifyRunsReady } = await import("@/lib/notify.server");
+  for (const req of cancelled) {
+    try {
+      await notifyRunsReady(db, req);
+    } catch (err) {
+      console.error("F&F: could not notify about withdrawn leave", err);
+    }
+  }
+}
+
+type FinalizeResult = {
+  ok: true;
+  stage: "settled";
+  settledAt: string;
+  alreadySettled?: boolean;
+};
+
+/**
+ * Finalizing and settling an F&F settlement (Ticket 05, wave 4 item 1).
+ *
+ * Two people: the first call prepares (HR only, people.offboard at org scope); a second call by a
+ * different HR or Admin user confirms. The preparer may confirm their own settlement only under the
+ * Owner Override, when they are the designated owner in payroll_owners (0123). That flag replaced
+ * the old "only one active HR user" exception, so one owner switch covers payroll and settlements.
+ *
+ * Confirming locks the settlement, purges the employee from the draft payroll run, writes the
+ * Synthesized Separation Payslip, archives the employee and withdraws their pending leave after the
+ * Last Working Day. With migration 0127 this is one database transaction (finalize_fnf_settlement):
+ * all of it happens or none of it does. Before 0127 the steps run one by one, the settlement lock
+ * first, and a retry finishes whatever is missing.
+ *
+ * Calling it again on a settled settlement returns success and writes nothing twice.
  */
 export async function finalizeAndSettleFnfCore(
   db: AdminClient,
   settlementId: string,
   actorUserId?: string,
-) {
+): Promise<FinalizeResult | { ok: true; stage: "prepared" }> {
   const { data: settlement, error: setErr } = await db
     .from("fnf_settlements")
     .select("*")
     .eq("id", settlementId)
     .single();
-  if (setErr) {
-    const { dbError } = await import("@/lib/server-utils.server");
-    throw dbError(setErr, "Could not load this F&F settlement.");
-  }
+  if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
 
   if (settlement.status === "settled") {
-    throw new Error("This F&F settlement is already finalized and locked.");
+    if (!actorUserId) {
+      throw new Error("Sign in to finalize a full and final settlement.");
+    }
+    return completeSettledFnf(db, settlement, actorUserId);
   }
 
   const { data: employee } = await db
@@ -600,8 +927,9 @@ export async function finalizeAndSettleFnfCore(
     throw new Error("Sign in to finalize a full and final settlement.");
   }
 
-  // First step: record the preparer. Nothing else changes until a different user confirms.
+  // First step: record the preparer. HR only; Admin confirms, never prepares.
   if (settlement.prepared_by_user_id == null) {
+    await assertCanPrepareFnf(db, actorUserId);
     const { error: prepErr } = await db
       .from("fnf_settlements")
       .update({
@@ -629,176 +957,297 @@ export async function finalizeAndSettleFnfCore(
     return { ok: true as const, stage: "prepared" as const };
   }
 
-  if (settlement.prepared_by_user_id === actorUserId) {
-    const { data: hrRoles, error: rolesErr } = await db
-      .from("user_roles")
-      .select("user_id")
-      .eq("role", "hr_admin");
-    if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
-
-    const hrUserIds = (hrRoles ?? []).map((r: any) => r.user_id);
-    let activeHrAdminCount = 0;
-    if (hrUserIds.length > 0) {
-      const { data: hrEmployees, error: empErr } = await db
-        .from("employees")
-        .select("user_id, active, is_archived, deleted_at, offboarding_status")
-        .in("user_id", hrUserIds);
-      if (empErr) throw dbError(empErr, "Could not load employee details.");
-
-      const empMap = new Map(
-        (hrEmployees ?? []).map((e: any) => [e.user_id, e]),
-      );
-      for (const uid of hrUserIds) {
-        const emp = empMap.get(uid);
-        if (emp) {
-          if (
-            emp.active === true &&
-            !emp.is_archived &&
-            !emp.deleted_at &&
-            emp.offboarding_status !== "settled_and_archived" &&
-            emp.offboarding_status !== "alumni"
-          ) {
-            activeHrAdminCount += 1;
-          }
-        } else {
-          activeHrAdminCount += 1;
-        }
-      }
-    }
-
-    if (activeHrAdminCount === 1) {
-      const { recordAuditLog } = await import("@/lib/security");
-      await recordAuditLog(
-        db,
-        {
-          actorUserId,
-          action: "fnf_single_admin_override",
-          entityType: "fnf_settlements",
-          entityId: settlement.id,
-          metadata: {
-            settlementId: settlement.id,
-            employeeId: settlement.employee_id,
-            activeHrAdminCount,
-          },
-        },
-        { critical: true },
-      );
-    } else {
-      throw new Error(
-        "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.",
-      );
-    }
+  // Same person confirming: only the Owner Override. Checked before anything is written.
+  const selfConfirm = settlement.prepared_by_user_id === actorUserId;
+  if (selfConfirm) {
+    const isOwner = await readFnfOwnerFlag(db, actorUserId);
+    if (isOwner !== true) throw new Error(FNF_SELF_CONFIRM_REFUSED);
   }
 
-  const settledAt = new Date().toISOString();
+  const payslip = recomputed.exit_month_already_paid
+    ? null
+    : buildSeparationPayslip({
+        settlementId: settlement.id,
+        employeeId: settlement.employee_id,
+        employeeName: employee?.name || recomputed.employee_name || "",
+        baseSalary: Number(employee?.base_salary || 0),
+        draft: recomputed,
+      });
+
+  const expected: Record<string, number | null> = {};
+  for (const { column } of DRAFT_FIGURES) {
+    expected[column] =
+      settlement[column] == null ? null : Number(settlement[column]);
+  }
+
+  const { data: rpcData, error: rpcErr } = await (db as any).rpc(
+    FINALIZE_RPC,
+    {
+      _settlement_id: settlement.id,
+      _actor_user_id: actorUserId,
+      _expected: expected,
+      _payslip: payslip,
+      _owner_override: selfConfirm,
+    },
+  );
+  if (!rpcErr) {
+    const result = (rpcData ?? {}) as {
+      settled_at?: string;
+      already_settled?: boolean;
+      cancelled?: { employee_id: string; date: string }[];
+    };
+    await notifyAfterLeaveWithdrawn(db, result.cancelled ?? []);
+    return {
+      ok: true as const,
+      stage: "settled" as const,
+      settledAt: String(result.settled_at ?? new Date().toISOString()),
+      ...(result.already_settled ? { alreadySettled: true } : {}),
+    };
+  }
+  if (!isFinalizeRpcMissing(rpcErr)) throw rpcError(rpcErr);
+
+  // Before migration 0127. The database refuses a same-person confirm for the service role, so
+  // the Owner Override has to wait for 0127.
+  if (selfConfirm) throw new Error(FNF_SELF_CONFIRM_NEEDS_UPDATE);
+  return finalizeStepByStep(db, {
+    settlement,
+    actorUserId,
+    payslip:
+      payslip &&
+      preMigrationSeparationPayslip(
+        payslip,
+        recomputed,
+        Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
+      ),
+    lockFirst: true,
+  });
+}
+
+/**
+ * A settled settlement. With 0127 everything was written together, so this is a no-op success.
+ * A settlement locked by the older step-by-step path may be missing a later step (slip, archive,
+ * leave); this finishes them, refusing if the figures have changed since the lock.
+ */
+async function completeSettledFnf(
+  db: AdminClient,
+  settlement: any,
+  actorUserId: string,
+): Promise<FinalizeResult> {
+  const settledAt = String(settlement.settled_at ?? new Date().toISOString());
+  const { data: employee } = await db
+    .from("employees")
+    .select("id, name, offboarding_status, base_salary")
+    .eq("id", settlement.employee_id)
+    .single();
+  const { data: futurePending } = await db
+    .from("leave_requests")
+    .select("id")
+    .eq("employee_id", settlement.employee_id)
+    .gt("date", settlement.last_working_day)
+    .eq("status", "pending");
+  const slipDone =
+    (await separationSlipExists(
+      db,
+      settlement.employee_id,
+      settlement.last_working_day,
+    )) ||
+    (await exitMonthPaidInLockedRun(
+      db,
+      settlement.employee_id,
+      settlement.last_working_day,
+    ));
+  if (
+    isArchivedStatus(employee?.offboarding_status) &&
+    (futurePending ?? []).length === 0 &&
+    slipDone
+  ) {
+    return {
+      ok: true as const,
+      stage: "settled" as const,
+      settledAt,
+      alreadySettled: true,
+    };
+  }
+
+  // Unfinished. Rebuild the slip only from figures that still match the locked settlement.
+  let payslip: SeparationPayslip | null = null;
+  let recomputed: FnfDraft | null = null;
+  if (!slipDone) {
+    recomputed = await calculateFnfDraftCore(db, settlement.id, {
+      settlementTds:
+        settlement.settlement_tds != null
+          ? Number(settlement.settlement_tds)
+          : undefined,
+    });
+    if (
+      round2(Number(recomputed.net_settlement)) !==
+      round2(Number(settlement.net_settlement ?? 0))
+    ) {
+      throw new Error(
+        "This settlement is locked but its separation payslip was not written, and the figures have changed since. Ask your administrator to review it before retrying.",
+      );
+    }
+    payslip = buildSeparationPayslip({
+      settlementId: settlement.id,
+      employeeId: settlement.employee_id,
+      employeeName: employee?.name || recomputed.employee_name || "",
+      baseSalary: Number(employee?.base_salary || 0),
+      draft: recomputed,
+    });
+  }
+
+  const { data: rpcData, error: rpcErr } = await (db as any).rpc(
+    FINALIZE_RPC,
+    {
+      _settlement_id: settlement.id,
+      _actor_user_id: actorUserId,
+      _expected: {},
+      _payslip: payslip,
+      _owner_override: false,
+    },
+  );
+  if (!rpcErr) {
+    const result = (rpcData ?? {}) as {
+      cancelled?: { employee_id: string; date: string }[];
+    };
+    await notifyAfterLeaveWithdrawn(db, result.cancelled ?? []);
+    return {
+      ok: true as const,
+      stage: "settled" as const,
+      settledAt,
+      alreadySettled: true,
+    };
+  }
+  if (!isFinalizeRpcMissing(rpcErr)) throw rpcError(rpcErr);
+
+  return finalizeStepByStep(db, {
+    settlement,
+    actorUserId,
+    payslip:
+      payslip && recomputed
+        ? preMigrationSeparationPayslip(
+            payslip,
+            recomputed,
+            Number(settlement.settlement_tds ?? recomputed.settlement_tds ?? 0),
+          )
+        : null,
+    lockFirst: false,
+  });
+}
+
+/**
+ * The step-by-step path used before migration 0127. It is not one transaction, so each step is
+ * safe to repeat: the lock comes first (a settled settlement then routes every retry to
+ * completeSettledFnf), the purge skips separation slips, the slip is written only if missing, and
+ * the archive and leave withdrawal only touch what is still open.
+ */
+async function finalizeStepByStep(
+  db: AdminClient,
+  args: {
+    settlement: any;
+    actorUserId: string;
+    payslip: Record<string, unknown> | null;
+    lockFirst: boolean;
+  },
+): Promise<FinalizeResult> {
+  const { settlement, actorUserId } = args;
+  let settledAt = String(settlement.settled_at ?? new Date().toISOString());
 
   // 1. Lock settlement
-  const { error: lockErr } = await db
-    .from("fnf_settlements")
-    .update({
-      status: "settled",
-      settled_at: settledAt,
-      updated_at: settledAt,
-      confirmed_by_user_id: actorUserId,
-    })
-    .eq("id", settlement.id);
-  if (lockErr) throw dbError(lockErr, "Could not update F&F settlements.");
+  if (args.lockFirst) {
+    settledAt = new Date().toISOString();
+    const { error: lockErr } = await db
+      .from("fnf_settlements")
+      .update({
+        status: "settled",
+        settled_at: settledAt,
+        updated_at: settledAt,
+        confirmed_by_user_id: actorUserId,
+      })
+      .eq("id", settlement.id);
+    if (lockErr) throw dbError(lockErr, "Could not update F&F settlements.");
+  }
 
-  // 2. Auto-purge the departing employee from any active draft monthly payroll run in that period (Ticket 05)
-  const { data: draftRuns } = await db
+  // 2. Purge the departing employee's regular slips and blockers from draft runs in that period
+  const { data: draftRuns, error: runErr } = await db
     .from("payroll_runs")
     .select("id")
     .lte("period_start", settlement.last_working_day)
     .gte("period_end", settlement.last_working_day)
     .eq("status", "draft");
+  if (runErr) throw dbError(runErr, "Could not load payroll runs.");
 
   if (draftRuns && draftRuns.length > 0) {
     const draftRunIds = draftRuns.map((r: any) => r.id);
-    await db
+    const { error: purgeErr } = await db
       .from("payslips")
       .delete()
       .eq("employee_id", settlement.employee_id)
+      .neq("disbursement_channel", "off_cycle_settlement")
       .in("payroll_run_id", draftRunIds);
-    await db
+    if (purgeErr) throw dbError(purgeErr, "Could not update payslips.");
+    const { error: ovErr } = await db
       .from("payroll_run_overrides")
       .delete()
       .eq("employee_id", settlement.employee_id)
       .in("payroll_run_id", draftRunIds);
+    if (ovErr) throw dbError(ovErr, "Could not update payroll run overrides.");
   }
 
-  // 3. Synthesize separation payslip for exit month if not already paid in a finalized run (Ticket 05)
-  if (!recomputed.exit_month_already_paid) {
-    const monthKey = settlement.last_working_day.slice(0, 7);
-    const exitMonthStart = isoDate(monthStart(monthKey));
-    const exitMonthEndFull = isoDate(monthEnd(monthKey));
-    const slip = recomputed.exit_month_payslip;
-
-    const targetRunId = draftRuns?.[0]?.id ?? null;
-
-    const synthesizedPayslip = {
-      payroll_run_id: targetRunId,
-      employee_id: settlement.employee_id,
-      employee_name: employee?.name || recomputed.employee_name || "",
-      period_start: exitMonthStart,
-      period_end: exitMonthEndFull,
-      present_days: slip?.present_days ?? 0,
-      paid_holidays: slip?.paid_holidays ?? 0,
-      week_offs: slip?.week_offs ?? 0,
-      on_duty_wfh_days: slip?.on_duty_wfh_days ?? 0,
-      comp_off_days: slip?.comp_off_days ?? 0,
-      casual_leave_days: slip?.casual_leave_days ?? 0,
-      late_arrivals: slip?.late_arrivals ?? 0,
-      loss_of_pay_days: slip?.loss_of_pay_days ?? 0,
-      payable_days: recomputed.prorated_payable_days ?? slip?.payable_days ?? 0,
-      base_salary: Number(employee?.base_salary || 0),
-      gross_pay: recomputed.prorated_salary_amount ?? slip?.gross_pay ?? 0,
-      basic_wage: slip?.basic_wage ?? 0,
-      hra: slip?.hra ?? 0,
-      special_allowance: slip?.special_allowance ?? 0,
-      deduction_pf: slip?.deduction_pf ?? 0,
-      deduction_esi: slip?.deduction_esi ?? 0,
-      deduction_pt: slip?.deduction_pt ?? 0,
-      deduction_tds:
-        settlement.settlement_tds != null
-          ? Number(settlement.settlement_tds)
-          : (slip?.deduction_tds ?? 0),
-      deduction_other: slip?.deduction_other ?? 0,
-      total_deductions: slip?.total_deductions ?? 0,
-      deductions: slip?.deductions ?? 0,
-      net_pay: slip?.net_pay ?? 0,
-      pan: employee?.pan ?? null,
-      uan: employee?.uan ?? null,
-      esi_number: employee?.esi_number ?? null,
-      disbursement_channel: "off_cycle_settlement",
+  // 3. Synthesized Separation Payslip, once
+  if (
+    args.payslip &&
+    !(await separationSlipExists(
+      db,
+      settlement.employee_id,
+      settlement.last_working_day,
+    ))
+  ) {
+    const { data: emp } = await db
+      .from("employees")
+      .select("pan, uan, esi_number")
+      .eq("id", settlement.employee_id)
+      .single();
+    const { error: slipErr } = await db.from("payslips").insert({
+      ...(args.payslip as any),
+      payroll_run_id: draftRuns?.[0]?.id ?? null,
+      pan: emp?.pan ?? null,
+      uan: emp?.uan ?? null,
+      esi_number: emp?.esi_number ?? null,
       created_at: settledAt,
-    };
-
-    const { error: slipErr } = await db
-      .from("payslips")
-      .insert(synthesizedPayslip);
+    });
     if (slipErr) throw dbError(slipErr, "Could not save payslips.");
   }
 
-  // 3. Deactivate the employee and open the alumni window
-  const { data: fnfSettings } = await db
-    .from("fnf_settings")
-    .select("alumni_portal_days")
-    .eq("id", 1)
-    .maybeSingle();
-  const allowedDays =
-    fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
-  const { error: alumniErr } = await db
+  // 4. Deactivate the employee and open the alumni window
+  const { data: current } = await db
     .from("employees")
-    .update({
-      offboarding_status: "alumni",
-      alumni_access_until: alumniAccessUntil(settledAt, allowedDays),
-      active: false,
-      exit_date: settlement.last_working_day,
-    })
-    .eq("id", settlement.employee_id);
-  if (alumniErr) throw dbError(alumniErr, "Could not update employee details.");
+    .select("offboarding_status")
+    .eq("id", settlement.employee_id)
+    .single();
+  if (!isArchivedStatus(current?.offboarding_status)) {
+    const { data: fnfSettings } = await db
+      .from("fnf_settings")
+      .select("alumni_portal_days")
+      .eq("id", 1)
+      .maybeSingle();
+    const allowedDays =
+      fnfSettings?.alumni_portal_days ??
+      DEFAULT_FNF_SETTINGS.alumni_portal_days;
+    const { error: alumniErr } = await db
+      .from("employees")
+      .update({
+        offboarding_status: "alumni",
+        alumni_access_until: alumniAccessUntil(settledAt, allowedDays),
+        active: false,
+        exit_date: settlement.last_working_day,
+      })
+      .eq("id", settlement.employee_id);
+    if (alumniErr)
+      throw dbError(alumniErr, "Could not update employee details.");
+  }
 
-  // 4. Auto-cancel pending leave requests after LWD
+  // 5. Auto-withdraw pending leave requests after LWD
   const { data: pendingRequests } = await db
     .from("leave_requests")
     .select("id, employee_id, date")
@@ -808,7 +1257,6 @@ export async function finalizeAndSettleFnfCore(
 
   if (pendingRequests && pendingRequests.length > 0) {
     const { syncRequest } = await import("@/lib/chain-flow.server");
-    const { notifyRunsReady } = await import("@/lib/notify.server");
     for (const req of pendingRequests) {
       await db.from("leave_request_events").insert({
         request_id: req.id,
@@ -818,28 +1266,40 @@ export async function finalizeAndSettleFnfCore(
         comment: "Auto-withdrawn upon Full & Final settlement",
       });
       await syncRequest(db, req.id, "withdrawn");
-      await notifyRunsReady(db, req as { employee_id: string; date: string });
     }
-  }
-
-  if (actorUserId) {
-    const { recordAuditLog } = await import("@/lib/security");
-    await recordAuditLog(
+    await notifyAfterLeaveWithdrawn(
       db,
-      {
-        actorUserId,
-        action: "finalize_fnf_settlement",
-        entityType: "fnf_settlements",
-        entityId: settlement.id,
-        metadata: {
-          settlementId: settlement.id,
-          employeeId: settlement.employee_id,
-          settledAt,
-        },
-      },
-      { critical: true },
+      pendingRequests as { employee_id: string; date: string }[],
     );
   }
 
-  return { ok: true as const, stage: "settled" as const, settledAt };
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    {
+      actorUserId,
+      action: args.lockFirst
+        ? "finalize_fnf_settlement"
+        : "fnf_settlement_completed",
+      entityType: "fnf_settlements",
+      entityId: settlement.id,
+      metadata: {
+        settlementId: settlement.id,
+        employeeId: settlement.employee_id,
+        settledAt,
+        atomic: false,
+      },
+    },
+    { critical: true },
+  );
+
+  return args.lockFirst
+    ? { ok: true as const, stage: "settled" as const, settledAt }
+    : {
+        ok: true as const,
+        stage: "settled" as const,
+        settledAt,
+        alreadySettled: true,
+      };
 }
+
