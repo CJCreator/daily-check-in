@@ -198,6 +198,25 @@ describe("Approval Sweep: a final stage is escalated to HR, never auto-approved"
     expect(notified(db, "approval_escalated")).toEqual(["user-hr"]);
   });
 
+  it("escalates an overdue final HR stage to HR and Admin users, never the requester", async () => {
+    const db = scenario({ stages: [stage(1, "manager"), stage(2, "hr_admin")] });
+    db.tables.leave_requests![0]!.current_stage = 2;
+    db.tables.employees!.push(person("admin", { team_id: null }));
+    db.tables.user_roles!.push({ user_id: "user-admin", role: "admin" });
+
+    expect(await sweepApprovalTimeouts(db)).toBe(1);
+
+    expect(db.rpcCalls).toEqual([]);
+    expect(db.tables.leave_requests![0]!.status).toBe("pending");
+    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual(
+      [2],
+    );
+    expect(notified(db, "approval_escalated")).toEqual([
+      "user-admin",
+      "user-hr",
+    ]);
+  });
+
   it("leaves a final stage alone inside the escalation window", async () => {
     const db = scenario({
       stages: [stage(1, "manager")],

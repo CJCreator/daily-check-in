@@ -92,7 +92,9 @@ export function ResolveOnBehalfDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {approving ? "Approve on behalf" : "Reject on behalf"}
+            {approving
+              ? "Resolve on behalf: approve"
+              : "Resolve on behalf: reject"}
           </DialogTitle>
           <DialogDescription id="resolve-on-behalf-description">
             You are deciding the request for{" "}

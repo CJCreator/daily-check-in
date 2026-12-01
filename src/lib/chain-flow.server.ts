@@ -570,8 +570,8 @@ async function skipDepartedStage(
  * normal timeout call should run.
  * - Non-HR step whose approvers have all left: skip it now, or escalate to HR
  *   when no later step can act.
- * - Final non-HR step: escalate to HR after FINAL_STAGE_ESCALATION_DAYS. Never
- *   auto-approved.
+ * - Final step (any role): escalate to HR and Admin after
+ *   FINAL_STAGE_ESCALATION_DAYS. Never auto-approved.
  * - Overdue step whose timeout would approve the request by running off the
  *   end of the chain: do not call the timeout. A non-HR step escalates to HR;
  *   an HR step stays with HR, who can still act on it.
@@ -599,7 +599,7 @@ async function handleStalledStage(
   }
 
   if (isFinalStage(stages, current)) {
-    if (isHr) return 0;
+    // An HR final step that nobody decides also goes to every HR and Admin user (Admins included).
     const days = current.timeout_days ?? FINAL_STAGE_ESCALATION_DAYS;
     if (!stageOverdue(request.stage_entered_at, days)) return 0;
     return (await escalateStalledStage(
