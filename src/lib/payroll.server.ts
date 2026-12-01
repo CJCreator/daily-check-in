@@ -2167,8 +2167,308 @@ export async function renderPayslipPdf(
   return buildPdf(lines);
 }
 
+/* ------------------------------------------------------ owner override */
+
+/**
+ * Owner Override (CONTEXT.md, migration 0123): the designated payroll owner may publish a run
+ * they prepared, with a written reason. The flag lives in payroll_owners and the database guard
+ * checks it; these helpers only stop early with a clear message.
+ */
+export const SELF_PUBLISH_REFUSED =
+  "The person who prepared this payroll run cannot publish it. A different HR or Admin user must confirm.";
+export const OWNER_OVERRIDE_UNAVAILABLE =
+  "Publishing as owner isn't switched on yet. Ask a different HR or Admin user to confirm this run.";
+export const OWNER_OVERRIDE_NOT_OWNER =
+  "Only the designated payroll owner can publish as owner. Ask an Admin to set the owner, or ask a different HR or Admin user to confirm.";
+export const OWNER_OVERRIDE_NOT_SELF =
+  "Publishing as owner is only for a run you prepared yourself. Use the normal Publish button.";
+export const OWNER_OVERRIDE_REASON_SHORT =
+  "Explain why no second approver can confirm this run (at least 10 characters).";
+export const OWNER_OVERRIDE_REFUSED =
+  "The database refused to publish this run as owner. Check that you are still the payroll owner, then try again.";
+export const OWNER_SET_ADMIN_ONLY = "Only an Admin can choose the payroll owner.";
+export const OWNER_SET_REASON_SHORT = "Give a reason for this change.";
+
+export const OWNER_OVERRIDE_MIN_REASON = 10;
+export const OWNER_SET_MIN_REASON = 5;
+
+/** True when the error means migration 0123 (table or RPC) has not been applied yet. */
+export function isOwnerOverrideMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (
+    e.code === "42P01" ||
+    e.code === "PGRST205" ||
+    e.code === "42883" ||
+    e.code === "PGRST202"
+  )
+    return true;
+  const message = typeof e.message === "string" ? e.message : "";
+  return (
+    /payroll_owners|publish_payroll_run_as_owner|set_payroll_owner/.test(
+      message,
+    ) && /does not exist|could not find/i.test(message)
+  );
+}
+
+/** Trimmed reason, or throws when it is too short. */
+export function ownerOverrideReason(reason: unknown): string {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (text.length < OWNER_OVERRIDE_MIN_REASON)
+    throw new Error(OWNER_OVERRIDE_REASON_SHORT);
+  return text.slice(0, 1000);
+}
+
+/**
+ * Decides how a publish request may proceed, before any PDF is written.
+ * Returns "normal" or "owner"; throws the refusal otherwise.
+ */
+export function publishPath(input: {
+  preparedByUserId: string | null | undefined;
+  userId: string;
+  ownerOverride: boolean;
+  isOwner: boolean | null;
+}): "normal" | "owner" {
+  const selfPrepared =
+    !!input.preparedByUserId && input.preparedByUserId === input.userId;
+  if (!input.ownerOverride) {
+    if (selfPrepared) throw new Error(SELF_PUBLISH_REFUSED);
+    return "normal";
+  }
+  if (!selfPrepared) throw new Error(OWNER_OVERRIDE_NOT_SELF);
+  if (input.isOwner === null) throw new Error(OWNER_OVERRIDE_UNAVAILABLE);
+  if (!input.isOwner) throw new Error(OWNER_OVERRIDE_NOT_OWNER);
+  return "owner";
+}
+
+/** Reads the owner flag. `null` means migration 0123 is not applied yet. */
+export async function readPayrollOwnerFlag(
+  db: any,
+  userId: string,
+): Promise<boolean | null> {
+  const { data, error } = await db
+    .from("payroll_owners")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    if (isOwnerOverrideMissing(error)) return null;
+    throw dbError(error, "Could not check the payroll owner.");
+  }
+  return !!data;
+}
+
+/** Whether the caller is the payroll owner, for showing the "Publish as owner" option. */
+export async function payrollOwnerStatusCore(context: PayrollContext) {
+  await requirePermission(
+    context.supabase,
+    "payroll.publish",
+    "Only HR / Admin can publish payroll.",
+  );
+  const db = await admin();
+  const flag = await readPayrollOwnerFlag(db, context.userId);
+  return { available: flag !== null, isOwner: flag === true };
+}
+
+/** Admin only: people who could be the payroll owner, with the current flag. */
+export async function payrollOwnerSettingsCore(context: PayrollContext) {
+  const db = await admin();
+  await assertAdminRole(db, context.userId);
+  const { data: roleRows, error: roleErr } = await db
+    .from("user_roles")
+    .select("user_id, role")
+    .in("role", ["hr_admin", "admin"]);
+  if (roleErr) throw dbError(roleErr, "Could not load users.");
+  const userIds = Array.from(
+    new Set(((roleRows ?? []) as any[]).map((r) => r.user_id as string)),
+  );
+  const { data: emps } = userIds.length
+    ? await db.from("employees").select("user_id, name").in("user_id", userIds)
+    : { data: [] as any[] };
+  const nameOf = new Map(
+    ((emps ?? []) as any[]).map((e) => [e.user_id as string, e.name as string]),
+  );
+  const { data: owners, error: ownerErr } = await (db as any)
+    .from("payroll_owners")
+    .select("user_id");
+  if (ownerErr && !isOwnerOverrideMissing(ownerErr))
+    throw dbError(ownerErr, "Could not load the payroll owner.");
+  const ownerIds = new Set(
+    ((owners ?? []) as any[]).map((o) => o.user_id as string),
+  );
+  return {
+    available: !ownerErr,
+    people: userIds
+      .map((id) => ({
+        userId: id,
+        name: nameOf.get(id) ?? "User without an employee record",
+        isOwner: ownerIds.has(id),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, "en-IN")),
+  };
+}
+
+async function assertAdminRole(db: AdminClient, userId: string) {
+  const { data } = await db
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (!data) throw new Error(OWNER_SET_ADMIN_ONLY);
+}
+
+/** Admin only: sets or clears the owner flag. The database re-checks the role and writes the audit row. */
+export async function setPayrollOwnerCore(
+  data: { userId: string; isOwner: boolean; reason: string },
+  context: PayrollContext,
+) {
+  const db = await admin();
+  await assertAdminRole(db, context.userId);
+  const reason = String(data.reason ?? "").trim();
+  if (reason.length < OWNER_SET_MIN_REASON)
+    throw new Error(OWNER_SET_REASON_SHORT);
+  const { error } = await (context.supabase as any).rpc("set_payroll_owner", {
+    _user_id: data.userId,
+    _is_owner: data.isOwner,
+    _reason: reason.slice(0, 1000),
+  });
+  if (error) {
+    if (isOwnerOverrideMissing(error))
+      throw new Error(
+        "Choosing a payroll owner isn't switched on yet. The database update for Owner Override has to be applied first.",
+      );
+    throw dbError(error, "Could not change the payroll owner.");
+  }
+  return { ok: true as const };
+}
+
+/* ------------------------------------------------- admin confirm-only */
+
+export type ConfirmRunSummary = {
+  id: string;
+  period_start: string;
+  period_end: string;
+  team_id: string | null;
+  teamName: string;
+  status: string;
+  finalized_at: string | null;
+  published_at: string | null;
+  prepared_by_user_id: string | null;
+  preparedByName: string | null;
+  employees: number;
+  gross: number;
+  deductions: number;
+  net: number;
+};
+
+/** Totals per run from payslip rows (pure). */
+export function summarizeRunTotals(
+  payslips: readonly {
+    payroll_run_id: string;
+    gross_pay: unknown;
+    net_pay: unknown;
+  }[],
+) {
+  const out = new Map<
+    string,
+    { employees: number; gross: number; net: number }
+  >();
+  for (const p of payslips) {
+    const t = out.get(p.payroll_run_id) ?? { employees: 0, gross: 0, net: 0 };
+    t.employees += 1;
+    t.gross = round2(t.gross + Number(p.gross_pay ?? 0));
+    t.net = round2(t.net + Number(p.net_pay ?? 0));
+    out.set(p.payroll_run_id, t);
+  }
+  return out;
+}
+
+/**
+ * Confirm-only view for a publisher who cannot run payroll (Admin). Finalized and published runs
+ * with totals only, read with the service role because the payroll tables are readable only with
+ * payroll.run. Nothing here can change a run.
+ */
+export async function listRunsForConfirmCore(context: PayrollContext) {
+  await requirePermission(
+    context.supabase,
+    "payroll.publish",
+    "Only HR / Admin can publish payroll.",
+  );
+  const db = await admin();
+  const { data: runs, error } = await db
+    .from("payroll_runs")
+    .select(
+      "id, period_start, period_end, team_id, status, finalized_at, published_at, prepared_by_user_id",
+    )
+    .in("status", ["finalized", "published"])
+    .order("period_start", { ascending: false })
+    .limit(24);
+  if (error) throw dbError(error, "Could not load payroll runs.");
+  const list = (runs ?? []) as any[];
+  const ids = list.map((r) => r.id as string);
+  const preparerIds = Array.from(
+    new Set(
+      list
+        .map((r) => r.prepared_by_user_id as string | null)
+        .filter((v): v is string => !!v),
+    ),
+  );
+  const [{ data: slips }, { data: teams }, { data: preparers }] =
+    await Promise.all([
+      ids.length
+        ? db
+            .from("payslips")
+            .select("payroll_run_id, gross_pay, net_pay")
+            .in("payroll_run_id", ids)
+        : Promise.resolve({ data: [] as any[] }),
+      db.from("teams").select("id, name"),
+      preparerIds.length
+        ? db
+            .from("employees")
+            .select("user_id, name")
+            .in("user_id", preparerIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+  const totals = summarizeRunTotals((slips ?? []) as any[]);
+  const teamName = new Map(
+    ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
+  );
+  const preparerName = new Map(
+    ((preparers ?? []) as any[]).map((e) => [
+      e.user_id as string,
+      e.name as string,
+    ]),
+  );
+  return list.map((r): ConfirmRunSummary => {
+    const t = totals.get(r.id) ?? { employees: 0, gross: 0, net: 0 };
+    return {
+      id: r.id,
+      period_start: r.period_start,
+      period_end: r.period_end,
+      team_id: r.team_id ?? null,
+      teamName: r.team_id
+        ? (teamName.get(r.team_id) ?? "Team")
+        : "All employees",
+      status: r.status,
+      finalized_at: r.finalized_at ?? null,
+      published_at: r.published_at ?? null,
+      prepared_by_user_id: r.prepared_by_user_id ?? null,
+      preparedByName: r.prepared_by_user_id
+        ? (preparerName.get(r.prepared_by_user_id) ?? null)
+        : null,
+      employees: t.employees,
+      gross: t.gross,
+      deductions: round2(t.gross - t.net),
+      net: t.net,
+    };
+  });
+}
+
+/* ------------------------------------------------------------- publish */
+
 export async function publishPayrollRunCore(
-  data: { runId: string },
+  data: { runId: string; ownerOverride?: { reason: string } },
   context: PayrollContext,
 ) {
   await requirePermission(
@@ -2179,13 +2479,21 @@ export async function publishPayrollRunCore(
   const db = await admin();
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "publish");
-  // D11: the preparer cannot confirm their own run. The database enforces this too
-  // (guard_payroll_run_transition, 0082); this check only stops before PDFs are written.
-  if (run.prepared_by_user_id && run.prepared_by_user_id === context.userId) {
-    throw new Error(
-      "The person who prepared this payroll run cannot publish it. A different HR or Admin user must confirm.",
-    );
-  }
+  // D11: the preparer cannot confirm their own run, except the flagged owner through Owner
+  // Override (0123). The database enforces both (guard_payroll_run_transition); this check only
+  // stops before PDFs are written.
+  const overrideReason = data.ownerOverride
+    ? ownerOverrideReason(data.ownerOverride.reason)
+    : null;
+  const publishMode = publishPath({
+    preparedByUserId: run.prepared_by_user_id,
+    userId: context.userId,
+    ownerOverride: overrideReason !== null,
+    isOwner:
+      overrideReason !== null
+        ? await readPayrollOwnerFlag(db, context.userId)
+        : false,
+  });
   await assertNoPayPeriodConflicts(db, run.id);
 
   const { data: payslips } = await db
@@ -2268,7 +2576,21 @@ export async function publishPayrollRunCore(
       }
     },
     // Runs as the confirming user: the database checks auth.uid() against prepared_by_user_id.
+    // Owner Override goes through its own RPC, which marks the transaction and writes its
+    // critical audit row together with the publish.
     commit: async () => {
+      if (publishMode === "owner") {
+        const { error } = await (context.supabase as any).rpc(
+          "publish_payroll_run_as_owner",
+          { _run_id: run.id, _reason: overrideReason },
+        );
+        if (error) {
+          if (isOwnerOverrideMissing(error))
+            throw new Error(OWNER_OVERRIDE_UNAVAILABLE);
+          throw dbError(error, OWNER_OVERRIDE_REFUSED);
+        }
+        return;
+      }
       const { error } = await context.supabase.rpc("publish_payroll_run", {
         _run_id: run.id,
       });
@@ -2299,6 +2621,13 @@ export async function publishPayrollRunCore(
         payslipCount: payslips.length,
         preparedByUserId: run.prepared_by_user_id ?? null,
         pdfLinkWarning,
+        ...(publishMode === "owner"
+          ? {
+              ownerOverride: true,
+              severity: "critical",
+              reason: overrideReason,
+            }
+          : {}),
       },
     },
     { critical: true },
