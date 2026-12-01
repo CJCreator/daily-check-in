@@ -119,6 +119,15 @@ export type FnfSettlement = {
   gratuity_amount: number;
   gratuity_years: number;
   gratuity_waived: boolean;
+  /** Wave 4 item 3 (migration 0129): why the tenure rule was waived. */
+  gratuity_waiver_reason?: string | null;
+  /** Death or Disability Exit (0129). Null for every other exit. */
+  exit_cause?: ExitCause | null;
+  /** Who receives the gratuity on a Death or Disability Exit (0129). */
+  nominee_name?: string | null;
+  nominee_relationship?: string | null;
+  /** Reason given when the preparer confirmed their own settlement as payroll owner (0129). */
+  owner_confirm_reason?: string | null;
   asset_recovery_amount: number;
   gross_settlement: number;
   settlement_tds: number;
@@ -161,7 +170,9 @@ export function computeCompletedYears(
 
   // completedYears: exact tenure (fractional, never rounded up) — for eligibility
   const completedYears = totalDays / 365.25;
-  // roundedYears: rounded per the Gratuity Act convention (>= 182 days / 6 months rounds up) — for amount
+  // roundedYears: a final part-year of 182 days (6 months) or more counts as a full year — for the
+  // amount. Owner's company policy (wave 4 item 3), more generous than the Act; pinned by
+  // tests/unit/gratuity-rules.test.ts. Do not change without the owner.
   const roundedYears = remainingDays >= 182 ? fullYears + 1 : fullYears;
 
   return { completedYears, roundedYears };
@@ -180,6 +191,7 @@ export function computeGratuity({
   daysMultiplier = 15,
   monthDivisor = 26,
   forceWaiveTenure = false,
+  exitCause = null,
 }: {
   basicWage: number;
   /** F32/D11: exact, unrounded tenure — decides eligibility (>= minYears). */
@@ -191,13 +203,133 @@ export function computeGratuity({
   daysMultiplier?: number;
   monthDivisor?: number;
   forceWaiveTenure?: boolean;
+  /** Death or Disability Exit: gratuity is payable whatever the tenure. */
+  exitCause?: ExitCause | null;
 }): number {
-  if (completedYears < minYears && !forceWaiveTenure) {
+  if (
+    completedYears < minYears &&
+    !gratuityTenureSkipped({ gratuityWaived: forceWaiveTenure, exitCause })
+  ) {
     return 0;
   }
   const raw =
     (daysMultiplier * basicWage * roundedYears) / Math.max(1, monthDivisor);
   return Math.min(statutoryCap, round2(raw));
+}
+
+/* ------------------------------------------------ gratuity rules (wave 4 item 3) */
+
+/** CONTEXT.md: Death or Disability Exit. Every other exit has no cause recorded (null). */
+export type ExitCause = "death" | "disability";
+
+export const EXIT_CAUSES: readonly ExitCause[] = ["death", "disability"];
+
+/** Reads the recorded exit cause; anything else (including before migration 0129) is null. */
+export function exitCauseOf(value: unknown): ExitCause | null {
+  return value === "death" || value === "disability" ? value : null;
+}
+
+/** Plain-English label for an exit cause. */
+export function exitCauseLabel(cause: ExitCause | null | undefined): string {
+  if (cause === "death") return "Death";
+  if (cause === "disability") return "Disability";
+  return "Any other exit";
+}
+
+/**
+ * Whether the 5-year tenure rule is skipped: a Death or Disability Exit always skips it (Payment
+ * of Gratuity Act, section 4(1) proviso), and HR may waive it for any other exit with a reason.
+ */
+export function gratuityTenureSkipped(args: {
+  gratuityWaived: boolean;
+  exitCause?: ExitCause | null;
+}): boolean {
+  return Boolean(args.gratuityWaived) || exitCauseOf(args.exitCause) !== null;
+}
+
+/**
+ * Whether the gratuity is paid under the Payment of Gratuity Act (so tax-free up to the
+ * section 10(10)(ii) limit): the tenure rule is met, or it is a Death or Disability Exit.
+ * Gratuity paid only because HR waived the tenure rule is not under the Act.
+ */
+export function gratuityPaidUnderAct(args: {
+  gratuity: number;
+  completedYears: number;
+  minYears: number;
+  exitCause?: ExitCause | null;
+}): boolean {
+  if (!(args.gratuity > 0)) return false;
+  return (
+    exitCauseOf(args.exitCause) !== null || args.completedYears >= args.minYears
+  );
+}
+
+/** Shortest reason accepted for a waiver or an owner self-confirm. */
+export const MIN_REASON_LENGTH = 5;
+
+/** A trimmed reason, or null when it is blank or too short to explain anything. */
+export function cleanReason(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text.length < MIN_REASON_LENGTH) return null;
+  return text.slice(0, 1000);
+}
+
+export const NOTICE_WAIVER_REASON_REQUIRED =
+  "Give a reason for waiving the Notice Buyout (at least 5 characters).";
+export const GRATUITY_WAIVER_REASON_REQUIRED =
+  "Give a reason for waiving the 5-year gratuity rule (at least 5 characters).";
+export const NOMINEE_REQUIRED =
+  "For a death or disability exit, enter the nominee or legal heir who receives the gratuity, and their relationship to the employee.";
+export const OWNER_CONFIRM_REASON_REQUIRED =
+  "You prepared this settlement. To confirm it yourself as the payroll owner, give a reason (at least 5 characters).";
+
+/**
+ * Checks the waiver and nominee inputs of a settlement draft and returns them cleaned.
+ * Throws the plain-English problem when a waiver has no reason or a Death or Disability Exit has
+ * no nominee. A Death or Disability Exit needs no gratuity waiver: the tenure rule never applies.
+ */
+export function validateGratuityInputs(input: {
+  notice_waived?: unknown;
+  notice_waiver_reason?: unknown;
+  gratuity_waived?: unknown;
+  gratuity_waiver_reason?: unknown;
+  exit_cause?: unknown;
+  nominee_name?: unknown;
+  nominee_relationship?: unknown;
+}): {
+  notice_waived: boolean;
+  notice_waiver_reason: string | null;
+  gratuity_waived: boolean;
+  gratuity_waiver_reason: string | null;
+  exit_cause: ExitCause | null;
+  nominee_name: string | null;
+  nominee_relationship: string | null;
+} {
+  const exitCause = exitCauseOf(input.exit_cause);
+  const noticeWaived = Boolean(input.notice_waived);
+  const gratuityWaived = exitCause ? false : Boolean(input.gratuity_waived);
+  const noticeReason = noticeWaived ? cleanReason(input.notice_waiver_reason) : null;
+  if (noticeWaived && !noticeReason) throw new Error(NOTICE_WAIVER_REASON_REQUIRED);
+  const gratuityReason = gratuityWaived
+    ? cleanReason(input.gratuity_waiver_reason)
+    : null;
+  if (gratuityWaived && !gratuityReason)
+    throw new Error(GRATUITY_WAIVER_REASON_REQUIRED);
+  const text = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
+  const nomineeName = exitCause ? text(input.nominee_name) : null;
+  const nomineeRelationship = exitCause ? text(input.nominee_relationship) : null;
+  if (exitCause && (!nomineeName || !nomineeRelationship))
+    throw new Error(NOMINEE_REQUIRED);
+  return {
+    notice_waived: noticeWaived,
+    notice_waiver_reason: noticeReason,
+    gratuity_waived: gratuityWaived,
+    gratuity_waiver_reason: gratuityReason,
+    exit_cause: exitCause,
+    nominee_name: nomineeName,
+    nominee_relationship: nomineeRelationship,
+  };
 }
 
 /**
