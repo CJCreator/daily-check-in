@@ -498,14 +498,37 @@ describe("Half-Day Leave in regular payroll (bug 6)", () => {
     expect(slip.loss_of_pay_days).toBe(0.5);
   });
 
-  it("counts this run's leave per slot when working out the balance left", () => {
+  it("counts this run's leave per slot when working out the balance left", async () => {
     expect(
       casualWeightByCodeFromSlots(juneWithHalfDayLeave([3, 10])).get("CL"),
     ).toBe(1);
-    const src = readFileSync(join(ROOT, "src/lib/payroll.server.ts"), "utf8");
-    expect(src).toContain("const currentRunUsed = casualWeightByCodeFromSlots(");
+    // The pool logic moved to payroll-inputs.server.ts (shared with the F&F exit month).
+    const { leaveAvailableForEmployee } = await import(
+      "../../src/lib/payroll-inputs.server"
+    );
+    const available = leaveAvailableForEmployee({
+      // 1.5 used up to period end: 0.5 before June plus June's two half days.
+      pools: new Map([["e1", new Map([["cl-id", { totalEarned: 3, used: 1.5 }]])]]),
+      employeeId: "e1",
+      codes: ["CL", "CL"],
+      datedAttendance: juneWithHalfDayLeave([3, 10]),
+      codeTreatmentMap: {},
+      shortCodeById: new Map([["cl-id", "CL"]]),
+    });
+    // June's two half days are 1 day, so 0.5 was used before June and 2.5 are left going in
+    // (full-day counting would take 2 for June and leave 3).
+    expect(available.CL).toBe(2.5);
+    const inputs = readFileSync(
+      join(ROOT, "src/lib/payroll-inputs.server.ts"),
+      "utf8",
+    );
     // The year's approved requests feeding the balance pool are weighed per slot too.
-    expect(src).toContain('.select("employee_id, date, code_id, slot")');
-    expect(src).toMatch(/const weight = leaveSlotWeight\(\s*codeWeightById/);
+    expect(inputs).toContain('.select("employee_id, date, code_id, slot")');
+    expect(inputs).toMatch(/const weight = leaveSlotWeight\(\s*codeWeightById/);
+    // The regular run and the F&F exit month both pass their dated slots.
+    const run = readFileSync(join(ROOT, "src/lib/payroll.server.ts"), "utf8");
+    expect(run).toContain("datedAttendance: empDatedAttendance,");
+    const fnf = readFileSync(join(ROOT, "src/lib/fnf.server.ts"), "utf8");
+    expect(fnf).toMatch(/leaveAvailableForEmployee\(\{[\s\S]*?datedAttendance,/);
   });
 });
