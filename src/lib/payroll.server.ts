@@ -1624,7 +1624,8 @@ export async function finalizePayrollRunCore(
         (slips ?? []) as any[],
         runLines.byEmployee,
       );
-      if (shortfalls.length > 0) throw new Error(describeShortfalls(shortfalls));
+      if (shortfalls.length > 0)
+        throw new Error(describeShortfalls(shortfalls));
     }
   }
 

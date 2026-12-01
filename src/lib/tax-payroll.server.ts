@@ -112,9 +112,8 @@ async function priorPayslips(
   // month count (one payslip is one month) is unchanged. Deduction lines are recoveries and do
   // not reduce taxable income. Before 0122 there are no lines and nothing changes.
   const { creditsByRunAndEmployee } = await import("@/lib/payroll-reports");
-  const { supabaseOneTimeLineStore } = await import(
-    "@/lib/payroll-lines.server"
-  );
+  const { supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
   const credits = creditsByRunAndEmployee(
     await supabaseOneTimeLineStore(db).listForRuns(runIds),
   );

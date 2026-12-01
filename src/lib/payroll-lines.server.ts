@@ -196,7 +196,9 @@ export function supabaseOneTimeLineStore(db: Db): OneTimeLineStore {
         if (isOneTimeLinesTableMissing(error))
           throw new Error(ONE_TIME_LINES_UNAVAILABLE);
         // The guard trigger refuses a line on a run that is no longer a draft.
-        if (/draft payroll run|published payroll run/i.test(error.message ?? ""))
+        if (
+          /draft payroll run|published payroll run/i.test(error.message ?? "")
+        )
           throw new Error(ONE_TIME_RUN_LOCKED);
         failed("save the one-time line", error);
       }
@@ -315,7 +317,10 @@ export function withOneTimeFingerprint(
     : taxFingerprint;
 }
 
-function packRunLines(available: boolean, lines: OneTimeLine[]): RunOneTimeLines {
+function packRunLines(
+  available: boolean,
+  lines: OneTimeLine[],
+): RunOneTimeLines {
   return {
     available,
     lines,

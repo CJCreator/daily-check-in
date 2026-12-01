@@ -529,7 +529,9 @@ export function validateOneTimeLineInput(input: {
     throw new Error("Choose bonus, arrears, incentive or adjustment.");
   const direction = String(input.direction ?? "");
   if (direction !== "credit" && direction !== "deduction")
-    throw new Error("Choose whether the line is paid to or recovered from the employee.");
+    throw new Error(
+      "Choose whether the line is paid to or recovered from the employee.",
+    );
   const amount = Number(input.amount);
   if (!Number.isFinite(amount) || amount <= 0)
     throw new Error("Enter an amount above zero.");
@@ -542,9 +544,7 @@ export function validateOneTimeLineInput(input: {
       `Give a reason for this line (at least ${ONE_TIME_REASON_MIN} characters).`,
     );
   if (reason.length > ONE_TIME_REASON_MAX)
-    throw new Error(
-      `Keep the reason under ${ONE_TIME_REASON_MAX} characters.`,
-    );
+    throw new Error(`Keep the reason under ${ONE_TIME_REASON_MAX} characters.`);
   return {
     kind,
     direction,

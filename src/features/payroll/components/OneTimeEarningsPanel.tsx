@@ -124,7 +124,9 @@ export function OneTimeEarningsPanel({
   const remove = useMutation({
     mutationFn: (lineId: string) => removeLine({ data: { lineId } }),
     onSuccess: () => {
-      toast.success(isDraft ? "Line removed. Recalculating the run." : "Removed.");
+      toast.success(
+        isDraft ? "Line removed. Recalculating the run." : "Removed.",
+      );
       afterChange();
     },
     onError: (err: unknown) =>
@@ -369,8 +371,7 @@ export function OneTimeEarningsPanel({
                 placeholder="For example: Diwali bonus 2026"
               />
               <p className="text-xs text-muted-foreground">
-                At least {ONE_TIME_REASON_MIN} characters. Shown on the
-                payslip.
+                At least {ONE_TIME_REASON_MIN} characters. Shown on the payslip.
               </p>
             </div>
           </div>
