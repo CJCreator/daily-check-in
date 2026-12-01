@@ -321,21 +321,47 @@ export function needsRecalcFinalizeError(run: {
 }
 
 /**
- * After a recalculation the run is up to date again. Its own update, so a missing column (before
- * migration 0134) or any failure here never breaks the recalculation itself.
+ * Called just before a recalculation reads attendance (bug 14). Clears the flag only when it is
+ * set, and says whether it was. A correction saved while the calculation runs sets the flag again,
+ * and nothing clears it after the calculation, so that correction is never lost. Its own update,
+ * so a missing column (before migration 0134) or any failure here never breaks the recalculation:
+ * it reads as "was not set".
  */
 export async function clearNeedsRecalc(
+  db: AdminClient,
+  runId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await (db as any)
+      .from("payroll_runs")
+      .update({ needs_recalc: false })
+      .eq("id", runId)
+      .eq("needs_recalc", true)
+      .select("id");
+    if (error) {
+      console.warn("Could not clear needs_recalc:", error.message);
+      return false;
+    }
+    return Array.isArray(data) && data.length > 0;
+  } catch (err) {
+    console.warn("Could not clear needs_recalc:", err);
+    return false;
+  }
+}
+
+/** A recalculation that cleared the flag and then failed puts it back, so finalize still refuses. */
+export async function restoreNeedsRecalc(
   db: AdminClient,
   runId: string,
 ): Promise<void> {
   try {
     const { error } = await (db as any)
       .from("payroll_runs")
-      .update({ needs_recalc: false })
+      .update({ needs_recalc: true })
       .eq("id", runId);
-    if (error) console.warn("Could not clear needs_recalc:", error.message);
+    if (error) console.warn("Could not restore needs_recalc:", error.message);
   } catch (err) {
-    console.warn("Could not clear needs_recalc:", err);
+    console.warn("Could not restore needs_recalc:", err);
   }
 }
 
@@ -594,6 +620,24 @@ export async function calculatePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
 ) {
+  const recalc: { db: AdminClient | null; cleared: boolean } = {
+    db: null,
+    cleared: false,
+  };
+  try {
+    return await calculatePayrollRunBody(data, context, recalc);
+  } catch (err) {
+    if (recalc.cleared && recalc.db)
+      await restoreNeedsRecalc(recalc.db, data.runId);
+    throw err;
+  }
+}
+
+async function calculatePayrollRunBody(
+  data: { runId: string },
+  context: PayrollContext,
+  recalc: { db: AdminClient | null; cleared: boolean },
+) {
   await requirePermission(
     context.supabase,
     "payroll.run",
@@ -635,6 +679,11 @@ export async function calculatePayrollRunCore(
       `${messages.join(" ")} Resolve or override all blockers before calculating payroll.`,
     );
   }
+
+  // Bug 14: clear "needs recalculation" before anything is read, never after. A correction saved
+  // while this runs sets it again and stays set; a failure below puts it back (the wrapper).
+  recalc.db = db;
+  recalc.cleared = await clearNeedsRecalc(db, run.id);
 
   const { getTodayInIst } = await import("@/lib/timezone");
   const today = getTodayInIst();
@@ -1438,7 +1487,6 @@ export async function calculatePayrollRunCore(
     })
     .eq("id", run.id);
   if (markError) throw dbError(markError, "Could not update payroll runs.");
-  await clearNeedsRecalc(db, run.id);
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(

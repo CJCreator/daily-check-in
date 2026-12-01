@@ -17,6 +17,7 @@ import {
   unconfirmedDaysFinalizeError,
 } from "../../src/lib/worktime.server";
 import {
+  clearNeedsRecalc,
   needsRecalcFinalizeError,
   NEEDS_RECALC_MESSAGE,
 } from "../../src/lib/payroll.server";
@@ -447,6 +448,15 @@ describe("payroll finalize", () => {
       src.indexOf("export const STALE_PAYSLIP_MESSAGE"),
     );
     expect(calculate).toContain("await clearNeedsRecalc(db, run.id)");
+    // Bug 14: cleared before attendance is read, never after the payslips are written, and put
+    // back when the calculation fails.
+    expect(calculate.indexOf("await clearNeedsRecalc(db, run.id)")).toBeLessThan(
+      calculate.indexOf('.from("attendance_codes")'),
+    );
+    expect(calculate.indexOf("await clearNeedsRecalc(db, run.id)")).toBe(
+      calculate.lastIndexOf("await clearNeedsRecalc(db, run.id)"),
+    );
+    expect(calculate).toContain("restoreNeedsRecalc(recalc.db, data.runId)");
     expect(calculate).toContain('kind: "unconfirmed_day"');
     const clear = src.slice(
       src.indexOf("export async function clearNeedsRecalc"),
@@ -454,6 +464,36 @@ describe("payroll finalize", () => {
     );
     expect(clear).toContain("try {");
     expect(clear).toContain("needs_recalc: false");
+  });
+});
+
+describe("clearNeedsRecalc (bug 14)", () => {
+  it("clears only a set flag and says whether it was set", async () => {
+    const db = new InMemoryTestDatabase();
+    const client = db.createClient() as any;
+    (db as any).tables.payroll_runs = [
+      { id: "r1", status: "draft", needs_recalc: true },
+      { id: "r2", status: "draft", needs_recalc: false },
+    ];
+    expect(await clearNeedsRecalc(client, "r1")).toBe(true);
+    expect((db as any).tables.payroll_runs[0].needs_recalc).toBe(false);
+    expect(await clearNeedsRecalc(client, "r2")).toBe(false);
+    // A correction during the calculation sets it again; nothing clears it afterwards.
+    (db as any).tables.payroll_runs[0].needs_recalc = true;
+    expect((db as any).tables.payroll_runs[0].needs_recalc).toBe(true);
+  });
+
+  it("reads a missing column as not set", async () => {
+    const failing: any = {
+      from: () => failing,
+      update: () => failing,
+      eq: () => failing,
+      select: async () => ({
+        data: null,
+        error: { code: "42703", message: "column needs_recalc does not exist" },
+      }),
+    };
+    expect(await clearNeedsRecalc(failing, "r1")).toBe(false);
   });
 });
 
