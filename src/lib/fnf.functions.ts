@@ -12,6 +12,10 @@ import {
 import type { PdfLine } from "@/lib/pdf";
 import { requireOrgPermission, requirePermission } from "@/lib/authz.server";
 import { dbError } from "@/lib/user-message";
+import {
+  buildRelievingLetterText,
+  formatLetterDate,
+} from "@/lib/relieving-letter";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -983,11 +987,7 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
       .eq("id", 1)
       .maybeSingle();
 
-    const todayStr = new Date().toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
+    const todayStr = formatLetterDate(new Date());
 
     const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
@@ -1027,48 +1027,29 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: `Date: ${todayStr}`, size: 10 });
     lines.push({ kind: "gap", height: 6 });
-    lines.push({
-      kind: "text",
-      text: "RELIEVING & EXPERIENCE CERTIFICATE",
-      size: 14,
-      bold: true,
+    const { data: clearanceRows } = await db
+      .from("fnf_clearances")
+      .select("status")
+      .eq("settlement_id", settlement.id);
+    const letter = buildRelievingLetterText({
+      employeeName: employee.name,
+      employeeCode: employee.employee_code,
+      companyName: companyProfile?.legal_name,
+      joinDate: employee.join_date,
+      relievingDate: settlement.last_working_day,
+      recoveryDemandAmount: settlement.recovery_demand_amount,
+      clearanceStatuses: (clearanceRows ?? []).map((c) => c.status),
     });
+    lines.push({ kind: "text", text: letter.heading, size: 14, bold: true });
     lines.push({ kind: "rule" });
 
-    lines.push({
-      kind: "text",
-      text: "TO WHOMSOEVER IT MAY CONCERN",
-      size: 11,
-      bold: true,
-    });
+    lines.push({ kind: "text", text: letter.salutation, size: 11, bold: true });
     lines.push({ kind: "gap", height: 8 });
 
-    lines.push({
-      kind: "text",
-      text: `This is to certify that ${employee.name} (Employee Code: ${employee.employee_code || "N/A"}) was employed with ${companyProfile?.legal_name || "the Company"} from ${employee.join_date} to ${settlement.last_working_day}.`,
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: `During their tenure with the organization, they served diligently and has been officially relieved of all professional responsibilities with effect from the close of business hours on ${settlement.last_working_day}.`,
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: "All organizational assets and company dues have been reconciled, and the employee holds no outstanding liabilities toward the company.",
-      size: 10,
-    });
-    lines.push({ kind: "gap", height: 6 });
-
-    lines.push({
-      kind: "text",
-      text: "We appreciate their contributions during their association with us and wish them the very best in their future professional endeavors.",
-      size: 10,
-    });
+    for (const paragraph of letter.paragraphs) {
+      lines.push({ kind: "text", text: paragraph, size: 10 });
+      lines.push({ kind: "gap", height: 6 });
+    }
 
     lines.push({ kind: "gap", height: 24 });
     lines.push({ kind: "text", text: "Sincerely,", size: 10 });
