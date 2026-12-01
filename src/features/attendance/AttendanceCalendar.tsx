@@ -13,6 +13,7 @@ import {
   neutralCellClass,
   type VisibleStatus,
 } from "@/lib/approval";
+import { CodeLegend } from "@/components/CodeLegend";
 import { isoDate, monthLabel } from "@/lib/month";
 import { cn } from "@/lib/utils";
 import { meQuery } from "@/lib/data";
@@ -115,6 +116,7 @@ export function AttendanceCalendar({
   }, [sessionLabelsByDate]);
 
   return (
+    <>
     <div
       role="grid"
       aria-label={`Attendance calendar for ${monthLabel(month)}`}
@@ -246,5 +248,7 @@ export function AttendanceCalendar({
         })}
       </div>
     </div>
+      <CodeLegend codes={codeById.values()} />
+    </>
   );
 }
