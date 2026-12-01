@@ -585,8 +585,7 @@ export function findNavRoute(path: string): NavRoute | undefined {
   const clean = cleanPathOf(path);
   let best: NavRoute | undefined;
   for (const route of NAV_ROUTES) {
-    const matches =
-      clean === route.path || clean.startsWith(`${route.path}/`);
+    const matches = clean === route.path || clean.startsWith(`${route.path}/`);
     if (matches && (!best || route.path.length > best.path.length)) {
       best = route;
     }

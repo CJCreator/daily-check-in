@@ -2186,7 +2186,8 @@ export const OWNER_OVERRIDE_REASON_SHORT =
   "Explain why no second approver can confirm this run (at least 10 characters).";
 export const OWNER_OVERRIDE_REFUSED =
   "The database refused to publish this run as owner. Check that you are still the payroll owner, then try again.";
-export const OWNER_SET_ADMIN_ONLY = "Only an Admin can choose the payroll owner.";
+export const OWNER_SET_ADMIN_ONLY =
+  "Only an Admin can choose the payroll owner.";
 export const OWNER_SET_REASON_SHORT = "Give a reason for this change.";
 
 export const OWNER_OVERRIDE_MIN_REASON = 10;
