@@ -1,0 +1,477 @@
+/**
+ * Form 16 matches the TDS actually deducted.
+ *
+ * The year is run month by month through the TDS engine (calculateProjectedMonthlyTds, as
+ * computePayslip calls it), then Form 16 is built from those payslips. Form 16 must use the same
+ * verified-amount rule after the proof cutoff, so "balance tax" is right in both directions.
+ */
+import { describe, expect, it } from "bun:test";
+import { buildForm16, form16Lines, type Form16Input } from "@/lib/form16";
+import { publishedPayslipsForYear } from "@/lib/form16.server";
+import {
+  calculateAnnualIncomeTax,
+  calculateProjectedMonthlyTds,
+  type TaxDeclarations,
+  type TaxRegime,
+} from "@/lib/tax";
+import { fiscalMonthIndex, sumYtd } from "@/lib/tax-declarations";
+import { withPreviousEmployerIncome } from "@/lib/tax-payroll.server";
+
+const MONTH_ENDS = [
+  "2026-04-30",
+  "2026-05-31",
+  "2026-06-30",
+  "2026-07-31",
+  "2026-08-31",
+  "2026-09-30",
+  "2026-10-31",
+  "2026-11-30",
+  "2026-12-31",
+  "2027-01-31",
+  "2027-02-28",
+  "2027-03-31",
+];
+
+const employer = {
+  legalName: "Acme",
+  pan: "ABCDE1234F",
+  tan: "ABCD12345E",
+  address: "1 Road",
+  city: "Pune",
+  state: "MH",
+  pincode: "411001",
+  signatoryName: "A",
+  signatoryDesignation: "Director",
+};
+
+const GROSS = 150000;
+const BASIC = 75000;
+const HRA = 30000;
+const PT = 200;
+
+/** Declared 1.5 lakh under 80C and rent, but HR verified nothing. */
+const UNPROVEN: Partial<TaxDeclarations> = {
+  regime: "old",
+  section_80c: 150000,
+  section_80d: 25000,
+  annual_rent_paid: 240000,
+  metro_city: true,
+  section_80c_verified: 0,
+  section_80d_verified: 0,
+  annual_rent_paid_verified: 0,
+};
+
+/** Same declaration, fully verified. */
+const PROVEN: Partial<TaxDeclarations> = {
+  ...UNPROVEN,
+  section_80c_verified: 150000,
+  section_80d_verified: 25000,
+  annual_rent_paid_verified: 240000,
+};
+
+type Slip = {
+  period_end: string;
+  gross_pay: number;
+  basic_wage: number;
+  hra: number;
+  deduction_pf: number;
+  deduction_esi: number;
+  deduction_pt: number;
+  deduction_tds: number;
+};
+
+/** Runs the year through the TDS engine, the way payroll does. */
+function runYear(params: {
+  regime: TaxRegime;
+  declarations: Partial<TaxDeclarations> | undefined;
+  months?: number;
+  /** One-time credit paid in a month (index into MONTH_ENDS), taxable salary. */
+  oneTime?: { month: number; amount: number };
+  previous?: { previousGross: number; previousTds: number };
+  /** HR flat monthly TDS instead of the engine. */
+  flatTds?: number;
+}): Slip[] {
+  const slips: Slip[] = [];
+  const months = params.months ?? 12;
+  for (let m = 0; m < months; m++) {
+    const ytd = withPreviousEmployerIncome(sumYtd(slips), params.previous);
+    const credit = params.oneTime?.month === m ? params.oneTime.amount : 0;
+    const projected = calculateProjectedMonthlyTds({
+      ytdGross: ytd.gross + credit,
+      ytdTdsDeducted: ytd.tds,
+      currentMonthGross: GROSS,
+      monthsCompleted: fiscalMonthIndex(MONTH_ENDS[m]!),
+      regime: params.regime,
+      declarations: params.declarations,
+      basicWageMonthly: BASIC,
+      hraMonthly: HRA,
+      ytdPt: ytd.pt,
+      ptMonthly: PT,
+      currentDate: MONTH_ENDS[m]!,
+      cutoffDate: "02-15",
+    });
+    slips.push({
+      period_end: MONTH_ENDS[m]!,
+      // The Form 16 loader adds the month's One-Time Earnings credits to gross_pay.
+      gross_pay: GROSS + credit,
+      basic_wage: BASIC,
+      hra: HRA,
+      deduction_pf: 1800,
+      deduction_esi: 0,
+      deduction_pt: PT,
+      deduction_tds: params.flatTds ?? projected.monthlyTds,
+    });
+  }
+  return slips;
+}
+
+function input(over: Partial<Form16Input> & { payslips: Slip[] }): Form16Input {
+  return {
+    financialYear: "2026-27",
+    employer,
+    employee: { name: "Asha", pan: "VWXYZ9876A", employeeCode: "E1" },
+    regime: "old",
+    declared: true,
+    declarations: UNPROVEN,
+    cutoffDate: "02-15",
+    ...over,
+  };
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+describe("Form 16 uses the TDS engine's verified-amount rule", () => {
+  it("full year, unproven declarations: tax is on verified amounts and the engine's true-up leaves no balance", () => {
+    const slips = runYear({ regime: "old", declarations: UNPROVEN });
+    const result = buildForm16(input({ payslips: slips }));
+
+    const verifiedOnly = calculateAnnualIncomeTax({
+      grossSalary: GROSS * 12,
+      regime: "old",
+      declarations: {},
+      annualBasicWage: BASIC * 12,
+      annualHra: HRA * 12,
+      professionalTax: PT * 12,
+    });
+    const asDeclared = calculateAnnualIncomeTax({
+      grossSalary: GROSS * 12,
+      regime: "old",
+      declarations: UNPROVEN,
+      annualBasicWage: BASIC * 12,
+      annualHra: HRA * 12,
+      professionalTax: PT * 12,
+    });
+    expect(verifiedOnly.totalAnnualTax).toBeGreaterThan(
+      asDeclared.totalAnnualTax,
+    );
+
+    expect(result.document.partB.netTaxPayable).toBe(
+      verifiedOnly.totalAnnualTax,
+    );
+    expect(result.document.partB.totalTaxDeductedAtSource).toBe(
+      sum(slips.map((s) => s.deduction_tds)),
+    );
+    expect(result.balanceTax).toBe(0);
+    expect(result.verifiedAmountsOnly).toBe(true);
+    expect(result.chapterViaTotalOnly).toBe(true);
+    expect(result.document.partB.deductionsUnderChapterVIA.section80C).toBe(0);
+    expect(
+      result.document.partB.allowancesExemptUnderSection10.hraSection10_13A,
+    ).toBe(0);
+
+    const text = form16Lines(input({ payslips: slips }), result, PT * 12)
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).toContain("only the amounts HR verified");
+    expect(text).toContain("Chapter VI-A allowed (verified)");
+  });
+
+  it("tax due: TDS deducted on unproven declarations is less than the tax, so balance is payable", () => {
+    // HR flat TDS that ignored the proof check.
+    const slips = runYear({ regime: "old", declarations: UNPROVEN, flatTds: 15000 });
+    const result = buildForm16(input({ payslips: slips }));
+    const deducted = 15000 * 12;
+    expect(result.balanceTax).toBe(
+      result.document.partB.netTaxPayable - deducted,
+    );
+    expect(result.balanceTax).toBeGreaterThan(0);
+    const text = form16Lines(input({ payslips: slips }), result, PT * 12)
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).toContain("Balance tax payable");
+  });
+
+  it("refund due: more was deducted than the tax, so the balance is negative", () => {
+    const slips = runYear({ regime: "old", declarations: PROVEN, flatTds: 40000 });
+    const result = buildForm16(
+      input({ payslips: slips, declarations: PROVEN }),
+    );
+    expect(result.balanceTax).toBe(
+      result.document.partB.netTaxPayable - 40000 * 12,
+    );
+    expect(result.balanceTax).toBeLessThan(0);
+    const text = form16Lines(
+      input({ payslips: slips, declarations: PROVEN }),
+      result,
+      PT * 12,
+    )
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).toContain("Tax deducted in excess");
+  });
+
+  it("verified equals declared: per-section rows stay and the engine closes the year at zero", () => {
+    const slips = runYear({ regime: "old", declarations: PROVEN });
+    const result = buildForm16(
+      input({ payslips: slips, declarations: PROVEN }),
+    );
+    expect(result.chapterViaTotalOnly).toBe(false);
+    expect(result.verifiedAmountsOnly).toBe(false);
+    expect(result.document.partB.deductionsUnderChapterVIA.section80C).toBe(
+      150000,
+    );
+    expect(result.balanceTax).toBe(0);
+  });
+
+  it("before the cutoff (provisional) the declared amounts count, as they did for the TDS", () => {
+    const slips = runYear({ regime: "old", declarations: UNPROVEN, months: 9 });
+    const result = buildForm16(input({ payslips: slips }));
+    expect(result.provisional).toBe(true);
+    expect(result.verifiedAmountsOnly).toBe(false);
+    const declared = calculateAnnualIncomeTax({
+      grossSalary: GROSS * 9,
+      regime: "old",
+      declarations: UNPROVEN,
+      annualBasicWage: BASIC * 9,
+      annualHra: HRA * 9,
+      professionalTax: PT * 9,
+    });
+    expect(result.document.partB.netTaxPayable).toBe(declared.totalAnnualTax);
+    expect(result.document.partB.deductionsUnderChapterVIA.section80C).toBe(
+      150000,
+    );
+  });
+
+  it("uses the company's own cutoff date", () => {
+    // Cutoff 1 Jan: a payslip ending 31 Jan is past it.
+    const slips = runYear({ regime: "old", declarations: UNPROVEN, months: 10 });
+    const late = buildForm16(input({ payslips: slips, cutoffDate: "03-31" }));
+    const early = buildForm16(input({ payslips: slips, cutoffDate: "01-01" }));
+    expect(late.verifiedAmountsOnly).toBe(false);
+    expect(early.verifiedAmountsOnly).toBe(true);
+    expect(early.document.partB.netTaxPayable).toBeGreaterThan(
+      late.document.partB.netTaxPayable,
+    );
+  });
+});
+
+describe("Form 16 salary includes One-Time Earnings", () => {
+  it("counts the credit in gross and the month row, and balances with the engine", () => {
+    const slips = runYear({
+      regime: "new",
+      declarations: { regime: "new" },
+      oneTime: { month: 5, amount: 100000 },
+    });
+    const result = buildForm16(
+      input({ payslips: slips, regime: "new", declarations: { regime: "new" } }),
+    );
+    expect(result.document.partB.grossSalary.totalGross).toBe(
+      GROSS * 12 + 100000,
+    );
+    expect(result.months[5]!.gross).toBe(GROSS + 100000);
+    expect(result.balanceTax).toBe(0);
+  });
+
+  it("the loader adds credits (not recoveries) to gross_pay; no table means no change", async () => {
+    const runs = [
+      { id: "r1", status: "published", period_end: "2026-04-30" },
+      { id: "r2", status: "published", period_end: "2026-05-31" },
+    ];
+    const payslips = [
+      slip("r1", "e1", "2026-04-30"),
+      slip("r2", "e1", "2026-05-31"),
+    ];
+    const lines = [
+      line("r1", "e1", "credit", 5000),
+      line("r1", "e1", "deduction", 3000),
+      line("r1", "e2", "credit", 9999),
+      line("r2", "e1", "credit", 1234.5),
+    ];
+    const withLines = await publishedPayslipsForYear(
+      fakeDb({ payroll_runs: runs, payslips, payroll_one_time_lines: lines }),
+      "e1",
+      "2026-27",
+    );
+    expect(withLines.map((p) => Number(p.gross_pay))).toEqual([
+      55000, 51234.5,
+    ]);
+    expect(withLines[0]).not.toHaveProperty("payroll_run_id");
+
+    const before0122 = await publishedPayslipsForYear(
+      fakeDb(
+        { payroll_runs: runs, payslips },
+        { payroll_one_time_lines: { code: "42P01", message: "missing" } },
+      ),
+      "e1",
+      "2026-27",
+    );
+    expect(before0122.map((p) => Number(p.gross_pay))).toEqual([50000, 50000]);
+  });
+});
+
+describe("Form 16 shows previous employer income separately", () => {
+  const previous = { previousGross: 600000, previousTds: 45000 };
+
+  it("adds Form 12B gross and TDS to the totals, keeps Part A and months as this employer only", () => {
+    const slips = runYear({ regime: "new", declarations: { regime: "new" }, previous });
+    const result = buildForm16(
+      input({
+        payslips: slips,
+        regime: "new",
+        declarations: { regime: "new" },
+        previousEmployer: { ...previous, employerName: "Old Co" },
+      }),
+    );
+    const ownTds = sum(slips.map((s) => s.deduction_tds));
+    expect(result.previousEmployer).toEqual({
+      gross: 600000,
+      tds: 45000,
+      employerName: "Old Co",
+    });
+    expect(result.ownSalary).toBe(GROSS * 12);
+    expect(result.ownTds).toBe(ownTds);
+    expect(result.document.partB.grossSalary.totalGross).toBe(
+      GROSS * 12 + 600000,
+    );
+    expect(result.document.partB.totalTaxDeductedAtSource).toBe(ownTds + 45000);
+    expect(result.document.partA.summaryOfTaxDeducted.totalSalaryPaid).toBe(
+      GROSS * 12,
+    );
+    expect(result.document.partA.summaryOfTaxDeducted.totalTaxDeducted).toBe(
+      ownTds,
+    );
+    expect(result.balanceTax).toBe(0);
+
+    const text = form16Lines(input({ payslips: slips }), result, 0)
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).toContain("Salary from previous employer (12B)");
+    expect(text).toContain("TDS by previous employer (12B)");
+  });
+
+  it("no previous employer means no extra lines", () => {
+    const slips = runYear({ regime: "new", declarations: { regime: "new" } });
+    const result = buildForm16(
+      input({ payslips: slips, regime: "new", declarations: { regime: "new" } }),
+    );
+    expect(result.previousEmployer).toBeNull();
+    const text = form16Lines(input({ payslips: slips }), result, 0)
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).not.toContain("previous employer");
+  });
+});
+
+describe("Professional Tax under section 16(iii)", () => {
+  it("old regime deducts it, new regime shows 0 and notes it for information", () => {
+    const oldSlips = runYear({ regime: "old", declarations: PROVEN });
+    const oldResult = buildForm16(
+      input({ payslips: oldSlips, declarations: PROVEN }),
+    );
+    expect(
+      oldResult.document.partB.deductionsUnderSection16.professionalTax,
+    ).toBe(PT * 12);
+
+    const newSlips = runYear({ regime: "new", declarations: { regime: "new" } });
+    const newInput = input({
+      payslips: newSlips,
+      regime: "new",
+      declarations: { regime: "new" },
+    });
+    const newResult = buildForm16(newInput);
+    expect(
+      newResult.document.partB.deductionsUnderSection16.professionalTax,
+    ).toBe(0);
+    const text = form16Lines(newInput, newResult, PT * 12)
+      .map((l) => (l.kind === "text" ? l.text : ""))
+      .join("\n");
+    expect(text).toContain("not deductible under the new regime");
+  });
+});
+
+/* ------------------------------------------------------------- fake database */
+
+function slip(runId: string, employeeId: string, periodEnd: string) {
+  return {
+    payroll_run_id: runId,
+    employee_id: employeeId,
+    period_end: periodEnd,
+    gross_pay: 50000,
+    basic_wage: 25000,
+    hra: 10000,
+    deduction_pf: 1800,
+    deduction_esi: 0,
+    deduction_pt: 200,
+    deduction_tds: 1000,
+  };
+}
+
+function line(
+  runId: string,
+  employeeId: string,
+  direction: "credit" | "deduction",
+  amount: number,
+) {
+  return {
+    id: `${runId}-${employeeId}-${direction}-${amount}`,
+    employee_id: employeeId,
+    kind: "bonus",
+    direction,
+    amount,
+    reason: "test",
+    payroll_run_id: runId,
+  };
+}
+
+/** Just enough of the Supabase query builder for the loader. */
+function fakeDb(
+  tables: Record<string, Record<string, unknown>[]>,
+  errors: Record<string, unknown> = {},
+) {
+  return {
+    from(table: string) {
+      const filters: ((row: Record<string, unknown>) => boolean)[] = [];
+      const builder: any = {
+        select: () => builder,
+        order: () => builder,
+        eq: (col: string, v: unknown) => {
+          filters.push((r) => r[col] === v);
+          return builder;
+        },
+        in: (col: string, vs: unknown[]) => {
+          filters.push((r) => vs.includes(r[col]));
+          return builder;
+        },
+        gte: (col: string, v: string) => {
+          filters.push((r) => String(r[col]) >= v);
+          return builder;
+        },
+        lte: (col: string, v: string) => {
+          filters.push((r) => String(r[col]) <= v);
+          return builder;
+        },
+        then(resolve: (v: unknown) => void) {
+          if (errors[table]) resolve({ data: null, error: errors[table] });
+          else
+            resolve({
+              data: (tables[table] ?? [])
+                .filter((r) => filters.every((f) => f(r)))
+                .map((r) => ({ ...r })),
+              error: null,
+            });
+        },
+      };
+      return builder;
+    },
+  };
+}
