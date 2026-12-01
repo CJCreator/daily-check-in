@@ -1175,7 +1175,10 @@ export function dayOverrideBalanceMoves(
   newCode: OverrideCodeRef | null,
   codeById: Map<string, any>,
   restoredBySupersede: { requestIds: Set<string>; codeIds: Set<string> },
-): { restores: { codeId: string; days: number }[]; consume: { codeId: string; days: number } | null } {
+): {
+  restores: { codeId: string; days: number }[];
+  consume: { codeId: string; days: number } | null;
+} {
   const only = priorRows.length === 1 ? priorRows[0]! : null;
   if (
     (priorRows.length === 0 && !newCode) ||
@@ -1196,9 +1199,10 @@ export function dayOverrideBalanceMoves(
     if (alreadyRestored) continue;
     restores.push({
       codeId: restore.codeId,
-      days: row.slot === "first_half" || row.slot === "second_half"
-        ? Math.min(restore.days, 0.5)
-        : restore.days,
+      days:
+        row.slot === "first_half" || row.slot === "second_half"
+          ? Math.min(restore.days, 0.5)
+          : restore.days,
     });
   }
   return { restores, consume: balanceDeltaForOverride(null, newCode).consume };
@@ -1754,7 +1758,10 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     >();
     for (const e of changedCells) {
       const key = `${e.employeeId}|${e.date}`;
-      const restored = { requestIds: new Set<string>(), codeIds: new Set<string>() };
+      const restored = {
+        requestIds: new Set<string>(),
+        codeIds: new Set<string>(),
+      };
       restoredBySupersede.set(key, restored);
       for (const requestId of cellLeaveIds.get(key) ?? []) {
         const req = reqById.get(requestId);

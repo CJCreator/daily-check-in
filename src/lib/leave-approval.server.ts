@@ -798,9 +798,7 @@ async function assertSkipLevelManagerActive(
   const todayIst = new Date(Date.now() + 330 * 60 * 1000)
     .toISOString()
     .slice(0, 10);
-  const leftOn = (me.last_working_day ?? me.exit_date ?? null) as
-    | string
-    | null;
+  const leftOn = (me.last_working_day ?? me.exit_date ?? null) as string | null;
   const hasLeft =
     me.active === false ||
     (typeof me.status === "string" && me.status !== "active") ||

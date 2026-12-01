@@ -42,7 +42,9 @@ describe("Half-Day Leave costs 0.5", () => {
         /v_weight := public\.leave_code_weight\(v_req\.code_id, v_req\.slot\);/g,
       )?.length,
     ).toBe(2);
-    expect(sql).not.toContain("v_weight := public.leave_code_weight(v_req.code_id);");
+    expect(sql).not.toContain(
+      "v_weight := public.leave_code_weight(v_req.code_id);",
+    );
     // The 0133 final-stage escalation block is kept.
     expect(sql).toContain("0133: the advance step below stops");
     expect(sql).toContain(
@@ -60,11 +62,46 @@ describe("Pending requests are counted per slot", () => {
   beforeEach(() => {
     db = new InMemoryTestDatabase();
     db.tables.leave_requests = [
-      { id: "p1", employee_id: EMP, code_id: CL, date: "2027-01-04", slot: "full_day", status: "pending" },
-      { id: "p2", employee_id: EMP, code_id: CL, date: "2027-01-05", slot: "first_half", status: "pending" },
-      { id: "p3", employee_id: EMP, code_id: CL, date: "2027-01-06", slot: "second_half", status: "pending" },
-      { id: "p4", employee_id: EMP, code_id: CL, date: "2026-12-30", slot: "full_day", status: "pending" },
-      { id: "a1", employee_id: EMP, code_id: CL, date: "2027-01-07", slot: "full_day", status: "approved" },
+      {
+        id: "p1",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-04",
+        slot: "full_day",
+        status: "pending",
+      },
+      {
+        id: "p2",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-05",
+        slot: "first_half",
+        status: "pending",
+      },
+      {
+        id: "p3",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-06",
+        slot: "second_half",
+        status: "pending",
+      },
+      {
+        id: "p4",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2026-12-30",
+        slot: "full_day",
+        status: "pending",
+      },
+      {
+        id: "a1",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-07",
+        slot: "full_day",
+        status: "approved",
+      },
     ];
   });
 
@@ -164,7 +201,12 @@ describe("First-time balance creation is safe under races", () => {
         return q;
       },
     };
-    const record = await getOrInitializeLeaveBalance(client as any, EMP, 2027, CL);
+    const record = await getOrInitializeLeaveBalance(
+      client as any,
+      EMP,
+      2027,
+      CL,
+    );
     expect(record.id).toBe("lb-winner");
     expect(record.closing_balance).toBe(3);
   });
@@ -177,10 +219,25 @@ describe("Restoring an approved half-day leave gives back 0.5", () => {
       { id: CL, short_code: "CL", requires_approval: true },
     ];
     db.tables.leave_requests = [
-      { id: "r-half", employee_id: EMP, code_id: CL, date: "2027-01-05", slot: "first_half", status: "approved" },
+      {
+        id: "r-half",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-05",
+        slot: "first_half",
+        status: "approved",
+      },
     ];
     db.tables.leave_balances = [
-      { id: "lb", employee_id: EMP, code_id: CL, year: 2027, carried_forward_days: 0, accrued_days: 5, used_days: 1.5 },
+      {
+        id: "lb",
+        employee_id: EMP,
+        code_id: CL,
+        year: 2027,
+        carried_forward_days: 0,
+        accrued_days: 5,
+        used_days: 1.5,
+      },
     ];
     await restoreApprovedLeaveBalance(db.createClient(), {
       id: "r-half",
@@ -194,7 +251,8 @@ describe("Restoring an approved half-day leave gives back 0.5", () => {
 
 describe("Overriding a day with two half-day rows", () => {
   it("gives back 0.5 for each half and charges the new code once", async () => {
-    const { dayOverrideBalanceMoves } = await import("@/lib/approvals.functions");
+    const { dayOverrideBalanceMoves } =
+      await import("@/lib/approvals.functions");
     const codeById = new Map<string, any>([
       [CL, { id: CL, short_code: "CL", requires_approval: true }],
       ["code-sl", { id: "code-sl", short_code: "SL", requires_approval: true }],
@@ -240,9 +298,8 @@ describe("Overriding a day with two half-day rows", () => {
 
 describe("Leave before the join date is refused on the server", () => {
   it("refuses a request that starts before the employee joined, in plain English", async () => {
-    const { submitLeaveRequestRangeCore } = await import(
-      "@/lib/approvals.functions"
-    );
+    const { submitLeaveRequestRangeCore } =
+      await import("@/lib/approvals.functions");
     const db = new InMemoryTestDatabase();
     db.tables.employees = [
       {
@@ -264,15 +321,19 @@ describe("Leave before the join date is refused on the server", () => {
         endDate: "2027-01-12",
         codeId: CL,
         note: "Trip",
-        context: { supabase: db.createClient(), userId: TEST_IDS.users.employee },
+        context: {
+          supabase: db.createClient(),
+          userId: TEST_IDS.users.employee,
+        },
       }),
-    ).rejects.toThrow("You can't request leave before your join date (2027-01-11).");
+    ).rejects.toThrow(
+      "You can't request leave before your join date (2027-01-11).",
+    );
   });
 
   it("charges a half-day request 0.5 against the balance", async () => {
-    const { submitLeaveRequestRangeCore } = await import(
-      "@/lib/approvals.functions"
-    );
+    const { submitLeaveRequestRangeCore } =
+      await import("@/lib/approvals.functions");
     const db = new InMemoryTestDatabase();
     db.tables.employees = [
       {
@@ -285,25 +346,61 @@ describe("Leave before the join date is refused on the server", () => {
         offboarding_status: null,
       },
     ];
-    db.tables.user_roles = [{ user_id: TEST_IDS.users.employee, role: "employee" }];
+    db.tables.user_roles = [
+      { user_id: TEST_IDS.users.employee, role: "employee" },
+    ];
     db.tables.attendance_codes = [
       { id: CL, short_code: "CL", requires_approval: true, archived: false },
     ];
-    db.tables.approval_chains = [{ id: "chain-cl", code_id: CL, team_id: null }];
+    db.tables.approval_chains = [
+      { id: "chain-cl", code_id: CL, team_id: null },
+    ];
     db.tables.approval_chain_stages = [
-      { id: "stage-1", chain_id: "chain-cl", stage_order: 1, approver_role: "hr_admin", timeout_days: null },
+      {
+        id: "stage-1",
+        chain_id: "chain-cl",
+        stage_order: 1,
+        approver_role: "hr_admin",
+        timeout_days: null,
+      },
     ];
     db.tables.leave_rules = [
-      { id: "rule-cl", code_id: CL, team_id: null, monthly_allowance: 1, annual_quota: 12, max_carry_forward: 3, requires_balance_check: true },
+      {
+        id: "rule-cl",
+        code_id: CL,
+        team_id: null,
+        monthly_allowance: 1,
+        annual_quota: 12,
+        max_carry_forward: 3,
+        requires_balance_check: true,
+      },
     ];
     // 1 day left, and a pending first half on 2027-01-12 already asks for 0.5.
     db.tables.leave_balances = [
-      { id: "lb", employee_id: EMP, code_id: CL, year: 2027, carried_forward_days: 0, accrued_days: 1, used_days: 0 },
+      {
+        id: "lb",
+        employee_id: EMP,
+        code_id: CL,
+        year: 2027,
+        carried_forward_days: 0,
+        accrued_days: 1,
+        used_days: 0,
+      },
     ];
     db.tables.leave_requests = [
-      { id: "p-half", employee_id: EMP, code_id: CL, date: "2027-01-12", slot: "first_half", status: "pending" },
+      {
+        id: "p-half",
+        employee_id: EMP,
+        code_id: CL,
+        date: "2027-01-12",
+        slot: "first_half",
+        status: "pending",
+      },
     ];
-    const ctx = { supabase: db.createClient(), userId: TEST_IDS.users.employee };
+    const ctx = {
+      supabase: db.createClient(),
+      userId: TEST_IDS.users.employee,
+    };
 
     // Second half of 2027-01-12 (0.5) fits in what is left (1 - 0.5).
     const ok = await submitLeaveRequestRangeCore({
