@@ -357,9 +357,18 @@ export function useOffboarding() {
       setGratuityWaived(cause ? false : calc.gratuity_waived);
       setOverrideTds(calc.settlement_tds);
     } catch (e) {
-      if (stored) {
+      const hrOnlyRefusal = /Only HR can prepare/i.test(
+        String((e as Error)?.message ?? ""),
+      );
+      if (stored && hrOnlyRefusal) {
         // Admin: may confirm what HR prepared, from the saved figures, but not recalculate.
-        const calc = storedCalculation(stored);
+        const calc = {
+          ...storedCalculation(stored),
+          employee_name: empName,
+          preparer_name: stored.prepared_by_user_id
+            ? nameForUser(stored.prepared_by_user_id)
+            : null,
+        };
         setActiveCalculation(calc);
         setNoticeWaived(Boolean(stored.notice_waived));
         setGratuityWaived(cause ? false : Boolean(stored.gratuity_waived));
@@ -461,7 +470,7 @@ export function useOffboarding() {
     approveBuyoutMutation,
     selectedSettlement,
     nameForUser,
-    myUserId: (me as any)?.userId as string | undefined,
+    myUserId: me?.userId,
     impactModalOpen,
     setImpactModalOpen,
     confirmCheckbox,
