@@ -45,7 +45,7 @@ behaviours (pinned by `tests/integration/real-db-signup-closed.test.ts`, run aga
    the next person to sign up would become the administrator. The application cannot cause this,
    because the zero-admin guardrail keeps at least one admin, so it needs direct database access.
    After any restore or manual edit of `user_roles`, check the table is not empty before
-   re-opening sign-in (see `docs/runbooks/backup-restore.md`).
+   re-opening sign-in (see `docs/runbooks/backup-and-restore.md`).
 
 ## Addendum (2026-11-08): additive break-glass grant
 

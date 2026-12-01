@@ -30,7 +30,7 @@
     ('B11', '0078', 'rows in payout_batches (the table is dropped)',
       to_regclass('public.payout_batches') IS NOT NULL,
       $q$select count(*)::text from public.payout_batches$q$,
-      'WARN', 'Migration 0078 drops payout_batches. Every row is lost. Export it first (docs/runbooks/backup-restore.md) if you need it.', NULL, NULL),
+      'WARN', 'Migration 0078 drops payout_batches. Every row is lost. Export it first (docs/runbooks/backup-and-restore.md) if you need it.', NULL, NULL),
     ('B12', '0078', 'rows in payout_transactions (the table is dropped)',
       to_regclass('public.payout_transactions') IS NOT NULL,
       $q$select count(*)::text from public.payout_transactions$q$,

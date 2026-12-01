@@ -136,7 +136,36 @@ export const ALL_DATABASE_TABLES = [
   "work_session_corrections",
   "work_sessions",
   "work_shift_settings",
+  // Added by migrations 0120-0137. Skipped while their migration is not applied yet.
+  "bank_detail_changes",
+  "payment_batches",
+  "payroll_one_time_lines",
+  "payroll_owners",
+  "overtime_requests",
+  "employee_previous_employer_income",
+  "reimbursement_settings",
+  "pii_retention_settings",
+  "pii_anonymised_employees",
+  "data_requests",
 ] as const;
+
+/**
+ * Tables created by migrations that may not be applied yet (migrations are applied by hand). The
+ * backup skips one of these when the database does not have it, instead of failing; every other
+ * table must exist.
+ */
+export const TABLES_FROM_PENDING_MIGRATIONS: ReadonlySet<string> = new Set([
+  "bank_detail_changes",
+  "payment_batches",
+  "payroll_one_time_lines",
+  "payroll_owners",
+  "overtime_requests",
+  "employee_previous_employer_income",
+  "reimbursement_settings",
+  "pii_retention_settings",
+  "pii_anonymised_employees",
+  "data_requests",
+]);
 
 export interface TableManifestEntry {
   count: number;
@@ -268,6 +297,12 @@ export async function writeSnapshot(
   const manifestTables: Record<string, TableManifestEntry> = {};
 
   for (const table of tables) {
+    if (
+      TABLES_FROM_PENDING_MIGRATIONS.has(table) &&
+      !(await tableExists(db, `public.${quoteIdent(table)}`))
+    ) {
+      continue;
+    }
     manifestTables[table] = await dumpTable(
       db,
       "public",

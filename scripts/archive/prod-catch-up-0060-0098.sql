@@ -7,7 +7,7 @@
 -- (tests/unit/prod-catch-up-script.test.ts) fails when this file is out of date.
 --
 -- ORDER OF OPERATIONS (full steps in docs/runbooks/production-catch-up-0060-0098.md)
---   1. Take a backup (docs/runbooks/backup-restore.md) and note the time.
+--   1. Take a backup (docs/runbooks/backup-and-restore.md) and note the time.
 --   2. Run scripts/prod-preflight.sql. Fix every BLOCK. Read every WARN.
 --   3. If the preflight says migrations 0039-0059 are missing, run
 --      scripts/prod-catch-up-0039-0059.sql first (it is a separate script, run once).
@@ -468,7 +468,7 @@ BEGIN
     ('B11', '0078', 'rows in payout_batches (the table is dropped)',
       to_regclass('public.payout_batches') IS NOT NULL,
       $q$select count(*)::text from public.payout_batches$q$,
-      'WARN', 'Migration 0078 drops payout_batches. Every row is lost. Export it first (docs/runbooks/backup-restore.md) if you need it.', NULL, NULL),
+      'WARN', 'Migration 0078 drops payout_batches. Every row is lost. Export it first (docs/runbooks/backup-and-restore.md) if you need it.', NULL, NULL),
     ('B12', '0078', 'rows in payout_transactions (the table is dropped)',
       to_regclass('public.payout_transactions') IS NOT NULL,
       $q$select count(*)::text from public.payout_transactions$q$,

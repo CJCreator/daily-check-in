@@ -330,8 +330,9 @@ Scheduled jobs: ten `pg_cron` jobs — work-sessions-hourly, approval-timeouts-d
 offboarding-advance-daily, leave-accrual-monthly, leave-rollover-annual, alumni-expiry-daily,
 retention-weekly, document-expiry-daily, probation-review-daily and purge-stale-bulk-uploads. Each calls
 its `/api/public/cron/...` address with a bearer token stored in `cron_secrets`. Runs are logged in
-`cron_job_runs` (including no-ops). The System Health screen watches five of them for being late or
-failing (`SCHEDULED_JOBS` in `src/lib/cron-health.ts`); on failure the row records the error
+`cron_job_runs` (including no-ops). The System Health screen watches ten jobs for being late or
+failing (`SCHEDULED_JOBS` in `src/lib/cron-health.ts`: the nine above except the bulk-upload purge,
+plus comp-off expiry); on failure the row records the error
 and the work simply waits until the next run (ADR 0006).
 There are no Supabase edge functions — all server logic is TanStack server functions.
 

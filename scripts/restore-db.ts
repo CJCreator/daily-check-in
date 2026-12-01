@@ -141,6 +141,17 @@ export const RESTORE_TABLE_ORDER = [
   "payroll_ytd_accumulators",
   "work_patterns",
   "work_session_corrections",
+  // Added by migrations 0120-0137 (after the tables they reference).
+  "bank_detail_changes",
+  "payment_batches",
+  "payroll_one_time_lines",
+  "payroll_owners",
+  "overtime_requests",
+  "employee_previous_employer_income",
+  "reimbursement_settings",
+  "pii_retention_settings",
+  "pii_anonymised_employees",
+  "data_requests",
 ] as const;
 
 /**
@@ -151,6 +162,8 @@ export const RESTORE_TABLE_ORDER = [
  * does not contain are removed, then the backup's rows are written.
  */
 export const SEEDED_CONFIG_TABLES: Record<string, string> = {
+  pii_retention_settings: "id",
+  reimbursement_settings: "id",
   attendance_codes: "id",
   clearance_checkpoints_catalog: "id",
   company_profile: "id",
