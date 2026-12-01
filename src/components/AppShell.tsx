@@ -155,12 +155,15 @@ export function AppShell({
   const isManagerOrLead =
     roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
     roleGrantsAtLeast(roles, "team_lead", "request.approve", "team");
-  // HR and managers keep their own timeouts; everyone else (employees) is signed out after 8 idle hours.
-  const timeoutMs = isHr
-    ? HR_ADMIN_IDLE_TIMEOUT_MS
-    : isManagerOrLead
-      ? MANAGER_IDLE_TIMEOUT_MS
-      : EMPLOYEE_IDLE_TIMEOUT_MS;
+  // HR and Admin share the HR timeout (owner decision); managers keep theirs; everyone else
+  // (employees) is signed out after 8 idle hours.
+  const isAdmin = roles.includes("admin");
+  const timeoutMs =
+    isHr || isAdmin
+      ? HR_ADMIN_IDLE_TIMEOUT_MS
+      : isManagerOrLead
+        ? MANAGER_IDLE_TIMEOUT_MS
+        : EMPLOYEE_IDLE_TIMEOUT_MS;
   const today = getTodayInIst();
   const currentMonth = currentMonthKey();
   const employeeId = me?.employee?.id;

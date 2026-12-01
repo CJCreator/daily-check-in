@@ -89,6 +89,25 @@ describe("attention strip", () => {
     expect(items.map((i) => i.id)).toEqual(["1"]);
     expect(items[0]!.detail).toBe("missing manager, bank, PAN, first login");
   });
+
+  test("joiners: only people who started in the last 60 days (IST) when today is given", () => {
+    const items = joinerAttention(
+      [
+        { id: "recent", name: "R", join_date: "2026-11-01" },
+        { id: "edge", name: "E", join_date: "2026-10-02" },
+        { id: "old", name: "O", join_date: "2025-01-01" },
+        {
+          id: "rehired",
+          name: "H",
+          join_date: "2020-01-01",
+          service_start_date: "2026-11-20",
+        },
+        { id: "nodate", name: "N" },
+      ],
+      "2026-12-01",
+    );
+    expect(items.map((i) => i.id)).toEqual(["recent", "edge", "rehired"]);
+  });
 });
 
 describe("notifications page", () => {

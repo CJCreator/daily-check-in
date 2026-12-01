@@ -16,10 +16,7 @@ export type AttentionItem = {
 };
 
 export type AttentionGroupKey =
-  | "payroll"
-  | "settlements"
-  | "approvals"
-  | "joiners";
+  "payroll" | "settlements" | "approvals" | "joiners";
 
 export type AttentionGroup = {
   key: AttentionGroupKey;
@@ -130,7 +127,18 @@ export type JoinerRow = {
   first_login_at?: string | null;
   status?: string | null;
   offboarding_status?: string | null;
+  join_date?: string | null;
+  service_start_date?: string | null;
 };
+
+/** Joiners are people whose (current) service started within this many days. Owner decision. */
+export const JOINER_WINDOW_DAYS = 60;
+
+function daysBefore(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
 
 const INACTIVE_STATUSES = new Set([
   "inactive",
@@ -139,12 +147,26 @@ const INACTIVE_STATUSES = new Set([
   "settled_and_archived",
 ]);
 
-/** Employees missing a manager, bank account, PAN or first login. */
-export function joinerAttention(rows: JoinerRow[]): AttentionItem[] {
+/**
+ * Employees missing a manager, bank account, PAN or first login. When `todayIst` (YYYY-MM-DD) is
+ * given, only people who joined (or were rehired) in the last JOINER_WINDOW_DAYS days count.
+ */
+export function joinerAttention(
+  rows: JoinerRow[],
+  todayIst?: string,
+): AttentionItem[] {
   const out: AttentionItem[] = [];
+  const since = todayIst ? daysBefore(todayIst, JOINER_WINDOW_DAYS) : null;
   for (const e of rows) {
     if (INACTIVE_STATUSES.has(String(e.status ?? ""))) continue;
     if (INACTIVE_STATUSES.has(String(e.offboarding_status ?? ""))) continue;
+    if (since) {
+      const started = String(e.service_start_date ?? e.join_date ?? "").slice(
+        0,
+        10,
+      );
+      if (!started || started < since) continue;
+    }
     const missing: string[] = [];
     if (!e.reporting_manager_id) missing.push("manager");
     if (!(e.bank_account_number ?? "").trim()) missing.push("bank");
@@ -182,9 +204,8 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       (await hasOrgPermission(context.supabase as any, "payroll.publish"));
     if (!allowed) return null;
 
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
     const db = supabaseAdmin as any;
     const { getTodayInIst } = await import("@/lib/timezone");
     const today = getTodayInIst();
@@ -234,9 +255,8 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       );
       // Before 0128 there is no stored deadline; fall back to the computed overdue list.
       if (list.length > 0 && list.every((r) => !r.final_dues_deadline)) {
-        const { listOverdueFnfSettlementsCore } = await import(
-          "@/lib/fnf.server"
-        );
+        const { listOverdueFnfSettlementsCore } =
+          await import("@/lib/fnf.server");
         const overdue = await listOverdueFnfSettlementsCore(db, today);
         items = overdue.map((o) => ({
           id: o.settlementId,
@@ -305,14 +325,17 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       group("approvals").available = false;
     }
 
-    // 4. Joiners with missing details.
+    // 4. Joiners (joined in the last 60 days, IST) with missing details.
     try {
       const { data: emps, error } = await db
         .from("employees")
         .select("*")
         .limit(2000);
       if (error) throw error;
-      group("joiners").items = joinerAttention((emps ?? []) as JoinerRow[]);
+      group("joiners").items = joinerAttention(
+        (emps ?? []) as JoinerRow[],
+        today,
+      );
     } catch {
       group("joiners").available = false;
     }

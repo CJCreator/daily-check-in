@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
 import { TeamBlock } from "@/components/home/TeamBlock";
+import { AttentionStrip } from "@/features/home/AttentionStrip";
 import { meQuery } from "@/lib/data";
 import { canSeeTeamBlock } from "@/lib/home-team";
 
@@ -67,6 +68,7 @@ function HomePage() {
   return (
     <AppShell wide={true} title="Home">
       <div className="space-y-6 pb-12">
+        <AttentionStrip />
         <section aria-label="Me" className="space-y-4">
           {showTeam && (
             <h2 className="text-sm font-bold text-foreground">Me</h2>

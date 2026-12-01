@@ -692,6 +692,7 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
       requestId: string;
       action: "approve" | "reject";
       comment?: string | null;
+      convertToLwp?: boolean;
     }) => {
       if (!input?.requestId) throw new Error("Missing request.");
       if (input.action !== "approve" && input.action !== "reject")
@@ -706,6 +707,7 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
         requestId: String(input.requestId),
         action: input.action,
         comment: comment.slice(0, 300),
+        convertToLwp: Boolean(input.convertToLwp),
       };
     },
   )
@@ -733,6 +735,7 @@ export const forceResolveLeaveRequest = createServerFn({ method: "POST" })
         action: data.action,
         comment: data.comment,
         onBehalf: true,
+        convertToLwp: data.convertToLwp,
       },
       { employeeId: employee.id, userId, roles, client: supabase },
     );
@@ -2278,7 +2281,11 @@ export const punchAttendance = createServerFn({ method: "POST" })
   });
 
 /** Closes the employee's open Work Session for the given day, if there is one. */
-export async function closeTodaysOpenSession(db: any, employeeId: string, date: string) {
+export async function closeTodaysOpenSession(
+  db: any,
+  employeeId: string,
+  date: string,
+) {
   const { data: open } = await db
     .from("work_sessions")
     .select("id")
