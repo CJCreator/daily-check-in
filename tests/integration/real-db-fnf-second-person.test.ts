@@ -398,13 +398,20 @@ describe("finalize server contract (source checks, no database)", () => {
     const codeRef = /\bfinalizeAndSettleFnfCore\b\s*[(,}]/;
     const callers = files
       .filter((f) => codeRef.test(readFileSync(f, "utf8")))
-      .map((f) => relative(srcRoot, f))
+      .map((f) => relative(srcRoot, f).replace(/\\/g, "/"))
       .sort();
-    // The definition and the one handler in fnf.functions.ts are the only src references.
-    expect(callers).toEqual(["lib/fnf.functions.ts"]);
+    // The definition (fnf.server.ts) and the one handler in fnf.functions.ts are the only src
+    // references.
+    expect(callers).toEqual(["lib/fnf.functions.ts", "lib/fnf.server.ts"]);
+    const server = readFileSync(join(srcRoot, "lib", "fnf.server.ts"), "utf8");
+    // fnf.server.ts holds the definition only, no call.
+    expect(server.match(/\bfinalizeAndSettleFnfCore\b\s*[(,}]/g) ?? []).toEqual([
+      "finalizeAndSettleFnfCore(",
+    ]);
+    expect(server).toMatch(/export async function finalizeAndSettleFnfCore\(/);
     const src = readFileSync(join(srcRoot, "lib", "fnf.functions.ts"), "utf8");
     const refs = src.match(/finalizeAndSettleFnfCore\(/g) ?? [];
-    // One definition plus one call from the handler.
-    expect(refs.length).toBe(2);
+    // One call from the handler.
+    expect(refs.length).toBe(1);
   });
 });

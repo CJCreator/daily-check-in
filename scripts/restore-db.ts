@@ -122,11 +122,12 @@ export const RESTORE_TABLE_ORDER = [
   "comp_off_credits",
   "payroll_runs",
   "payroll_run_overrides",
+  // Before payslips: payslips.fnf_settlement_id (0127) references fnf_settlements.
+  "fnf_settlements",
   "payslips",
   "reimbursement_categories",
   "reimbursement_claims",
   "reimbursement_events",
-  "fnf_settlements",
   "fnf_clearances",
   "notification_templates",
   "notifications",
