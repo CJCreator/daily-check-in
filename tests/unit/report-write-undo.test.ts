@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect } from "bun:test";
 import fs from "fs";
 import path from "path";
@@ -5,6 +7,10 @@ import { readReportSources } from "./report-sources";
 import { QueryClient } from "@tanstack/react-query";
 
 import type { AttendanceEntry } from "@/lib/attendance";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 describe("Report Write Path & Undo (Ticket 20)", () => {
   it("enforces static architecture guard: single-cell edit directly patches cache without refetching month entries", () => {

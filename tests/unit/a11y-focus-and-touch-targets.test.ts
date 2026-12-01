@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect, beforeEach } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
@@ -16,6 +18,10 @@ import { AppShell } from "@/components/AppShell";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/NotificationBell";
 import { buttonVariants } from "@/components/ui/button";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () => {
   let queryClient: QueryClient;

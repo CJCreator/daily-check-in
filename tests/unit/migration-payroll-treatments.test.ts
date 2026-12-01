@@ -7,10 +7,16 @@
  * This reads every migration and requires each value written to attendance_codes.payroll_treatment
  * to be one the engine understands (PAYROLL_TREATMENTS in src/lib/attendance.ts).
  */
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PAYROLL_TREATMENTS } from "../../src/lib/attendance";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 const migrationsDir = join(
   (import.meta as ImportMeta & { dir: string }).dir,

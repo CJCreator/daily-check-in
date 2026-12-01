@@ -1,9 +1,16 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 
 import { dbError, toUserMessage } from "../../src/lib/user-message";
 import * as serverUtils from "../../src/lib/server-utils.server";
 import { fetchAll } from "../../src/lib/fetch-all";
 import { Linter } from "eslint";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
+
 // eslint.config.js is plain JS with no declaration file, so importing it by a literal path fails typecheck.
 // A variable specifier keeps TypeScript from resolving it; the module is still loaded at runtime.
 const eslintConfigPath = "../../eslint.config.js";

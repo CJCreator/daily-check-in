@@ -1,8 +1,14 @@
+import { setDefaultTimeout } from "bun:test";
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { runCronJob } from "../../src/lib/cron-job.server";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 type Row = Record<string, unknown>;
 

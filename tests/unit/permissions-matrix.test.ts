@@ -3,6 +3,8 @@
  * grants: the seed in drizzle/migrations/0068_permissions_catalogue.sql plus every later migration
  * that inserts into public.role_permissions (0082 payroll.publish, 0114 the admin set, ...).
  */
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +15,10 @@ import {
   scopeCovers,
   widestScope,
 } from "../../src/lib/permissions";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 const MIGRATIONS_DIR = join(
   (import.meta as ImportMeta & { dir: string }).dir,

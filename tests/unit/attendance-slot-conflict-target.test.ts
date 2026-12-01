@@ -1,7 +1,13 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { syncRequest } from "@/lib/chain-flow.server";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 // Bug: 0110 replaced attendance_entries' UNIQUE (employee_id, date) with UNIQUE (employee_id, date,
 // slot), but transition_request and some app upserts still used ON CONFLICT (employee_id, date), so

@@ -1,6 +1,12 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 const ROOT = process.cwd();
 

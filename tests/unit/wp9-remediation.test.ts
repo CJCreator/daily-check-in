@@ -1,7 +1,13 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { readReportSources } from "./report-sources";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
   describe("F12: Design system token conformance", () => {

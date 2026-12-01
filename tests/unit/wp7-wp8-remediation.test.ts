@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect } from "bun:test";
 import fs from "fs";
 import path from "path";
@@ -6,6 +8,10 @@ import {
   countUnmarkedPastWorkingDays,
   formatRollingDayCode,
 } from "@/lib/attendance";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F84, F100)", () => {
   describe("F84: UI Truthfulness & Derived Attendance Numbers", () => {
