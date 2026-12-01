@@ -193,7 +193,8 @@ export async function notifyClaimFirstApproved(
   await notify(db, [
     {
       userId: await employeeUserId(db, claim.employee_id),
-      type: "reimbursement_submitted",
+      // Links the claimant to /reimbursements (reimbursement_submitted links to /approvals).
+      type: "reimbursement_approved",
       entityType: "reimbursement_claim",
       entityId: claim.id,
       message: `Your reimbursement claim of ${amount} has its first approval. It needs one more approval.`,
