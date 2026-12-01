@@ -14,10 +14,15 @@
  *   Gross            = base_salary / standard_days_per_period * Payable Days
  *   Basic Wage       = Gross * (basic_percentage / 100)
  *   PF               = 12% of Basic Wage (capped at ₹1,800 if capped)
- *   ESI              = 0.75% of Gross if Gross <= ₹21,000
- *   PT               = pt_amount if Gross >= pt_threshold_gross
+ *   ESI              = 0.75% of Gross for an employee covered in the ESI Contribution Period
+ *                      (contractual monthly wage <= ₹21,000 at the period's start)
+ *   PT               = slab amount for Gross (pt_slabs), else pt_amount if Gross >= pt_threshold_gross
  *   TDS              = monthly tax deduction
  *   Net              = Gross - Total Deductions
+ *
+ * When deductions are more than the pay available, they are taken in this fixed order until the
+ * pay runs out: PF, ESI, PT, TDS, other. The stored PF, ESI, PT and TDS are what was actually
+ * taken (see capDeductionsInOrder).
  *
  * One-Time Earnings (CONTEXT.md, migration 0122) sit outside Gross:
  *   Net              = Gross + one-time credits - one-time deductions - Total Deductions
@@ -415,6 +420,146 @@ export function ruleFor(
   return toParams(snapshot.org, DEFAULT_RULE);
 }
 
+/**
+ * Maps a raw `salary_rules` row to the sparse SalaryRule shape buildSnapshot takes. NULL stays
+ * null so toParams inherits it. Every parameter the payroll maths reads is copied, including the
+ * overtime, night-shift and rounding settings, so a run recalculates the same way later.
+ */
+export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
+  const r = row as any;
+  const num = (v: unknown) =>
+    v === null || v === undefined || v === "" ? null : Number(v);
+  const str = (v: unknown) =>
+    v === null || v === undefined || v === "" ? null : String(v);
+  return {
+    id: r.id,
+    team_id: r.team_id ?? null,
+    standard_days_per_period: num(r.standard_days_per_period),
+    cl_monthly_allowance: num(r.cl_monthly_allowance),
+    late_arrivals_per_lop: num(r.late_arrivals_per_lop),
+    basic_percentage: num(r.basic_percentage),
+    pt_amount: num(r.pt_amount),
+    pt_threshold_gross: num(r.pt_threshold_gross),
+    max_cl_carry_forward: num(r.max_cl_carry_forward),
+    pf_rate_percentage: num(r.pf_rate_percentage),
+    pf_wage_ceiling: num(r.pf_wage_ceiling),
+    esi_rate_percentage: num(r.esi_rate_percentage),
+    esi_wage_ceiling: num(r.esi_wage_ceiling),
+    week_off_pattern: r.week_off_pattern ?? null,
+    custom_week_off_days: Array.isArray(r.custom_week_off_days)
+      ? r.custom_week_off_days.map((d: unknown) => Number(d))
+      : null,
+    payroll_cutoff_day: num(r.payroll_cutoff_day),
+    pay_divisor_strategy: r.pay_divisor_strategy ?? null,
+    hra_percentage: num(r.hra_percentage),
+    pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+    ot_daily_threshold_hours: num(r.ot_daily_threshold_hours),
+    ot_weekly_threshold_hours: num(r.ot_weekly_threshold_hours),
+    ot_multiplier: num(r.ot_multiplier),
+    night_shift_start: str(r.night_shift_start),
+    night_shift_end: str(r.night_shift_end),
+    night_premium_multiplier: num(r.night_premium_multiplier),
+    rounding_rule: str(r.rounding_rule),
+    rounding_threshold_minutes: num(r.rounding_threshold_minutes),
+  };
+}
+
+/**
+ * First day of the ESI Contribution Period that contains `dateIso` (yyyy-mm-dd):
+ * 1 April for April-September, 1 October for October-March.
+ */
+export function esiContributionPeriodStart(dateIso: string): string {
+  const year = parseInt(dateIso.slice(0, 4), 10);
+  const month = parseInt(dateIso.slice(5, 7), 10);
+  if (month >= 4 && month <= 9) return `${year}-04-01`;
+  if (month >= 10) return `${year}-10-01`;
+  return `${year - 1}-10-01`;
+}
+
+/** Monthly base salary in force on `dateIso`: the latest history row from on or before it, else the default. */
+export function contractualWageOn(args: {
+  dateIso: string;
+  defaultBaseSalary: number;
+  salaryHistory?: { effective_from: string; base_salary: number }[] | undefined;
+}): number {
+  let wage: number | null = null;
+  let latest = "";
+  for (const row of args.salaryHistory ?? []) {
+    if (row.effective_from <= args.dateIso && row.effective_from >= latest) {
+      latest = row.effective_from;
+      wage = Number(row.base_salary);
+    }
+  }
+  return round2(wage ?? args.defaultBaseSalary ?? 0);
+}
+
+/**
+ * The contractual monthly wage that decides ESI coverage for the wage month ending `periodEnd`:
+ * the wage in force at the start of its ESI Contribution Period, or on the joining date for an
+ * employee who joined during that period. Coverage decided this way holds for the whole period.
+ */
+export function esiContractualWageFor(args: {
+  periodEnd: string;
+  joinDate?: string | null | undefined;
+  defaultBaseSalary: number;
+  salaryHistory?: { effective_from: string; base_salary: number }[] | undefined;
+}): number {
+  const periodStart = esiContributionPeriodStart(args.periodEnd);
+  const decidedOn =
+    args.joinDate && args.joinDate > periodStart ? args.joinDate : periodStart;
+  return contractualWageOn({
+    dateIso: decidedOn,
+    defaultBaseSalary: args.defaultBaseSalary,
+    salaryHistory: args.salaryHistory,
+  });
+}
+
+/**
+ * Professional Tax slab for a gross, with no gap for paise: slabs are sorted by min_gross and a
+ * slab covers gross >= its min and < the next slab's min. The top slab's max_gross (if any) is
+ * read up to the next whole rupee, so ₹10,000.50 still falls in a top slab that ends at ₹10,000.
+ */
+export function matchPtSlab(slabs: PtSlab[], gross: number): PtSlab | undefined {
+  const sorted = [...slabs]
+    .filter((s) => s && Number.isFinite(Number(s.min_gross)))
+    .sort((a, b) => Number(a.min_gross) - Number(b.min_gross));
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const slab = sorted[i]!;
+    if (gross < Number(slab.min_gross)) continue;
+    if (i === sorted.length - 1) {
+      const max = slab.max_gross;
+      if (max === null || max === undefined) return slab;
+      const upper = Number.isInteger(Number(max)) ? Number(max) + 1 : Number(max);
+      return gross < upper || gross <= Number(max) ? slab : undefined;
+    }
+    return slab;
+  }
+  return undefined;
+}
+
+/**
+ * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
+ * reduced to what is left once the ones before it are taken, so the stored amounts equal what was
+ * actually deducted and their sum never exceeds `available`.
+ */
+export function capDeductionsInOrder(
+  available: number,
+  wanted: { pf: number; esi: number; pt: number; tds: number; other: number },
+): { pf: number; esi: number; pt: number; tds: number; other: number } {
+  let left = Math.max(0, round2(available));
+  const take = (amount: number) => {
+    const t = Math.min(Math.max(0, round2(amount)), left);
+    left = round2(left - t);
+    return t;
+  };
+  const pf = take(wanted.pf);
+  const esi = take(wanted.esi);
+  const pt = take(wanted.pt);
+  const tds = take(wanted.tds);
+  const other = take(wanted.other);
+  return { pf, esi, pt, tds, other };
+}
+
 export type SubPeriodProration = {
   startDate: string;
   endDate: string;
@@ -732,6 +877,13 @@ export function computePayslip(input: {
   isPfEligible?: boolean;
   pfCapped?: boolean;
   isEsiEligible?: boolean;
+  /**
+   * Contractual monthly wage at the start of the ESI Contribution Period (see
+   * esiContractualWageFor). When given, it alone decides ESI coverage for the month, so a covered
+   * employee stays covered even if this month's gross goes above the ceiling. When omitted, the
+   * month's gross decides (older callers and tests).
+   */
+  esiContractualWage?: number | undefined;
   monthlyTds?: number;
   manualDeductions?: DeductionsOverride;
   deductions?: number;
@@ -757,6 +909,11 @@ export function computePayslip(input: {
     monthsCompleted?: number;
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
+    /**
+     * Professional Tax already deducted this financial year. When given, PT (year to date plus
+     * this month's PT for the months remaining) reduces taxable income under the old regime.
+     */
+    ytdPt?: number;
     cutoffDate?: string;
     isPostCutoff?: boolean;
     currentDate?: string;
@@ -781,6 +938,8 @@ export function computePayslip(input: {
   approvedOtHours?: number;
   /** Calendar month of the run period (1-12) for month-specific overrides (e.g. Feb = 2) */
   periodMonth?: number | undefined;
+  /** Calendar year of the run period's wage month; used with periodMonth when no dates are given. */
+  periodYear?: number | undefined;
   /** Employee gender for demographic exemptions (e.g. 'female') */
   gender?: string | null | undefined;
   /**
@@ -1144,11 +1303,19 @@ export function computePayslip(input: {
     autoPf = round2((pfWage * (rule.pf_rate_percentage ?? 12.0)) / 100);
   }
 
-  // 2. Statutory ESI (Parameterized % of Gross Pay if Gross <= threshold)
+  // 2. Statutory ESI. Coverage is decided on the contractual monthly wage at the start of the
+  //    ESI Contribution Period and holds for the whole period; the contribution is the employee
+  //    rate on the month's full gross (overtime included), even if that is above the ceiling.
   let autoEsi = 0;
+  const esiCoverageWage =
+    input.esiContractualWage !== undefined &&
+    input.esiContractualWage !== null &&
+    Number.isFinite(Number(input.esiContractualWage))
+      ? Number(input.esiContractualWage)
+      : gross;
   if (
     input.isEsiEligible !== false &&
-    gross <= (rule.esi_wage_ceiling ?? 21000)
+    esiCoverageWage <= (rule.esi_wage_ceiling ?? 21000)
   ) {
     autoEsi = round2((gross * (rule.esi_rate_percentage ?? 0.75)) / 100);
   }
@@ -1165,13 +1332,7 @@ export function computePayslip(input: {
     Array.isArray(rule.pt_slabs) &&
     rule.pt_slabs.length > 0
   ) {
-    const matchedSlab = rule.pt_slabs.find(
-      (s) =>
-        gross >= s.min_gross &&
-        (s.max_gross === null ||
-          s.max_gross === undefined ||
-          gross <= s.max_gross),
-    );
+    const matchedSlab = matchPtSlab(rule.pt_slabs, gross);
     if (matchedSlab) {
       const isGenderExempt = Boolean(
         matchedSlab.gender_exemption &&
@@ -1214,9 +1375,19 @@ export function computePayslip(input: {
   const oneTimeDeductions = Math.max(0, round2(input.oneTimeDeductions ?? 0));
   const hasOneTimeLines = oneTimeCredits > 0 || oneTimeDeductions > 0;
 
+  // PT actually charged this month (an HR override wins) feeds the old-regime TDS projection.
+  const ptForTax =
+    input.manualDeductions?.pt !== undefined
+      ? round2(input.manualDeductions.pt)
+      : autoPt;
+
   // 4. TDS (Income Tax)
   let autoTds = round2(input.monthlyTds ?? 0);
   if (input.taxProfile) {
+    const fallbackDate =
+      input.periodMonth && input.periodYear
+        ? `${input.periodYear}-${String(input.periodMonth).padStart(2, "0")}-28`
+        : undefined;
     const projected = calculateProjectedMonthlyTds({
       ytdGross: (input.taxProfile.ytdGross ?? 0) + oneTimeCredits,
       ytdTdsDeducted: input.taxProfile.ytdTdsDeducted ?? 0,
@@ -1227,12 +1398,11 @@ export function computePayslip(input: {
       basicWageMonthly: basicWage,
       hraMonthly: hra,
       employerNpsMonthly: input.taxProfile.employerNpsMonthly ?? 0,
+      ...(input.taxProfile.ytdPt !== undefined
+        ? { ytdPt: Number(input.taxProfile.ytdPt) || 0, ptMonthly: ptForTax }
+        : {}),
       currentDate:
-        input.taxProfile.currentDate ??
-        input.scopedPeriod?.end ??
-        (input.periodMonth
-          ? `2026-${String(input.periodMonth).padStart(2, "0")}-28`
-          : undefined),
+        input.taxProfile.currentDate ?? input.scopedPeriod?.end ?? fallbackDate,
       cutoffDate: input.taxProfile.cutoffDate,
       isPostCutoff: input.taxProfile.isPostCutoff,
     });
@@ -1248,10 +1418,7 @@ export function computePayslip(input: {
     input.manualDeductions?.esi !== undefined
       ? round2(input.manualDeductions.esi)
       : autoEsi;
-  const pt =
-    input.manualDeductions?.pt !== undefined
-      ? round2(input.manualDeductions.pt)
-      : autoPt;
+  const pt = ptForTax;
   const tds =
     input.manualDeductions?.tds !== undefined
       ? round2(input.manualDeductions.tds)
@@ -1285,9 +1452,17 @@ export function computePayslip(input: {
   // at the point it is entered (setPayslipDeduction).
   // With One-Time Earnings the ceiling is gross plus credits (TDS on a large bonus can be above
   // the month's salary). With no lines this is exactly the old rule.
-  const totalDeductions = Math.min(
-    round2(pf + esi + pt + tds + other),
-    round2(gross + oneTimeCredits),
+  // When the deductions are more than that, each is cut in the fixed order PF, ESI, PT, TDS,
+  // other (capDeductionsInOrder), so the stored components are what was actually deducted.
+  const capped = capDeductionsInOrder(round2(gross + oneTimeCredits), {
+    pf,
+    esi,
+    pt,
+    tds,
+    other,
+  });
+  const totalDeductions = round2(
+    capped.pf + capped.esi + capped.pt + capped.tds + capped.other,
   );
   // Deduction lines are taken only from what is left; anything that does not fit is reported
   // (one_time_deductions_unrecovered) so the server can flag it, never a negative net pay.
@@ -1318,11 +1493,11 @@ export function computePayslip(input: {
     special_allowance: specialAllowance,
     overtime_hours: overtimeHours,
     overtime_allowance: overtimeAllowance,
-    deduction_pf: pf,
-    deduction_esi: esi,
-    deduction_pt: pt,
-    deduction_tds: tds,
-    deduction_other: other,
+    deduction_pf: capped.pf,
+    deduction_esi: capped.esi,
+    deduction_pt: capped.pt,
+    deduction_tds: capped.tds,
+    deduction_other: capped.other,
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,

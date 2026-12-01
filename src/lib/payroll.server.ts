@@ -17,13 +17,14 @@ import {
   computeAvailableLeaveBalance,
   computePeriodForMonth,
   computePayslip,
+  esiContractualWageFor,
   isWeekOff,
   resolveSalarySubPeriods,
   round2,
+  salaryRuleFromRow,
   ruleFor,
   sumOneTimeLines,
   type RuleSnapshot,
-  type SalaryRule,
 } from "@/lib/payroll";
 import {
   PAYROLL_TREATMENTS,
@@ -230,32 +231,10 @@ export async function createPayrollRunCore(
   const { data: rules } = await db.from("salary_rules").select("*");
   // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
   // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
-  const num = (v: unknown) =>
-    v === null || v === undefined ? null : Number(v);
+  // salaryRuleFromRow copies every parameter the maths reads, including the overtime, night-shift
+  // and rounding settings, so a later recalculation of this run uses the same values.
   const snapshot = buildSnapshot(
-    ((rules ?? []) as any[]).map((r) => ({
-      id: r.id,
-      team_id: r.team_id,
-      standard_days_per_period: num(r.standard_days_per_period),
-      cl_monthly_allowance: num(r.cl_monthly_allowance),
-      late_arrivals_per_lop: num(r.late_arrivals_per_lop),
-      basic_percentage: num(r.basic_percentage),
-      pt_amount: num(r.pt_amount),
-      pt_threshold_gross: num(r.pt_threshold_gross),
-      max_cl_carry_forward: num(r.max_cl_carry_forward),
-      pf_rate_percentage: num(r.pf_rate_percentage),
-      pf_wage_ceiling: num(r.pf_wage_ceiling),
-      esi_rate_percentage: num(r.esi_rate_percentage),
-      esi_wage_ceiling: num(r.esi_wage_ceiling),
-      week_off_pattern: r.week_off_pattern ?? null,
-      custom_week_off_days: Array.isArray(r.custom_week_off_days)
-        ? r.custom_week_off_days.map((d: unknown) => Number(d))
-        : null,
-      payroll_cutoff_day: num(r.payroll_cutoff_day),
-      pay_divisor_strategy: r.pay_divisor_strategy ?? null,
-      hra_percentage: num(r.hra_percentage),
-      pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
-    })) as SalaryRule[],
+    ((rules ?? []) as any[]).map((r) => salaryRuleFromRow(r)),
   );
 
   const effectiveRule =
@@ -849,7 +828,10 @@ export async function calculatePayrollRunCore(
     pCur.setUTCDate(pCur.getUTCDate() + 1);
   }
 
-  const periodMonth = parseInt(run.period_start.slice(5, 7), 10);
+  // The wage month is the month the period ends in (with a payroll cutoff day the period starts
+  // in the month before). Month-specific PT and the tax year both follow it; nothing is hard-coded.
+  const periodMonth = parseInt(run.period_end.slice(5, 7), 10);
+  const periodYear = parseInt(run.period_end.slice(0, 4), 10);
 
   // Fetch period work sessions to calculate overtime hours
   const workSessionRows = await fetchAll<{
@@ -991,7 +973,16 @@ export async function calculatePayrollRunCore(
       }
     }
 
-    const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
+    const employeeTaxInput = taxInputs.byEmployee.get(employee.id);
+    const employeeTax = employeeTaxInput?.resolved;
+    // ESI coverage is fixed for the ESI Contribution Period from the contractual wage at its start
+    // (or at joining, for someone who joined during it).
+    const esiContractualWage = esiContractualWageFor({
+      periodEnd: run.period_end,
+      joinDate: employee.join_date ?? null,
+      defaultBaseSalary: Number(employee.base_salary ?? 0),
+      salaryHistory: empHistory,
+    });
     const employeeSessions = workSessionsByEmployee.get(employee.id) ?? [];
     const oneTimeSums = sumOneTimeLines(
       oneTime.byEmployee.get(employee.id) ?? [],
@@ -1005,9 +996,16 @@ export async function calculatePayrollRunCore(
       isPfEligible: employee.is_pf_eligible,
       pfCapped: employee.pf_capped,
       isEsiEligible: employee.is_esi_eligible,
+      esiContractualWage,
       monthlyTds: employeeTax?.monthlyTds ?? 0,
       ...(employeeTax?.taxProfile
-        ? { taxProfile: employeeTax.taxProfile }
+        ? {
+            taxProfile: {
+              ...employeeTax.taxProfile,
+              // Section 16(iii): PT already deducted this financial year (old regime only).
+              ytdPt: Number(employeeTaxInput?.ytd?.pt ?? 0),
+            },
+          }
         : {}),
       manualDeductions: prevDeductions,
       codeTreatmentMap,
@@ -1019,6 +1017,7 @@ export async function calculatePayrollRunCore(
       scopedPeriod: { start, end: countUntil },
       workSessions: employeeSessions,
       periodMonth,
+      periodYear,
       gender: employee.gender ?? null,
       oneTimeCredits: oneTimeSums.credits,
       oneTimeDeductions: oneTimeSums.deductions,

@@ -180,6 +180,31 @@ export type Form24QRecord = {
 };
 
 /**
+ * The wage the employer's PF share is worked out on. It follows the same wage ceiling as the
+ * employee's deduction: with an explicit ceiling, min(basic, ceiling) unless the employee is on
+ * uncapped PF; otherwise the wage the stored deduction implies (deduction / employee rate), never
+ * above basic.
+ */
+export function employerPfWage(args: {
+  basic: number;
+  pf: number;
+  employeePfRate?: number | undefined;
+  pfWageCeiling?: number | undefined;
+  pfCapped?: boolean | undefined;
+}): number {
+  const basic = Math.max(0, Number(args.basic || 0));
+  if (args.pfWageCeiling !== undefined && args.pfWageCeiling !== null) {
+    const ceiling = Number(args.pfWageCeiling);
+    if (args.pfCapped === false || !(ceiling > 0)) return basic;
+    return Math.min(basic, ceiling);
+  }
+  const rate = Number(args.employeePfRate ?? 12);
+  if (!(rate > 0)) return basic;
+  const implied = (Math.max(0, Number(args.pf || 0)) * 100) / rate;
+  return Math.min(basic, implied);
+}
+
+/**
  * Computes comprehensive audit summary of a finalized payroll run.
  */
 export function generatePayrollRunSummary(params: {
@@ -204,9 +229,23 @@ export function generatePayrollRunSummary(params: {
     one_time_credits?: number;
     /** One-time deduction lines for this payslip. */
     one_time_deductions?: number;
+    /**
+     * False when the employee contributes PF on the full basic (no wage ceiling). Only read when
+     * `pfWageCeiling` is given.
+     */
+    pf_capped?: boolean;
   }>;
   employerPfRate?: number; // default 12%
   employerEsiRate?: number; // default 3.25%
+  /** Employee PF rate used to work back the PF wage from the stored deduction (default 12%). */
+  employeePfRate?: number;
+  /**
+   * The run's PF wage ceiling (salary_rules.pf_wage_ceiling; 0 = no ceiling). When given, employer
+   * PF = employerPfRate x min(basic, ceiling), or the full basic for a payslip with pf_capped false.
+   * When not given, the PF wage is worked back from the stored employee PF deduction, so the
+   * ceiling that applied to the deduction applies to the employer share too.
+   */
+  pfWageCeiling?: number;
 }): PayrollRunSummaryReport {
   const {
     payrollRunId,
@@ -217,6 +256,8 @@ export function generatePayrollRunSummary(params: {
     payslips,
     employerPfRate = 12.0,
     employerEsiRate = 3.25,
+    employeePfRate = 12.0,
+    pfWageCeiling,
   } = params;
 
   let totalGross = 0;
@@ -262,7 +303,16 @@ export function generatePayrollRunSummary(params: {
     totalOneTimeDeductions += Number(p.one_time_deductions || 0);
 
     if (pf > 0) {
-      totalEmployerPf += (basic * employerPfRate) / 100;
+      totalEmployerPf +=
+        (employerPfWage({
+          basic,
+          pf,
+          employeePfRate,
+          pfWageCeiling,
+          pfCapped: p.pf_capped,
+        }) *
+          employerPfRate) /
+        100;
     }
     if (esi > 0) {
       totalEmployerEsi += (gross * employerEsiRate) / 100;
