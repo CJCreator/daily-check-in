@@ -154,7 +154,7 @@ export function SalaryRevisionDialog({
                   ? `Salary on ${formatDay(effectiveFrom)} before this change: ${inr.format(asOf.data.baseSalary)}. `
                   : ""}
                 {validDate && effectiveFrom > today
-                  ? "This is a future date, so today's salary stays as it is until then."
+                  ? "This is a future date. Don't calculate a payroll run for an earlier month after saving it: a month with no mid-month change is paid at the latest salary."
                   : "If this date falls in a month already paid, the difference is added as arrears (or taken back as a recovery) in the next draft payroll run."}
               </p>
             </div>

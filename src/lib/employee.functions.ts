@@ -1272,8 +1272,8 @@ export type SalaryRevisionPlan = {
   /** effective_to for the open history row, if there is one. */
   closeOpenRowTo: string | null;
   newRow: { effective_from: string; base_salary: number; reason: string };
-  /** True when the revision is in force today (IST), so employees.base_salary changes now. */
-  updateCurrentSalary: boolean;
+  /** True when the effective date is today (IST) or earlier. employees.base_salary is written either way. */
+  inForceNow: boolean;
   arrears: SalaryArrearsLine[];
 };
 
@@ -1402,7 +1402,7 @@ export function planSalaryRevision(input: {
       startingRow,
       closeOpenRowTo: latest ? dayBefore(effectiveFrom) : null,
       newRow: { effective_from: effectiveFrom, base_salary: newSalary, reason },
-      updateCurrentSalary: effectiveFrom <= input.today,
+      inForceNow: effectiveFrom <= input.today,
       arrears,
     },
   };
@@ -1552,7 +1552,7 @@ export async function recordSalaryRevisionCore(
       effectiveFrom: plan.newRow.effective_from,
       reason: plan.newRow.reason,
       startingSalaryRecorded: plan.startingRow !== null,
-      inForceNow: plan.updateCurrentSalary,
+      inForceNow: plan.inForceNow,
       arrearsLineIds: raised,
       arrears: plan.arrears.map((a) => ({
         sourceRunId: a.sourceRunId,
@@ -1573,7 +1573,7 @@ export async function recordSalaryRevisionCore(
       month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
     })),
     startingSalaryRecorded: plan.startingRow !== null,
-    inForceNow: plan.updateCurrentSalary,
+    inForceNow: plan.inForceNow,
   };
 }
 
@@ -1700,14 +1700,13 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
         });
       if (histErr)
         throw dbError(histErr, "Could not save employee salary history.");
-      // A forward-dated revision leaves today's salary alone; payroll reads it from the history.
-      if (plan.updateCurrentSalary) {
-        const { error } = await db
-          .from("employees")
-          .update({ base_salary: plan.newRow.base_salary })
-          .eq("id", employeeId);
-        if (error) throw dbError(error, "Could not update employee details.");
-      }
+      // Written now even for a forward-dated revision: nothing rolls base_salary forward on the
+      // effective date, and a run with no mid-month change pays employees.base_salary.
+      const { error } = await db
+        .from("employees")
+        .update({ base_salary: plan.newRow.base_salary })
+        .eq("id", employeeId);
+      if (error) throw dbError(error, "Could not update employee details.");
     },
     recordCriticalAudit: async (entry) => {
       const { recordCriticalAudit } = await import("@/lib/audit-events.server");

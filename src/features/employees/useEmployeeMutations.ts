@@ -103,7 +103,7 @@ export function useEmployeeMutations({
       toast.success(
         result.inForceNow
           ? "Salary revised"
-          : "Salary revision saved. It takes effect on its effective date.",
+          : "Salary revision saved with a future effective date.",
       );
       const inr = new Intl.NumberFormat("en-IN", {
         style: "currency",

@@ -159,10 +159,10 @@ describe("planSalaryRevision: starting salary", () => {
 });
 
 describe("planSalaryRevision: arrears for paid months", () => {
-  it("a forward-dated revision raises no arrears and leaves today's salary", () => {
+  it("a forward-dated revision raises no arrears and is not yet in force", () => {
     const p = ok(plan({ paidRuns: [SEP, OCT] }));
     expect(p.arrears).toEqual([]);
-    expect(p.updateCurrentSalary).toBe(false);
+    expect(p.inForceNow).toBe(false);
   });
 
   it("back-dated into two paid months: a partial month pro-rated by days plus a full month", () => {
@@ -173,7 +173,7 @@ describe("planSalaryRevision: arrears for paid months", () => {
         newBaseSalary: 36000,
       }),
     );
-    expect(p.updateCurrentSalary).toBe(true);
+    expect(p.inForceNow).toBe(true);
     expect(p.arrears.map((a) => [a.sourceRunId, a.direction, a.amount])).toEqual(
       [
         ["run-sep", "credit", 3000], // 6,000 x 15/30
