@@ -36,9 +36,7 @@ async function readToken(request: Request): Promise<string | null> {
   }
 }
 
-// The cast stands in until routeTree.gen.ts lists this route (the router plugin adds it on the
-// next `vite dev` or `vite build`); after that it can be dropped.
-export const Route = createFileRoute("/api/public/document-link" as any)({
+export const Route = createFileRoute("/api/public/document-link")({
   server: {
     handlers: {
       GET: async () => {

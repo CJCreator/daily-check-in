@@ -35,6 +35,7 @@ import { Route as AuthenticatedLocationsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedMarkRouteImport } from './routes/_authenticated/mark'
 import { Route as AuthenticatedMyDocumentsRouteImport } from './routes/_authenticated/my-documents'
 import { Route as AuthenticatedMyPayslipsRouteImport } from './routes/_authenticated/my-payslips'
+import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedOnboardRouteImport } from './routes/_authenticated/onboard'
 import { Route as AuthenticatedOnboardingChecklistRouteImport } from './routes/_authenticated/onboarding-checklist'
 import { Route as AuthenticatedPayrollRunsRouteImport } from './routes/_authenticated/payroll-runs'
@@ -52,6 +53,7 @@ import { Route as AuthenticatedEmployeesBulkSalariesRouteImport } from './routes
 import { Route as AuthenticatedEmployeesBulkUploadRouteImport } from './routes/_authenticated/employees_.bulk-upload'
 import { Route as AuthenticatedEmployeesOffboardingRouteImport } from './routes/_authenticated/employees_.offboarding'
 import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings_.organization'
+import { Route as ApiPublicDocumentLinkRouteImport } from './routes/api/public/document-link'
 import { Route as ApiPublicHealthRouteImport } from './routes/api/public/health'
 import { Route as ApiPublicCronAlumniExpiryRouteImport } from './routes/api/public/cron/alumni-expiry'
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
@@ -197,6 +199,12 @@ const AuthenticatedMyPayslipsRoute = AuthenticatedMyPayslipsRouteImport.update({
   path: '/my-payslips',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNotificationsRoute =
+  AuthenticatedNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedOnboardRoute = AuthenticatedOnboardRouteImport.update({
   id: '/onboard',
   path: '/onboard',
@@ -293,6 +301,11 @@ const AuthenticatedSettingsOrganizationRoute =
     path: '/settings/organization',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicDocumentLinkRoute = ApiPublicDocumentLinkRouteImport.update({
+  id: '/api/public/document-link',
+  path: '/api/public/document-link',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHealthRoute = ApiPublicHealthRouteImport.update({
   id: '/api/public/health',
   path: '/api/public/health',
@@ -384,6 +397,7 @@ export interface FileRoutesByFullPath {
   '/mark': typeof AuthenticatedMarkRoute
   '/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
+  '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
@@ -401,6 +415,7 @@ export interface FileRoutesByFullPath {
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/document-link': typeof ApiPublicDocumentLinkRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
@@ -439,6 +454,7 @@ export interface FileRoutesByTo {
   '/mark': typeof AuthenticatedMarkRoute
   '/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/my-payslips': typeof AuthenticatedMyPayslipsRoute
+  '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboard': typeof AuthenticatedOnboardRoute
   '/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/payroll-runs': typeof AuthenticatedPayrollRunsRoute
@@ -456,6 +472,7 @@ export interface FileRoutesByTo {
   '/employees/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/employees/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/document-link': typeof ApiPublicDocumentLinkRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
@@ -496,6 +513,7 @@ export interface FileRoutesById {
   '/_authenticated/mark': typeof AuthenticatedMarkRoute
   '/_authenticated/my-documents': typeof AuthenticatedMyDocumentsRoute
   '/_authenticated/my-payslips': typeof AuthenticatedMyPayslipsRoute
+  '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/onboard': typeof AuthenticatedOnboardRoute
   '/_authenticated/onboarding-checklist': typeof AuthenticatedOnboardingChecklistRoute
   '/_authenticated/payroll-runs': typeof AuthenticatedPayrollRunsRoute
@@ -513,6 +531,7 @@ export interface FileRoutesById {
   '/_authenticated/employees_/bulk-upload': typeof AuthenticatedEmployeesBulkUploadRoute
   '/_authenticated/employees_/offboarding': typeof AuthenticatedEmployeesOffboardingRoute
   '/_authenticated/settings_/organization': typeof AuthenticatedSettingsOrganizationRoute
+  '/api/public/document-link': typeof ApiPublicDocumentLinkRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/cron/alumni-expiry': typeof ApiPublicCronAlumniExpiryRoute
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
@@ -553,6 +572,7 @@ export interface FileRouteTypes {
     | '/mark'
     | '/my-documents'
     | '/my-payslips'
+    | '/notifications'
     | '/onboard'
     | '/onboarding-checklist'
     | '/payroll-runs'
@@ -570,6 +590,7 @@ export interface FileRouteTypes {
     | '/employees/bulk-upload'
     | '/employees/offboarding'
     | '/settings/organization'
+    | '/api/public/document-link'
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
@@ -608,6 +629,7 @@ export interface FileRouteTypes {
     | '/mark'
     | '/my-documents'
     | '/my-payslips'
+    | '/notifications'
     | '/onboard'
     | '/onboarding-checklist'
     | '/payroll-runs'
@@ -625,6 +647,7 @@ export interface FileRouteTypes {
     | '/employees/bulk-upload'
     | '/employees/offboarding'
     | '/settings/organization'
+    | '/api/public/document-link'
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
@@ -664,6 +687,7 @@ export interface FileRouteTypes {
     | '/_authenticated/mark'
     | '/_authenticated/my-documents'
     | '/_authenticated/my-payslips'
+    | '/_authenticated/notifications'
     | '/_authenticated/onboard'
     | '/_authenticated/onboarding-checklist'
     | '/_authenticated/payroll-runs'
@@ -681,6 +705,7 @@ export interface FileRouteTypes {
     | '/_authenticated/employees_/bulk-upload'
     | '/_authenticated/employees_/offboarding'
     | '/_authenticated/settings_/organization'
+    | '/api/public/document-link'
     | '/api/public/health'
     | '/api/public/cron/alumni-expiry'
     | '/api/public/cron/approval-timeouts'
@@ -701,6 +726,7 @@ export interface RootRouteChildren {
   MfaRoute: typeof MfaRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SetPasswordRoute: typeof SetPasswordRoute
+  ApiPublicDocumentLinkRoute: typeof ApiPublicDocumentLinkRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronAlumniExpiryRoute: typeof ApiPublicCronAlumniExpiryRoute
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
@@ -898,6 +924,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMyPayslipsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/notifications': {
+      id: '/_authenticated/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AuthenticatedNotificationsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/onboard': {
       id: '/_authenticated/onboard'
       path: '/onboard'
@@ -1017,6 +1050,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsOrganizationRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/document-link': {
+      id: '/api/public/document-link'
+      path: '/api/public/document-link'
+      fullPath: '/api/public/document-link'
+      preLoaderRoute: typeof ApiPublicDocumentLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/health': {
       id: '/api/public/health'
       path: '/api/public/health'
@@ -1118,6 +1158,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMarkRoute: typeof AuthenticatedMarkRoute
   AuthenticatedMyDocumentsRoute: typeof AuthenticatedMyDocumentsRoute
   AuthenticatedMyPayslipsRoute: typeof AuthenticatedMyPayslipsRoute
+  AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedOnboardRoute: typeof AuthenticatedOnboardRoute
   AuthenticatedOnboardingChecklistRoute: typeof AuthenticatedOnboardingChecklistRoute
   AuthenticatedPayrollRunsRoute: typeof AuthenticatedPayrollRunsRoute
@@ -1158,6 +1199,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMarkRoute: AuthenticatedMarkRoute,
   AuthenticatedMyDocumentsRoute: AuthenticatedMyDocumentsRoute,
   AuthenticatedMyPayslipsRoute: AuthenticatedMyPayslipsRoute,
+  AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedOnboardRoute: AuthenticatedOnboardRoute,
   AuthenticatedOnboardingChecklistRoute: AuthenticatedOnboardingChecklistRoute,
   AuthenticatedPayrollRunsRoute: AuthenticatedPayrollRunsRoute,
@@ -1190,6 +1232,7 @@ const rootRouteChildren: RootRouteChildren = {
   MfaRoute: MfaRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SetPasswordRoute: SetPasswordRoute,
+  ApiPublicDocumentLinkRoute: ApiPublicDocumentLinkRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronAlumniExpiryRoute: ApiPublicCronAlumniExpiryRoute,
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,

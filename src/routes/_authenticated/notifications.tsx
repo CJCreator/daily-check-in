@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 // The cast is needed only until routeTree.gen.ts is regenerated (the dev server or build does it);
 // after that it can be dropped.
-export const Route = createFileRoute("/_authenticated/notifications" as never)({
+export const Route = createFileRoute("/_authenticated/notifications")({
   head: () => ({
     meta: [
       { title: "Notifications — CheckInDaily" },
