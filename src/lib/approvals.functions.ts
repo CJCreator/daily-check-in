@@ -117,6 +117,15 @@ export async function submitLeaveRequestRangeCore({
     );
   }
 
+  // No leave before the employee joined. The leave sheet limits its date
+  // picker too, but the server is the one that has to refuse it.
+  const joinDate = employee.join_date ? employee.join_date.slice(0, 10) : null;
+  if (joinDate && startDate < joinDate) {
+    throw new Error(
+      `You can't request leave before your join date (${joinDate}).`,
+    );
+  }
+
   // Step through the calendar dates as strings. Parsing "YYYY-MM-DD" gives
   // UTC midnight, so formatting it with local getters returned the previous
   // day on servers west of UTC and shifted every request by a day.
@@ -190,8 +199,12 @@ export async function submitLeaveRequestRangeCore({
     .from("leave_rules")
     .select("*")
     .eq("code_id", code.id);
-  const { resolveLeaveRule, getOrInitializeLeaveBalance } =
-    await import("@/lib/leave-balance.server");
+  const {
+    resolveLeaveRule,
+    getOrInitializeLeaveBalance,
+    leaveSlotWeight,
+    pendingLeaveDays,
+  } = await import("@/lib/leave-balance.server");
   const rule = resolveLeaveRule(leaveRules ?? [], code.id, employee.team_id);
 
   const scheduledWorkingDays = dates.filter(
@@ -253,7 +266,9 @@ export async function submitLeaveRequestRangeCore({
   }
 
   const { weightOf } = await import("@/lib/attendance");
+  // A full day costs the code's weight; a half-day slot costs 0.5.
   const codeWeight = weightOf(code.short_code);
+  const slotWeight = leaveSlotWeight(codeWeight, slot ?? "full_day");
 
   // The team's own route for this code wins; otherwise the org-wide one.
   const { data: chainRows } = await db
@@ -331,24 +346,24 @@ export async function submitLeaveRequestRangeCore({
     ];
     for (const yr of years) {
       const datesInYr = workingDates.filter((d) => d.startsWith(String(yr)));
-      const requestedWeight = datesInYr.length * codeWeight;
+      const requestedWeight = datesInYr.length * slotWeight;
       const balance = await getOrInitializeLeaveBalance(
         db,
         employee.id,
         yr,
         code.id,
       );
-      const { data: pendingRequests } = await db
-        .from("leave_requests")
-        .select("id, date")
-        .eq("employee_id", employee.id)
-        .eq("code_id", code.id)
-        .eq("status", "pending");
-
-      const pendingCount = (pendingRequests ?? []).filter((r: any) =>
-        r.date.startsWith(String(yr)),
-      ).length;
-      const available = balance.closing_balance - pendingCount * codeWeight;
+      // Other pending requests of this code, each at its own slot's weight,
+      // leaving out this request's own dates.
+      const pendingDays = await pendingLeaveDays(db, {
+        employeeId: employee.id,
+        codeId: code.id,
+        year: yr,
+        codeWeight,
+        ownDates: datesInYr,
+        ownSlot: requestedSlot,
+      });
+      const available = balance.closing_balance - pendingDays;
       if (requestedWeight > available) {
         if (!allowShortfall) {
           throw new Error(
@@ -1141,6 +1156,73 @@ async function applyOverrideBalance(
   }
 }
 
+/** One stored attendance row for a day, as an override sees it. */
+export type PriorDayRow = {
+  code_id: string | null;
+  leave_request_id: string | null;
+  slot?: string | null;
+};
+
+/**
+ * Balance moves for overriding a whole day that may hold up to two half-day
+ * rows. Each prior leave row gives back its own slot's weight (0.5 for a
+ * half), unless a superseded approved request already gave it back; the new
+ * code is charged once, as a full day. Re-saving a single full-day row with
+ * the same code moves nothing.
+ */
+export function dayOverrideBalanceMoves(
+  priorRows: PriorDayRow[],
+  newCode: OverrideCodeRef | null,
+  codeById: Map<string, any>,
+  restoredBySupersede: { requestIds: Set<string>; codeIds: Set<string> },
+): {
+  restores: { codeId: string; days: number }[];
+  consume: { codeId: string; days: number } | null;
+} {
+  const only = priorRows.length === 1 ? priorRows[0]! : null;
+  if (
+    (priorRows.length === 0 && !newCode) ||
+    (only &&
+      (only.slot ?? "full_day") === "full_day" &&
+      (only.code_id ?? null) === (newCode?.id ?? null))
+  ) {
+    return { restores: [], consume: null };
+  }
+  const restores: { codeId: string; days: number }[] = [];
+  for (const row of priorRows) {
+    const oldCode = overrideCodeRef(codeById, row.code_id ?? null);
+    const restore = balanceDeltaForOverride(oldCode, null).restore;
+    if (!restore) continue;
+    const alreadyRestored = row.leave_request_id
+      ? restoredBySupersede.requestIds.has(row.leave_request_id)
+      : restoredBySupersede.codeIds.has(restore.codeId);
+    if (alreadyRestored) continue;
+    restores.push({
+      codeId: restore.codeId,
+      days:
+        row.slot === "first_half" || row.slot === "second_half"
+          ? Math.min(restore.days, 0.5)
+          : restore.days,
+    });
+  }
+  return { restores, consume: balanceDeltaForOverride(null, newCode).consume };
+}
+
+/**
+ * Marks draft payroll runs covering these dates as needing recalculation,
+ * after an override or correction landed on them. Never breaks the override:
+ * before migration 0134 (or on any error) it does nothing.
+ */
+async function flagDraftRunsForRecalc(db: any, dates: string[]) {
+  try {
+    const { markDraftRunsNeedRecalc } =
+      await import("@/lib/attendance-correction.server");
+    await markDraftRunsNeedRecalc(db, dates);
+  } catch {
+    // The flag is a hint for HR; the change has already been saved.
+  }
+}
+
 /**
  * An approver or HR/Admin can overwrite an attendance entry directly from the
  * Report view. If a leave request exists on that date, it is superseded and closed.
@@ -1248,45 +1330,60 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
 
     // Prior cell state first. Only a changed cell is written, superseded,
     // charged to the balance and audited; re-saving the same code is a no-op.
-    const { data: priorEntry } = await db
+    // A day can hold two half-day rows, so read them all rather than one.
+    const { data: priorData } = await db
       .from("attendance_entries")
-      .select("code_id, leave_request_id")
+      .select("code_id, leave_request_id, slot")
       .eq("employee_id", data.employeeId)
-      .eq("date", data.date)
-      .maybeSingle();
-    const oldCodeId = (priorEntry as any)?.code_id ?? null;
-    if (oldCodeId === data.codeId) return { ok: true as const };
+      .eq("date", data.date);
+    const priorRows = (priorData ?? []) as PriorDayRow[];
+    const oldCodeId =
+      priorRows.find((r) => (r.slot ?? "full_day") === "full_day")?.code_id ??
+      priorRows[0]?.code_id ??
+      null;
+    if (
+      (priorRows.length === 0 && data.codeId === null) ||
+      (priorRows.length === 1 &&
+        (priorRows[0]!.slot ?? "full_day") === "full_day" &&
+        oldCodeId === data.codeId)
+    ) {
+      return { ok: true as const };
+    }
 
-    // Look up any leave request for this employee and date (passed in or in DB)
-    let targetLeaveReqId = data.leaveRequestId;
-    if (!targetLeaveReqId) {
-      if (priorEntry?.leave_request_id) {
-        targetLeaveReqId = priorEntry.leave_request_id;
-      } else {
-        const { data: activeReq } = await db
-          .from("leave_requests")
-          .select("id")
-          .eq("employee_id", data.employeeId)
-          .eq("date", data.date)
-          .in("status", ["pending", "approved"])
-          .maybeSingle();
-        if (activeReq) {
-          targetLeaveReqId = activeReq.id;
-        }
+    // Every leave request on this day (passed in, attached to a row, or open
+    // in the database). With half days there can be two.
+    const targetLeaveReqIds = new Set<string>();
+    if (data.leaveRequestId) targetLeaveReqIds.add(data.leaveRequestId);
+    for (const row of priorRows) {
+      if (row.leave_request_id) targetLeaveReqIds.add(row.leave_request_id);
+    }
+    if (targetLeaveReqIds.size === 0) {
+      const { data: activeReqs } = await db
+        .from("leave_requests")
+        .select("id")
+        .eq("employee_id", data.employeeId)
+        .eq("date", data.date)
+        .in("status", ["pending", "approved"]);
+      for (const r of (activeReqs ?? []) as { id: string }[]) {
+        targetLeaveReqIds.add(r.id);
       }
     }
 
-    // Supersede an attached request. An approved request's balance is given
-    // back by supersedeLeaveRequest, so note its code to skip a second restore.
-    let restoredBySupersede: string | null = null;
-    if (targetLeaveReqId) {
+    // Supersede attached requests. An approved request's balance is given
+    // back by supersedeLeaveRequest, so note it to skip a second restore.
+    const restoredBySupersede = {
+      requestIds: new Set<string>(),
+      codeIds: new Set<string>(),
+    };
+    for (const targetLeaveReqId of targetLeaveReqIds) {
       const { data: reqRow } = await db
         .from("leave_requests")
         .select("status, code_id")
         .eq("id", targetLeaveReqId)
         .maybeSingle();
       if (reqRow?.status === "approved") {
-        restoredBySupersede = reqRow.code_id ?? null;
+        restoredBySupersede.requestIds.add(targetLeaveReqId);
+        if (reqRow.code_id) restoredBySupersede.codeIds.add(reqRow.code_id);
       }
 
       const actorRole = resolveActorRole(roles, "team_lead");
@@ -1304,12 +1401,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       .select("id, short_code, requires_approval")
       .in(
         "id",
-        [oldCodeId, data.codeId].filter((id): id is string => !!id),
+        [...priorRows.map((r) => r.code_id), data.codeId].filter(
+          (id): id is string => !!id,
+        ),
       );
     const cellCodeById = new Map<string, any>(
       (cellCodes ?? []).map((c: any) => [c.id, c]),
     );
-    const oldCode = overrideCodeRef(cellCodeById, oldCodeId);
     const newCode = overrideCodeRef(cellCodeById, data.codeId);
 
     if (data.codeId === null) {
@@ -1344,13 +1442,27 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       if (error) throw dbError(error, "Could not save attendance entry.");
     }
 
-    // Leave balance moves only for this changed cell (L2).
-    await applyOverrideBalance(
-      db,
-      data.employeeId,
-      data.date,
-      balanceDeltaForOverride(oldCode, newCode, restoredBySupersede),
+    // Leave balance moves only for this changed cell (L2). Each half-day row
+    // gives back 0.5; the new code is charged as a full day.
+    const moves = dayOverrideBalanceMoves(
+      priorRows,
+      newCode,
+      cellCodeById,
+      restoredBySupersede,
     );
+    for (const restore of moves.restores) {
+      await applyOverrideBalance(db, data.employeeId, data.date, {
+        restore,
+        consume: null,
+      });
+    }
+    await applyOverrideBalance(db, data.employeeId, data.date, {
+      restore: null,
+      consume: moves.consume,
+    });
+
+    // The draft payroll run for this date, if any, now needs recalculating.
+    await flagDraftRunsForRecalc(db, [data.date]);
 
     // F96: one audit row for this changed cell, with the plain rule tags.
     const { recordAuditLog } = await import("@/lib/security");
@@ -1542,14 +1654,22 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     // from the stored code are written, superseded, charged and audited.
     const { data: priorRows } = await db
       .from("attendance_entries")
-      .select("employee_id, date, code_id, leave_request_id")
+      .select("employee_id, date, code_id, leave_request_id, slot")
       .in("employee_id", targetEmployeeIds)
       .gte("date", minDate)
       .lte("date", maxDate);
+    // A day can hold two half-day rows: keep every row for the day.
+    const priorRowsByKey = new Map<string, any[]>();
+    for (const row of (priorRows ?? []) as any[]) {
+      const key = `${row.employee_id}|${row.date}`;
+      const list = priorRowsByKey.get(key);
+      if (list) list.push(row);
+      else priorRowsByKey.set(key, [row]);
+    }
     const priorByKey = new Map<string, any>(
-      ((priorRows ?? []) as any[]).map((row) => [
-        `${row.employee_id}|${row.date}`,
-        row,
+      Array.from(priorRowsByKey.entries()).map(([key, rows]) => [
+        key,
+        rows.find((r) => (r.slot ?? "full_day") === "full_day") ?? rows[0],
       ]),
     );
 
@@ -1559,19 +1679,35 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         data.entries.map((e) => [`${e.employeeId}|${e.date}`, e]),
       ).values(),
     );
-    const changedCells = cells.filter(
-      (e) =>
-        (priorByKey.get(`${e.employeeId}|${e.date}`)?.code_id ?? null) !==
-        e.codeId,
-    );
+    // Unchanged only when the day holds one full-day row with the same code
+    // (or nothing, and the cell is being cleared).
+    const changedCells = cells.filter((e) => {
+      const rows = priorRowsByKey.get(`${e.employeeId}|${e.date}`) ?? [];
+      if (rows.length === 0) return e.codeId !== null;
+      if (rows.length > 1) return true;
+      return (
+        (rows[0].slot ?? "full_day") !== "full_day" ||
+        (rows[0].code_id ?? null) !== e.codeId
+      );
+    });
 
-    // Leave request per changed cell: client id, else the stored entry's, else
-    // an open request on that date. Resolved server-side (F45).
-    const cellLeaveId = new Map<string, string>();
+    // Leave requests per changed cell: client id, else the stored entries',
+    // else the open requests on that date. Resolved server-side (F45).
+    const cellLeaveIds = new Map<string, Set<string>>();
+    const addCellLeaveId = (key: string, id: string) => {
+      const set = cellLeaveIds.get(key);
+      if (set) set.add(id);
+      else cellLeaveIds.set(key, new Set([id]));
+    };
+    for (const e of changedCells) {
+      const key = `${e.employeeId}|${e.date}`;
+      if (e.leaveRequestId) addCellLeaveId(key, e.leaveRequestId);
+      for (const row of priorRowsByKey.get(key) ?? []) {
+        if (row.leave_request_id) addCellLeaveId(key, row.leave_request_id);
+      }
+    }
     const missingLeaveCells = changedCells.filter(
-      (e) =>
-        !e.leaveRequestId &&
-        !priorByKey.get(`${e.employeeId}|${e.date}`)?.leave_request_id,
+      (e) => !cellLeaveIds.has(`${e.employeeId}|${e.date}`),
     );
     if (missingLeaveCells.length > 0) {
       const missingEmpIds = Array.from(
@@ -1584,25 +1720,22 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         .in("status", ["pending", "approved"])
         .gte("date", minDate)
         .lte("date", maxDate);
+      const missingKeys = new Set(
+        missingLeaveCells.map((e) => `${e.employeeId}|${e.date}`),
+      );
       for (const row of (activeReqs ?? []) as any[]) {
         const key = `${row.employee_id}|${row.date}`;
-        if (!cellLeaveId.has(key)) cellLeaveId.set(key, row.id);
+        if (missingKeys.has(key)) addCellLeaveId(key, row.id);
       }
-    }
-    for (const e of changedCells) {
-      const key = `${e.employeeId}|${e.date}`;
-      const resolved =
-        e.leaveRequestId ??
-        priorByKey.get(key)?.leave_request_id ??
-        cellLeaveId.get(key) ??
-        null;
-      if (resolved) cellLeaveId.set(key, resolved);
-      else cellLeaveId.delete(key);
     }
 
     // Status and code of every attached request, so an approved one's restore
-    // (done inside supersedeLeaveRequest) is not repeated for the same code.
-    const attachedIds = Array.from(new Set(cellLeaveId.values()));
+    // (done inside supersedeLeaveRequest) is not repeated.
+    const attachedIds = Array.from(
+      new Set(
+        Array.from(cellLeaveIds.values()).flatMap((set) => Array.from(set)),
+      ),
+    );
     const reqById = new Map<string, any>();
     if (attachedIds.length > 0) {
       const { data: reqRows } = await db
@@ -1619,24 +1752,32 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       (codes ?? []).map((c: any) => [c.id, c]),
     );
 
-    const restoredBySupersede = new Map<string, string | null>();
+    const restoredBySupersede = new Map<
+      string,
+      { requestIds: Set<string>; codeIds: Set<string> }
+    >();
     for (const e of changedCells) {
       const key = `${e.employeeId}|${e.date}`;
-      const requestId = cellLeaveId.get(key);
-      if (!requestId) continue;
-      const req = reqById.get(requestId);
-      restoredBySupersede.set(
-        key,
-        req?.status === "approved" ? (req.code_id ?? null) : null,
-      );
+      const restored = {
+        requestIds: new Set<string>(),
+        codeIds: new Set<string>(),
+      };
+      restoredBySupersede.set(key, restored);
+      for (const requestId of cellLeaveIds.get(key) ?? []) {
+        const req = reqById.get(requestId);
+        if (req?.status === "approved") {
+          restored.requestIds.add(requestId);
+          if (req.code_id) restored.codeIds.add(req.code_id);
+        }
 
-      const actorRole = resolveActorRole(roles, "team_lead");
-      await supersedeLeaveRequest(db, flowFns, {
-        requestId,
-        actorEmployeeId: employee.id,
-        actorRole,
-        comment: "Superseded by attendance bulk override in Report view",
-      });
+        const actorRole = resolveActorRole(roles, "team_lead");
+        await supersedeLeaveRequest(db, flowFns, {
+          requestId,
+          actorEmployeeId: employee.id,
+          actorRole,
+          comment: "Superseded by attendance bulk override in Report view",
+        });
+      }
     }
 
     // Split into upserts and deletes
@@ -1724,24 +1865,27 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     for (const cell of changedCells) {
       const key = `${cell.employeeId}|${cell.date}`;
       const oldCodeId = priorByKey.get(key)?.code_id ?? null;
-      const oldCode = overrideCodeRef(codeMap, oldCodeId);
       const newCode = overrideCodeRef(codeMap, cell.codeId);
-      const delta = balanceDeltaForOverride(
-        oldCode,
+      const delta = dayOverrideBalanceMoves(
+        (priorRowsByKey.get(key) ?? []) as PriorDayRow[],
         newCode,
-        restoredBySupersede.get(key) ?? null,
+        codeMap,
+        restoredBySupersede.get(key) ?? {
+          requestIds: new Set<string>(),
+          codeIds: new Set<string>(),
+        },
       );
 
       const year = parseInt(cell.date.slice(0, 4), 10);
-      if (delta.restore) {
-        const k = `${cell.employeeId}|${year}|${delta.restore.codeId}`;
+      for (const restore of delta.restores) {
+        const k = `${cell.employeeId}|${year}|${restore.codeId}`;
         const cur = balanceDeltas.get(k) ?? {
           employeeId: cell.employeeId,
           year,
-          codeId: delta.restore.codeId,
+          codeId: restore.codeId,
           netDays: 0,
         };
-        cur.netDays -= delta.restore.days;
+        cur.netDays -= restore.days;
         balanceDeltas.set(k, cur);
       }
       if (delta.consume) {
@@ -1811,6 +1955,14 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
             );
           }
         }),
+      );
+    }
+
+    // Draft payroll runs covering any changed date now need recalculating.
+    if (changedCells.length > 0) {
+      await flagDraftRunsForRecalc(
+        db,
+        changedCells.map((e) => e.date),
       );
     }
 
@@ -1985,24 +2137,27 @@ export const punchAttendance = createServerFn({ method: "POST" })
       );
     }
 
-    const approvedReq = activeRequests?.find((r: any) => {
+    // A full-day punch can collide with two approved half-day leaves.
+    const approvedReqs = (activeRequests ?? []).filter((r: any) => {
       if (r.status !== "approved") return false;
       const rSlot = r.slot ?? "full_day";
       if (punchSlot === "full_day" || rSlot === "full_day") return true;
       return rSlot === punchSlot;
     });
-    if (approvedReq) {
+    if (approvedReqs.length > 0) {
       if (!data.confirmCancelLeave) {
         throw new Error(
           "LEAVE_COLLISION: You have an approved leave for today. Explicit confirmation is required to cancel your leave and start the day.",
         );
       }
-      await supersedeLeaveRequest(db, flowFns, {
-        requestId: approvedReq.id,
-        actorEmployeeId: employee.id,
-        actorRole: "employee",
-        comment: "Superseded by employee Start Day confirmation",
-      });
+      for (const approvedReq of approvedReqs) {
+        await supersedeLeaveRequest(db, flowFns, {
+          requestId: approvedReq.id,
+          actorEmployeeId: employee.id,
+          actorRole: "employee",
+          comment: "Superseded by employee Start Day confirmation",
+        });
+      }
     }
 
     let createdLeaveId: string | null = null;
@@ -2092,19 +2247,26 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
 
     const db = await admin();
 
-    // Check if entry exists and whether it's part of a leave request
-    const { data: entry } = await db
+    // A day can hold two half-day rows. Only the rows the employee marked
+    // themselves are cleared; a half-day leave on the other half stays.
+    const { data: entries } = await db
       .from("attendance_entries")
-      .select("id, leave_request_id, date, code_id")
+      .select("id, leave_request_id, date, code_id, slot")
       .eq("employee_id", employee.id)
-      .eq("date", data.date)
-      .maybeSingle();
+      .eq("date", data.date);
+    const dayRows = (entries ?? []) as {
+      id: string;
+      leave_request_id: string | null;
+    }[];
 
-    if (!entry) {
+    if (dayRows.length === 0) {
       return { ok: true as const };
     }
 
-    if (entry.leave_request_id) {
+    const clearableIds = dayRows
+      .filter((row) => !row.leave_request_id)
+      .map((row) => row.id);
+    if (clearableIds.length === 0) {
       throw new Error(
         "This day is part of a request — withdraw it from My Requests.",
       );
@@ -2123,8 +2285,11 @@ export const clearAttendanceEntry = createServerFn({ method: "POST" })
       .from("attendance_entries")
       .delete()
       .eq("employee_id", employee.id)
-      .eq("date", data.date);
+      .in("id", clearableIds);
     if (delErr) throw dbError(delErr, "Could not delete attendance entry.");
+
+    // A draft payroll run covering today now needs recalculating.
+    await flagDraftRunsForRecalc(db, [data.date]);
 
     return { ok: true as const };
   });
