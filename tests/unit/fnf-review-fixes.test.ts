@@ -472,6 +472,19 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
     expect(withCredit.computed_tds).toBeGreaterThan(without.computed_tds);
   });
 
+  it("counts a taxable reimbursement claim paid by the locked run, but not a non-taxable one", async () => {
+    db.tables.reimbursement_claims = [];
+    const without = await calculateFnfDraftCore(client, SET);
+    db.tables.reimbursement_claims = [
+      { id: "rc-1", employee_id: EMP, payroll_run_id: "run-june", status: "paid", taxable: true, amount: 30000 },
+      { id: "rc-2", employee_id: EMP, payroll_run_id: "run-june", status: "paid", taxable: false, amount: 9000 },
+    ];
+    const withClaim = await calculateFnfDraftCore(client, SET);
+    expect((withClaim.tds_basis as any).ytdGross).toBe(
+      (without.tds_basis as any).ytdGross + 30000,
+    );
+  });
+
   it("a locked run ending before the month end (payroll cutoff) is counted once", async () => {
     db.tables.payroll_runs[0].period_start = "2026-05-26";
     db.tables.payroll_runs[0].period_end = "2026-06-25";

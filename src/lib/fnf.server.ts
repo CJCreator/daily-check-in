@@ -957,6 +957,19 @@ async function settlementTdsFromEngine(
       lockedCredits = Number(
         credits.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0,
       );
+      // Taxable reimbursement claims paid by that run (0136) count too, as in the year-to-date.
+      const { taxableClaimsByRunAndEmployee } = await import(
+        "@/lib/tax-payroll.server"
+      );
+      const claims = await taxableClaimsByRunAndEmployee(
+        db as any,
+        [String(lockedSlip.payroll_run_id)],
+        [employee.id],
+      );
+      lockedCredits = round2(
+        lockedCredits +
+          Number(claims.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0),
+      );
     }
     ytd.gross = round2(
       Number(ytd.gross) + Number(lockedSlip.gross_pay ?? 0) + lockedCredits,
