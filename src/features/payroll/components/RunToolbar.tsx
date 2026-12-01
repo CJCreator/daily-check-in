@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Trash2 } from "lucide-react";
 
 import { StatusChip } from "@/components/StatusChip";
@@ -13,7 +14,8 @@ import {
 
 import { monthLabel } from "@/lib/month";
 import { type PayrollRun, type Payslip } from "@/lib/payroll";
-import type { TeamNameFn } from "../helpers";
+import { paymentBatchesQueryKey, type TeamNameFn } from "../helpers";
+import { PaymentBatchPanel } from "./PaymentBatchPanel";
 
 interface Props {
   selected: PayrollRun;
@@ -29,7 +31,7 @@ interface Props {
   onOpenPublish: () => void;
   onOpenDelete: () => void;
   handleExportRegister: () => void;
-  handleExportBank: () => void;
+  handleExportBank: () => void | Promise<void>;
   handleExportReport: (
     type: "ecr" | "esic" | "pt" | "form24q" | "summary",
   ) => void;
@@ -52,6 +54,7 @@ export function RunToolbar({
   handleExportBank,
   handleExportReport,
 }: Props) {
+  const queryClient = useQueryClient();
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <div className="mr-auto">
@@ -110,16 +113,24 @@ export function RunToolbar({
         </Button>
       )}
 
-      {selected && payslips.length > 0 && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isExportingBank}
-          onClick={handleExportBank}
-        >
-          <Download className="mr-1.5 size-4" /> Export Bank Payout
-        </Button>
-      )}
+      {selected &&
+        (selected.status === "finalized" || selected.status === "published") &&
+        payslips.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isExportingBank}
+            onClick={async () => {
+              // The handler shows its own success or error message.
+              await handleExportBank();
+              void queryClient.invalidateQueries({
+                queryKey: paymentBatchesQueryKey(selected.id),
+              });
+            }}
+          >
+            <Download className="mr-1.5 size-4" /> Export Bank Payout
+          </Button>
+        )}
 
       {selected &&
         (selected.status === "finalized" || selected.status === "published") &&
@@ -151,6 +162,12 @@ export function RunToolbar({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+        )}
+      {(selected.status === "finalized" || selected.status === "published") &&
+        payslips.length > 0 && (
+          <div className="basis-full">
+            <PaymentBatchPanel runId={selected.id} />
+          </div>
         )}
     </div>
   );

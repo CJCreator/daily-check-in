@@ -176,12 +176,47 @@ export function filterDisbursablePayslips(payslips: Payslip[]): Payslip[] {
   );
 }
 
-/** Download the bank payout batch for a run as an .xlsx workbook. */
+/**
+ * Download the bank sheet for a run as an .xlsx workbook. The server records it as a
+ * Payment Batch and refuses a second one while an earlier batch is still active.
+ */
 export async function exportBankPayoutBatch(runId: string) {
   const { exportBankPayoutBatchXlsxFn } =
     await import("@/lib/exportPayrollXlsx.functions");
   const res = await exportBankPayoutBatchXlsxFn({ data: { runId } });
   await downloadWorkbook(res.base64, res.filename);
+  return res;
+}
+
+/** Cache key for a run's payment batches. */
+export function paymentBatchesQueryKey(runId: string) {
+  return ["payroll", "payment-batches", runId] as const;
+}
+
+/** Money as INR in en-IN format, for example "₹1,23,456.00". */
+export function formatInr(amount: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount ?? 0));
+}
+
+/** A timestamp as an IST date and time, for example "1 Dec 2026, 3:45 pm IST". */
+export function formatIstDateTime(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return `${new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d)} IST`;
 }
 
 /** Optimistic update of a payslip's deductions in the cached run payslips. */
