@@ -21,6 +21,7 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
   { name: "compoff_expiry", label: "Comp-off expiry", everyHours: 24 },
   { name: "alumni_expiry", label: "Alumni expiry", everyHours: 24 },
   { name: "probation_review", label: "Probation review", everyHours: 24 },
+  { name: "fnf_overdue", label: "Overdue F&F alert", everyHours: 24 },
   { name: "retention", label: "Data retention sweep", everyHours: 24 * 7 },
   {
     name: "leave_accrual",

@@ -36,7 +36,7 @@ jobs:
           if [ -n "$INPUT_JOB" ]; then
             JOBS="$INPUT_JOB"
           else
-            JOBS="work-sessions approval-timeouts leave-accrual leave-rollover document-expiry compoff-expiry alumni-expiry offboarding-advance probation-review retention"
+            JOBS="work-sessions approval-timeouts leave-accrual leave-rollover document-expiry compoff-expiry alumni-expiry offboarding-advance probation-review retention fnf-overdue"
           fi
 
           failed=0

@@ -70,6 +70,7 @@ import {
   MANAGER_IDLE_TIMEOUT_MS,
 } from "@/lib/security";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
+import { hasRole } from "@/lib/roles";
 import { getTodayInIst } from "@/lib/timezone";
 import { currentMonthKey } from "@/lib/month";
 import { myWorkSessionQuery } from "@/lib/worktime";
@@ -157,7 +158,7 @@ export function AppShell({
     roleGrantsAtLeast(roles, "team_lead", "request.approve", "team");
   // HR and Admin share the HR timeout (owner decision); managers keep theirs; everyone else
   // (employees) is signed out after 8 idle hours.
-  const isAdmin = roles.includes("admin");
+  const isAdmin = hasRole(roles, "admin");
   const timeoutMs =
     isHr || isAdmin
       ? HR_ADMIN_IDLE_TIMEOUT_MS

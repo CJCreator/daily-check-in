@@ -59,6 +59,7 @@ import { Route as ApiPublicCronAlumniExpiryRouteImport } from './routes/api/publ
 import { Route as ApiPublicCronApprovalTimeoutsRouteImport } from './routes/api/public/cron/approval-timeouts'
 import { Route as ApiPublicCronCompoffExpiryRouteImport } from './routes/api/public/cron/compoff-expiry'
 import { Route as ApiPublicCronDocumentExpiryRouteImport } from './routes/api/public/cron/document-expiry'
+import { Route as ApiPublicCronFnfOverdueRouteImport } from './routes/api/public/cron/fnf-overdue'
 import { Route as ApiPublicCronLeaveAccrualRouteImport } from './routes/api/public/cron/leave-accrual'
 import { Route as ApiPublicCronLeaveRolloverRouteImport } from './routes/api/public/cron/leave-rollover'
 import { Route as ApiPublicCronOffboardingAdvanceRouteImport } from './routes/api/public/cron/offboarding-advance'
@@ -335,6 +336,11 @@ const ApiPublicCronDocumentExpiryRoute =
     path: '/api/public/cron/document-expiry',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronFnfOverdueRoute = ApiPublicCronFnfOverdueRouteImport.update({
+  id: '/api/public/cron/fnf-overdue',
+  path: '/api/public/cron/fnf-overdue',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCronLeaveAccrualRoute =
   ApiPublicCronLeaveAccrualRouteImport.update({
     id: '/api/public/cron/leave-accrual',
@@ -421,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
+  '/api/public/cron/fnf-overdue': typeof ApiPublicCronFnfOverdueRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
@@ -478,6 +485,7 @@ export interface FileRoutesByTo {
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
+  '/api/public/cron/fnf-overdue': typeof ApiPublicCronFnfOverdueRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
@@ -537,6 +545,7 @@ export interface FileRoutesById {
   '/api/public/cron/approval-timeouts': typeof ApiPublicCronApprovalTimeoutsRoute
   '/api/public/cron/compoff-expiry': typeof ApiPublicCronCompoffExpiryRoute
   '/api/public/cron/document-expiry': typeof ApiPublicCronDocumentExpiryRoute
+  '/api/public/cron/fnf-overdue': typeof ApiPublicCronFnfOverdueRoute
   '/api/public/cron/leave-accrual': typeof ApiPublicCronLeaveAccrualRoute
   '/api/public/cron/leave-rollover': typeof ApiPublicCronLeaveRolloverRoute
   '/api/public/cron/offboarding-advance': typeof ApiPublicCronOffboardingAdvanceRoute
@@ -596,6 +605,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
+    | '/api/public/cron/fnf-overdue'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
@@ -653,6 +663,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
+    | '/api/public/cron/fnf-overdue'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/api/public/cron/approval-timeouts'
     | '/api/public/cron/compoff-expiry'
     | '/api/public/cron/document-expiry'
+    | '/api/public/cron/fnf-overdue'
     | '/api/public/cron/leave-accrual'
     | '/api/public/cron/leave-rollover'
     | '/api/public/cron/offboarding-advance'
@@ -732,6 +744,7 @@ export interface RootRouteChildren {
   ApiPublicCronApprovalTimeoutsRoute: typeof ApiPublicCronApprovalTimeoutsRoute
   ApiPublicCronCompoffExpiryRoute: typeof ApiPublicCronCompoffExpiryRoute
   ApiPublicCronDocumentExpiryRoute: typeof ApiPublicCronDocumentExpiryRoute
+  ApiPublicCronFnfOverdueRoute: typeof ApiPublicCronFnfOverdueRoute
   ApiPublicCronLeaveAccrualRoute: typeof ApiPublicCronLeaveAccrualRoute
   ApiPublicCronLeaveRolloverRoute: typeof ApiPublicCronLeaveRolloverRoute
   ApiPublicCronOffboardingAdvanceRoute: typeof ApiPublicCronOffboardingAdvanceRoute
@@ -1092,6 +1105,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronDocumentExpiryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/fnf-overdue': {
+      id: '/api/public/cron/fnf-overdue'
+      path: '/api/public/cron/fnf-overdue'
+      fullPath: '/api/public/cron/fnf-overdue'
+      preLoaderRoute: typeof ApiPublicCronFnfOverdueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/leave-accrual': {
       id: '/api/public/cron/leave-accrual'
       path: '/api/public/cron/leave-accrual'
@@ -1238,6 +1258,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCronApprovalTimeoutsRoute: ApiPublicCronApprovalTimeoutsRoute,
   ApiPublicCronCompoffExpiryRoute: ApiPublicCronCompoffExpiryRoute,
   ApiPublicCronDocumentExpiryRoute: ApiPublicCronDocumentExpiryRoute,
+  ApiPublicCronFnfOverdueRoute: ApiPublicCronFnfOverdueRoute,
   ApiPublicCronLeaveAccrualRoute: ApiPublicCronLeaveAccrualRoute,
   ApiPublicCronLeaveRolloverRoute: ApiPublicCronLeaveRolloverRoute,
   ApiPublicCronOffboardingAdvanceRoute: ApiPublicCronOffboardingAdvanceRoute,

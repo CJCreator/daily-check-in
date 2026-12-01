@@ -36,6 +36,7 @@ describe("assessJobHealth", () => {
       "approval_timeouts",
       "compoff_expiry",
       "document_expiry",
+      "fnf_overdue",
       "leave_accrual",
       "leave_rollover",
       "offboarding_advance",
