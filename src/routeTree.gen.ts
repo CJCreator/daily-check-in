@@ -22,6 +22,7 @@ import { Route as AuthenticatedAuditLogRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedBalancesImportRouteImport } from './routes/_authenticated/balances-import'
 import { Route as AuthenticatedChainsRouteImport } from './routes/_authenticated/chains'
 import { Route as AuthenticatedCodesRouteImport } from './routes/_authenticated/codes'
+import { Route as AuthenticatedDataRequestsRouteImport } from './routes/_authenticated/data-requests'
 import { Route as AuthenticatedDataRetentionRouteImport } from './routes/_authenticated/data-retention'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
 import { Route as AuthenticatedEmployeesRouteImport } from './routes/_authenticated/employees'
@@ -128,6 +129,12 @@ const AuthenticatedCodesRoute = AuthenticatedCodesRouteImport.update({
   path: '/codes',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedDataRequestsRoute =
+  AuthenticatedDataRequestsRouteImport.update({
+    id: '/data-requests',
+    path: '/data-requests',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDataRetentionRoute =
   AuthenticatedDataRetentionRouteImport.update({
     id: '/data-retention',
@@ -364,6 +371,7 @@ export interface FileRoutesByFullPath {
   '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
+  '/data-requests': typeof AuthenticatedDataRequestsRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
@@ -418,6 +426,7 @@ export interface FileRoutesByTo {
   '/balances-import': typeof AuthenticatedBalancesImportRoute
   '/chains': typeof AuthenticatedChainsRoute
   '/codes': typeof AuthenticatedCodesRoute
+  '/data-requests': typeof AuthenticatedDataRequestsRoute
   '/data-retention': typeof AuthenticatedDataRetentionRoute
   '/documents': typeof AuthenticatedDocumentsRoute
   '/employees': typeof AuthenticatedEmployeesRoute
@@ -474,6 +483,7 @@ export interface FileRoutesById {
   '/_authenticated/balances-import': typeof AuthenticatedBalancesImportRoute
   '/_authenticated/chains': typeof AuthenticatedChainsRoute
   '/_authenticated/codes': typeof AuthenticatedCodesRoute
+  '/_authenticated/data-requests': typeof AuthenticatedDataRequestsRoute
   '/_authenticated/data-retention': typeof AuthenticatedDataRetentionRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
   '/_authenticated/employees': typeof AuthenticatedEmployeesRoute
@@ -530,6 +540,7 @@ export interface FileRouteTypes {
     | '/balances-import'
     | '/chains'
     | '/codes'
+    | '/data-requests'
     | '/data-retention'
     | '/documents'
     | '/employees'
@@ -584,6 +595,7 @@ export interface FileRouteTypes {
     | '/balances-import'
     | '/chains'
     | '/codes'
+    | '/data-requests'
     | '/data-retention'
     | '/documents'
     | '/employees'
@@ -639,6 +651,7 @@ export interface FileRouteTypes {
     | '/_authenticated/balances-import'
     | '/_authenticated/chains'
     | '/_authenticated/codes'
+    | '/_authenticated/data-requests'
     | '/_authenticated/data-retention'
     | '/_authenticated/documents'
     | '/_authenticated/employees'
@@ -792,6 +805,13 @@ declare module '@tanstack/react-router' {
       path: '/codes'
       fullPath: '/codes'
       preLoaderRoute: typeof AuthenticatedCodesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/data-requests': {
+      id: '/_authenticated/data-requests'
+      path: '/data-requests'
+      fullPath: '/data-requests'
+      preLoaderRoute: typeof AuthenticatedDataRequestsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/data-retention': {
@@ -1085,6 +1105,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBalancesImportRoute: typeof AuthenticatedBalancesImportRoute
   AuthenticatedChainsRoute: typeof AuthenticatedChainsRoute
   AuthenticatedCodesRoute: typeof AuthenticatedCodesRoute
+  AuthenticatedDataRequestsRoute: typeof AuthenticatedDataRequestsRoute
   AuthenticatedDataRetentionRoute: typeof AuthenticatedDataRetentionRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
   AuthenticatedEmployeesRoute: typeof AuthenticatedEmployeesRoute
@@ -1124,6 +1145,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBalancesImportRoute: AuthenticatedBalancesImportRoute,
   AuthenticatedChainsRoute: AuthenticatedChainsRoute,
   AuthenticatedCodesRoute: AuthenticatedCodesRoute,
+  AuthenticatedDataRequestsRoute: AuthenticatedDataRequestsRoute,
   AuthenticatedDataRetentionRoute: AuthenticatedDataRetentionRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
   AuthenticatedEmployeesRoute: AuthenticatedEmployeesRoute,

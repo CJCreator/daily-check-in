@@ -1,0 +1,346 @@
+/**
+ * Privacy and retention for HR (migration 0137): the Data Request log, the retention_years setting,
+ * and anonymising former employees whose Statutory Retention Period has ended.
+ *
+ * HR only: every function needs people.edit at company scope, which only the HR role holds.
+ * Every change writes an audit row. Before 0137 is applied, reads say the feature is not switched
+ * on yet and writes refuse with a plain message.
+ */
+import { createServerFn } from "@tanstack/react-start";
+
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireOrgPermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
+import {
+  ANONYMISE_CONFIRMATION_WORD,
+  DATA_REQUEST_STATUSES,
+  DEFAULT_RETENTION_YEARS,
+  isNotSwitchedOnError,
+  parseNewDataRequest,
+  validateRetentionYears,
+  type AnonymisationCandidate,
+  type DataRequest,
+  type DataRequestStatus,
+} from "@/features/retention/pii-retention";
+
+const DENIED = "Only HR can manage data requests and personal-data retention.";
+const NOT_SWITCHED_ON =
+  "Data requests and retention aren't switched on yet. Ask the admin to apply the database update (0137).";
+const DOCUMENTS_BUCKET = "employee-documents";
+
+async function admin(): Promise<any> {
+  const mod = await import("@/integrations/supabase/client.server");
+  return mod.supabaseAdmin;
+}
+
+async function audit(
+  db: any,
+  actorUserId: string,
+  action: string,
+  entityType: string,
+  entityId: string,
+  metadata: Record<string, unknown>,
+) {
+  const { recordAuditLog } = await import("@/lib/security");
+  await recordAuditLog(
+    db,
+    { actorUserId, action, entityType, entityId, metadata },
+    { critical: true },
+  );
+}
+
+export type DataRequestsOverview =
+  | { available: false }
+  | {
+      available: true;
+      retentionYears: number;
+      requests: DataRequest[];
+      candidates: AnonymisationCandidate[];
+      employees: { id: string; name: string; employee_code: string | null }[];
+    };
+
+export const getDataRequestsOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<DataRequestsOverview> => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const [settings, requests, candidates, employees] = await Promise.all([
+      db
+        .from("pii_retention_settings")
+        .select("retention_years")
+        .maybeSingle(),
+      db
+        .from("data_requests")
+        .select("*")
+        .order("received_on", { ascending: false })
+        .limit(500),
+      db.rpc("pii_retention_candidates"),
+      db
+        .from("employees")
+        .select("id, name, employee_code")
+        .order("name")
+        .limit(2000),
+    ]);
+    for (const r of [settings, requests, candidates]) {
+      if (r.error && isNotSwitchedOnError(r.error)) return { available: false };
+    }
+    if (settings.error)
+      throw dbError(settings.error, "Could not load the retention setting.");
+    if (requests.error)
+      throw dbError(requests.error, "Could not load data requests.");
+    if (candidates.error)
+      throw dbError(
+        candidates.error,
+        "Could not load who is due for anonymisation.",
+      );
+    if (employees.error)
+      throw dbError(employees.error, "Could not load employees.");
+    return {
+      available: true,
+      retentionYears:
+        (settings.data?.retention_years as number | undefined) ??
+        DEFAULT_RETENTION_YEARS,
+      requests: (requests.data ?? []) as DataRequest[],
+      candidates: (candidates.data ?? []) as AnonymisationCandidate[],
+      employees: (employees.data ?? []) as {
+        id: string;
+        name: string;
+        employee_code: string | null;
+      }[],
+    };
+  });
+
+export const createDataRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) => parseNewDataRequest(input))
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { data: row, error } = await db
+      .from("data_requests")
+      .insert({
+        employee_id: data.employeeId,
+        requester_name: data.requesterName,
+        requester_contact: data.requesterContact,
+        request_type: data.requestType,
+        details: data.details,
+        received_on: data.receivedOn,
+        due_on: data.dueOn,
+        created_by: context.userId,
+        updated_by: context.userId,
+      })
+      .select("id")
+      .single();
+    if (error) {
+      if (isNotSwitchedOnError(error)) throw new Error(NOT_SWITCHED_ON);
+      throw dbError(error, "Could not log the data request.");
+    }
+    // Ids, type and dates only: the request text itself stays in its own row.
+    await audit(db, context.userId, "data_request_logged", "data_requests", row.id, {
+      requestType: data.requestType,
+      employeeId: data.employeeId,
+      receivedOn: data.receivedOn,
+      dueOn: data.dueOn,
+    });
+    return { id: row.id as string };
+  });
+
+export const updateDataRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (input: {
+      id: string;
+      status: DataRequestStatus;
+      dueOn: string;
+      outcome?: string | null;
+    }) => {
+      if (!input?.id) throw new Error("Missing data request.");
+      if (!DATA_REQUEST_STATUSES.includes(input.status)) {
+        throw new Error("Unknown status.");
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.dueOn ?? ""))) {
+        throw new Error("Enter a due date.");
+      }
+      const outcome = String(input.outcome ?? "").trim() || null;
+      if (
+        (input.status === "completed" || input.status === "refused") &&
+        !outcome
+      ) {
+        throw new Error("Say what was done (or why it was refused) before closing.");
+      }
+      if (outcome && outcome.length > 4000) {
+        throw new Error("The outcome is too long.");
+      }
+      return {
+        id: String(input.id),
+        status: input.status,
+        dueOn: String(input.dueOn),
+        outcome,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { data: before, error: readError } = await db
+      .from("data_requests")
+      .select("status, due_on")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (readError) {
+      if (isNotSwitchedOnError(readError)) throw new Error(NOT_SWITCHED_ON);
+      throw dbError(readError, "Could not load the data request.");
+    }
+    if (!before) throw new Error("Data request not found.");
+    if (before.status === "completed" || before.status === "refused") {
+      throw new Error("This request is already closed. Log a new request instead.");
+    }
+    const closing = data.status === "completed" || data.status === "refused";
+    const { error } = await db
+      .from("data_requests")
+      .update({
+        status: data.status,
+        due_on: data.dueOn,
+        outcome: data.outcome,
+        closed_at: closing ? new Date().toISOString() : null,
+        updated_by: context.userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.id);
+    if (error) {
+      if (error.message?.includes("data_requests_due_after_received")) {
+        throw new Error("The due date can't be before the date it was received.");
+      }
+      throw dbError(error, "Could not update the data request.");
+    }
+    await audit(db, context.userId, "data_request_updated", "data_requests", data.id, {
+      before,
+      after: { status: data.status, due_on: data.dueOn },
+    });
+    return { ok: true as const };
+  });
+
+export const updateRetentionYears = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { years: number }) => {
+    const years = Number(input?.years);
+    const problem = validateRetentionYears(years);
+    if (problem) throw new Error(problem);
+    return { years };
+  })
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { data: before, error: readError } = await db
+      .from("pii_retention_settings")
+      .select("retention_years")
+      .maybeSingle();
+    if (readError) {
+      if (isNotSwitchedOnError(readError)) throw new Error(NOT_SWITCHED_ON);
+      throw dbError(readError, "Could not load the retention setting.");
+    }
+    const { error } = await db
+      .from("pii_retention_settings")
+      .update({
+        retention_years: data.years,
+        updated_by: context.userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", true);
+    if (error) throw dbError(error, "Could not save the retention period.");
+    await audit(
+      db,
+      context.userId,
+      "update_pii_retention_years",
+      "pii_retention_settings",
+      "retention_years",
+      { before: before?.retention_years ?? null, after: data.years },
+    );
+    return { ok: true as const };
+  });
+
+export type AnonymiseResult = {
+  done: string[];
+  failed: { employeeId: string; reason: string }[];
+};
+
+/**
+ * Anonymises the former employees HR saw on the list and ticked. Each person is re-checked by the
+ * database. Their stored files are removed first; if that fails, their database record is left
+ * untouched so the run can simply be repeated.
+ */
+export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeIds: string[]; confirmation: string }) => {
+    const ids = Array.isArray(input?.employeeIds)
+      ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
+      : [];
+    if (ids.length === 0) throw new Error("Choose at least one person.");
+    if (ids.length > 200) throw new Error("Anonymise at most 200 people at a time.");
+    if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
+      throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
+    }
+    return { employeeIds: ids };
+  })
+  .handler(async ({ data, context }): Promise<AnonymiseResult> => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { data: candidates, error } = await db.rpc("pii_retention_candidates");
+    if (error) {
+      if (isNotSwitchedOnError(error)) throw new Error(NOT_SWITCHED_ON);
+      throw dbError(error, "Could not load who is due for anonymisation.");
+    }
+    const due = new Set(
+      ((candidates ?? []) as AnonymisationCandidate[]).map((c) => c.employee_id),
+    );
+    const result: AnonymiseResult = { done: [], failed: [] };
+    for (const employeeId of data.employeeIds) {
+      if (!due.has(employeeId)) {
+        result.failed.push({
+          employeeId,
+          reason: "Not due for anonymisation any more. Refresh the list.",
+        });
+        continue;
+      }
+      const { data: files, error: filesError } = await db.rpc(
+        "pii_documents_to_remove",
+        { _employee_id: employeeId },
+      );
+      if (filesError) {
+        console.error("[pii-retention] list files failed", employeeId, filesError.message);
+        result.failed.push({ employeeId, reason: "Could not list their stored files." });
+        continue;
+      }
+      const paths = ((files ?? []) as { storage_path: string }[])
+        .map((f) => f.storage_path)
+        .filter(Boolean);
+      if (paths.length > 0) {
+        const { error: removeError } = await db.storage
+          .from(DOCUMENTS_BUCKET)
+          .remove(paths);
+        if (removeError) {
+          console.error("[pii-retention] remove files failed", employeeId, removeError.message);
+          result.failed.push({
+            employeeId,
+            reason: "Could not remove their stored files. Nothing was changed; try again.",
+          });
+          continue;
+        }
+      }
+      const { error: anonError } = await db.rpc("pii_anonymise_employee", {
+        _employee_id: employeeId,
+        _actor: context.userId,
+      });
+      if (anonError) {
+        console.error("[pii-retention] anonymise failed", employeeId, anonError.message);
+        result.failed.push({
+          employeeId,
+          reason: "Their files were removed but the record could not be anonymised. Try again.",
+        });
+        continue;
+      }
+      // pii_anonymise_employee writes the critical audit row in the same transaction.
+      result.done.push(employeeId);
+    }
+    return result;
+  });
