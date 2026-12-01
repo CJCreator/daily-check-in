@@ -6,6 +6,7 @@
 import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
+import { isArchivedStatus } from "@/lib/fnf";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/server-utils.server";
 
@@ -234,9 +235,13 @@ export async function createPendingAccount(
 
   const { data: existing } = await admin
     .from("employees")
-    .select("id")
+    .select("id, offboarding_status")
     .ilike("email", input.email)
     .maybeSingle();
+  if (existing && isArchivedStatus(existing.offboarding_status))
+    throw new Error(
+      "This person is a former employee. Use Rehire on their existing record instead of onboarding them again.",
+    );
   if (existing) throw new Error("Someone with that email already exists.");
 
   if (input.employeeCode) {
@@ -394,4 +399,232 @@ export async function createPendingAccountWithChecklist(
     actorUserId: input.actorUserId,
   });
   return { employeeId, checklist };
+}
+
+/* ------------------------------------------------------------------ Rehire */
+
+/** Migration 0130 adds employees.service_start_date. Before it, rehire is refused with this. */
+export const REHIRE_NEEDS_MIGRATION =
+  "Rehire cannot be saved until the database update for it (migration 0130) is applied. Ask your administrator to apply it.";
+export const REHIRE_NOT_FORMER =
+  "Only a former employee whose Full & Final Settlement is finalised can be rehired.";
+export const REHIRE_ANONYMISED =
+  "This former employee's record has been anonymised, so it can't be rehired. Onboard them as a new employee instead.";
+export const REHIRE_DELETED =
+  "This employee record has been deleted, so it can't be rehired.";
+
+/** Long auth ban used when a former employee's sign-in is closed (matches expireAlumniAccess). */
+const SIGN_IN_BAN = "876000h";
+
+function formatDisplayDate(iso: string): string {
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${Number(d)} ${months[Number(m) - 1] ?? m} ${y}`;
+}
+
+/**
+ * The date the current period of service started: the Rehire date when there is one, otherwise
+ * the original join date. Gratuity and tenure for the current stint should count from here, while
+ * join_date keeps the first day the person ever joined.
+ */
+export function currentServiceStartDate(employee: {
+  join_date?: string | null;
+  service_start_date?: string | null;
+}): string | null {
+  return employee.service_start_date || employee.join_date || null;
+}
+
+export type RehireInput = {
+  employeeId: string;
+  /** First day of the new period of service, YYYY-MM-DD (IST calendar date). */
+  serviceStartDate: string;
+  reason?: string | null;
+  /** The HR user doing the rehire, from the session. */
+  actorUserId: string;
+};
+
+type CriticalAudit = (
+  db: any,
+  entry: {
+    actorUserId: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    metadata: Record<string, unknown>;
+  },
+) => Promise<void>;
+
+async function defaultRehireAudit(
+  db: any,
+  entry: Parameters<CriticalAudit>[1],
+): Promise<void> {
+  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+  await recordCriticalAudit(db, entry);
+}
+
+/**
+ * Rehire (CONTEXT.md): brings a former employee back on their original record. All history
+ * (payslips, settlement, attendance, letters) stays on the same employee id, so the unique email
+ * index is never in the way. join_date keeps the first joining date; the new period of service
+ * starts at service_start_date (migration 0130).
+ *
+ * Steps: restore sign-in (lifting the ban is safe to repeat), then move the row back to active
+ * only if it is still archived, then write the critical audit row. If the row update or the audit
+ * fails, the row is put back and the ban restored, so nothing is left half done.
+ */
+export async function rehireFormerEmployee(
+  db: any,
+  input: RehireInput,
+  audit: CriticalAudit = defaultRehireAudit,
+): Promise<{ ok: true; serviceStartDate: string; needsInvite: boolean }> {
+  if (!input.actorUserId) throw new Error("Sign in to rehire someone.");
+  const trimmed = String(input.serviceStartDate ?? "").trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(trimmed) ||
+    Number.isNaN(Date.parse(trimmed))
+  ) {
+    throw new Error("A new service start date is required (YYYY-MM-DD).");
+  }
+  const serviceStartDate = trimmed;
+  const reason = input.reason ? String(input.reason).trim() || null : null;
+
+  const { data: employee, error: empErr } = await db
+    .from("employees")
+    .select("*")
+    .eq("id", input.employeeId)
+    .maybeSingle();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
+  if (!employee) throw new Error("Employee not found.");
+
+  // Wave 6 privacy may add anonymised_at; the check is skipped when the column does not exist.
+  if (employee.anonymised_at || employee.anonymized_at)
+    throw new Error(REHIRE_ANONYMISED);
+  if (employee.deleted_at) throw new Error(REHIRE_DELETED);
+  if (!isArchivedStatus(employee.offboarding_status))
+    throw new Error(REHIRE_NOT_FORMER);
+  // select("*") returns every column, so a missing key means migration 0130 is not applied.
+  if (!("service_start_date" in employee))
+    throw new Error(REHIRE_NEEDS_MIGRATION);
+
+  const previousExit: string | null =
+    employee.exit_date ?? employee.last_working_day ?? null;
+  if (previousExit && serviceStartDate <= previousExit) {
+    throw new Error(
+      `The new service start date must be after their last working day (${formatDisplayDate(previousExit)}).`,
+    );
+  }
+
+  const previousRow: Record<string, unknown> = {
+    offboarding_status: employee.offboarding_status,
+    active: employee.active,
+    exit_date: employee.exit_date ?? null,
+    last_working_day: employee.last_working_day ?? null,
+    resignation_date: employee.resignation_date ?? null,
+    exit_reason: employee.exit_reason ?? null,
+    alumni_access_until: employee.alumni_access_until ?? null,
+    service_start_date: employee.service_start_date ?? null,
+  };
+  const update: Record<string, unknown> = {
+    offboarding_status: "active",
+    active: true,
+    exit_date: null,
+    last_working_day: null,
+    resignation_date: null,
+    exit_reason: null,
+    alumni_access_until: null,
+    service_start_date: serviceStartDate,
+  };
+  if ("rehired_at" in employee) {
+    previousRow["rehired_at"] = employee.rehired_at ?? null;
+    update["rehired_at"] = new Date().toISOString();
+  }
+  if ("is_archived" in employee && employee.is_archived) {
+    previousRow["is_archived"] = employee.is_archived;
+    update["is_archived"] = false;
+  }
+
+  const userId: string | null = employee.user_id ?? null;
+  // An alumni login is still open; only settled_and_archived rows were banned by the sweep.
+  const wasBanned = employee.offboarding_status === "settled_and_archived";
+  const rebanIfNeeded = async () => {
+    if (!userId || !wasBanned) return;
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      ban_duration: SIGN_IN_BAN,
+    });
+    if (error) console.error("Rehire rollback: could not restore ban", error);
+  };
+
+  if (userId) {
+    const { error: unbanErr } = await db.auth.admin.updateUserById(userId, {
+      ban_duration: "none",
+    });
+    if (unbanErr)
+      throw new Error(
+        "Could not restore this person's sign-in, so nothing was changed. Try again.",
+      );
+  }
+
+  const { data: moved, error: updErr } = await db
+    .from("employees")
+    .update(update)
+    .eq("id", input.employeeId)
+    .eq("offboarding_status", employee.offboarding_status)
+    .select("id");
+  if (updErr || !moved || moved.length === 0) {
+    await rebanIfNeeded();
+    if (updErr) throw dbError(updErr, "Could not update employee details.");
+    throw new Error(
+      "This record changed while you were rehiring. Refresh the page and try again.",
+    );
+  }
+
+  try {
+    await audit(db, {
+      actorUserId: input.actorUserId,
+      action: "employee_rehired",
+      entityType: "employees",
+      entityId: input.employeeId,
+      metadata: {
+        employeeId: input.employeeId,
+        employeeName: employee.name ?? null,
+        serviceStartDate,
+        originalJoinDate: employee.join_date ?? null,
+        previousServiceStartDate: employee.service_start_date ?? null,
+        previousExitDate: previousExit,
+        previousResignationDate: employee.resignation_date ?? null,
+        previousExitReason: employee.exit_reason ?? null,
+        previousOffboardingStatus: employee.offboarding_status,
+        signInRestored: Boolean(userId),
+        reason,
+      },
+    });
+  } catch (err) {
+    const { error: revertErr } = await db
+      .from("employees")
+      .update(previousRow)
+      .eq("id", input.employeeId);
+    if (revertErr)
+      console.error("Rehire rollback: could not revert", revertErr);
+    await rebanIfNeeded();
+    throw err;
+  }
+
+  return {
+    ok: true,
+    serviceStartDate,
+    needsInvite: !userId || employee.status === "pending",
+  };
 }
