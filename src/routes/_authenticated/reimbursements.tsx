@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AllClaimsPanel } from "@/features/reimbursements/components/AllClaimsPanel";
+import { ClaimRulesPanel } from "@/features/reimbursements/components/ClaimRulesPanel";
 import { ClaimsTable } from "@/features/reimbursements/components/ClaimsTable";
 import { NewClaimForm } from "@/features/reimbursements/components/NewClaimForm";
 import {
@@ -39,7 +40,9 @@ function MyClaims() {
         <h2 className="text-sm font-semibold tracking-tight">New claim</h2>
         <p className="text-xs text-muted-foreground">
           Attach the receipt. An approver decides the claim, and approved claims
-          are paid with the next payroll run. Reimbursements are not taxed.
+          are paid with the next payroll run. Claims in a taxable category are
+          added to your taxable pay and TDS applies; other claims are not
+          taxed. Large claims need a second approval.
         </p>
         <NewClaimForm />
       </section>
@@ -69,9 +72,8 @@ function MyClaims() {
 function ReimbursementsPage() {
   const { data: me } = useQuery(meQuery);
   const roles = me?.roles ?? [];
-  const isHr =
-    holdsAtLeast(roles, "payroll.run", "org") ||
-    holdsAtLeast(roles, "reports.hr", "org");
+  const canSetRules = holdsAtLeast(roles, "payroll.run", "org");
+  const isHr = canSetRules || holdsAtLeast(roles, "reports.hr", "org");
 
   return (
     <AppShell title="Reimbursements">
@@ -80,6 +82,9 @@ function ReimbursementsPage() {
           <TabsList>
             <TabsTrigger value="mine">My claims</TabsTrigger>
             <TabsTrigger value="all">All claims</TabsTrigger>
+            {canSetRules && (
+              <TabsTrigger value="rules">Claim rules</TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="mine">
             <MyClaims />
@@ -87,6 +92,11 @@ function ReimbursementsPage() {
           <TabsContent value="all">
             <AllClaimsPanel />
           </TabsContent>
+          {canSetRules && (
+            <TabsContent value="rules">
+              <ClaimRulesPanel />
+            </TabsContent>
+          )}
         </Tabs>
       ) : (
         <MyClaims />
