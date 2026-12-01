@@ -388,6 +388,8 @@ export type Form24QWorkingRow = {
   salaryPaid: number;
   /** One-Time Earning credits paid in the run (taxable). Recoveries do not reduce it. */
   oneTimeCredits: number;
+  /** Taxable part of leave encashment and gratuity on a separation payslip (after exemptions). */
+  settlementTaxable: number;
   grossSalary: number;
   /** Professional Tax under section 16(iii); old regime only. No standard deduction here. */
   section16Deductions: number;
@@ -407,6 +409,8 @@ export function buildForm24QWorkingPaper(args: {
   /** Regime from the employee's tax declaration; no declaration means the new regime. */
   regimeByEmployee: ReadonlyMap<string, TaxRegime>;
   oneTimeCreditsByEmployee: ReadonlyMap<string, number>;
+  /** Taxable settlement lump sums per employee (bug 5); none when not given. */
+  settlementTaxableByEmployee?: ReadonlyMap<string, number>;
   previousByEmployee: ReadonlyMap<
     string,
     { previousGross: number; previousTds: number }
@@ -421,7 +425,13 @@ export function buildForm24QWorkingPaper(args: {
     const oneTimeCredits = round2(
       Math.max(0, Number((id && args.oneTimeCreditsByEmployee.get(id)) || 0)),
     );
-    const grossSalary = round2(salaryPaid + oneTimeCredits);
+    const settlementTaxable = round2(
+      Math.max(
+        0,
+        Number((id && args.settlementTaxableByEmployee?.get(id)) || 0),
+      ),
+    );
+    const grossSalary = round2(salaryPaid + oneTimeCredits + settlementTaxable);
     const pt = sumOf(person.slips, "deduction_pt");
     const pf = sumOf(person.slips, "deduction_pf");
     const section16Deductions = professionalTaxDeduction(regime, pt);
@@ -433,6 +443,7 @@ export function buildForm24QWorkingPaper(args: {
       regime,
       salaryPaid,
       oneTimeCredits,
+      settlementTaxable,
       grossSalary,
       section16Deductions,
       chapterViaDeductions,
@@ -459,6 +470,7 @@ export function form24QWorkingPaperCsv(
     "Tax Regime",
     "Salary Paid (INR)",
     "One-time Earnings (INR)",
+    "Taxable Leave Encashment and Gratuity (INR)",
     "Gross Salary (INR)",
     "Deductions u/s 16 (PT, old regime)",
     "Deductions under Chapter VI-A (PF, old regime)",
@@ -475,6 +487,7 @@ export function form24QWorkingPaperCsv(
       r.regime === "old" ? "Old" : "New",
       r.salaryPaid.toFixed(2),
       r.oneTimeCredits.toFixed(2),
+      r.settlementTaxable.toFixed(2),
       r.grossSalary.toFixed(2),
       r.section16Deductions.toFixed(2),
       r.chapterViaDeductions.toFixed(2),
@@ -1006,11 +1019,39 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       financialYear,
     );
 
+    // Bug 5: the taxable part of leave encashment and gratuity on separation payslips (run-tied
+    // or off-cycle). Re-read with select("*") so the 0127 columns are used when present.
+    const settlementTaxableByEmployee = new Map<string, number>();
+    const separationIds = payslips
+      .filter((p: any) => p.disbursement_channel === "off_cycle_settlement" && p.id)
+      .map((p: any) => String(p.id));
+    if (separationIds.length > 0) {
+      const { data: sepRows, error: sepErr } = await db
+        .from("payslips")
+        .select("*")
+        .in("id", separationIds);
+      if (sepErr) throw new Error("Could not load F&F payslips for the 24Q working paper.");
+      const { separationTaxableBySlip } = await import(
+        "@/lib/tax-payroll.server"
+      );
+      for (const [slip, amount] of await separationTaxableBySlip(
+        db,
+        (sepRows ?? []) as any[],
+      )) {
+        const id = String(slip.employee_id);
+        settlementTaxableByEmployee.set(
+          id,
+          round2((settlementTaxableByEmployee.get(id) ?? 0) + amount),
+        );
+      }
+    }
+
     const rows = buildForm24QWorkingPaper({
       payslips,
       employees,
       regimeByEmployee,
       oneTimeCreditsByEmployee,
+      settlementTaxableByEmployee,
       previousByEmployee,
     });
 

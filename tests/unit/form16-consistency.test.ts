@@ -15,7 +15,16 @@ import {
   type TaxRegime,
 } from "@/lib/tax";
 import { fiscalMonthIndex, sumYtd } from "@/lib/tax-declarations";
-import { withPreviousEmployerIncome } from "@/lib/tax-payroll.server";
+import {
+  separationTaxableIncome,
+  withPreviousEmployerIncome,
+} from "@/lib/tax-payroll.server";
+import {
+  buildForm24QWorkingPaper,
+  form24QWorkingPaperCsv,
+} from "@/lib/payroll-reports.functions";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const MONTH_ENDS = [
   "2026-04-30",
@@ -280,6 +289,155 @@ describe("Form 16 salary includes One-Time Earnings", () => {
     );
     expect(result.months[5]!.gross).toBe(GROSS + 100000);
     expect(result.balanceTax).toBe(0);
+  });
+
+  describe("settlement income on separation payslips (bug 5)", () => {
+    const runs = [
+      { id: "r1", status: "published", period_end: "2026-04-30" },
+      { id: "rd", status: "draft", period_end: "2026-10-31" },
+    ];
+    const employees = [{ id: "e1", team_id: null, base_salary: 60000 }];
+    // Monthly basic 30,000 (50%), so encashment is exempt up to 3,00,000 (10 months).
+    function separation(over: Record<string, unknown> = {}) {
+      return {
+        ...slip("", "e1", "2026-09-30"),
+        id: "sep1",
+        payroll_run_id: null,
+        disbursement_channel: "off_cycle_settlement",
+        gross_pay: 20000,
+        deduction_tds: 30000,
+        base_salary: 60000,
+        leave_encashment: 350000,
+        gratuity: 100000,
+        fnf_settlement_id: "s1",
+        ...over,
+      };
+    }
+
+    it("counts an off-cycle slip with no run, with only the taxable lump sums", async () => {
+      const db = fakeDb({
+        payroll_runs: runs,
+        payslips: [slip("r1", "e1", "2026-04-30"), separation()],
+        fnf_settlements: [{ id: "s1", gratuity_years: 6, exit_cause: null }],
+        fnf_settings: [{ id: 1, gratuity_min_years: 5 }],
+        employees,
+      });
+      const got = await publishedPayslipsForYear(db, "e1", "2026-27");
+      // 20,000 wages + 50,000 taxable encashment; gratuity under the Act is exempt.
+      expect(got.map((p) => Number(p.gross_pay))).toEqual([50000, 70000]);
+      expect(got.map((p) => Number(p.deduction_tds))).toEqual([1000, 30000]);
+      expect(got[1]).not.toHaveProperty("payroll_run_id");
+    });
+
+    it("gratuity paid only on a waiver is fully taxable", async () => {
+      const db = fakeDb({
+        payroll_runs: runs,
+        payslips: [separation()],
+        fnf_settlements: [{ id: "s1", gratuity_years: 3, exit_cause: null }],
+        fnf_settings: [{ id: 1, gratuity_min_years: 5 }],
+        employees,
+      });
+      const got = await publishedPayslipsForYear(db, "e1", "2026-27");
+      expect(got.map((p) => Number(p.gross_pay))).toEqual([170000]);
+    });
+
+    it("leaves a slip tied to a draft run for that run, and merges a same-month slip", async () => {
+      const draftTied = await publishedPayslipsForYear(
+        fakeDb({
+          payroll_runs: runs,
+          payslips: [separation({ payroll_run_id: "rd" })],
+          employees,
+        }),
+        "e1",
+        "2026-27",
+      );
+      expect(draftTied).toEqual([]);
+
+      const merged = await publishedPayslipsForYear(
+        fakeDb({
+          payroll_runs: runs,
+          payslips: [
+            slip("r1", "e1", "2026-04-30"),
+            separation({
+              period_end: "2026-04-30",
+              gross_pay: 0,
+              deduction_tds: 500,
+              leave_encashment: 0,
+              gratuity: 0,
+            }),
+          ],
+          employees,
+        }),
+        "e1",
+        "2026-27",
+      );
+      expect(merged).toHaveLength(1);
+      expect(Number(merged[0]!.deduction_tds)).toBe(1500);
+    });
+
+    it("before 0127 (no lump-sum columns) the slip is counted at its wages", async () => {
+      const old = separation();
+      delete (old as any).leave_encashment;
+      delete (old as any).gratuity;
+      delete (old as any).fnf_settlement_id;
+      const got = await publishedPayslipsForYear(
+        fakeDb({ payroll_runs: runs, payslips: [old], employees }),
+        "e1",
+        "2026-27",
+      );
+      expect(got.map((p) => Number(p.gross_pay))).toEqual([20000]);
+    });
+
+    it("uses the settlement's own exemption rule", () => {
+      expect(
+        separationTaxableIncome({
+          leaveEncashment: 350000,
+          gratuity: 100000,
+          monthlyBasic: 30000,
+          gratuityUnderAct: true,
+        }),
+      ).toBe(50000);
+      expect(
+        separationTaxableIncome({
+          leaveEncashment: 0,
+          gratuity: 2500000,
+          monthlyBasic: 30000,
+          gratuityUnderAct: true,
+        }),
+      ).toBe(500000);
+    });
+
+    it("24Q adds the taxable lump sums to gross salary in their own column", () => {
+      const rows = buildForm24QWorkingPaper({
+        payslips: [
+          { id: "sep1", employee_id: "e1", employee_name: "Asha", gross_pay: 20000, deduction_tds: 30000, deduction_pf: 0, deduction_pt: 0, pan: "VWXYZ9876A" },
+        ],
+        employees: new Map(),
+        regimeByEmployee: new Map(),
+        oneTimeCreditsByEmployee: new Map(),
+        settlementTaxableByEmployee: new Map([["e1", 50000]]),
+        previousByEmployee: new Map(),
+      });
+      expect(rows[0]!.settlementTaxable).toBe(50000);
+      expect(rows[0]!.grossSalary).toBe(70000);
+      const csv = form24QWorkingPaperCsv("2026-27", "Q2", "2026-09", rows);
+      expect(csv).toContain("Taxable Leave Encashment and Gratuity (INR)");
+      expect(csv).toContain("20000.00,0.00,50000.00,70000.00");
+    });
+
+    it("all three readers include settlement income", () => {
+      const read = (p: string) =>
+        readFileSync(join(import.meta.dir, "../..", p), "utf8");
+      expect(read("src/lib/tax-payroll.server.ts")).toContain(
+        "await withSeparationIncome(",
+      );
+      expect(read("src/lib/form16.server.ts")).toContain(
+        "await withSeparationIncome(",
+      );
+      expect(read("src/lib/payroll-reports.functions.ts")).toContain(
+        "separationTaxableBySlip(",
+      );
+    });
   });
 
   it("the loader adds taxable claims paid by each run once; before 0136 nothing changes (bug 8)", async () => {
