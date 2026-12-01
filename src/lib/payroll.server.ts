@@ -954,7 +954,8 @@ async function calculatePayrollRunBody(
 
   // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
   // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
-  const { loadRunTaxInputs } = await import("@/lib/tax-payroll.server");
+  const { loadRunTaxInputs, employerNpsMonthlyFor } =
+    await import("@/lib/tax-payroll.server");
   const taxInputs = await loadRunTaxInputs(db, run, employees);
   for (const missing of taxInputs.missingDeclaration) {
     itemsRequiringAttention.push({
@@ -1300,6 +1301,8 @@ async function calculatePayrollRunBody(
                 : {}),
               // Section 16(iii): PT already deducted this financial year (old regime only).
               ytdPt: Number(employeeTaxInput?.ytd?.pt ?? 0),
+              // Section 80CCD(2) employer NPS (0 until a salary field feeds it).
+              employerNpsMonthly: employerNpsMonthlyFor(employee),
             },
           }
         : {}),

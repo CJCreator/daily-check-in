@@ -413,6 +413,28 @@ describe("Professional Tax under section 16(iii)", () => {
   });
 });
 
+describe("Employer NPS reaches Form 16 (section 80CCD(2))", () => {
+  it("defaults to none, and a year's employer NPS is deducted when given", () => {
+    const newSlips = runYear({ regime: "new", declarations: { regime: "new" } });
+    const base = {
+      payslips: newSlips,
+      regime: "new" as const,
+      declarations: { regime: "new" as const },
+    };
+    const none = buildForm16(input(base));
+    expect(
+      none.document.partB.deductionsUnderChapterVIA.section80CCD_2,
+    ).toBe(0);
+    const withNps = buildForm16(input({ ...base, employerNpsForYear: 60000 }));
+    expect(
+      withNps.document.partB.deductionsUnderChapterVIA.section80CCD_2,
+    ).toBe(60000);
+    expect(withNps.document.partB.netTaxPayable).toBeLessThan(
+      none.document.partB.netTaxPayable,
+    );
+  });
+});
+
 /* ------------------------------------------------------------- fake database */
 
 function slip(runId: string, employeeId: string, periodEnd: string) {

@@ -11,7 +11,10 @@ import {
 import { dbError } from "@/lib/server-utils.server";
 import { creditsByRunAndEmployee } from "@/lib/payroll-reports";
 import { supabaseOneTimeLineStore } from "@/lib/payroll-lines.server";
-import { loadPreviousEmployerIncome } from "@/lib/tax-payroll.server";
+import {
+  employerNpsMonthlyFor,
+  loadPreviousEmployerIncome,
+} from "@/lib/tax-payroll.server";
 import type { Tables } from "@/integrations/supabase/types";
 
 type PublishedPayslip = Pick<
@@ -178,6 +181,10 @@ export async function renderForm16(
     cutoffDate:
       (profile?.tax_verification_cutoff_date as string | null) || "02-15",
     previousEmployer: previousByEmployee.get(employeeId) ?? null,
+    // Section 80CCD(2): the monthly employer NPS over the months actually paid (0 today).
+    employerNpsForYear:
+      employerNpsMonthlyFor({ id: employeeId }) *
+      new Set(payslips.map((p) => p.period_end.slice(0, 7))).size,
   };
   const result = buildForm16(input);
   const professionalTax = payslips.reduce(

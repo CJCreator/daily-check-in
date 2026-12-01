@@ -44,6 +44,18 @@ export type RunTaxInputs = {
   fingerprint: string;
 };
 
+/* ------------------------------------------------- Employer NPS (section 80CCD(2)) */
+
+/**
+ * Employer NPS contribution per month for an employee, fed to the TDS engine (employerNpsMonthly)
+ * by payroll and, times the months paid, to Form 16. No salary set-up field holds it today (owner,
+ * Dec 2026: the company does not pay employer NPS yet), so it is 0. When a salary field is added,
+ * read it here and both payroll and Form 16 pick it up.
+ */
+export function employerNpsMonthlyFor(_employee: { id: string }): number {
+  return 0;
+}
+
 /* ------------------------------------------------- Previous Employer Income (Form 12B) */
 
 export const PREVIOUS_EMPLOYER_TABLE = "employee_previous_employer_income";
