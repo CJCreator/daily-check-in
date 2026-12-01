@@ -300,11 +300,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
           // The server gate refuses before any write. The browser role also has no UPDATE.
           expect(ok).toBe(false);
-          await tx`SAVEPOINT refused_prepare`;
-          await expect(prepareAs(tx, f.userId)).rejects.toThrow(
-            /permission denied/i,
-          );
-          await tx`ROLLBACK TO SAVEPOINT refused_prepare`;
+          // A managed savepoint rolls itself back when the refused write throws, so the
+          // transaction is never left aborted or open.
+          await expect(
+            tx.savepoint((sp: any) => prepareAs(sp, f.userId)),
+          ).rejects.toThrow(/permission denied/i);
           return asOwner(tx, "authenticated", () => readRow(tx));
         },
         { persona: "employee", extraSeed: draftSettlementAndSecondHr },

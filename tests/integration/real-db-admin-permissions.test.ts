@@ -60,23 +60,24 @@ function adminOnlyWithHrPreparer(ids: Ids) {
   };
 }
 
-/** Read as the connection owner, then go back to the browser role. */
-async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
+/**
+ * REM-041 (0103): the browser role holds no write on fnf_settlements. The writes below are the
+ * server path (finalizeAndSettleFnf): the connection owner with no signed-in user, which is what the
+ * service role looks like to the triggers, passing the actor ids explicitly. The server first gates
+ * on has_org_permission('fnf.settle'), which these tests check as the signed-in user.
+ */
+async function toServerPath(tx: any) {
   await tx`RESET ROLE`;
-  try {
-    return await read();
-  } finally {
-    await tx.unsafe("SET LOCAL ROLE authenticated");
-  }
+  await tx`SELECT set_config('request.jwt.claims', '', true)`;
+  await tx`SELECT set_config('request.jwt.claim.sub', '', true)`;
 }
 
-/** Sign the session in as another user (the JWT claims PostgREST would set). */
-async function signInAs(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
-  await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
+async function holdsOrgFnfSettle(tx: any): Promise<boolean> {
+  const [row] = await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
+  return row.ok as boolean;
 }
 
-/** The server's first call: record the signed-in user as preparer. Returns the rows it reached. */
+/** The server's first call: record the preparer it was given. Returns the rows it reached. */
 async function prepare(tx: any, ids: Ids, userId: string): Promise<number> {
   const rows = await tx`
     UPDATE public.fnf_settlements
@@ -87,10 +88,11 @@ async function prepare(tx: any, ids: Ids, userId: string): Promise<number> {
 }
 
 /** The server's second call: confirm and lock. Returns the rows it reached. */
-async function confirm(tx: any, ids: Ids): Promise<number> {
+async function confirm(tx: any, ids: Ids, confirmerId: string): Promise<number> {
   const rows = await tx`
     UPDATE public.fnf_settlements
-       SET status = 'settled', settled_at = now(), updated_at = now()
+       SET status = 'settled', settled_at = now(), updated_at = now(),
+           confirmed_by_user_id = ${confirmerId}::uuid
      WHERE id = ${ids.settlementId}::uuid
     RETURNING id`;
   return rows.length;
@@ -156,15 +158,16 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       const out = await asRole(
         "authenticated",
         async (tx, f) => {
-          await signInAs(tx, ids.hrUserId);
+          const adminMaySettle = await holdsOrgFnfSettle(tx);
+          await toServerPath(tx);
           const prepared = await prepare(tx, ids, ids.hrUserId);
-          await signInAs(tx, f.userId);
-          const confirmed = await confirm(tx, ids);
-          const row = await asOwner(tx, () => readSettlement(tx, ids));
-          return { prepared, confirmed, row, adminId: f.userId };
+          const confirmed = await confirm(tx, ids, f.userId);
+          const row = await readSettlement(tx, ids);
+          return { adminMaySettle, prepared, confirmed, row, adminId: f.userId };
         },
         { persona: "employee", extraSeed: adminOnlyWithHrPreparer(ids) },
       );
+      expect(out.adminMaySettle).toBe(true);
       expect(out.prepared).toBe(1);
       expect(out.confirmed).toBe(1);
       expect(out.row.status).toBe("settled");
@@ -178,22 +181,23 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         asRole(
           "authenticated",
           async (tx, f) => {
+            await toServerPath(tx);
             const prepared = await prepare(tx, ids, f.userId);
             if (prepared !== 1) {
               throw new Error(
                 `the admin could not prepare the settlement (${prepared} rows reached)`,
               );
             }
-            const row = await asOwner(tx, () => readSettlement(tx, ids));
+            const row = await readSettlement(tx, ids);
             if (row.prepared_by_user_id !== f.userId) {
               throw new Error("the admin was not recorded as the preparer");
             }
-            await confirm(tx, ids);
+            await confirm(tx, ids, f.userId);
           },
           { persona: "employee", extraSeed: adminOnlyWithHrPreparer(ids) },
         ),
       ).rejects.toThrow(
-        /cannot confirm it. A different HR or Admin user must confirm/,
+        /needs a different signed-in HR or Admin user/,
       );
     });
   },

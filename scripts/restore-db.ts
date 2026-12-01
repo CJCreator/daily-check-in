@@ -135,7 +135,6 @@ export const RESTORE_TABLE_ORDER = [
   "audit_logs",
   "bulk_upload_batches",
   "bulk_upload_rows",
-  "cron_secrets",
   "cron_job_runs",
   "employee_salary_history",
   "employee_tax_declarations",
