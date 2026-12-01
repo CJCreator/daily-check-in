@@ -12,12 +12,12 @@ The Complete Backup holds PAN, bank details and salaries. Every file is locked (
 
 The files involved:
 
-| What | Where |
-|---|---|
-| Nightly job | `.github/workflows/backup.yml` (02:00 IST every night, and on demand) |
-| Backup script | `scripts/backup-db.ts` |
-| Restore script | `scripts/restore-db.ts` |
-| Test-restore (drill) script | `scripts/dr-drill.ts` |
+| What                        | Where                                                                 |
+| --------------------------- | --------------------------------------------------------------------- |
+| Nightly job                 | `.github/workflows/backup.yml` (02:00 IST every night, and on demand) |
+| Backup script               | `scripts/backup-db.ts`                                                |
+| Restore script              | `scripts/restore-db.ts`                                               |
+| Test-restore (drill) script | `scripts/dr-drill.ts`                                                 |
 
 ---
 
@@ -33,15 +33,15 @@ The files involved:
    - The "Transaction pooler" (port `6543`) breaks the one-consistent-copy rule, so don't use it.
 5. **Add the secrets in GitHub.** Go to the repository → **Settings → Secrets and variables → Actions → New repository secret** and add these seven:
 
-   | Secret name | What to paste |
-   |---|---|
-   | `BACKUP_DATABASE_URL` | the session pooler string from step 4 |
-   | `SUPABASE_URL` | production project URL (`https://<ref>.supabase.co`) |
-   | `SUPABASE_SERVICE_ROLE_KEY` | production **service_role** key |
-   | `BACKUP_ENCRYPTION_KEY` | the key from step 3 |
-   | `BACKUP_STORAGE_URL` | backup project URL (from step 1) |
-   | `BACKUP_STORAGE_SERVICE_KEY` | backup project **service_role** key |
-   | `BACKUP_BUCKET` | `complete-backups` |
+   | Secret name                  | What to paste                                        |
+   | ---------------------------- | ---------------------------------------------------- |
+   | `BACKUP_DATABASE_URL`        | the session pooler string from step 4                |
+   | `SUPABASE_URL`               | production project URL (`https://<ref>.supabase.co`) |
+   | `SUPABASE_SERVICE_ROLE_KEY`  | production **service_role** key                      |
+   | `BACKUP_ENCRYPTION_KEY`      | the key from step 3                                  |
+   | `BACKUP_STORAGE_URL`         | backup project URL (from step 1)                     |
+   | `BACKUP_STORAGE_SERVICE_KEY` | backup project **service_role** key                  |
+   | `BACKUP_BUCKET`              | `complete-backups`                                   |
 
 6. **Run it once by hand.** Go to **Actions → Complete Backup → Run workflow**. In 5 to 15 minutes it should go green.
 7. **Check the result.** The last lines of the log list tables, logins and files with counts, then `SUCCESS: … uploaded as complete-backup-<date-time>`. In the backup project's bucket you'll see a folder with that name, full of `.enc` files. These are the locked files.
@@ -54,7 +54,7 @@ If the job ever fails, GitHub emails the repository owner. A red run means **no 
 
 1. Open **Actions → Complete Backup**. The last seven runs should all be green.
 2. Open the newest run and check that the counts look sensible: files go up over time, never suddenly down to zero.
-3. If a line says `(N deleted while the backup ran)`, that's fine when N is small. Someone deleted a file during the backup.
+3. If a line says `(N deleted while the backup ran)`, that's fine: someone deleted a file during the backup. If more than a handful of files (over 1%) can't be downloaded, the job fails on purpose rather than pretending the night went well.
 
 **Old backups** are not deleted automatically. Once a month, delete folders older than 90 days from the backup bucket, but always keep the first backup of each month for a year. Deleting a backup can't be undone, so double-check the date first.
 
@@ -74,18 +74,27 @@ What the drill does, end to end:
 
 Steps for the developer:
 
-1. Start a local Postgres with two empty databases, a source and a target. Apply all migrations to both:
-   `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54329/drill_src bun run db:migrate` (and the same for `drill_tgt`).
-2. Run the drill:
+1. Start two throwaway Supabase-flavoured databases, a source and a target. Use the same image as `tests/README.md` ("Real-Postgres tests"):
    ```
-   DRILL_SOURCE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54329/drill_src \
-   DRILL_TARGET_DB_URL=postgresql://postgres:postgres@127.0.0.1:54329/drill_tgt \
+   docker run -d --name drill-src -e POSTGRES_PASSWORD=postgres -p 54331:5432 supabase/postgres:17.6.1.178
+   docker run -d --name drill-tgt -e POSTGRES_PASSWORD=postgres -p 54332:5432 supabase/postgres:17.6.1.178
+   ```
+2. Replay every migration onto each one, the same way the tests do. This also adds the storage tables a bare image lacks (`tests/fixtures/storage-schema-shim.sql`):
+   ```
+   TEST_DATABASE_URL=postgresql://supabase_admin:postgres@127.0.0.1:54331/postgres bun test tests/integration/apply-migrations.test.ts
+   TEST_DATABASE_URL=postgresql://supabase_admin:postgres@127.0.0.1:54332/postgres bun test tests/integration/apply-migrations.test.ts
+   ```
+   Use the `supabase_admin` user: the drill writes sign-in accounts (`auth.users`), and on this image the `postgres` user may not.
+3. Run the drill:
+   ```
+   DRILL_SOURCE_DB_URL=postgresql://supabase_admin:postgres@127.0.0.1:54331/postgres \
+   DRILL_TARGET_DB_URL=postgresql://supabase_admin:postgres@127.0.0.1:54332/postgres \
    DRILL_SEED_FIXTURE=1 bun scripts/dr-drill.ts
    ```
    With a local Supabase stack running (`supabase start`), also set `DRILL_STORAGE_URL=http://127.0.0.1:54321` and `DRILL_STORAGE_SERVICE_KEY=<local service key>` to back up real local files.
-3. It passes when the last line says `[drill] PASSED`. The line above it gives the number of logins compared and files verified.
-4. **Also prove the real backup opens.** Fetch last night's backup (step D4 below) to a laptop and check that it says `Decrypted and checked`. Then delete the folder.
-5. Write the date and the result in the ops log.
+4. It passes when the last line says `[drill] PASSED`. The line above it gives the number of logins compared and files verified.
+5. **Also prove the real backup opens.** Fetch last night's backup (step D4 below) to a laptop and check that it says `Decrypted and checked`. Then delete the folder.
+6. Remove the two containers (`docker rm -f drill-src drill-tgt`). Write the date and the result in the ops log.
 
 ---
 
@@ -121,22 +130,26 @@ Do this only when production data is lost or damaged and the owner has said yes.
 7. **Check that someone can still run the system** (ADR 0005). If the script prints `WARNING: user_roles is empty`, **do not open sign-in yet**: the next person to sign up would become the administrator. Grant admin first with `scripts/grant-admin.ts` (see `docs/runbooks/admin-recovery.md`).
 8. **Switch the app over.** In Vercel, point `SUPABASE_URL`, the anon key and the service key at the new project, then redeploy.
    - The restore gives the scheduled jobs fresh secrets and blanks `app_base_url`. Set `app_base_url` again, and update the cron secrets in Vercel and GitHub.
-   - Everyone keeps their password and authenticator app, but must sign in again.
+   - Everyone keeps their password and must sign in again. Authenticator apps should keep working too, but this is not yet proven on a new project. If HR or Admin codes are refused, follow `docs/runbooks/admin-recovery.md`.
+   - Restoring the logins on hosted Supabase needs the `postgres` user to be allowed to write the sign-in tables (`auth.users`). If the restore stops with a permission error on `auth`, ask Supabase support. Nothing will have been kept, so it is safe to run again.
+   - If the files step fails after `Database restore completed`, don't rerun the whole command: the database now has data, so it would be refused. Run the same command again with `--files-only` added after the folder name. That puts the files back and leaves the database alone.
 9. **Clean up.** Delete the unlocked folder from the laptop. Update the GitHub backup secrets to the new production project, then run the Complete Backup once by hand (section A, step 6).
 
 ---
 
 ## E. If something goes wrong
 
-| Message | What it means | What to do |
-|---|---|---|
-| `BACKUP_ENCRYPTION_KEY is not set` / `must be 32 random bytes` | The key secret is missing or mistyped | Paste the key from your password manager again |
-| `Refusing to upload: the backup bucket … is public` | Someone made the backup bucket public | Make it private in Supabase Storage at once. Then check the bucket's access logs |
-| `Could not decrypt …: the key is wrong or the file was changed` | Wrong key, or a backup file was damaged or tampered with | Try the offline copy of the key, then try an older backup |
-| `Checksum mismatch` | A file in the unlocked folder was changed | Fetch again into a new folder |
-| `needs the storage bucket(s) …` | A required bucket is missing in production | Run the migrations with the storage keys set (section D, step 3) |
-| `Refusing to restore into non-loopback host` | Safety catch: the restore points at a remote database | Set `RESTORE_ALLOW_REMOTE_HOST` only if this really is the new, empty project |
-| `Refusing to restore over existing data` | The target already has data | Use a fresh, empty project. Never restore over live data |
+| Message                                                         | What it means                                                                                                                          | What to do                                                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `BACKUP_ENCRYPTION_KEY is not set` / `must be 32 random bytes`  | The key secret is missing or mistyped                                                                                                  | Paste the key from your password manager again                                             |
+| `Refusing to upload: the backup bucket … is public`             | Someone made the backup bucket public                                                                                                  | Make it private in Supabase Storage at once. Then check the bucket's access logs           |
+| `Could not decrypt …: the key is wrong or the file was changed` | Wrong key, or a backup file was damaged or tampered with                                                                               | Try the offline copy of the key, then try an older backup                                  |
+| `Checksum mismatch`                                             | A file in the unlocked folder was changed                                                                                              | Fetch again into a new folder                                                              |
+| `needs the storage bucket(s) …`                                 | A required bucket is missing in production                                                                                             | Run the migrations with the storage keys set (section D, step 3)                           |
+| `… listed files could not be downloaded`                        | The file download is failing, or `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` belong to a different project than `BACKUP_DATABASE_URL` | Check that all three secrets come from the same production project, then run the job again |
+| `… already exists. Choose a new folder`                         | `--fetch` won't write into an existing folder                                                                                          | Delete the old unlocked folder, or give a new folder name                                  |
+| `Refusing to restore into non-loopback host`                    | Safety catch: the restore points at a remote database                                                                                  | Set `RESTORE_ALLOW_REMOTE_HOST` only if this really is the new, empty project              |
+| `Refusing to restore over existing data`                        | The target already has data                                                                                                            | Use a fresh, empty project. Never restore over live data                                   |
 
 ## Notes for developers
 

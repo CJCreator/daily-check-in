@@ -89,7 +89,9 @@ export function drillFileFixture(): {
 
 /** Throws unless the Storage API URL is this machine. */
 export function assertLoopbackStorageUrl(url: string): void {
-  assertLoopbackHosts([assertStorageBaseUrl(url, "DRILL_STORAGE_URL").hostname]);
+  assertLoopbackHosts([
+    assertStorageBaseUrl(url, "DRILL_STORAGE_URL").hostname,
+  ]);
 }
 
 /**
@@ -316,13 +318,16 @@ export async function runDrill(options: {
   assertLoopbackHosts(connectionHosts(source));
   assertLoopbackHosts(connectionHosts(target));
 
-  const [srcId] = await source.unsafe(
-    "SELECT current_database() AS db, inet_server_port() AS port",
-  );
-  const [tgtId] = await target.unsafe(
-    "SELECT current_database() AS db, inet_server_port() AS port",
-  );
-  if (srcId.db === tgtId.db && srcId.port === tgtId.port) {
+  // The server address tells two local containers apart (both answer as port 5432 inside).
+  const identity =
+    "SELECT current_database() AS db, inet_server_port() AS port, host(inet_server_addr()) AS addr";
+  const [srcId] = await source.unsafe(identity);
+  const [tgtId] = await target.unsafe(identity);
+  if (
+    srcId.db === tgtId.db &&
+    srcId.port === tgtId.port &&
+    srcId.addr === tgtId.addr
+  ) {
     throw new Error(
       "Source and target are the same database. A drill restores into a separate, empty target.",
     );
@@ -365,7 +370,11 @@ export async function runDrill(options: {
       files ? files.fetchObject : fixture!.fetchObject,
       plainDir,
     );
-    const complete = buildCompleteManifest(snapshot.manifest, snapshot.auth, buckets);
+    const complete = buildCompleteManifest(
+      snapshot.manifest,
+      snapshot.auth,
+      buckets,
+    );
     writeManifest(plainDir, complete);
     const key = crypto.randomBytes(32);
     const destination = folderDestination(sealedDir);
@@ -430,7 +439,10 @@ export async function runDrill(options: {
       SELECT count(*)::int AS n FROM public.app_config WHERE key = 'app_base_url'`;
     if (blankedLeft !== 0)
       failedChecks.push("app_base_url is not blank in the target");
-    const expectedFiles = Object.values(buckets).reduce((n, b) => n + b.count, 0);
+    const expectedFiles = Object.values(buckets).reduce(
+      (n, b) => n + b.count,
+      0,
+    );
     if (filesVerified !== expectedFiles) {
       failedChecks.push(
         `${expectedFiles} files were backed up but ${filesVerified} came back`,

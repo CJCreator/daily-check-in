@@ -287,7 +287,10 @@ export async function writeSnapshot(
   return manifest;
 }
 
-export function writeManifest(outputDir: string, manifest: BackupManifest): void {
+export function writeManifest(
+  outputDir: string,
+  manifest: BackupManifest,
+): void {
   writePrivateFile(
     path.join(outputDir, "manifest.json"),
     JSON.stringify(manifest, null, 2),
@@ -416,7 +419,9 @@ export function supabaseObjectFetcher(
       // Storage answers 400 "Object not found" as well as 404.
       const text = await res.text();
       if (res.status === 404 || /not.?found/i.test(text)) return null;
-      throw new Error(`Downloading a file from bucket ${bucket} failed (HTTP 400).`);
+      throw new Error(
+        `Downloading a file from bucket ${bucket} failed (HTTP 400).`,
+      );
     }
     if (!res.ok) {
       throw new Error(
@@ -483,6 +488,17 @@ export async function writeStorageBackup(
       }
     };
     await Promise.all(Array.from({ length: concurrency }, worker));
+
+    // A few files deleted while the backup ran is normal. Many missing (or all of them) means the
+    // Storage API is the wrong project or is failing, and the night must not pass as a success.
+    const listed = bucket.objects.length;
+    const tolerated = Math.max(5, Math.floor(listed * 0.01));
+    if (listed > 0 && (entry.count === 0 || entry.missing > tolerated)) {
+      throw new Error(
+        `Bucket ${bucket.id}: ${entry.missing} of ${listed} listed files could not be downloaded. ` +
+          `Check that SUPABASE_URL is the same project as BACKUP_DATABASE_URL.`,
+      );
+    }
   }
   return out;
 }
@@ -524,7 +540,9 @@ export function assertSafeRelativePath(file: string): void {
     /^[A-Za-z]:/.test(file) ||
     file.split("/").some((part) => part === "" || part === "." || part === "..")
   ) {
-    throw new Error("The backup manifest names a file outside the backup folder.");
+    throw new Error(
+      "The backup manifest names a file outside the backup folder.",
+    );
   }
 }
 
@@ -553,7 +571,11 @@ export async function executeCompleteBackup(options: {
     auth: Record<string, TableManifestEntry>;
     listing: StorageListing;
   };
-  const buckets = await writeStorageBackup(snap.listing, fetchObject, outputDir);
+  const buckets = await writeStorageBackup(
+    snap.listing,
+    fetchObject,
+    outputDir,
+  );
   const manifest = buildCompleteManifest(snap.base, snap.auth, buckets);
   writeManifest(outputDir, manifest);
   return manifest;
@@ -752,7 +774,11 @@ export async function uploadEncryptedBackup(options: {
   const files = backupFiles(manifest);
   for (const { file } of files) {
     assertSafeRelativePath(file);
-    const sealed = encryptBytes(fs.readFileSync(path.join(dir, file)), key, file);
+    const sealed = encryptBytes(
+      fs.readFileSync(path.join(dir, file)),
+      key,
+      file,
+    );
     await destination.put(`${prefix}/${file}.enc`, sealed);
     bytes += sealed.length;
   }
@@ -782,7 +808,9 @@ async function main() {
   const complete = args.includes("--complete");
   const upload = args.includes("--upload");
   if (upload && !complete) {
-    console.error("Error: --upload is only for a Complete Backup (--complete).");
+    console.error(
+      "Error: --upload is only for a Complete Backup (--complete).",
+    );
     process.exit(1);
   }
 
@@ -816,25 +844,41 @@ async function main() {
   const name = `${complete ? "complete-backup" : "backup"}-${timestamp}`;
   const backupDir = path.resolve(process.cwd(), "backups", name);
 
-  console.log(`[Backup] Starting ${complete ? "Complete Backup" : "table backup"}: ${name}`);
+  console.log(
+    `[Backup] Starting ${complete ? "Complete Backup" : "table backup"}: ${name}`,
+  );
 
   const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   let failed = false;
   try {
     const manifest = complete
-      ? await executeCompleteBackup({ sql, outputDir: backupDir, fetchObject: fetchObject! })
-      : await executeSnapshotBackup({ sql, outputDir: backupDir, tables: ALL_DATABASE_TABLES });
+      ? await executeCompleteBackup({
+          sql,
+          outputDir: backupDir,
+          fetchObject: fetchObject!,
+        })
+      : await executeSnapshotBackup({
+          sql,
+          outputDir: backupDir,
+          tables: ALL_DATABASE_TABLES,
+        });
 
     let rows = 0;
     for (const meta of Object.values(manifest.tables)) rows += meta.count;
-    console.log(`  tables: ${manifest.totalTables} (${rows} rows) from one snapshot`);
+    console.log(
+      `  tables: ${manifest.totalTables} (${rows} rows) from one snapshot`,
+    );
     for (const [table, meta] of Object.entries(manifest.auth ?? {})) {
       console.log(`  logins: auth.${table} ${meta.count} rows`);
     }
-    for (const [bucket, meta] of Object.entries(manifest.storage?.buckets ?? {})) {
+    for (const [bucket, meta] of Object.entries(
+      manifest.storage?.buckets ?? {},
+    )) {
       console.log(
         `  files: ${bucket} ${meta.count} files, ${meta.bytes} bytes` +
-          (meta.missing ? ` (${meta.missing} deleted while the backup ran)` : ""),
+          (meta.missing
+            ? ` (${meta.missing} deleted while the backup ran)`
+            : ""),
       );
     }
 

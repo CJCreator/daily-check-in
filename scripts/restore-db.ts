@@ -12,6 +12,8 @@
  *       bun scripts/restore-db.ts --fetch <backup-name> [<folder>]
  *   Restore tables and logins (and files, when RESTORE_STORAGE_URL is set):
  *     RESTORE_DATABASE_URL=postgresql://... bun scripts/restore-db.ts <path-to-backup-dir>
+ *   Files only (no database is touched):
+ *     RESTORE_STORAGE_URL=... RESTORE_STORAGE_SERVICE_KEY=... bun scripts/restore-db.ts <dir> --files-only
  *
  * Logins (auth.users, auth.identities, auth.mfa_factors) are restored in the same transaction,
  * before the application tables, when the manifest holds them. Files are uploaded through the
@@ -654,7 +656,10 @@ export async function executeReplicaRestore(
 
     // Logins first (Complete Backup only): employees and roles point at auth.users.
     if (manifest.auth) {
-      Object.assign(summary, await restoreAuthTables(tx, manifest, readAuthRows));
+      Object.assign(
+        summary,
+        await restoreAuthTables(tx, manifest, readAuthRows),
+      );
     }
 
     // Migration-seeded configuration: remove the rows the backup does not contain (matched by
@@ -797,11 +802,24 @@ async function fetchMain(name: string | undefined, folder: string | undefined) {
     );
     process.exit(1);
   }
-  const outDir = path.resolve(process.cwd(), folder ?? path.join("backups", name));
+  const outDir = path.resolve(
+    process.cwd(),
+    folder ?? path.join("backups", name),
+  );
+  // Only a folder this run creates is ever removed on failure.
+  if (fs.existsSync(outDir)) {
+    console.error(
+      `Error: ${outDir} already exists. Choose a new folder, or delete the old one first.`,
+    );
+    process.exit(1);
+  }
   try {
     const env = (k: string) => {
       const v = process.env[k];
-      if (!v) throw new Error(`Missing ${k}. See docs/runbooks/backup-and-restore.md.`);
+      if (!v)
+        throw new Error(
+          `Missing ${k}. See docs/runbooks/backup-and-restore.md.`,
+        );
       return v;
     };
     const key = parseEncryptionKey(process.env["BACKUP_ENCRYPTION_KEY"]);
@@ -854,6 +872,35 @@ async function main() {
     process.exit(1);
   }
 
+  // --files-only: put the stored files back without touching any database (for a rerun after the
+  // database part succeeded and the files part did not).
+  if (process.argv.includes("--files-only")) {
+    try {
+      const storageUrl = process.env["RESTORE_STORAGE_URL"];
+      const storageKey = process.env["RESTORE_STORAGE_SERVICE_KEY"];
+      if (!storageUrl || !storageKey) {
+        throw new Error(
+          "--files-only needs RESTORE_STORAGE_URL and RESTORE_STORAGE_SERVICE_KEY.",
+        );
+      }
+      assertStorageRestoreTarget(
+        storageUrl,
+        process.env["RESTORE_ALLOW_REMOTE_STORAGE_HOST"],
+      );
+      const { manifest } = verifyBackup(backupDir);
+      const written = await restoreStorageFiles(
+        backupDir,
+        manifest,
+        supabaseStorageWriter(storageUrl, storageKey),
+      );
+      console.log(`\n SUCCESS: Files restored: ${written}`);
+    } catch (err: any) {
+      console.error(`\n FAILED: ${err?.message ?? err}`);
+      process.exit(1);
+    }
+    return;
+  }
+
   const databaseUrl = process.env.RESTORE_DATABASE_URL;
   if (!databaseUrl) {
     console.error(
@@ -876,7 +923,9 @@ async function main() {
         process.env["RESTORE_ALLOW_REMOTE_STORAGE_HOST"],
       );
       if (!storageKey) {
-        throw new Error("RESTORE_STORAGE_URL is set but RESTORE_STORAGE_SERVICE_KEY is not.");
+        throw new Error(
+          "RESTORE_STORAGE_URL is set but RESTORE_STORAGE_SERVICE_KEY is not.",
+        );
       }
     }
     console.log(`[Restore] Target host: ${hosts.join(", ")}`);

@@ -388,9 +388,21 @@ function fakeCompleteSql(options: { buckets?: string[] } = {}) {
   };
   const buckets = options.buckets ?? [...REQUIRED_STORAGE_BUCKETS];
   const objects = [
-    { bucket_id: "payslips", name: "e1/2039-07.pdf", content_type: "application/pdf" },
-    { bucket_id: "employee-documents", name: "e1/pan.pdf", content_type: "application/pdf" },
-    { bucket_id: "employee-documents", name: "e1/deleted.pdf", content_type: null },
+    {
+      bucket_id: "payslips",
+      name: "e1/2039-07.pdf",
+      content_type: "application/pdf",
+    },
+    {
+      bucket_id: "employee-documents",
+      name: "e1/pan.pdf",
+      content_type: "application/pdf",
+    },
+    {
+      bucket_id: "employee-documents",
+      name: "e1/deleted.pdf",
+      content_type: null,
+    },
     { bucket_id: "branding", name: "logo.png", content_type: "image/png" },
   ].filter((o) => buckets.includes(o.bucket_id));
   const present = new Set([
@@ -470,7 +482,8 @@ describe("Complete Backup: tables, logins and files in one manifest", () => {
 
       // Files: every required bucket, the public flag kept, checksums of the real bytes.
       const buckets = manifest.storage!.buckets;
-      for (const b of REQUIRED_STORAGE_BUCKETS) expect(buckets[b]).toBeDefined();
+      for (const b of REQUIRED_STORAGE_BUCKETS)
+        expect(buckets[b]).toBeDefined();
       expect(buckets.branding!.public).toBe(true);
       expect(buckets.payslips!.public).toBe(false);
       expect(buckets.payslips!.count).toBe(1);
@@ -513,6 +526,22 @@ describe("Complete Backup: tables, logins and files in one manifest", () => {
           tables: ["employees"],
         }),
       ).rejects.toThrow(/payslips/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a night where the stored files cannot be downloaded fails instead of going green", async () => {
+    const dir = tempDir("complete-backup-nofiles");
+    try {
+      await expect(
+        executeCompleteBackup({
+          sql: fakeCompleteSql(),
+          outputDir: dir,
+          fetchObject: async () => null,
+          tables: ["employees"],
+        }),
+      ).rejects.toThrow(/could not be downloaded/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -810,15 +839,12 @@ describe("Complete Backup: restoring logins and files", () => {
       assertStorageRestoreTarget("http://127.0.0.1:54321", undefined),
     ).not.toThrow();
     expect(() =>
-      assertStorageRestoreTarget(
-        "http://abcd.supabase.co",
-        "abcd.supabase.co",
-      ),
+      assertStorageRestoreTarget("http://abcd.supabase.co", "abcd.supabase.co"),
     ).toThrow(/https/);
 
-    expect(() =>
-      assertLoopbackStorageUrl("https://abcd.supabase.co"),
-    ).toThrow(/loopback/);
+    expect(() => assertLoopbackStorageUrl("https://abcd.supabase.co")).toThrow(
+      /loopback/,
+    );
     expect(() =>
       assertLoopbackStorageUrl("http://localhost:54321"),
     ).not.toThrow();
