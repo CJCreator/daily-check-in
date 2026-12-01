@@ -504,5 +504,8 @@ describe("Half-Day Leave in regular payroll (bug 6)", () => {
     ).toBe(1);
     const src = readFileSync(join(ROOT, "src/lib/payroll.server.ts"), "utf8");
     expect(src).toContain("const currentRunUsed = casualWeightByCodeFromSlots(");
+    // The year's approved requests feeding the balance pool are weighed per slot too.
+    expect(src).toContain('.select("employee_id, date, code_id, slot")');
+    expect(src).toMatch(/const weight = leaveSlotWeight\(\s*codeWeightById/);
   });
 });

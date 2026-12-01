@@ -506,8 +506,8 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
 
 /**
  * An ESI contribution (employee 0.75% or employer 3.25% of the month's wages), rounded UP to the
- * next whole rupee as ESIC requires (ESI (Central) Rules, rule 51: a contribution "shall be rounded
- * to the next higher rupee"). The tiny tolerance keeps an exact rupee (for example 0.75% of 20,000
+ * next whole rupee, as ESIC requires contributions to be rounded to the next higher rupee (rule
+ * reference to be confirmed with the CA). The tiny tolerance keeps an exact rupee (for example 0.75% of 20,000
  * = 150) from becoming 151 through floating-point noise. The payslip and the ESIC working paper
  * both use this, so they always agree.
  */

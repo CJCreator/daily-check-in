@@ -52,6 +52,7 @@ import {
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
 import { dbError } from "@/lib/server-utils.server";
+import { leaveSlotWeight } from "@/lib/leave-balance.server";
 
 export type PayrollContext = { supabase: UserClient; userId: string };
 
@@ -985,10 +986,11 @@ async function calculatePayrollRunBody(
       employee_id: string;
       date: string;
       code_id: string;
+      slot?: string | null;
     }>((rangeFrom, rangeTo) =>
       db
         .from("leave_requests")
-        .select("employee_id, date, code_id")
+        .select("employee_id, date, code_id, slot")
         .in("code_id", leaveCodeIds)
         .eq("status", "approved")
         .gte("date", yearStart)
@@ -998,7 +1000,11 @@ async function calculatePayrollRunBody(
     for (const row of approvedLeaveRows) {
       const bal = balanceByEmployee.get(row.employee_id)?.get(row.code_id);
       if (!bal) continue;
-      const weight = codeWeightById.get(row.code_id) ?? 1.0;
+      // Bug 6: a half-day request uses 0.5 (leaveSlotWeight), the same as this run's slots.
+      const weight = leaveSlotWeight(
+        codeWeightById.get(row.code_id) ?? 1.0,
+        row.slot,
+      );
       bal.used += weight;
     }
   }
