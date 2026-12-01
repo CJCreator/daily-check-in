@@ -52,7 +52,9 @@ export const MAX_EXAMPLES = 10;
 export const EXPECTED_CRON_SECRETS = [
   "alumni_expiry",
   "approval_timeouts",
+  "compoff_expiry",
   "document_expiry",
+  "fnf_overdue",
   "leave_accrual",
   "leave_rollover",
   "offboarding_advance",
