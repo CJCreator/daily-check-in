@@ -25,10 +25,19 @@ export type LeaveDecisionCommand = {
   action: "approve" | "reject";
   comment: string | null;
   convertToLwp?: boolean | undefined;
+  /**
+   * Resolve on Behalf: HR decides the whole request in place of a stuck
+   * approver. Org-wide approval authority and a written reason are required
+   * for both outcomes; an approval completes every remaining step, and the
+   * decision is audited.
+   */
+  onBehalf?: boolean | undefined;
 };
 
 export type LeaveDecisionActor = {
   employeeId: string;
+  /** The session's auth user id, written as the actor of audit entries. */
+  userId?: string | null;
   name?: string | null;
   roles: Role[];
   /**
@@ -204,7 +213,16 @@ export async function decide(
   actor: LeaveDecisionActor,
 ): Promise<LeaveDecisionResult> {
   const { requestId, action, comment } = command;
+  const onBehalf = command.onBehalf === true;
   assertRejectionReason(action, comment);
+  if (onBehalf) {
+    if (!comment || !comment.trim()) {
+      throw new Error("A reason is required to resolve a request on behalf.");
+    }
+    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+      throw new Error("Only HR Admins can resolve requests on behalf.");
+    }
+  }
 
   const { loadStages, callTransition, notifyAfterTransition } = flowFns;
 
@@ -359,11 +377,16 @@ export async function decide(
 
   // With no current stage, only HR / Admin can resolve the request (checked above), and the
   // resolution is forced. The function rechecks both rules.
+  // Resolve on Behalf on a request that still has a step: an approval completes every remaining
+  // step (approve_complete, HR only in the function); a rejection rejects the current step.
   let rpcAction: string = action;
   let forced = false;
   if (!hasStage) {
     forced = true;
     rpcAction = action === "approve" ? "force_approve" : "force_reject";
+  } else if (onBehalf) {
+    forced = true;
+    if (action === "approve") rpcAction = "approve_complete";
   }
 
   let result;
@@ -385,6 +408,28 @@ export async function decide(
     throw err;
   }
   if (conversionAudit) await conversionAudit();
+  if (onBehalf) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: actor.userId ?? actor.employeeId,
+      action:
+        action === "approve"
+          ? "resolve_on_behalf_approve"
+          : "resolve_on_behalf_reject",
+      entityType: "leave_requests",
+      entityId: requestId,
+      metadata: {
+        requestId,
+        employeeId: request.employee_id,
+        date: request.date,
+        actorEmployeeId: actor.employeeId,
+        stuckStage: request.current_stage ?? null,
+        transition: rpcAction,
+        reason: comment,
+        outcome: result.status,
+      },
+    });
+  }
   await notifyAfterTransition(db, request, stages, rpcAction, result, {
     forced,
     comment,
@@ -685,6 +730,38 @@ async function balanceGateForApproval(
   };
 }
 
+/**
+ * A skip-level manager who has left (inactive, or past their exit or last working day in IST) can
+ * no longer override. The actor comes from the session, so the row normally exists; when it is
+ * found and shows the person has left, the override is refused before anything is written.
+ */
+async function assertSkipLevelManagerActive(
+  db: Db,
+  employeeId: string,
+): Promise<void> {
+  const { data: me } = await db
+    .from("employees")
+    .select("id, status, active, exit_date, last_working_day")
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (!me) return;
+  const todayIst = new Date(Date.now() + 330 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const leftOn = (me.last_working_day ?? me.exit_date ?? null) as
+    | string
+    | null;
+  const hasLeft =
+    me.active === false ||
+    (typeof me.status === "string" && me.status !== "active") ||
+    (leftOn !== null && String(leftOn).slice(0, 10) < todayIst);
+  if (hasLeft) {
+    throw new Error(
+      "Your employee record is no longer active, so you can't act as skip-level manager.",
+    );
+  }
+}
+
 export async function override(
   db: Db,
   flowFns: FlowFns,
@@ -724,6 +801,7 @@ export async function override(
   if (!target || target.skip_level_manager_id !== actor.employeeId) {
     throw new Error("You are not the skip-level manager for this person.");
   }
+  await assertSkipLevelManagerActive(db, actor.employeeId);
 
   let leadEmployeeId: string | null = null;
   if (target.team_id) {

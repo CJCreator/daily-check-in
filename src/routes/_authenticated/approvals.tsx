@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 
@@ -10,6 +11,10 @@ import { CompOffCreditsSection } from "@/features/approvals/components/CompOffCr
 import { OtherRequestsSection } from "@/features/approvals/components/OtherRequestsSection";
 import { ReimbursementSection } from "@/features/approvals/components/ReimbursementSection";
 import { RejectDialog } from "@/features/approvals/components/RejectDialog";
+import {
+  StuckRequestsSection,
+  isEscalatedToHr,
+} from "@/features/approvals/components/ResolveOnBehalfDialog";
 import { SkipLevelSection } from "@/features/approvals/components/SkipLevelSection";
 import { WaitingSection } from "@/features/approvals/components/WaitingSection";
 import {
@@ -19,6 +24,8 @@ import {
 import { useApprovalsActions } from "@/features/approvals/hooks/useApprovalsActions";
 import { useApprovalsData } from "@/features/approvals/hooks/useApprovalsData";
 import { useApprovalsKeyboard } from "@/features/approvals/hooks/useApprovalsKeyboard";
+import { meQuery } from "@/lib/data";
+import { holdsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/approvals")({
   head: () => ({
@@ -169,6 +176,25 @@ function ApprovalsPage() {
     ).length;
   }, [visibleWaiting, checkCoverageConflict]);
 
+  // Resolve on Behalf is HR only; the server checks the same permission from the session.
+  const { data: me } = useQuery(meQuery);
+  const canResolveOnBehalf = holdsAtLeast(
+    me?.roles ?? [],
+    "request.approve",
+    "org",
+  );
+  const stuckRequests = useMemo(() => {
+    if (!canResolveOnBehalf) return [];
+    const seen = new Set<string>();
+    return [...visibleWaiting.map(({ request }) => request), ...others].filter(
+      (request) => {
+        if (seen.has(request.id) || !isEscalatedToHr(request)) return false;
+        seen.add(request.id);
+        return true;
+      },
+    );
+  }, [canResolveOnBehalf, visibleWaiting, others]);
+
   const totalNotesCount = useMemo(() => {
     return visibleWaiting.filter(({ request }) => Boolean(request.note)).length;
   }, [visibleWaiting]);
@@ -178,8 +204,9 @@ function ApprovalsPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <p>
           Leave requests follow the configured chain for the employee's team. If
-          an approver is unavailable, the request escalates after the configured
-          timeout.
+          an approver has left, the request moves on to the next approver. A
+          request stuck on its final step goes to HR, and is never approved
+          automatically.
         </p>
         <div className="flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-[11px] font-mono">
           <kbd className="font-semibold text-foreground">J</kbd>/
@@ -188,6 +215,14 @@ function ApprovalsPage() {
           <kbd className="font-semibold text-foreground">R</kbd> reject
         </div>
       </div>
+
+      {stuckRequests.length > 0 && (
+        <StuckRequestsSection
+          requests={stuckRequests}
+          nameById={nameById}
+          codeChip={codeChip}
+        />
+      )}
 
       <WaitingSection
         queueState={queueState}
