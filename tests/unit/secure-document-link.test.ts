@@ -107,8 +107,9 @@ function seed(): Record<string, Row[]> {
 
 function makeDb(
   initial: Record<string, Row[]> = seed(),
-  opts: { missingTables?: string[]; storageFails?: boolean } = {},
+  opts: { missingTables?: string[]; failingTables?: string[]; storageFails?: boolean } = {},
 ) {
+  const failing = new Set(opts.failingTables ?? []);
   const tables: Record<string, Row[]> = structuredClone(initial);
   const signed: { bucket: string; path: string; seconds: number; download?: string }[] = [];
   const rpcCalls: { fn: string; args: any }[] = [];
@@ -143,6 +144,8 @@ function makeDb(
           data: null,
           error: { code: "42P01", message: `relation "public.${table}" does not exist` },
         };
+      if (failing.has(table))
+        return { data: null, error: { code: "57014", message: "statement timeout" } };
       const rows = (tables[table] ??= []);
       if (action === "insert") {
         const list = (Array.isArray(payload) ? payload : [payload]).map((r: Row) => ({
@@ -192,6 +195,7 @@ function makeDb(
 
   const db: any = {
     from,
+    failTable: (t: string) => failing.add(t),
     rpc: async (fn: string, args: any) => {
       rpcCalls.push({ fn, args });
       return { data: 0, error: null };
@@ -332,9 +336,32 @@ describe("issueSecureDocumentLink", () => {
       LINK_NOT_FORMER,
     );
     const s = seed();
-    s["employees"]![0]!["anonymised_at"] = "2026-11-01T00:00:00Z";
+    s["pii_anonymised_employees"] = [{ employee_id: EMP, anonymised_at: "2026-11-01T00:00:00Z" }];
     const { db: db2 } = makeDb(s);
     await expect(issue(db2)).rejects.toThrow(LINK_ANONYMISED);
+  });
+
+  it("before migration 0137 (no anonymised table) issuing still works", async () => {
+    const { db } = makeDb(seed(), { missingTables: ["pii_anonymised_employees"] });
+    const { res } = await issue(db);
+    expect(res.token).toBeTruthy();
+  });
+
+  it("refuses to issue when the anonymised check itself fails", async () => {
+    const { db } = makeDb(seed(), { failingTables: ["pii_anonymised_employees"] });
+    await expect(issue(db)).rejects.toThrow("Could not check this employee's record");
+  });
+
+  it("refuses to hand over files when the anonymised check fails at use time", async () => {
+    const { db, tables } = makeDb();
+    const { res } = await issue(db);
+    (db as any).failTable("pii_anonymised_employees");
+    const out = await redeemSecureDocumentLink(db, res.token, {
+      audit: auditSpy().fn,
+      now: () => NOW,
+    });
+    expect(out).toEqual({ ok: false, message: LINK_UNAVAILABLE });
+    expect(tables["secure_document_links"]![0]!["consumed_at"]).toBeNull();
   });
 
   it("refuses more than 30 days", async () => {
@@ -509,7 +536,9 @@ describe("redeemSecureDocumentLink", () => {
   it("refuses once the record is anonymised, even with a good link", async () => {
     const { db, tables } = makeDb();
     const { res } = await issue(db);
-    tables["employees"]![0]!["anonymised_at"] = "2026-12-01T06:00:00Z";
+    tables["pii_anonymised_employees"] = [
+      { employee_id: EMP, anonymised_at: "2026-12-01T06:00:00Z" },
+    ];
     const out = await redeemSecureDocumentLink(db, res.token, {
       audit: auditSpy().fn,
       now: () => NOW,

@@ -293,3 +293,123 @@ describe("migration 0137 safety", () => {
     );
   });
 });
+
+describe("0142: anonymisation clears identity copies outside employees", () => {
+  const m142 = readFileSync(
+    join(root, "drizzle", "migrations", "0142_pii_anonymise_more.sql"),
+    "utf8",
+  ).replace(/\r\n/g, "\n");
+  const fn = m142.slice(m142.indexOf("CREATE OR REPLACE FUNCTION public.pii_anonymise_employee"));
+  const body = (sqlText: string, name: string) => {
+    const start = sqlText.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
+    return sqlText.slice(start, sqlText.indexOf("\n$$;", start) + 4);
+  };
+
+  test("blanks payslip, F&F nominee and previous-employer identity, never amounts", () => {
+    const payslipUpdate = fn.slice(
+      fn.indexOf("UPDATE public.payslips"),
+      fn.indexOf("GET DIAGNOSTICS v_payslips"),
+    );
+    expect(payslipUpdate).toContain("employee_name = v_placeholder");
+    for (const col of ["pan", "uan", "esi_number", "pdf_url"]) {
+      expect(payslipUpdate).toContain(`${col} = NULL`);
+    }
+    for (const money of ["gross_pay", "net_pay", "deductions", "base_salary", "payable_days", "tds"]) {
+      expect(payslipUpdate).not.toContain(`${money} =`);
+    }
+    expect(fn).toContain("SET nominee_name = NULL, nominee_relationship = NULL, exit_reason = NULL");
+    expect(fn).toContain("UPDATE public.employee_previous_employer_income SET employer_name = NULL");
+    expect(fn).not.toMatch(/previous_gross\s*=|previous_tds\s*=/);
+    // Rows are kept.
+    expect(fn).not.toMatch(/DELETE FROM public\.(payslips|fnf_settlements|employee_previous_employer_income)/);
+    // Columns from 0126 and 0129 are guarded.
+    expect(fn).toContain("to_regclass('public.employee_previous_employer_income')");
+    expect(fn).toContain("column_name = 'nominee_name'");
+  });
+
+  test("keeps every 0137 step and records the anonymisation before the exempt updates", () => {
+    for (const line of [
+      "email = 'former-' || e.id::text || '@anonymised.invalid'",
+      "DELETE FROM public.bank_detail_changes",
+      "UPDATE public.issued_letters l SET variables = '{}'::jsonb",
+      "DELETE FROM public.employee_documents doc",
+      "INSERT INTO public.audit_logs",
+    ]) {
+      expect(fn).toContain(line);
+    }
+    const recorded = fn.indexOf("INSERT INTO public.pii_anonymised_employees");
+    const marked = fn.indexOf("set_config('app.pii_anonymise_employee', _employee_id::text, true)");
+    expect(recorded).toBeGreaterThan(0);
+    expect(recorded).toBeLessThan(marked);
+    expect(marked).toBeLessThan(fn.indexOf("UPDATE public.payslips"));
+    expect(fn).not.toContain("SECURITY DEFINER");
+    expect(m142).toContain(
+      "GRANT EXECUTE ON FUNCTION public.pii_anonymise_employee(uuid, uuid) TO service_role;",
+    );
+  });
+
+  test("the lock-trigger exemption is narrow and each trigger is its latest body plus it", () => {
+    const exempt = body(m142, "pii_anonymise_exempt");
+    expect(exempt).toContain("current_setting('app.pii_anonymise_employee', true)");
+    expect(exempt).toContain(
+      "FROM public.pii_anonymised_employees a WHERE a.employee_id = _employee_id",
+    );
+    expect(exempt).toContain("(_new - _keys) IS NOT DISTINCT FROM (_old - _keys)");
+    const sources: [string, string][] = [
+      ["prevent_published_payslip_mutation", "0012_operational_readiness.sql"],
+      ["guard_payslip_finalized", "0108_fnf_synthesized_separation_payslip.sql"],
+      ["check_fnf_settlement_lock", "0102_fnf_delete_holiday_guard_payslips_bucket.sql"],
+      ["guard_fnf_settlement_second_person", "0127_fnf_finalize_atomic.sql"],
+    ];
+    for (const [name, file] of sources) {
+      const before = body(
+        readFileSync(join(root, "drizzle", "migrations", file), "utf8").replace(/\r\n/g, "\n"),
+        name,
+      );
+      const after = body(m142, name);
+      const lines = after.split("\n");
+      const at = lines.indexOf(
+        "  -- 0142: anonymisation may blank identity columns only (see pii_anonymise_exempt).",
+      );
+      expect(at).toBeGreaterThan(0);
+      expect(lines[at - 1]).toBe("BEGIN");
+      expect(lines.slice(at + 1, at + 6).join("\n")).toMatch(
+        /^  IF TG_OP = 'UPDATE' THEN\n    IF public\.pii_anonymise_exempt\(OLD\.employee_id, to_jsonb\(OLD\), to_jsonb\(NEW\), ARRAY\[[^\]]+\]\) THEN\n      RETURN NEW;\n    END IF;\n  END IF;$/,
+      );
+      const stripped = [...lines.slice(0, at), ...lines.slice(at + 6)].join("\n");
+      expect(stripped).toBe(before);
+    }
+    // No money or day column is ever in an exempt key list.
+    for (const m of m142.matchAll(/ARRAY\[([^\]]+)\]\) THEN/g)) {
+      expect(m[1]).not.toMatch(/pay|salary|days|tds|gross|net|amount|gratuity|encash/);
+    }
+  });
+
+  test("the payslip PDF list is service-role only and only while the person is due", () => {
+    const list = body(m142, "pii_payslip_files_to_remove");
+    expect(list).toContain(
+      "FROM public.pii_retention_candidates() c WHERE c.employee_id = _employee_id",
+    );
+    expect(m142).toContain(
+      "REVOKE EXECUTE ON FUNCTION public.pii_payslip_files_to_remove(uuid) FROM PUBLIC, anon, authenticated;",
+    );
+  });
+
+  test("the server deletes stored payslip PDFs before anonymising, and stops on failure", () => {
+    const fnSrc = serverFns.slice(serverFns.indexOf("anonymiseFormerEmployees"));
+    const listAt = fnSrc.indexOf('"pii_payslip_files_to_remove"');
+    const docsRemoveAt = fnSrc.indexOf(".remove(paths)");
+    const slipsRemoveAt = fnSrc.indexOf(".remove(slipPaths)");
+    const anonAt = fnSrc.indexOf('"pii_anonymise_employee"');
+    expect(listAt).toBeGreaterThan(0);
+    // Both lists are read before any file is deleted.
+    expect(listAt).toBeLessThan(docsRemoveAt);
+    expect(slipsRemoveAt).toBeLessThan(anonAt);
+    expect(fnSrc).toContain(".from(PAYSLIPS_BUCKET)");
+    expect(serverFns).toContain('const PAYSLIPS_BUCKET = "payslips";');
+    // A failed removal skips this person (continue) before the anonymise call.
+    expect(fnSrc.slice(slipsRemoveAt, anonAt)).toContain("continue;");
+    // The preview shows the count.
+    expect(serverFns).toContain("payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0");
+  });
+});

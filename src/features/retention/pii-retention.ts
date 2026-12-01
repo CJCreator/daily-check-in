@@ -72,6 +72,8 @@ export type AnonymisationCandidate = {
   documents_to_remove: number;
   receipts_kept: number;
   letters: number;
+  /** Stored payslip PDFs deleted on anonymisation (counted by the server, migration 0142). */
+  payslip_pdfs?: number;
 };
 
 const IST_OFFSET_MINUTES = 330;
