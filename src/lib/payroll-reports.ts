@@ -26,10 +26,103 @@ export type PayrollRunSummaryReport = {
   totalDeductionPt: number;
   totalDeductionTds: number;
   totalDeductionOther: number;
+  /** One-Time Earning credits (taxable, paid outside gross); included in totalNetPay and CTC. */
+  totalOneTimeCredits: number;
+  /** One-time deduction lines recovered from net pay; already taken out of totalNetPay. */
+  totalOneTimeDeductions: number;
   totalEmployerPf: number;
   totalEmployerEsi: number;
   totalCostToCompany: number;
 };
+
+/* ----------------------------------------------- one-time earnings */
+
+/** A One-Time Earning line as the reports need it (payroll_one_time_lines, migration 0122). */
+export type OneTimeReportLine = {
+  employee_id: string;
+  payroll_run_id?: string | null;
+  kind: string;
+  direction: string;
+  amount: number | string;
+  reason: string;
+};
+
+export type OneTimeEmployeeTotals = {
+  credits: number;
+  deductions: number;
+  /** "Bonus 5,000.00 (Diwali bonus); Adjustment -1,200.00 (Excess paid in Oct)" */
+  details: string;
+};
+
+const ONE_TIME_REPORT_LABELS: Record<string, string> = {
+  bonus: "Bonus",
+  arrears: "Arrears",
+  incentive: "Incentive",
+  adjustment: "Payroll Adjustment",
+};
+
+const round2 = (val: number) => Math.round(val * 100) / 100;
+
+function amountEnIn(value: number): string {
+  return value.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/** Credits, deductions and a readable list of lines per employee for one run. */
+export function oneTimeTotalsByEmployee(
+  lines: readonly OneTimeReportLine[],
+): Map<string, OneTimeEmployeeTotals> {
+  const out = new Map<string, OneTimeEmployeeTotals>();
+  for (const line of lines) {
+    const amount = Number(line.amount ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const totals = out.get(line.employee_id) ?? {
+      credits: 0,
+      deductions: 0,
+      details: "",
+    };
+    const label = ONE_TIME_REPORT_LABELS[line.kind] ?? line.kind;
+    const signed = line.direction === "deduction" ? -amount : amount;
+    if (line.direction === "deduction")
+      totals.deductions = round2(totals.deductions + amount);
+    else totals.credits = round2(totals.credits + amount);
+    const piece = `${label} ${amountEnIn(signed)} (${line.reason})`;
+    totals.details = totals.details ? `${totals.details}; ${piece}` : piece;
+    out.set(line.employee_id, totals);
+  }
+  return out;
+}
+
+/** Credits keyed "<run id>|<employee id>", for adding to that payslip's taxable gross. */
+export function creditsByRunAndEmployee(
+  lines: readonly OneTimeReportLine[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const line of lines) {
+    if (line.direction !== "credit" || !line.payroll_run_id) continue;
+    const amount = Number(line.amount ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const key = `${line.payroll_run_id}|${line.employee_id}`;
+    out.set(key, round2((out.get(key) ?? 0) + amount));
+  }
+  return out;
+}
+
+/** Payroll register columns for One-Time Earnings, placed before Net Pay. */
+export const REGISTER_ONE_TIME_HEADERS = [
+  "One-time Earnings (taxable)",
+  "One-time Recoveries",
+  "One-time Details",
+] as const;
+
+/** The three register cells for one employee. Zeros and an empty text when there are no lines. */
+export function registerOneTimeCells(
+  totals: OneTimeEmployeeTotals | undefined,
+): [number, number, string] {
+  return [totals?.credits ?? 0, totals?.deductions ?? 0, totals?.details ?? ""];
+}
 
 export type PayrollVarianceAnalysis = {
   currentPeriod: string;
@@ -107,6 +200,10 @@ export function generatePayrollRunSummary(params: {
     deduction_pt: number;
     deduction_tds: number;
     deduction_other: number;
+    /** One-Time Earning credits for this payslip (outside gross_pay). */
+    one_time_credits?: number;
+    /** One-time deduction lines for this payslip. */
+    one_time_deductions?: number;
   }>;
   employerPfRate?: number; // default 12%
   employerEsiRate?: number; // default 3.25%
@@ -133,6 +230,8 @@ export function generatePayrollRunSummary(params: {
   let totalPt = 0;
   let totalTds = 0;
   let totalOther = 0;
+  let totalOneTimeCredits = 0;
+  let totalOneTimeDeductions = 0;
   let totalEmployerPf = 0;
   let totalEmployerEsi = 0;
 
@@ -159,6 +258,8 @@ export function generatePayrollRunSummary(params: {
     totalPt += pt;
     totalTds += tds;
     totalOther += other;
+    totalOneTimeCredits += Number(p.one_time_credits || 0);
+    totalOneTimeDeductions += Number(p.one_time_deductions || 0);
 
     if (pf > 0) {
       totalEmployerPf += (basic * employerPfRate) / 100;
@@ -176,8 +277,9 @@ export function generatePayrollRunSummary(params: {
 
   const round = (val: number) => Math.round(val * 100) / 100;
 
+  // One-time credits are paid by the company on top of gross, so they are part of the cost.
   const totalCostToCompany = round(
-    totalGross + totalEmployerPf + totalEmployerEsi,
+    totalGross + totalOneTimeCredits + totalEmployerPf + totalEmployerEsi,
   );
 
   return {
@@ -199,6 +301,8 @@ export function generatePayrollRunSummary(params: {
     totalDeductionPt: round(totalPt),
     totalDeductionTds: round(totalTds),
     totalDeductionOther: round(totalOther),
+    totalOneTimeCredits: round(totalOneTimeCredits),
+    totalOneTimeDeductions: round(totalOneTimeDeductions),
     totalEmployerPf: round(totalEmployerPf),
     totalEmployerEsi: round(totalEmployerEsi),
     totalCostToCompany,

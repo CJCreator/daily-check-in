@@ -1,5 +1,11 @@
 import { downloadWorkbook } from "@/lib/bulk-upload";
 import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
+import {
+  oneTimeTotalsByEmployee,
+  REGISTER_ONE_TIME_HEADERS,
+  registerOneTimeCells,
+  type OneTimeEmployeeTotals,
+} from "@/lib/payroll-reports";
 
 export const PAGE_SIZE = 50;
 
@@ -82,8 +88,15 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
   return { gross, net, basic, hra, overtime, special, pf, esi, pt, tds, other };
 }
 
-/** Builds header and data rows for the payroll register export. */
-export function buildPayrollRegisterGrid(payslips: Payslip[]): {
+/**
+ * Builds header and data rows for the payroll register export. `oneTime` holds each employee's
+ * One-Time Earning totals for the run (from oneTimeTotalsByEmployee); the three one-time columns
+ * sit just before Net Pay, which already includes them.
+ */
+export function buildPayrollRegisterGrid(
+  payslips: Payslip[],
+  oneTime?: Map<string, OneTimeEmployeeTotals>,
+): {
   header: string[];
   dataRows: (string | number)[][];
 } {
@@ -116,6 +129,7 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
     "Total Deductions",
     "Reimbursements (non-taxable)",
     "Reimbursement Details",
+    ...REGISTER_ONE_TIME_HEADERS,
     "Net Pay",
   ];
   const dataRows = payslips.map((p) => [
@@ -149,6 +163,7 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
     (p.reimbursement_items ?? [])
       .map((i) => `${i.category} ${i.expense_date}: ${i.amount}`)
       .join("; "),
+    ...registerOneTimeCells(oneTime?.get(p.employee_id)),
     p.net_pay,
   ]);
   return { header, dataRows };
@@ -158,8 +173,16 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
 export async function exportPayrollRegister(
   payslips: Payslip[],
   period: string,
+  runId?: string,
 ) {
-  const { header, dataRows } = buildPayrollRegisterGrid(payslips);
+  let oneTime: Map<string, OneTimeEmployeeTotals> | undefined;
+  if (runId) {
+    const { listRunOneTimeLinesFn } =
+      await import("./one-time-earnings.functions");
+    const res = await listRunOneTimeLinesFn({ data: { runId } });
+    oneTime = oneTimeTotalsByEmployee(res.lines);
+  }
+  const { header, dataRows } = buildPayrollRegisterGrid(payslips, oneTime);
   const { exportPayrollRegisterXlsxFn } =
     await import("@/lib/exportPayrollXlsx.functions");
   const filename = `payroll_register_${period}.xlsx`;
@@ -186,6 +209,11 @@ export async function exportBankPayoutBatch(runId: string) {
   const res = await exportBankPayoutBatchXlsxFn({ data: { runId } });
   await downloadWorkbook(res.base64, res.filename);
   return res;
+}
+
+/** Cache key for a run's One-Time Earning lines. */
+export function oneTimeLinesQueryKey(runId: string) {
+  return ["payroll", "one-time-lines", runId] as const;
 }
 
 /** Cache key for a run's payment batches. */
@@ -243,9 +271,14 @@ export function applyDeductionToPayslips(
     } else if (value !== undefined) {
       deductionValue = Math.max(0, Number(value) || 0);
     }
+    // Shift the stored net by the change in deductions, so one-time lines and reimbursements
+    // already in net_pay stay counted. The server recomputes the exact value.
+    const previousDeductions = Number(p.deductions ?? p.total_deductions ?? 0);
     const net = Math.max(
       0,
-      Math.round(p.gross_pay - deductionValue + Number(p.reimbursements ?? 0)),
+      Math.round(
+        (Number(p.net_pay ?? 0) - (deductionValue - previousDeductions)) * 100,
+      ) / 100,
     );
     return {
       ...p,

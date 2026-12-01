@@ -21,6 +21,7 @@ import {
   resolveSalarySubPeriods,
   round2,
   ruleFor,
+  sumOneTimeLines,
   type RuleSnapshot,
   type SalaryRule,
 } from "@/lib/payroll";
@@ -559,6 +560,12 @@ export async function calculatePayrollRunCore(
         employeeId: string;
         message: string;
       }
+    | {
+        kind: "one_time_deduction_unrecovered";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
   )[] = [];
   for (const c of (codes ?? []) as any[]) {
     const shortCode = c.short_code as string;
@@ -739,6 +746,20 @@ export async function calculatePayrollRunCore(
   for (const item of reimbursementInputs.attention) {
     itemsRequiringAttention.push(item);
   }
+
+  // One-Time Earnings (migration 0122): pick up pending Payroll Adjustments for the employees in
+  // scope, then read this run's lines. Lines added to the run are kept across recalculation; an
+  // adjustment already claimed by this run is not claimed again. Before 0122: no lines.
+  const {
+    prepareRunOneTimeLines,
+    supabaseOneTimeLineStore,
+    withOneTimeFingerprint,
+  } = await import("@/lib/payroll-lines.server");
+  const oneTime = await prepareRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    run,
+    employees.map((e) => e.id),
+  );
 
   const runYear = parseInt(run.period_start.slice(0, 4), 10);
   const { data: balanceRows } = await db
@@ -972,6 +993,9 @@ export async function calculatePayrollRunCore(
 
     const employeeTax = taxInputs.byEmployee.get(employee.id)?.resolved;
     const employeeSessions = workSessionsByEmployee.get(employee.id) ?? [];
+    const oneTimeSums = sumOneTimeLines(
+      oneTime.byEmployee.get(employee.id) ?? [],
+    );
     const breakdown = computePayslip({
       approvedCodes: codes,
       scopedDays,
@@ -996,7 +1020,24 @@ export async function calculatePayrollRunCore(
       workSessions: employeeSessions,
       periodMonth,
       gender: employee.gender ?? null,
+      oneTimeCredits: oneTimeSums.credits,
+      oneTimeDeductions: oneTimeSums.deductions,
     });
+
+    // Net pay = gross + one-time credits - one-time deductions - statutory/other deductions
+    // + reimbursements. Without lines both one-time terms are 0, so this is the old formula.
+    const oneTimeNet = round2(
+      (breakdown.one_time_credits ?? 0) - (breakdown.one_time_deductions ?? 0),
+    );
+    const unrecovered = breakdown.one_time_deductions_unrecovered ?? 0;
+    if (unrecovered > 0) {
+      itemsRequiringAttention.push({
+        kind: "one_time_deduction_unrecovered",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: one-time recoveries are ₹${unrecovered.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} more than the pay left this month. Reduce or remove them, then recalculate. The run cannot be finalized until then.`,
+      });
+    }
 
     return {
       payroll_run_id: run.id,
@@ -1035,7 +1076,9 @@ export async function calculatePayrollRunCore(
       reimbursement_items:
         reimbursementInputs.byEmployee.get(employee.id)?.items ?? [],
       net_pay: netPayWithReimbursements(
-        breakdown.gross_pay,
+        oneTimeNet === 0
+          ? breakdown.gross_pay
+          : round2(breakdown.gross_pay + oneTimeNet),
         breakdown.total_deductions,
         reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
       ),
@@ -1078,7 +1121,7 @@ export async function calculatePayrollRunCore(
     holidayFingerprintEntries(holidayRows),
     (codes ?? []) as any[],
     (leaveRuleRowsForFingerprint ?? []) as any[],
-    taxInputs.fingerprint,
+    withOneTimeFingerprint(taxInputs.fingerprint, oneTime.fingerprint),
     (salaryHistoryRows ?? []) as any[],
   );
 
@@ -1129,6 +1172,7 @@ export async function calculatePayrollRunCore(
         payslipCount: rows.length,
         itemsRequiringAttention: itemsRequiringAttention.length,
         missingTaxDeclarations: taxInputs.missingDeclaration.length,
+        oneTimeLines: oneTime.lines.length,
       },
     },
     { critical: true },
@@ -1323,17 +1367,31 @@ export async function setPayslipDeductionCore(
 
   const total = round2(pf + esi + pt + tds + other);
   const gross = Number((payslip as any).gross_pay ?? 0);
+  // One-Time Earnings (migration 0122): this employee's credits and deduction lines in the run.
+  // Before 0122, or with no lines, both are 0 and the checks below are exactly the old ones.
+  const { loadRunOneTimeLines, supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const runLines = await loadRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    run.id,
+  );
+  const oneTime = sumOneTimeLines(
+    runLines.byEmployee.get((payslip as any).employee_id) ?? [],
+  );
+  const payAvailable = round2(gross + oneTime.credits - oneTime.deductions);
   // F6: total deductions may not exceed gross — net pay must never go
   // negative. (A recovery amount owed beyond gross belongs on an F&F
   // Recovery Demand Notice, not a running payslip.)
-  if (total > gross) {
+  if (total > payAvailable) {
     throw new Error(
-      `Total deductions (${total}) cannot exceed gross pay (${gross}).`,
+      oneTime.credits === 0 && oneTime.deductions === 0
+        ? `Total deductions (${total}) cannot exceed gross pay (${gross}).`
+        : `Total deductions (${total}) cannot exceed gross pay plus one-time credits minus one-time recoveries (${payAvailable}).`,
     );
   }
   // WP 6.7: reimbursements are paid on top and never reduce or change gross or the deductions.
   const net = netPayWithReimbursements(
-    gross,
+    payAvailable,
     total,
     Number((payslip as any).reimbursements ?? 0),
   );
@@ -1513,23 +1571,60 @@ export async function finalizePayrollRunCore(
         .in("employee_id", empIds)
         .order("effective_from", { ascending: true }),
     ]);
+    // One-Time Earnings: read only here (finalize never claims a pending adjustment).
+    const {
+      describeShortfalls,
+      loadRunOneTimeLines,
+      oneTimeShortfalls,
+      supabaseOneTimeLineStore,
+      withOneTimeFingerprint,
+    } = await import("@/lib/payroll-lines.server");
+    const runLines = await loadRunOneTimeLines(
+      supabaseOneTimeLineStore(db),
+      run.id,
+    );
     const currentHash = await computeInputFingerprint(
       currentEntries,
       employees,
       holidayFingerprintEntries((currentHolidays ?? []) as any[]),
       (currentCodes ?? []) as any[],
       (currentLeaveRules ?? []) as any[],
-      (
-        await (
-          await import("@/lib/tax-payroll.server")
-        ).loadRunTaxInputs(db, run, employees)
-      ).fingerprint,
+      withOneTimeFingerprint(
+        (
+          await (
+            await import("@/lib/tax-payroll.server")
+          ).loadRunTaxInputs(db, run, employees)
+        ).fingerprint,
+        runLines.fingerprint,
+      ),
       (currentSalaryHistory ?? []) as any[],
     );
     if (run.input_hash && currentHash !== run.input_hash) {
       throw new Error(
-        "Attendance, salary, code treatment, leave rules or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
+        "Attendance, salary, code treatment, leave rules, one-time lines or holiday data changed since payroll was calculated. Please recalculate before finalizing.",
       );
+    }
+    if (runLines.lines.length > 0) {
+      const { data: slips, error: slipError } = await db
+        .from("payslips")
+        .select(
+          "employee_id, employee_name, gross_pay, total_deductions, deductions, reimbursements, net_pay",
+        )
+        .eq("payroll_run_id", run.id);
+      if (slipError) throw dbError(slipError, "Could not load payslips.");
+      const withSlip = new Set(
+        ((slips ?? []) as any[]).map((s) => s.employee_id as string),
+      );
+      if ([...runLines.byEmployee.keys()].some((id) => !withSlip.has(id))) {
+        throw new Error(
+          "Some one-time lines belong to employees who are no longer in this run. Remove those lines, then finalize.",
+        );
+      }
+      const shortfalls = oneTimeShortfalls(
+        (slips ?? []) as any[],
+        runLines.byEmployee,
+      );
+      if (shortfalls.length > 0) throw new Error(describeShortfalls(shortfalls));
     }
   }
 
@@ -1599,6 +1694,15 @@ export async function deletePayrollRunCore(
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "delete");
 
+  // One-Time Earnings (migration 0122): remove the lines added to this draft and put the
+  // Payroll Adjustments it had picked up back to pending for the next run. No-op before 0122.
+  const { releaseRunOneTimeLines, supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const oneTimeReleased = await releaseRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    run.id,
+  );
+
   // Clean up associated draft payslips and overrides
   const { error: ovErr } = await db
     .from("payroll_run_overrides")
@@ -1624,7 +1728,12 @@ export async function deletePayrollRunCore(
     action: "delete_payroll_run",
     entityType: "payroll_runs",
     entityId: run.id,
-    metadata: { periodStart: run.period_start, periodEnd: run.period_end },
+    metadata: {
+      periodStart: run.period_start,
+      periodEnd: run.period_end,
+      oneTimeLinesRemoved: oneTimeReleased.removed,
+      payrollAdjustmentsReleased: oneTimeReleased.released,
+    },
   });
 
   return { ok: true as const, runId: run.id };
@@ -1632,11 +1741,43 @@ export async function deletePayrollRunCore(
 
 /* ------------------------------------------------------------- publish */
 
+/** Splits text into lines of at most `width` characters at spaces (the PDF writer does not wrap). */
+export function wrapPdfText(text: string, width: number): string[] {
+  const words = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ");
+  const out: string[] = [];
+  let current = "";
+  for (const word of words) {
+    if (!word) continue;
+    for (let i = 0; i < word.length; i += width) {
+      const piece = word.slice(i, i + width);
+      if (!current) current = piece;
+      else if (current.length + 1 + piece.length <= width)
+        current += ` ${piece}`;
+      else {
+        out.push(current);
+        current = piece;
+      }
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
 export async function renderPayslipPdf(
   payslip: any,
   teamName: string | null,
   companyProfile?: any,
   rule?: any,
+  /** This employee's One-Time Earning lines in the run (migration 0122). */
+  oneTimeLines?: readonly {
+    kind: string;
+    direction: string;
+    amount: number;
+    reason: string;
+  }[],
 ) {
   const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
   const { formatMoney, PAYSLIP_DAY_COLUMNS, round2 } =
@@ -1869,6 +2010,37 @@ export async function renderPayslipPdf(
     });
   }
 
+  // One-Time Earnings: taxable credits paid on top of gross (not PF/ESI/PT wages).
+  const { ONE_TIME_KIND_LABELS } = await import("@/lib/payroll");
+  const kindLabel = (kind: string) =>
+    (ONE_TIME_KIND_LABELS as Record<string, string>)[kind] ?? kind;
+  const oneTimeCredits = (oneTimeLines ?? []).filter(
+    (l) => l.direction === "credit" && Number(l.amount) > 0,
+  );
+  const oneTimeDeductions = (oneTimeLines ?? []).filter(
+    (l) => l.direction === "deduction" && Number(l.amount) > 0,
+  );
+  if (oneTimeCredits.length > 0) {
+    lines.push({ kind: "gap", height: 4 });
+    lines.push({
+      kind: "text",
+      text: "One-time earnings (taxable)",
+      size: 10,
+      bold: true,
+      indent: 8,
+    });
+    for (const item of oneTimeCredits) {
+      lines.push({
+        kind: "text",
+        text: `${kindLabel(item.kind).padEnd(24, " ")} ₹ ${formatMoney(Number(item.amount))}`,
+        size: 10,
+        indent: 16,
+      });
+      for (const part of wrapPdfText(item.reason, 90))
+        lines.push({ kind: "text", text: part, size: 8, indent: 24 });
+    }
+  }
+
   lines.push({ kind: "rule" });
   lines.push({
     kind: "text",
@@ -1943,6 +2115,27 @@ export async function renderPayslipPdf(
     indent: 8,
     bold: true,
   });
+
+  if (oneTimeDeductions.length > 0) {
+    lines.push({ kind: "gap", height: 4 });
+    lines.push({
+      kind: "text",
+      text: "One-time recoveries",
+      size: 10,
+      bold: true,
+      indent: 8,
+    });
+    for (const item of oneTimeDeductions) {
+      lines.push({
+        kind: "text",
+        text: `${kindLabel(item.kind).padEnd(24, " ")} ₹ ${formatMoney(Number(item.amount))}`,
+        size: 10,
+        indent: 16,
+      });
+      for (const part of wrapPdfText(item.reason, 90))
+        lines.push({ kind: "text", text: part, size: 8, indent: 24 });
+    }
+  }
 
   lines.push({ kind: "gap", height: 6 });
   lines.push({
@@ -2022,6 +2215,13 @@ export async function publishPayrollRunCore(
       e.team_id as string | null,
     ]),
   );
+  // One-Time Earning lines printed on each payslip (none before migration 0122).
+  const { loadRunOneTimeLines, supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const runLines = await loadRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    run.id,
+  );
 
   // SRV-25: stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
   // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
@@ -2042,6 +2242,7 @@ export async function publishPayrollRunCore(
               teamId ? (teamById.get(teamId) ?? null) : null,
               profile,
               teamRule,
+              runLines.byEmployee.get(payslip.employee_id) ?? [],
             );
             const path = `${payslip.employee_id}/${run.id}.pdf`;
             const { error } = await db.storage

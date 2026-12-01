@@ -99,13 +99,32 @@ async function priorPayslips(
     db
       .from("payslips")
       .select(
-        "employee_id, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+        "payroll_run_id, employee_id, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
       )
       .in("payroll_run_id", runIds)
       .in("employee_id", employeeIds)
       .order("id")
       .range(from, to),
   );
+
+  // One-Time Earnings (migration 0122) are taxable salary paid outside gross_pay. Add each prior
+  // run's credits to that run's payslip in memory, so the year's income counts them once and the
+  // month count (one payslip is one month) is unchanged. Deduction lines are recoveries and do
+  // not reduce taxable income. Before 0122 there are no lines and nothing changes.
+  const { creditsByRunAndEmployee } = await import("@/lib/payroll-reports");
+  const { supabaseOneTimeLineStore } = await import(
+    "@/lib/payroll-lines.server"
+  );
+  const credits = creditsByRunAndEmployee(
+    await supabaseOneTimeLineStore(db).listForRuns(runIds),
+  );
+  for (const row of rows) {
+    const extra = credits.get(`${row.payroll_run_id}|${row.employee_id}`);
+    if (extra) {
+      row.gross_pay =
+        Math.round((Number(row.gross_pay ?? 0) + extra) * 100) / 100;
+    }
+  }
   for (const row of rows) {
     const list = out.get(row.employee_id);
     if (list) list.push(row);

@@ -18,6 +18,12 @@
  *   PT               = pt_amount if Gross >= pt_threshold_gross
  *   TDS              = monthly tax deduction
  *   Net              = Gross - Total Deductions
+ *
+ * One-Time Earnings (CONTEXT.md, migration 0122) sit outside Gross:
+ *   Net              = Gross + one-time credits - one-time deductions - Total Deductions
+ *                      (+ reimbursements, added by the server)
+ * Credits are taxable (they raise the TDS projection) but are NOT PF, ESI or PT wages, so the
+ * statutory bases above are unchanged by them. See computePayslip for the details.
  */
 
 import {
@@ -455,7 +461,112 @@ export type PayslipBreakdown = {
   deductions: number; // legacy alias for total_deductions
   net_pay: number;
   sub_periods?: SubPeriodProration[] | undefined;
+  /** Sum of One-Time Earning credits in net_pay. Present only when the run has lines. */
+  one_time_credits?: number | undefined;
+  /** Sum of one-time deduction lines taken from net_pay. Present only when the run has lines. */
+  one_time_deductions?: number | undefined;
+  /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
+  one_time_deductions_unrecovered?: number | undefined;
 };
+
+/* ------------------------------------------------ one-time earnings */
+
+/** Kinds of One-Time Earning / Payroll Adjustment line (CONTEXT.md). */
+export const ONE_TIME_LINE_KINDS = [
+  "bonus",
+  "arrears",
+  "incentive",
+  "adjustment",
+] as const;
+export type OneTimeLineKind = (typeof ONE_TIME_LINE_KINDS)[number];
+export type OneTimeLineDirection = "credit" | "deduction";
+
+export const ONE_TIME_KIND_LABELS: Record<OneTimeLineKind, string> = {
+  bonus: "Bonus",
+  arrears: "Arrears",
+  incentive: "Incentive",
+  adjustment: "Payroll Adjustment",
+};
+
+export const ONE_TIME_REASON_MIN = 5;
+export const ONE_TIME_REASON_MAX = 500;
+export const ONE_TIME_AMOUNT_MAX = 100_000_000;
+
+/** One line as stored in payroll_one_time_lines (migration 0122). */
+export type OneTimeLine = {
+  id: string;
+  employee_id: string;
+  kind: OneTimeLineKind;
+  direction: OneTimeLineDirection;
+  amount: number;
+  reason: string;
+  /** The run it is paid or recovered in. Null while a Payroll Adjustment is pending. */
+  payroll_run_id: string | null;
+  /** The published run a Payroll Adjustment was raised against. */
+  source_run_id: string | null;
+  claimed_at: string | null;
+  created_by: string;
+  created_at: string;
+};
+
+/**
+ * Checks and cleans what HR typed for a line. Throws a plain-English message.
+ * Amount is INR, above zero, at most two decimals.
+ */
+export function validateOneTimeLineInput(input: {
+  kind: unknown;
+  direction: unknown;
+  amount: unknown;
+  reason: unknown;
+}): {
+  kind: OneTimeLineKind;
+  direction: OneTimeLineDirection;
+  amount: number;
+  reason: string;
+} {
+  const kind = String(input.kind ?? "") as OneTimeLineKind;
+  if (!(ONE_TIME_LINE_KINDS as readonly string[]).includes(kind))
+    throw new Error("Choose bonus, arrears, incentive or adjustment.");
+  const direction = String(input.direction ?? "");
+  if (direction !== "credit" && direction !== "deduction")
+    throw new Error("Choose whether the line is paid to or recovered from the employee.");
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0)
+    throw new Error("Enter an amount above zero.");
+  if (amount > ONE_TIME_AMOUNT_MAX) throw new Error("Enter a smaller amount.");
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6)
+    throw new Error("Enter the amount in rupees with at most two decimals.");
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < ONE_TIME_REASON_MIN)
+    throw new Error(
+      `Give a reason for this line (at least ${ONE_TIME_REASON_MIN} characters).`,
+    );
+  if (reason.length > ONE_TIME_REASON_MAX)
+    throw new Error(
+      `Keep the reason under ${ONE_TIME_REASON_MAX} characters.`,
+    );
+  return {
+    kind,
+    direction,
+    amount: Math.round(amount * 100) / 100,
+    reason,
+  };
+}
+
+/** Credits and deductions of a set of lines (one employee's lines in one run). */
+export function sumOneTimeLines(
+  lines: readonly { direction: string; amount: number | string }[],
+): { credits: number; deductions: number } {
+  let credits = 0;
+  let deductions = 0;
+  for (const line of lines) {
+    const amount = Number(line.amount ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (line.direction === "credit") credits += amount;
+    else if (line.direction === "deduction") deductions += amount;
+  }
+  return { credits: round2(credits), deductions: round2(deductions) };
+}
 
 export function dayCount(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00Z`);
@@ -672,6 +783,13 @@ export function computePayslip(input: {
   periodMonth?: number | undefined;
   /** Employee gender for demographic exemptions (e.g. 'female') */
   gender?: string | null | undefined;
+  /**
+   * One-Time Earning credits (bonus, arrears, incentive, adjustment credit) for this run.
+   * Paid on top of gross and taxable, but not PF, ESI or PT wages. See the TDS step below.
+   */
+  oneTimeCredits?: number | undefined;
+  /** One-time deduction lines for this run, recovered from net pay. Not tax-deductible. */
+  oneTimeDeductions?: number | undefined;
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
@@ -1081,11 +1199,26 @@ export function computePayslip(input: {
     autoPt = round2(rule.pt_amount);
   }
 
+  // One-Time Earnings. Statutory choice for this release, kept deliberately simple:
+  //  * Credits are NOT PF wages (bonus, incentive and adjustments are excluded from EPF basic
+  //    wages; arrears added here are treated the same way, since this line does not say which
+  //    component they are arrears of). PF above stays on the earned basic wage only.
+  //  * Credits do not change the ESI rule or base, nor PT; both stay on the monthly gross.
+  //    ESI treatment is decided in a later item.
+  //  * Credits ARE taxable salary. They are added once to the year's income through ytdGross,
+  //    never to currentMonthGross, which the projection multiplies by the months remaining.
+  //  * Deduction lines are recoveries from net pay. They do not reduce taxable income.
+  //  * A flat monthly TDS set by HR (monthlyTds, no taxProfile) or a per-payslip TDS override
+  //    still wins as is; credits do not change it.
+  const oneTimeCredits = Math.max(0, round2(input.oneTimeCredits ?? 0));
+  const oneTimeDeductions = Math.max(0, round2(input.oneTimeDeductions ?? 0));
+  const hasOneTimeLines = oneTimeCredits > 0 || oneTimeDeductions > 0;
+
   // 4. TDS (Income Tax)
   let autoTds = round2(input.monthlyTds ?? 0);
   if (input.taxProfile) {
     const projected = calculateProjectedMonthlyTds({
-      ytdGross: input.taxProfile.ytdGross ?? 0,
+      ytdGross: (input.taxProfile.ytdGross ?? 0) + oneTimeCredits,
       ytdTdsDeducted: input.taxProfile.ytdTdsDeducted ?? 0,
       currentMonthGross: gross,
       monthsCompleted: input.taxProfile.monthsCompleted ?? 0,
@@ -1150,8 +1283,22 @@ export function computePayslip(input: {
   // F6: net pay may not go negative. Clamp total deductions to gross as a
   // last line of defence; the primary guard rejects an over-gross deduction
   // at the point it is entered (setPayslipDeduction).
-  const totalDeductions = Math.min(round2(pf + esi + pt + tds + other), gross);
-  const netPay = round2(gross - totalDeductions);
+  // With One-Time Earnings the ceiling is gross plus credits (TDS on a large bonus can be above
+  // the month's salary). With no lines this is exactly the old rule.
+  const totalDeductions = Math.min(
+    round2(pf + esi + pt + tds + other),
+    round2(gross + oneTimeCredits),
+  );
+  // Deduction lines are taken only from what is left; anything that does not fit is reported
+  // (one_time_deductions_unrecovered) so the server can flag it, never a negative net pay.
+  const roomForLines = Math.max(
+    0,
+    round2(gross + oneTimeCredits - totalDeductions),
+  );
+  const takenOneTimeDeductions = Math.min(oneTimeDeductions, roomForLines);
+  const netPay = round2(
+    gross + oneTimeCredits - takenOneTimeDeductions - totalDeductions,
+  );
 
   return {
     summary,
@@ -1180,6 +1327,15 @@ export function computePayslip(input: {
     deductions: totalDeductions,
     net_pay: netPay,
     ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
+    ...(hasOneTimeLines
+      ? {
+          one_time_credits: oneTimeCredits,
+          one_time_deductions: takenOneTimeDeductions,
+          one_time_deductions_unrecovered: round2(
+            oneTimeDeductions - takenOneTimeDeductions,
+          ),
+        }
+      : {}),
   };
 }
 

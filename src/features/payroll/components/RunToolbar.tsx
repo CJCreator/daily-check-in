@@ -15,6 +15,7 @@ import {
 import { monthLabel } from "@/lib/month";
 import { type PayrollRun, type Payslip } from "@/lib/payroll";
 import { paymentBatchesQueryKey, type TeamNameFn } from "../helpers";
+import { OneTimeEarningsPanel } from "./OneTimeEarningsPanel";
 import { PaymentBatchPanel } from "./PaymentBatchPanel";
 
 interface Props {
@@ -169,6 +170,14 @@ export function RunToolbar({
             <PaymentBatchPanel runId={selected.id} />
           </div>
         )}
+      <div className="basis-full">
+        <OneTimeEarningsPanel
+          key={selected.id}
+          selected={selected}
+          payslips={payslips}
+          onRecalculate={onRecalculate}
+        />
+      </div>
     </div>
   );
 }

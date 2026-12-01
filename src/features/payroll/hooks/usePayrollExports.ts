@@ -72,7 +72,11 @@ export function usePayrollExports(
 
   async function handleExportRegister() {
     if (!selected) return;
-    await exportPayrollRegister(payslips, selected.period_start.slice(0, 7));
+    await exportPayrollRegister(
+      payslips,
+      selected.period_start.slice(0, 7),
+      selected.id,
+    );
   }
 
   async function handleExportBank() {
