@@ -202,6 +202,12 @@ export type FnfDraftOverrides = {
   noticeWaived?: boolean | undefined;
   gratuityWaived?: boolean | undefined;
   settlementTds?: number | undefined;
+  /**
+   * Death or Disability Exit entered on the form. `undefined` uses the stored exit_cause; `null`
+   * means the form cleared it. Without this a first save read the old (empty) cause, so a death
+   * or disability gratuity was taxed in full.
+   */
+  exitCause?: string | null | undefined;
 };
 
 export async function calculateFnfDraftCore(
@@ -334,6 +340,11 @@ export async function calculateFnfDraftCore(
   // SRV-01: a waiver entered on the form applies to this save, not the previous one.
   const noticeWaived = overrides.noticeWaived ?? settlement.notice_waived;
   const gratuityWaived = overrides.gratuityWaived ?? settlement.gratuity_waived;
+  const exitCause = exitCauseOf(
+    overrides.exitCause !== undefined
+      ? overrides.exitCause
+      : (settlement as any).exit_cause,
+  );
 
   const noticeRecovery = computeNoticeRecovery({
     grossSalary: baseSalary,
@@ -359,7 +370,7 @@ export async function calculateFnfDraftCore(
     daysMultiplier: settings.gratuity_days_multiplier,
     monthDivisor: settings.gratuity_month_divisor,
     forceWaiveTenure: gratuityWaived,
-    exitCause: exitCauseOf((settlement as any).exit_cause),
+    exitCause,
   });
 
   // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
@@ -580,7 +591,7 @@ export async function calculateFnfDraftCore(
     gratuity,
     completedYears,
     minYears: Number(settings.gratuity_min_years),
-    exitCause: exitCauseOf((settlement as any).exit_cause),
+    exitCause,
   });
   const lumpSums = settlementTaxableLumpSums({
     leaveEncashment,

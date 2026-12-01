@@ -733,6 +733,8 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       noticeWaived: data.notice_waived,
       gratuityWaived: tenureSkipped,
       settlementTds: data.settlement_tds,
+      // The cause entered on this form, not the one stored before this save (null clears it).
+      exitCause: has0129 ? data.exit_cause : undefined,
     });
 
     // 2. Persist updated draft
