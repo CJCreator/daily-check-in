@@ -9,12 +9,16 @@ import {
   exportPtReturnFn,
   exportForm24QFn,
   exportPayrollRunSummaryFn,
+  WORKING_PAPER_NAMES,
 } from "@/lib/payroll-reports.functions";
 import {
   downloadTextFile,
   exportBankPayoutBatch,
   exportPayrollRegister,
 } from "../helpers";
+
+/** What each export is called on screen. The statutory ones are working papers, not filings. */
+const EXPORT_NAMES = { ...WORKING_PAPER_NAMES, summary: "run summary" } as const;
 
 export function usePayrollExports(
   selected: PayrollRun | null,
@@ -37,13 +41,17 @@ export function usePayrollExports(
       if (type === "ecr") {
         const res = await exportEpf({ data: { runId: selected.id } });
         downloadTextFile(res.content, res.filename, "text/plain;charset=utf-8");
-        toast.success(`Exported EPFO ECR (${res.recordCount} records)`);
+        toast.success(
+          `Downloaded the ECR working paper for ${res.recordCount} ${res.recordCount === 1 ? "person" : "people"}.`,
+        );
       } else if (type === "esic") {
         const res = await exportEsic({ data: { runId: selected.id } });
         downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
-        toast.success(`Exported ESIC Return (${res.recordCount} records)`);
+        toast.success(
+          `Downloaded the ESIC working paper for ${res.recordCount} ${res.recordCount === 1 ? "person" : "people"}.`,
+        );
       } else if (type === "pt") {
-        // One PT return per work-location state, plus a list of people whose state needs fixing.
+        // One PT working paper per work-location state, plus a list of people whose state needs fixing.
         const res = await exportPt({ data: { runId: selected.id } });
         for (const f of res.files) {
           downloadTextFile(f.content, f.filename, "text/csv;charset=utf-8");
@@ -58,11 +66,11 @@ export function usePayrollExports(
         const stateCount = res.files.length;
         const noPtNote =
           res.noPtStates.length > 0
-            ? ` No PT in ${res.noPtStates.join(", ")}, so no return there.`
+            ? ` No PT in ${res.noPtStates.join(", ")}, so no working paper there.`
             : "";
         if (stateCount > 0) {
           toast.success(
-            `Downloaded the PT return for ${stateCount} ${stateCount === 1 ? "state" : "states"}: ${res.files.map((f) => f.state).join(", ")}.${noPtNote}`,
+            `Downloaded the PT working paper for ${stateCount} ${stateCount === 1 ? "state" : "states"}: ${res.files.map((f) => f.state).join(", ")}.${noPtNote}`,
           );
         } else if (!res.needsFixingFile) {
           toast.success(`No PT was deducted in any state this month.${noPtNote}`);
@@ -76,7 +84,7 @@ export function usePayrollExports(
         const res = await exportForm24Q({ data: { runId: selected.id } });
         downloadTextFile(res.content, res.filename, "text/csv;charset=utf-8");
         toast.success(
-          `Exported Form 24Q Annexure-II (${res.recordCount} records)`,
+          `Downloaded the 24Q working paper for ${res.recordCount} ${res.recordCount === 1 ? "person" : "people"}.`,
         );
       } else if (type === "summary") {
         const res = await exportSummary({ data: { runId: selected.id } });
@@ -85,10 +93,12 @@ export function usePayrollExports(
           `run_summary_${selected.period_start.slice(0, 7)}.json`,
           "application/json",
         );
-        toast.success("Exported Run Financial Summary");
+        toast.success("Downloaded the run summary.");
       }
     } catch (err: any) {
-      toast.error(`Export failed: ${err.message}`);
+      toast.error(
+        `Could not download the ${EXPORT_NAMES[type]}. ${err?.message ?? "Try again."}`,
+      );
     } finally {
       setIsExportingReport(false);
     }
