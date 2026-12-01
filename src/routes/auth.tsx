@@ -35,7 +35,9 @@ export const Route = createFileRoute("/auth")({
 
 // ISS-17 / REQ-008 AC-7: there is no self-service sign-up. Accounts are created by HR
 // (onboarding), and the first admin of a fresh environment by scripts/grant-admin.ts; the
-// auth.users trigger refuses anyone without an employee record (migration 0106).
+// auth.users trigger refuses anyone without an employee record (migration 0115).
+// After the password, HR and Admin are sent to /mfa for Two-Step Sign-In by the
+// _authenticated gate before any signed-in page opens.
 function AuthPage() {
   const [mode, setMode] = useState<"signin" | "forgot">("signin");
   const [email, setEmail] = useState("");

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as MfaRouteImport } from './routes/mfa'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as AuthenticatedAccessRouteImport } from './routes/_authenticated/access'
 import { Route as AuthenticatedApprovalsRouteImport } from './routes/_authenticated/approvals'
@@ -79,6 +80,11 @@ const AuthRoute = AuthRouteImport.update({
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MfaRoute = MfaRouteImport.update({
+  id: '/mfa',
+  path: '/mfa',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetPasswordRoute = SetPasswordRouteImport.update({
@@ -349,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/mfa': typeof MfaRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
@@ -402,6 +409,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/mfa': typeof MfaRoute
   '/set-password': typeof SetPasswordRoute
   '/access': typeof AuthenticatedAccessRoute
   '/approvals': typeof AuthenticatedApprovalsRoute
@@ -457,6 +465,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/mfa': typeof MfaRoute
   '/set-password': typeof SetPasswordRoute
   '/_authenticated/access': typeof AuthenticatedAccessRoute
   '/_authenticated/approvals': typeof AuthenticatedApprovalsRoute
@@ -512,6 +521,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/robots.txt'
+    | '/mfa'
     | '/set-password'
     | '/access'
     | '/approvals'
@@ -565,6 +575,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/robots.txt'
+    | '/mfa'
     | '/set-password'
     | '/access'
     | '/approvals'
@@ -619,6 +630,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/robots.txt'
+    | '/mfa'
     | '/set-password'
     | '/_authenticated/access'
     | '/_authenticated/approvals'
@@ -674,6 +686,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
+  MfaRoute: typeof MfaRoute
   SetPasswordRoute: typeof SetPasswordRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicCronAlumniExpiryRoute: typeof ApiPublicCronAlumniExpiryRoute
@@ -716,6 +729,13 @@ declare module '@tanstack/react-router' {
       path: '/robots.txt'
       fullPath: '/robots.txt'
       preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mfa': {
+      id: '/mfa'
+      path: '/mfa'
+      fullPath: '/mfa'
+      preLoaderRoute: typeof MfaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/set-password': {
@@ -1146,6 +1166,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
+  MfaRoute: MfaRoute,
   SetPasswordRoute: SetPasswordRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicCronAlumniExpiryRoute: ApiPublicCronAlumniExpiryRoute,
