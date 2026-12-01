@@ -6,8 +6,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +31,7 @@ import {
   listOffboardingEmployees,
 } from "@/lib/fnf.functions";
 import { formatMoney } from "@/lib/payroll";
+import { withdrawResignation } from "@/lib/rehire.functions";
 import { offboardingScreenAccess } from "@/lib/permissions";
 import { toUserMessage } from "@/lib/user-message";
 
@@ -75,14 +78,17 @@ function HrOffboardingPage() {
     <AppShell
       title="Employee Offboarding & F&F"
       actions={
-        <Button
-          size="sm"
-          onClick={() => o.setInitiateModalOpen(true)}
-          className="gap-1.5"
-        >
-          <UserX className="size-4" />
-          Initiate Offboarding
-        </Button>
+        <div className="flex items-center gap-2">
+          <BackLink to="/employees" label="Employees" />
+          <Button
+            size="sm"
+            onClick={() => o.setInitiateModalOpen(true)}
+            className="gap-1.5"
+          >
+            <UserX className="size-4" />
+            Initiate Offboarding
+          </Button>
+        </div>
       }
     >
       <div className="space-y-6">
@@ -91,6 +97,9 @@ function HrOffboardingPage() {
             <>
               <OffboardingMetrics o={o} />
               <OffboardingPipeline o={o} />
+              <WithdrawExitSection
+                rows={o.employees as unknown as WithdrawRow[]}
+              />
             </>
           )}
         </QueryState>
@@ -101,6 +110,149 @@ function HrOffboardingPage() {
       <SettlementDialog o={o} />
       <ImpactDialog o={o} />
     </AppShell>
+  );
+}
+
+type WithdrawRow = {
+  id: string;
+  name: string;
+  employee_code: string | null;
+  offboarding_status: string | null;
+  last_working_day: string | null;
+};
+
+// Exits that can still be taken back: nothing has been finalised yet.
+const WITHDRAWABLE_STATUSES = [
+  "notice_period",
+  "clearance_pending",
+  "settlement_drafted",
+];
+const MIN_WITHDRAW_REASON = 5;
+
+/** HR: take back an exit that is not finalised yet. A reason is required and kept on record. */
+function WithdrawExitSection({ rows }: { rows: WithdrawRow[] }) {
+  const queryClient = useQueryClient();
+  const withdrawFn = useServerFn(withdrawResignation);
+  const [target, setTarget] = useState<WithdrawRow | null>(null);
+  const [reason, setReason] = useState("");
+  const pending = rows.filter((r) =>
+    WITHDRAWABLE_STATUSES.includes(String(r.offboarding_status)),
+  );
+  const reasonOk = reason.trim().length >= MIN_WITHDRAW_REASON;
+
+  const withdraw = useMutation({
+    mutationFn: (v: { employeeId: string; reason: string }) =>
+      withdrawFn({ data: v }),
+    onSuccess: () => {
+      toast.success("Exit withdrawn. The employee stays on the team.");
+      setTarget(null);
+      setReason("");
+      void queryClient.invalidateQueries({
+        queryKey: ["offboarding-employees"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["employees"] });
+    },
+    onError: (e) =>
+      toast.error(toUserMessage(e, "Could not withdraw this exit.")),
+  });
+
+  if (pending.length === 0) return null;
+
+  return (
+    <section className="space-y-2" aria-labelledby="withdraw-exit-heading">
+      <h2
+        id="withdraw-exit-heading"
+        className="text-sm font-semibold text-foreground"
+      >
+        Withdraw an exit
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        If someone decides to stay, you can take their exit back until the full
+        and final settlement is confirmed.
+      </p>
+      <ul className="divide-y divide-border/70 rounded-md border border-border/80 bg-card">
+        {pending.map((r) => (
+          <li
+            key={r.id}
+            className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+          >
+            <div className="mr-auto">
+              <p className="font-medium text-foreground">
+                {r.name}
+                {r.employee_code ? ` (${r.employee_code})` : ""}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Last working day {r.last_working_day ?? "not set"}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setReason("");
+                setTarget(r);
+              }}
+            >
+              Withdraw exit
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <Dialog
+        open={target !== null}
+        onOpenChange={(open) => {
+          if (!open && !withdraw.isPending) setTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Withdraw exit</DialogTitle>
+            <DialogDescription>
+              {target
+                ? `This cancels ${target.name}'s exit and keeps them as a current employee. Any unfinished settlement draft is discarded. Tell us why, so there is a record.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="withdraw-reason"
+              className="text-sm font-medium text-foreground"
+            >
+              Reason (at least {MIN_WITHDRAW_REASON} characters)
+            </label>
+            <Textarea
+              id="withdraw-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={1000}
+              rows={3}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={withdraw.isPending}
+              onClick={() => setTarget(null)}
+            >
+              Keep the exit
+            </Button>
+            <Button
+              disabled={!reasonOk || withdraw.isPending}
+              onClick={() => {
+                if (!target) return;
+                withdraw.mutate({
+                  employeeId: target.id,
+                  reason: reason.trim(),
+                });
+              }}
+            >
+              {withdraw.isPending ? "Withdrawing..." : "Yes, withdraw exit"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
   );
 }
 
@@ -160,7 +312,10 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
   );
 
   return (
-    <AppShell title="Employee Offboarding & F&F">
+    <AppShell
+      title="Employee Offboarding & F&F"
+      actions={<BackLink to="/employees" label="Employees" />}
+    >
       <p className="mb-4 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground">
         Confirm-only view. HR prepares each full and final settlement; you check
         it and confirm. Confirming locks the settlement for good.

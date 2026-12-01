@@ -505,6 +505,16 @@ export function CockpitHome() {
     Math.round((workedMins / targetMins) * 100),
   );
 
+  // An admin account with no employee record has nothing to check in, so show no punch controls.
+  if (!meIsPending && !meError && me && !employee) {
+    return (
+      <div className="rounded-md border bg-card p-5 text-sm text-muted-foreground">
+        This account has no employee record, so there is nothing to check in.
+        Use the menu to open your admin screens.
+      </div>
+    );
+  }
+
   if (meError) {
     return (
       <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
