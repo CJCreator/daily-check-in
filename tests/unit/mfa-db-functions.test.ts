@@ -3,7 +3,7 @@
  * session. Each replaced function must be its latest body plus exactly one check line.
  */
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const DIR = join(process.cwd(), "drizzle/migrations");
@@ -25,7 +25,16 @@ const SOURCES: [string, string][] = [
   ["publish_payroll_run", "0082_payroll_finalized_immutable.sql"],
   ["finalize_payroll_run", "0096_reimbursements.sql"],
   ["transition_request", "0135_half_day_weight.sql"],
+  ["transition_reimbursement", "0136_claim_rules.sql"],
 ];
+
+/** Migration files (sorted) that define public.<name>(. */
+function definers(name: string): string[] {
+  return readdirSync(DIR)
+    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
+    .sort()
+    .filter((f) => read(f).includes(`FUNCTION public.${name}(`));
+}
 
 describe("0141 Two-Step Sign-In inside the database", () => {
   it("the helper follows the app rule: only HR and Admin need aal2; service role passes", () => {
@@ -38,6 +47,12 @@ describe("0141 Two-Step Sign-In inside the database", () => {
   });
 
   for (const [name, source] of SOURCES) {
+    it(`${name}: ${source} is the latest body before 0141, and nothing redefines it after`, () => {
+      const files = definers(name);
+      expect(files[files.length - 1]).toBe("0141_require_aal2_sensitive_rpcs.sql");
+      expect(files[files.length - 2]).toBe(source);
+    }, 30_000);
+
     it(`${name} is its ${source} body plus only the check line`, () => {
       const before = block(read(source), name);
       const after = block(M141, name);
@@ -54,6 +69,9 @@ describe("0141 Two-Step Sign-In inside the database", () => {
     expect(M141).toContain("GRANT EXECUTE ON FUNCTION public.publish_payroll_run_as_owner(uuid, text) TO authenticated;");
     expect(M141).toContain("GRANT EXECUTE ON FUNCTION public.publish_payroll_run(uuid) TO authenticated;");
     expect(M141).toContain("GRANT EXECUTE ON FUNCTION public.finalize_payroll_run(uuid) TO authenticated;");
+    expect(M141).toContain(
+      "GRANT EXECUTE ON FUNCTION public.transition_reimbursement(uuid, text, text) TO authenticated, service_role;",
+    );
     expect(M141).toContain(
       "GRANT EXECUTE ON FUNCTION public.transition_request(uuid, text, text) TO authenticated, service_role;",
     );

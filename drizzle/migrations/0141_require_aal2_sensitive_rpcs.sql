@@ -15,6 +15,7 @@
 --      publish_payroll_run            (0082)
 --      finalize_payroll_run           (0096)
 --      transition_request             (0135; keeps the 0133 escalation block and 0135 slot weight)
+--      transition_reimbursement       (0136; reimbursement claim approval moves money)
 --    In transition_request the check sits before the cancellation hand-off, so the cancellation
 --    path (transition_cancellation is not granted to browsers) is covered too. Plain employees
 --    and managers are never blocked by it.
@@ -23,7 +24,6 @@
 --   * Bank Detail Change approval (0120) has no database function; the table is closed to browser
 --     roles and only the server (service role, behind requireTwoStepSession) writes it.
 --   * Role changes: user_roles is read-only to browser roles since 0103; only the server writes it.
---   * transition_reimbursement is granted to authenticated and is not changed here.
 --
 -- APPLY ONLY AFTER every HR and Admin user has set up Two-Step Sign-In. The app already sends HR
 -- and Admin to the set-up page, so their sessions are aal2; a password-only HR or Admin session
@@ -653,3 +653,135 @@ $$;
 
 REVOKE ALL ON FUNCTION public.transition_request(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.transition_request(uuid, text, text) TO authenticated, service_role;
+
+-- transition_reimbursement (0136) ------------------------------------------------
+CREATE OR REPLACE FUNCTION public.transition_reimbursement(_claim_id uuid, _action text, _comment text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_claim public.reimbursement_claims%ROWTYPE;
+  v_uid uuid := auth.uid();
+  v_actor uuid;
+  v_org boolean;
+  v_forced boolean;
+  v_approving boolean;
+  v_new text;
+  v_role public.app_role;
+  v_rows integer;
+BEGIN
+  PERFORM public.require_aal2_for_privileged();
+  IF _action NOT IN ('approve', 'reject', 'withdraw', 'force_approve', 'force_reject') THEN
+    RAISE EXCEPTION 'Unknown action.';
+  END IF;
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to act on this claim.';
+  END IF;
+  v_actor := public.current_employee_id();
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Your account isn''t linked to an employee record.';
+  END IF;
+
+  SELECT * INTO v_claim FROM public.reimbursement_claims WHERE id = _claim_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Claim not found.';
+  END IF;
+
+  IF _action = 'withdraw' THEN
+    IF v_claim.employee_id IS DISTINCT FROM v_actor THEN
+      RAISE EXCEPTION 'Claim not found.';
+    END IF;
+    IF v_claim.status <> 'pending' THEN
+      RAISE EXCEPTION 'Only a pending claim can be withdrawn.';
+    END IF;
+    UPDATE public.reimbursement_claims SET status = 'withdrawn'
+    WHERE id = v_claim.id AND status = 'pending';
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows = 0 THEN
+      RAISE EXCEPTION 'Concurrent modification: this claim was already decided or changed by another user.';
+    END IF;
+    INSERT INTO public.reimbursement_events (claim_id, action, actor_employee_id, comment)
+    VALUES (v_claim.id, 'withdrawn', v_actor, NULLIF(btrim(COALESCE(_comment, '')), ''));
+    RETURN jsonb_build_object(
+      'status', 'withdrawn', 'claim_id', v_claim.id, 'employee_id', v_claim.employee_id,
+      'amount', v_claim.amount, 'forced', false);
+  END IF;
+
+  v_approving := _action IN ('approve', 'force_approve');
+  v_forced := _action IN ('force_approve', 'force_reject');
+
+  IF NOT v_approving AND btrim(COALESCE(_comment, '')) = '' THEN
+    RAISE EXCEPTION 'A reason is required to reject a claim.';
+  END IF;
+  IF v_claim.status <> 'pending' THEN
+    RAISE EXCEPTION 'This claim is already resolved.';
+  END IF;
+  -- The claimant can never decide their own claim.
+  IF v_claim.employee_id = v_actor THEN
+    RAISE EXCEPTION 'You cannot approve or reject your own claim.';
+  END IF;
+
+  v_org := public.has_org_permission('request.approve');
+  IF v_forced THEN
+    IF NOT v_org THEN
+      RAISE EXCEPTION 'Only HR Admins can force-resolve claims.';
+    END IF;
+  ELSIF NOT v_org AND NOT public.can('request.approve', v_claim.employee_id) THEN
+    RAISE EXCEPTION 'You can''t act on this claim.';
+  END IF;
+
+  v_role := CASE
+    WHEN public.has_role(v_uid, 'hr_admin') THEN 'hr_admin'::public.app_role
+    WHEN public.has_role(v_uid, 'manager') THEN 'manager'::public.app_role
+    WHEN public.has_role(v_uid, 'team_lead') THEN 'team_lead'::public.app_role
+    WHEN v_org THEN 'hr_admin'::public.app_role
+    ELSE 'manager'::public.app_role
+  END;
+
+  IF v_approving AND v_claim.needs_second_approval THEN
+    IF v_claim.first_approved_by IS NULL THEN
+      UPDATE public.reimbursement_claims
+      SET first_approved_by = v_actor, first_approved_at = now()
+      WHERE id = v_claim.id AND status = 'pending' AND first_approved_by IS NULL;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
+      IF v_rows = 0 THEN
+        RAISE EXCEPTION 'Concurrent modification: this claim was already decided or changed by another user.';
+      END IF;
+      INSERT INTO public.reimbursement_events (claim_id, action, actor_employee_id, actor_role, comment)
+      VALUES (v_claim.id, 'first_approved', v_actor, v_role,
+              COALESCE(NULLIF(btrim(COALESCE(_comment, '')), ''),
+                       CASE WHEN v_forced THEN 'First approval by HR Admin' ELSE NULL END));
+      RETURN jsonb_build_object(
+        'status', 'pending', 'awaiting_second_approval', true, 'claim_id', v_claim.id,
+        'employee_id', v_claim.employee_id, 'amount', v_claim.amount, 'forced', v_forced);
+    END IF;
+    IF v_claim.first_approved_by = v_actor THEN
+      RAISE EXCEPTION 'You gave the first approval. A different approver must give the second.';
+    END IF;
+  END IF;
+
+  v_new := CASE WHEN v_approving THEN 'approved' ELSE 'rejected' END;
+  UPDATE public.reimbursement_claims
+  SET status = v_new, decided_by = v_actor, decided_at = now(),
+      decision_comment = NULLIF(btrim(COALESCE(_comment, '')), ''), forced = v_forced
+  WHERE id = v_claim.id AND status = 'pending';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows = 0 THEN
+    RAISE EXCEPTION 'Concurrent modification: this claim was already decided or changed by another user.';
+  END IF;
+
+  INSERT INTO public.reimbursement_events (claim_id, action, actor_employee_id, actor_role, comment)
+  VALUES (v_claim.id, v_new, v_actor, v_role,
+          COALESCE(NULLIF(btrim(COALESCE(_comment, '')), ''),
+                   CASE WHEN v_forced THEN 'Decided by HR Admin' ELSE NULL END));
+
+  RETURN jsonb_build_object(
+    'status', v_new, 'awaiting_second_approval', false, 'claim_id', v_claim.id,
+    'employee_id', v_claim.employee_id, 'amount', v_claim.amount, 'forced', v_forced);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.transition_reimbursement(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.transition_reimbursement(uuid, text, text) TO authenticated, service_role;
