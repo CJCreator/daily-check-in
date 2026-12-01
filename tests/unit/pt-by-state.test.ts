@@ -178,8 +178,10 @@ describe("each employee's PT follows the state of their work location", () => {
     expect(pre.deduction_pt).toBe(200);
     expect(pre.pt_basis).toBe("default_state_not_set_up");
     const preRow = salaryRuleFromRow({ id: "r1", team_id: null, pt_amount: 200 });
-    expect(preRow.pt_state_rules).toBeNull();
-    expect(buildSnapshot([preRow]).org.pt_state_rules).toBeNull();
+    // Rules without state slabs keep exactly their old shape (no new key).
+    expect("pt_state_rules" in preRow).toBe(false);
+    expect("pt_state_rules" in buildSnapshot([preRow]).org).toBe(false);
+    expect(toParams(DEFAULT_RULE)).toEqual(DEFAULT_RULE);
   });
 
   it("applies the state's February rate and gender exemption", () => {

@@ -215,6 +215,13 @@ export type RuleSnapshot = {
   companyProfile?: SnapshotCompanyProfile | null;
 };
 
+/** `{ pt_state_rules }` when there are state rules, else nothing (the key is left out). */
+function ptStateRulesField(
+  rules: PtStateRules | null,
+): { pt_state_rules?: PtStateRules } {
+  return rules ? { pt_state_rules: rules } : {};
+}
+
 /**
  * Resolves rule parameters with sparse inheritance.
  * Unspecified fields fall back to `fallback` (which defaults to DEFAULT_RULE).
@@ -270,9 +277,11 @@ export function toParams(
     pt_slabs: Array.isArray(rule?.pt_slabs)
       ? rule.pt_slabs
       : (fallback.pt_slabs ?? null),
-    pt_state_rules:
+    // Only present when set, so rules without state slabs keep exactly their old shape.
+    ...ptStateRulesField(
       parsePtStateRules(rule?.pt_state_rules) ??
-      parsePtStateRules(fallback.pt_state_rules),
+        parsePtStateRules(fallback.pt_state_rules),
+    ),
     ot_daily_threshold_hours: Number(
       rule?.ot_daily_threshold_hours ??
         fallback.ot_daily_threshold_hours ??
@@ -463,8 +472,8 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
     pay_divisor_strategy: r.pay_divisor_strategy ?? null,
     hra_percentage: num(r.hra_percentage),
     pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
-    // Absent before migration 0125: parses to null, so the company default applies.
-    pt_state_rules: parsePtStateRules(r.pt_state_rules),
+    // Absent before migration 0125: left out, so the company default applies.
+    ...ptStateRulesField(parsePtStateRules(r.pt_state_rules)),
     ot_daily_threshold_hours: num(r.ot_daily_threshold_hours),
     ot_weekly_threshold_hours: num(r.ot_weekly_threshold_hours),
     ot_multiplier: num(r.ot_multiplier),

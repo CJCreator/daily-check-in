@@ -280,6 +280,45 @@ export function PtStateRulesSection() {
                     >
                       Remove slab
                     </Button>
+                    <div className="space-y-1 sm:col-span-2">
+                      <span>Exempt gender (blank = none, e.g. female)</span>
+                      <Input
+                        className="h-7 text-xs"
+                        value={slab.gender_exemption?.gender ?? ""}
+                        onChange={(e) =>
+                          setSlab(state, idx, {
+                            ...slab,
+                            gender_exemption: e.target.value.trim()
+                              ? {
+                                  gender: e.target.value,
+                                  max_gross:
+                                    slab.gender_exemption?.max_gross ?? 25000,
+                                }
+                              : null,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <span>Exempt if gross up to (₹)</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        className="h-7 text-xs"
+                        disabled={!slab.gender_exemption}
+                        value={slab.gender_exemption?.max_gross ?? ""}
+                        onChange={(e) =>
+                          slab.gender_exemption &&
+                          setSlab(state, idx, {
+                            ...slab,
+                            gender_exemption: {
+                              gender: slab.gender_exemption.gender,
+                              max_gross: num(e.target.value),
+                            },
+                          })
+                        }
+                      />
+                    </div>
                   </div>
                 ))}
                 <Button
