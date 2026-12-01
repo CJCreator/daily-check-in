@@ -7,6 +7,7 @@ import { ApproveAllDialog } from "@/features/approvals/components/ApproveAllDial
 import { BatchApproveDialog } from "@/features/approvals/components/BatchApproveDialog";
 import { CancellationSection } from "@/features/approvals/components/CancellationSection";
 import { CompOffCreditsSection } from "@/features/approvals/components/CompOffCreditsSection";
+import { OvertimeSection } from "@/features/approvals/components/OvertimeSection";
 import { OtherRequestsSection } from "@/features/approvals/components/OtherRequestsSection";
 import { ReimbursementSection } from "@/features/approvals/components/ReimbursementSection";
 import { RejectDialog } from "@/features/approvals/components/RejectDialog";
@@ -254,6 +255,8 @@ function ApprovalsPage() {
       />
 
       <ReimbursementSection />
+
+      <OvertimeSection />
 
       {canApproveCompOff && (
         <CompOffCreditsSection
