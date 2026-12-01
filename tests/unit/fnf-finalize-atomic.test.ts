@@ -431,6 +431,44 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
   });
 });
 
+describe("A settled settlement never touches an employee who came back", () => {
+  it("a retry after rehire is a no-op success: no archive, no leave withdrawn, no slip", async () => {
+    const db = new InMemoryTestDatabase();
+    const client: any = db.createClient();
+    seed(db);
+    await storeDraft(client, db);
+    const settlement = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+    settlement.prepared_by_user_id = HR;
+    settlement.status = "settled";
+    settlement.settled_at = "2026-06-20T10:00:00.000Z";
+    // Rehired since: active again, with new pending leave.
+    Object.assign(db.tables.employees[0], {
+      offboarding_status: "active",
+      active: true,
+    });
+    const calls: any[] = [];
+    client.rpc = async (name: string, args: any) => {
+      calls.push({ name, args });
+      return { data: {}, error: null };
+    };
+    const before = snapshot(db);
+    const result = await finalizeAndSettleFnfCore(client, SET, HR2);
+    expect(result).toMatchObject({ ok: true, alreadySettled: true });
+    expect(calls).toHaveLength(0);
+    expect(snapshot(db)).toBe(before);
+  });
+
+  it("the database function returns early for the same case", () => {
+    const sql = readFileSync(
+      join(import.meta.dir, "..", "..", "drizzle", "migrations", "0127_fnf_finalize_atomic.sql"),
+      "utf8",
+    );
+    expect(sql).toContain(
+      "('settlement_drafted', 'clearance_pending', 'alumni', 'settled_and_archived') THEN",
+    );
+  });
+});
+
 describe("Who may prepare and confirm", () => {
   let db: InMemoryTestDatabase;
   let client: any;

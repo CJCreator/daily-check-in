@@ -1023,6 +1023,13 @@ export async function finalizeAndSettleFnfCore(
   });
 }
 
+const SETTLED_COMPLETABLE_STATUSES: readonly (string | null | undefined)[] = [
+  "settlement_drafted",
+  "clearance_pending",
+  "alumni",
+  "settled_and_archived",
+];
+
 /**
  * A settled settlement. With 0127 everything was written together, so this is a no-op success.
  * A settlement locked by the older step-by-step path may be missing a later step (slip, archive,
@@ -1039,6 +1046,16 @@ async function completeSettledFnf(
     .select("id, name, offboarding_status, base_salary")
     .eq("id", settlement.employee_id)
     .single();
+  // Only an exit still in progress or just archived is finished off. Any other status (for
+  // example an employee rehired since) means this old settlement must not touch them again.
+  if (!SETTLED_COMPLETABLE_STATUSES.includes(employee?.offboarding_status)) {
+    return {
+      ok: true as const,
+      stage: "settled" as const,
+      settledAt,
+      alreadySettled: true,
+    };
+  }
   const { data: futurePending } = await db
     .from("leave_requests")
     .select("id")

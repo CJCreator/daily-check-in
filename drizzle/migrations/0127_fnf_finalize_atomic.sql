@@ -281,6 +281,18 @@ BEGIN
     v_did_work := true;
   ELSE
     v_settled_at := coalesce(v_s.settled_at, now());
+    -- Only an exit still in progress or just archived is finished off. Any other status (for
+    -- example an employee rehired since) means this old settlement must not touch them again.
+    IF v_emp.offboarding_status IS NULL
+       OR v_emp.offboarding_status NOT IN
+          ('settlement_drafted', 'clearance_pending', 'alumni', 'settled_and_archived') THEN
+      RETURN jsonb_build_object(
+        'settled_at', v_settled_at,
+        'already_settled', true,
+        'completed_now', false,
+        'cancelled', '[]'::jsonb
+      );
+    END IF;
   END IF;
 
   -- From here every step is safe to repeat, so a retry on a settled settlement finishes what is missing.
