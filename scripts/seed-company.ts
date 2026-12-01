@@ -46,7 +46,7 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { validateChain } from "../src/lib/approval";
 import { buildDocumentPath } from "../src/lib/documents";
 import {
@@ -4003,12 +4003,80 @@ export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
   };
 }
 
+/** RFC 6238 TOTP code (SHA-1, 6 digits, 30 s) for a base32 secret. */
+export function totpCode(base32Secret: string, now: number = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const clean = base32Secret.replace(/=+$/g, "").replace(/\s+/g, "").toUpperCase();
+  let bits = "";
+  for (const ch of clean) {
+    const v = alphabet.indexOf(ch);
+    if (v < 0) throw new Error("[Seed] Authenticator secret is not base32.");
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 1000 / 30)));
+  const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  const bin =
+    ((mac[offset]! & 0x7f) << 24) |
+    (mac[offset + 1]! << 16) |
+    (mac[offset + 2]! << 8) |
+    mac[offset + 3]!;
+  return String(bin % 1_000_000).padStart(6, "0");
+}
+
+/**
+ * Migration 0141: finalize/publish refuse an HR or Admin session that has not passed Two-Step
+ * Sign-In (token aal must be 'aal2'). The seed does a real step-up instead of bypassing the check:
+ * it enrols a throwaway authenticator factor, answers its challenge with a computed code (giving
+ * an aal2 token), then removes the factor so the persona signs in exactly as before. The aal2
+ * token stays valid until it expires, which covers the transition calls. Nothing in the database
+ * or the app is relaxed. Fails with a plain message when the persona already has its own
+ * authenticator app (the seed cannot know that code): finish the run by hand in that case.
+ */
+async function stepUpToTwoStep(
+  authClient: any,
+): Promise<{ accessToken: string } | { error: string }> {
+  const fail = (what: string, err: unknown) => ({
+    error: `Two-Step Sign-In step-up failed (${what}): ${
+      (err as { message?: string } | null)?.message ?? String(err)
+    }. If this persona already has an authenticator app, finalize/publish the demo run by hand.`,
+  });
+  const { data: enrolled, error: enrolErr } = await authClient.auth.mfa.enroll({
+    factorType: "totp",
+    friendlyName: `seed-step-up-${Date.now()}`,
+  });
+  if (enrolErr || !enrolled) return fail("enrol", enrolErr);
+  const factorId: string = enrolled.id;
+  const { data: challenge, error: chErr } = await authClient.auth.mfa.challenge({ factorId });
+  if (chErr || !challenge) return fail("challenge", chErr);
+  const { data: verified, error: vErr } = await authClient.auth.mfa.verify({
+    factorId,
+    challengeId: challenge.id,
+    code: totpCode(enrolled.totp.secret),
+  });
+  if (vErr || !verified?.access_token) return fail("verify", vErr);
+  const accessToken: string = verified.access_token;
+  // Remove the throwaway factor so the persona's normal sign-in is unchanged.
+  const { error: unErr } = await authClient.auth.mfa.unenroll({ factorId });
+  if (unErr) {
+    console.warn(
+      `[Seed] Could not remove the temporary authenticator factor: ${unErr.message}. ` +
+        "Remove it from Supabase Studio (Auth > Users) before using this persona.",
+    );
+  }
+  return { accessToken };
+}
+
 /** Sign in as a persona and return a client bound to that user's session (never logs the password). */
 async function signInPersonaClient(
   supabaseUrl: string,
   apiKey: string,
   email: string,
   password: string,
+  options: { stepUpToTwoStep?: boolean } = {},
 ): Promise<{ client: any; userId: string } | { error: string }> {
   const authClient = createClient(supabaseUrl, apiKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -4020,7 +4088,12 @@ async function signInPersonaClient(
   if (error || !data.session) {
     return { error: error?.message ?? "no session returned" };
   }
-  const token = data.session.access_token;
+  let token = data.session.access_token;
+  if (options.stepUpToTwoStep) {
+    const stepped = await stepUpToTwoStep(authClient);
+    if ("error" in stepped) return stepped;
+    token = stepped.accessToken;
+  }
   const client = createClient(supabaseUrl, apiKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
@@ -4455,11 +4528,17 @@ export async function seedWithSupabaseClient(
         if (!options.supabaseUrl || !options.signInKey) {
           return { error: "SUPABASE_URL / API key not available for sign-in" };
         }
+        const persona = employees.find((e) => e.email === email);
         return signInPersonaClient(
           options.supabaseUrl,
           options.signInKey,
           email,
           demoPassword,
+          {
+            // 0141: HR and Admin need an aal2 session for finalize/publish.
+            stepUpToTwoStep:
+              persona?.role === "hr_admin" || persona?.role === "admin",
+          },
         );
       });
     await applyPayrollTransitionsViaApi(
