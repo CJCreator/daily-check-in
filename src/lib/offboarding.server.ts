@@ -31,7 +31,7 @@ export function nextOffboardingStatus(
 export async function advanceNoticePeriodEmployees(
   db: Db,
   today: string,
-): Promise<{ advanced: number }> {
+): Promise<{ advanced: number; assetSyncFailed: number }> {
   const { data: due, error } = await db
     .from("employees")
     .select("id, name")
@@ -54,8 +54,30 @@ export async function advanceNoticePeriodEmployees(
     if (rows && rows.length > 0) moved.push(employee);
   }
 
+  // Re-sync asset clearances as the clearance window opens. Assets handed over during the notice
+  // period normally get their "Return <asset>" checkpoint from the assignment trigger (0091); this
+  // pass is the safety net for anything that slipped past it. sync_asset_clearances only adds
+  // missing checkpoints, so running it again is harmless. A failure here never undoes the move.
+  let assetSyncFailed = 0;
+  for (const employee of moved) {
+    let syncError: unknown = null;
+    try {
+      ({ error: syncError } = await db.rpc("sync_asset_clearances", {
+        _employee: employee.id,
+      }));
+    } catch (err) {
+      syncError = err;
+    }
+    if (syncError) {
+      assetSyncFailed += 1;
+      console.error(
+        `[offboarding-advance] asset clearance sync failed for employee ${employee.id}`,
+      );
+    }
+  }
+
   if (moved.length > 0) await notifyHr(db, moved);
-  return { advanced: moved.length };
+  return { advanced: moved.length, assetSyncFailed };
 }
 
 /**
@@ -119,6 +141,146 @@ async function notifyHr(db: Db, moved: { id: string; name: string }[]) {
       })),
     ),
   );
+}
+
+/* ------------------------------------------------------------ Notice Buyout */
+
+/** CONTEXT.md term for the recovery of a notice-period shortfall in the settlement. */
+export const NOTICE_BUYOUT_LABEL = "Notice Buyout";
+
+export const NOTICE_BUYOUT_REASON_REQUIRED =
+  "Give a reason for approving the Notice Buyout (at least 5 characters).";
+export const NOTICE_BUYOUT_NEEDS_MIGRATION =
+  "Notice Buyout approval can't be saved until the database update for it (migration 0131) is applied. Ask your administrator to apply it.";
+export const NOTICE_BUYOUT_NOTHING_TO_APPROVE =
+  "This settlement has no Notice Buyout to approve: there is no notice shortfall recovery, or it has been waived.";
+export const NOTICE_BUYOUT_NOT_APPROVED =
+  "This settlement recovers a Notice Buyout, which needs an approval (who approved, when and why) before it can be finalised.";
+export const NOTICE_BUYOUT_APPROVAL_STALE =
+  "The Notice Buyout amount changed after it was approved. Approve the new amount before finalising.";
+export const NOTICE_BUYOUT_SETTLED =
+  "This settlement is already finalised, so its Notice Buyout can't be changed.";
+
+function money(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+/** True when the settlement recovers a notice shortfall (a Notice Buyout) that has not been waived. */
+export function hasNoticeBuyout(settlement: any): boolean {
+  return money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived;
+}
+
+/**
+ * Why this settlement can't be finalised yet because of its Notice Buyout, or null when it can.
+ * Before migration 0131 the approval columns don't exist and nothing is blocked (the row read with
+ * select("*") simply has no `notice_buyout_approved_at` key).
+ */
+export function noticeBuyoutApprovalProblem(settlement: any): string | null {
+  if (!settlement || !hasNoticeBuyout(settlement)) return null;
+  if (!("notice_buyout_approved_at" in settlement)) return null;
+  if (!settlement.notice_buyout_approved_at || !settlement.notice_buyout_approved_by)
+    return NOTICE_BUYOUT_NOT_APPROVED;
+  if (
+    money(settlement.notice_buyout_approved_amount) !==
+    money(settlement.notice_recovery_amount)
+  )
+    return NOTICE_BUYOUT_APPROVAL_STALE;
+  return null;
+}
+
+/** Throws the plain-English reason when the Notice Buyout still needs approval. */
+export function assertNoticeBuyoutApproved(settlement: any): void {
+  const problem = noticeBuyoutApprovalProblem(settlement);
+  if (problem) throw new Error(problem);
+}
+
+/**
+ * Records the approval line for a settlement's Notice Buyout: who approved (from the session), when,
+ * why, and the amount approved. A later change to the amount makes the approval stale, so the new
+ * figure has to be approved again. Writes a critical audit row and undoes the approval without one.
+ */
+export async function recordNoticeBuyoutApproval(
+  db: Db,
+  input: { settlementId: string; reason: string; actorUserId: string },
+  audit: CriticalAuditFn = defaultCriticalAudit,
+  now: () => Date = () => new Date(),
+): Promise<{ ok: true; approvedAmount: number; approvedAt: string }> {
+  const reason = String(input.reason ?? "").trim();
+  if (reason.length < 5) throw new Error(NOTICE_BUYOUT_REASON_REQUIRED);
+  if (reason.length > 1000)
+    throw new Error("Keep the reason under 1,000 characters.");
+  if (!input.actorUserId)
+    throw new Error("Sign in to approve a Notice Buyout.");
+
+  const { data: settlement, error } = await db
+    .from("fnf_settlements")
+    .select("*")
+    .eq("id", input.settlementId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load F&F settlements.");
+  if (!settlement) throw new Error("Settlement not found.");
+  if (settlement.status === "settled") throw new Error(NOTICE_BUYOUT_SETTLED);
+  if (!("notice_buyout_approved_at" in settlement))
+    throw new Error(NOTICE_BUYOUT_NEEDS_MIGRATION);
+  if (!hasNoticeBuyout(settlement))
+    throw new Error(NOTICE_BUYOUT_NOTHING_TO_APPROVE);
+
+  const amount = money(settlement.notice_recovery_amount);
+  const approvedAt = now().toISOString();
+  const previous = {
+    notice_buyout_approved_by: settlement.notice_buyout_approved_by ?? null,
+    notice_buyout_approved_at: settlement.notice_buyout_approved_at ?? null,
+    notice_buyout_reason: settlement.notice_buyout_reason ?? null,
+    notice_buyout_approved_amount:
+      settlement.notice_buyout_approved_amount ?? null,
+  };
+
+  // Conditional on the amount we read and the row still being a draft, so a recalculation or a
+  // finalisation in between makes this call fail instead of approving the wrong figure.
+  const { data: rows, error: updErr } = await db
+    .from("fnf_settlements")
+    .update({
+      notice_buyout_approved_by: input.actorUserId,
+      notice_buyout_approved_at: approvedAt,
+      notice_buyout_reason: reason,
+      notice_buyout_approved_amount: amount,
+    })
+    .eq("id", input.settlementId)
+    .neq("status", "settled")
+    .eq("notice_recovery_amount", settlement.notice_recovery_amount)
+    .select("id");
+  if (updErr) throw dbError(updErr, "Could not save the Notice Buyout approval.");
+  if (!rows || rows.length === 0)
+    throw new Error(
+      "This settlement changed while you were approving it. Refresh the page and try again.",
+    );
+
+  try {
+    await audit(db, {
+      actorUserId: input.actorUserId,
+      action: "notice_buyout_approved",
+      entityType: "fnf_settlements",
+      entityId: input.settlementId,
+      metadata: {
+        settlementId: input.settlementId,
+        employeeId: settlement.employee_id ?? null,
+        shortfallDays: settlement.notice_shortfall_days ?? null,
+        amount,
+        reason,
+        previous,
+      },
+    });
+  } catch (err) {
+    await db
+      .from("fnf_settlements")
+      .update(previous)
+      .eq("id", input.settlementId)
+      .neq("status", "settled");
+    throw err;
+  }
+
+  return { ok: true, approvedAmount: amount, approvedAt };
 }
 
 /* ------------------------------------------------------ Resignation Withdrawal */
