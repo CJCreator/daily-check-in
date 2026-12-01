@@ -1,7 +1,15 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
-import { calculateFnfDraftCore } from "@/lib/fnf.server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  calculateFnfDraftCore,
+  DRAFT_FIGURES,
+  finalizeAndSettleFnfCore,
+  FNF_OWN_SETTLEMENT_REFUSED,
+  FNF_PREPARED_BY_LEAVER,
+} from "@/lib/fnf.server";
 import { buildSnapshot, computePayslip, ruleFor } from "@/lib/payroll";
 
 /**
@@ -139,6 +147,97 @@ describe("Death or disability gratuity on the first save (finding 4)", () => {
       exitCause: null,
     });
     expect(cleared.computed_tds).toBeGreaterThan(stored.computed_tds);
+  });
+});
+
+describe("Nobody settles their own exit (finding 3)", () => {
+  const LEAVER = TEST_IDS.users.employee;
+  let db: InMemoryTestDatabase;
+  let client: any;
+  beforeEach(() => {
+    db = new InMemoryTestDatabase();
+    client = db.createClient();
+    seed(db);
+    // The leaver is an HR user themselves, and the designated payroll owner.
+    db.tables.user_roles.push({ id: "ur-leaver", user_id: LEAVER, role: "hr_admin" });
+    db.tables.payroll_owners = [{ user_id: LEAVER }];
+  });
+
+  async function storeDraft() {
+    const draft = await calculateFnfDraftCore(client, SET);
+    const row = db.tables.fnf_settlements[0];
+    for (const { column, computed } of DRAFT_FIGURES) row[column] = (draft as any)[computed];
+  }
+
+  it("the leaver cannot prepare their own settlement", async () => {
+    await storeDraft();
+    await expect(finalizeAndSettleFnfCore(client, SET, LEAVER)).rejects.toThrow(
+      FNF_OWN_SETTLEMENT_REFUSED,
+    );
+    expect(db.tables.fnf_settlements[0].prepared_by_user_id).toBeNull();
+  });
+
+  it("the leaver cannot confirm it, not even as the payroll owner", async () => {
+    await storeDraft();
+    await finalizeAndSettleFnfCore(client, SET, HR);
+    const calls: any[] = [];
+    client.rpc = async (name: string, args: any) => {
+      calls.push({ name, args });
+      return { data: { settled_at: "2026-06-20T10:00:00.000Z" }, error: null };
+    };
+    await expect(finalizeAndSettleFnfCore(client, SET, LEAVER)).rejects.toThrow(
+      FNF_OWN_SETTLEMENT_REFUSED,
+    );
+    expect(calls).toHaveLength(0);
+    expect(db.tables.fnf_settlements[0].status).toBe("draft");
+  });
+
+  it("a settlement the leaver prepared cannot be confirmed by anyone", async () => {
+    await storeDraft();
+    db.tables.fnf_settlements[0].prepared_by_user_id = LEAVER;
+    await expect(finalizeAndSettleFnfCore(client, SET, HR2)).rejects.toThrow(
+      FNF_PREPARED_BY_LEAVER,
+    );
+    expect(db.tables.fnf_settlements[0].status).toBe("draft");
+  });
+
+  it("a different HR user still prepares and confirms as before", async () => {
+    await storeDraft();
+    expect((await finalizeAndSettleFnfCore(client, SET, HR)).stage).toBe("prepared");
+    expect((await finalizeAndSettleFnfCore(client, SET, HR2)).stage).toBe("settled");
+  });
+
+  it("migration 0140 adds the same refusal to the database function, and nothing else", () => {
+    const dir = join(import.meta.dir, "..", "..", "drizzle", "migrations");
+    const m0127 = readFileSync(join(dir, "0127_fnf_finalize_atomic.sql"), "utf8");
+    const m0140 = readFileSync(join(dir, "0140_fnf_no_self_settle.sql"), "utf8");
+    const fnBody = (sql: string) =>
+      sql.slice(
+        sql.indexOf("CREATE OR REPLACE FUNCTION public.finalize_fnf_settlement("),
+        sql.indexOf("TO service_role;") + "TO service_role;".length,
+      );
+    const added = [
+      "    -- 0140: nobody prepares or confirms their own exit, the Owner Override included.",
+      "    IF v_emp.user_id IS NOT NULL AND _actor_user_id = v_emp.user_id THEN",
+      "      RAISE EXCEPTION 'You cannot prepare or confirm your own full and final settlement. A different HR or Admin user must do it.';",
+      "    END IF;",
+      "    IF v_emp.user_id IS NOT NULL AND v_s.prepared_by_user_id = v_emp.user_id THEN",
+      "      RAISE EXCEPTION 'This settlement was prepared by the employee who is leaving. Save the draft again, then a different HR user must prepare it before it can be confirmed.';",
+      "    END IF;",
+      "",
+    ].join("\n");
+    const body0140 = fnBody(m0140).replace(/\r\n/g, "\n");
+    expect(body0140).toContain(added);
+    expect(body0140.replace(added + "\n", "")).toBe(
+      fnBody(m0127).replace(/\r\n/g, "\n"),
+    );
+    // The server messages match the database's.
+    expect(m0140).toContain(FNF_OWN_SETTLEMENT_REFUSED);
+    expect(m0140).toContain(FNF_PREPARED_BY_LEAVER);
+    expect(m0140).toContain("SECURITY DEFINER");
+    expect(m0140).toContain(
+      "REVOKE ALL ON FUNCTION public.finalize_fnf_settlement(uuid, uuid, jsonb, jsonb, boolean) FROM PUBLIC, anon, authenticated;",
+    );
   });
 });
 

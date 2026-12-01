@@ -38,6 +38,23 @@ async function requireHrPreparer(db: AdminClient, userId: string) {
   await assertCanPrepareFnf(db, userId);
 }
 
+/** Nobody saves, prepares, approves or confirms anything on their own settlement. */
+async function refuseOwnSettlement(
+  db: AdminClient,
+  settlementId: string,
+  userId: string,
+) {
+  const { data, error } = await db
+    .from("fnf_settlements")
+    .select("employee_id")
+    .eq("id", settlementId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load F&F settlements.");
+  if (!data) throw new Error("Settlement not found.");
+  const { assertNotOwnSettlement } = await import("@/lib/fnf.server");
+  await assertNotOwnSettlement(db, String(data.employee_id), userId);
+}
+
 const NOTICE_DIVISORS = ["standard_days", "calendar_days", "fixed_30_days"];
 
 /**
@@ -592,6 +609,7 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     );
     const db = await admin();
     await requireHrPreparer(db, context.userId);
+    await refuseOwnSettlement(db, data.settlement_id, context.userId);
 
     // Only update a clearance that belongs to the settlement being acted on.
     const { data: updated, error: updErr } = await db
@@ -719,6 +737,8 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       .maybeSingle();
     if (curErr) throw dbError(curErr, "Could not load F&F settlements.");
     if (!current) throw new Error("Settlement not found.");
+    const { assertNotOwnSettlement } = await import("@/lib/fnf.server");
+    await assertNotOwnSettlement(db, current.employee_id, context.userId);
     const has0129 = "exit_cause" in current;
     if (data.exit_cause && !has0129)
       throw new Error(FNF_DEATH_DISABILITY_NEEDS_UPDATE);
@@ -849,6 +869,12 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       .select("*")
       .eq("id", data.settlement_id)
       .maybeSingle();
+    // The leaver never confirms their own exit, not even as the payroll owner. Checked before the
+    // owner's reason is stored.
+    if (current) {
+      const { assertNotOwnSettlement } = await import("@/lib/fnf.server");
+      await assertNotOwnSettlement(db, current.employee_id, context.userId);
+    }
     const selfConfirm =
       !!current &&
       current.status !== "settled" &&
@@ -907,6 +933,7 @@ export const approveNoticeBuyout = createServerFn({ method: "POST" })
       "Only HR / Admin can approve a Notice Buyout.",
     );
     const db = await admin();
+    await refuseOwnSettlement(db, data.settlement_id, context.userId);
     const { recordNoticeBuyoutApproval } =
       await import("@/lib/offboarding.server");
     return recordNoticeBuyoutApproval(db as any, {

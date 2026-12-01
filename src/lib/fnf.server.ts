@@ -1296,6 +1296,32 @@ export function isFinalizeRpcMissing(error: unknown): boolean {
   );
 }
 
+export const FNF_OWN_SETTLEMENT_REFUSED =
+  "You cannot prepare or confirm your own full and final settlement. A different HR or Admin user must do it.";
+export const FNF_PREPARED_BY_LEAVER =
+  "This settlement was prepared by the employee who is leaving. Save the draft again, then a different HR user must prepare it before it can be confirmed.";
+
+/**
+ * Nobody works on their own exit: refuses when the acting user is the settlement's own employee
+ * (employees.user_id), whatever their role, the Owner Override included. Migration 0140 makes the
+ * database finalize function refuse the same; this check works before it is applied.
+ */
+export async function assertNotOwnSettlement(
+  db: AdminClient,
+  employeeId: string,
+  actorUserId: string | null | undefined,
+): Promise<void> {
+  if (!actorUserId) return;
+  const { data, error } = await db
+    .from("employees")
+    .select("user_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load employee details.");
+  const own = (data as any)?.user_id;
+  if (own && own === actorUserId) throw new Error(FNF_OWN_SETTLEMENT_REFUSED);
+}
+
 /** Prepare step: HR only (people.offboard at org scope). The actor id comes from the session. */
 export async function assertCanPrepareFnf(
   db: AdminClient,
@@ -1442,6 +1468,9 @@ export async function finalizeAndSettleFnfCore(
     .single();
   if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
 
+  // Nobody prepares or confirms their own exit (the Owner Override included).
+  await assertNotOwnSettlement(db, settlement.employee_id, actorUserId);
+
   if (settlement.status === "settled") {
     if (!actorUserId) {
       throw new Error("Sign in to finalize a full and final settlement.");
@@ -1566,6 +1595,11 @@ export async function finalizeAndSettleFnfCore(
       { critical: true },
     );
     return { ok: true as const, stage: "prepared" as const };
+  }
+
+  // A settlement the leaver prepared themselves (before this check existed) cannot be confirmed.
+  if (employee?.user_id && settlement.prepared_by_user_id === employee.user_id) {
+    throw new Error(FNF_PREPARED_BY_LEAVER);
   }
 
   // Same person confirming: only the Owner Override. Checked before anything is written.
