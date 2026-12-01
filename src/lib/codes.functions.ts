@@ -35,6 +35,9 @@ const codePayloadSchema = z.object({
   sort_order: z.number().int().optional().default(0),
   payroll_treatment: z.enum(PAYROLL_TREATMENTS).optional(),
   self_punchable: z.boolean().optional(),
+  // attendance_codes.is_encashable arrives with migration 0128; the screen sends it only once the
+  // column exists, so older databases never see it in the update.
+  is_encashable: z.boolean().optional(),
 });
 
 export const saveAttendanceCode = createServerFn({ method: "POST" })
@@ -66,6 +69,9 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
       self_punchable: data.self_punchable ?? !data.requires_approval,
       ...(data.payroll_treatment
         ? { payroll_treatment: data.payroll_treatment }
+        : {}),
+      ...(typeof data.is_encashable === "boolean"
+        ? { is_encashable: data.is_encashable }
         : {}),
     };
 
