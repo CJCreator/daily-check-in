@@ -164,9 +164,16 @@ export function overtimeFingerprint(rows: OvertimeRow[]): string {
     .join(";");
 }
 
-/** Appends the overtime part to the run fingerprint. Empty overtime leaves it unchanged. */
-export function withOvertimeFingerprint(base: string, overtime: string): string {
-  return overtime ? `${base}\u0000overtime\u0000${overtime}` : base;
+/**
+ * Appends the overtime part to the run fingerprint, always (even when nothing is approved). A
+ * draft calculated before this change paid overtime straight from the sessions; its stored hash
+ * no longer matches, so it must be recalculated before it can be finalized.
+ */
+export function withOvertimeFingerprint(
+  base: string,
+  overtime: string,
+): string {
+  return `${base}\u0000overtime\u0000${overtime}`;
 }
 
 /** Checks a decision before it is written. Returns the problem in plain English, or null. */
@@ -219,6 +226,15 @@ function mapRows(data: unknown): OvertimeRow[] {
   }));
 }
 
+/** Carries the raw database error out of fetchAll, so "table missing" can still be told apart. */
+class OvertimeReadError extends Error {
+  override cause: unknown;
+  constructor(cause: unknown) {
+    super("overtime read failed");
+    this.cause = cause;
+  }
+}
+
 async function readRows(
   db: Db,
   employeeIds: string[],
@@ -226,20 +242,33 @@ async function readRows(
   to: string,
 ): Promise<{ available: boolean; rows: OvertimeRow[] }> {
   if (employeeIds.length === 0) return { available: true, rows: [] };
+  const { fetchAll } = await import("@/lib/fetch-all.server");
   const rows: OvertimeRow[] = [];
   const chunk = 200;
   for (let i = 0; i < employeeIds.length; i += chunk) {
-    const { data, error } = await db
-      .from("overtime_requests")
-      .select(ROW_COLUMNS)
-      .in("employee_id", employeeIds.slice(i, i + chunk))
-      .gte("work_date", from)
-      .lte("work_date", to);
-    if (error) {
-      if (isOvertimeTableMissing(error)) return { available: false, rows: [] };
-      throw new Error(`Could not load overtime: ${error.message ?? error}`);
+    const ids = employeeIds.slice(i, i + chunk);
+    try {
+      // Paged and ordered, so a large period never stops silently at the 1,000-row cap.
+      const data = await fetchAll<any>(async (rangeFrom, rangeTo) => {
+        const result = await db
+          .from("overtime_requests")
+          .select(ROW_COLUMNS)
+          .in("employee_id", ids)
+          .gte("work_date", from)
+          .lte("work_date", to)
+          .order("id")
+          .range(rangeFrom, rangeTo);
+        if (result.error) throw new OvertimeReadError(result.error);
+        return result;
+      });
+      rows.push(...mapRows(data));
+    } catch (e) {
+      const cause = e instanceof OvertimeReadError ? e.cause : e;
+      if (isOvertimeTableMissing(cause)) return { available: false, rows: [] };
+      throw new Error(
+        `Could not load overtime: ${(cause as any)?.message ?? String(cause)}`,
+      );
     }
-    rows.push(...mapRows(data));
   }
   return { available: true, rows };
 }
@@ -300,6 +329,9 @@ export async function syncOvertimeRequests(
   const { employees, from, to } = params;
   const employeeIds = employees.map((e) => e.id);
   const existing = await readRows(db, employeeIds, from, to);
+  // Before 0124 nothing is paid anyway, so skip reading the sessions.
+  if (!existing.available)
+    return { available: false, rows: [], computed: new Map() };
 
   const sessions = await loadSessions(db, employeeIds, from, to);
   const computed = new Map<string, DailyOvertime[]>();
@@ -310,7 +342,6 @@ export async function syncOvertimeRequests(
     ).filter((d) => d.date >= from && d.date <= to);
     if (days.length > 0) computed.set(employee.id, days);
   }
-  if (!existing.available) return { available: false, rows: [], computed };
 
   const plan = planOvertimeSync({
     existing: existing.rows,
@@ -321,12 +352,10 @@ export async function syncOvertimeRequests(
   });
   if (plan.inserts.length > 0) {
     // ignoreDuplicates: a sync running at the same moment may have inserted the same day.
-    const { error } = await db
-      .from("overtime_requests")
-      .upsert(plan.inserts, {
-        onConflict: "employee_id,work_date",
-        ignoreDuplicates: true,
-      });
+    const { error } = await db.from("overtime_requests").upsert(plan.inserts, {
+      onConflict: "employee_id,work_date",
+      ignoreDuplicates: true,
+    });
     if (error) throw new Error(`Could not save overtime: ${error.message}`);
   }
   for (const u of plan.updates) {
@@ -408,15 +437,30 @@ export async function prepareRunOvertime(
   return summariseRunOvertime(synced.available, synced.rows, synced.computed);
 }
 
-/** Finalize: read only, for the staleness fingerprint. */
-export async function runOvertimeFingerprint(
+/**
+ * Finalize: read only. The staleness fingerprint, and how many days in the period still wait for
+ * a manager. Overtime approved after a run is finalized would never be paid (each run reads only
+ * its own period), so finalize refuses while any day is pending.
+ */
+export async function runOvertimeAtFinalize(
   db: Db,
   employeeIds: string[],
   periodStart: string,
   periodEnd: string,
-): Promise<string> {
+): Promise<{ fingerprint: string; pendingDays: number }> {
   const { rows } = await readRows(db, employeeIds, periodStart, periodEnd);
-  return overtimeFingerprint(rows);
+  return {
+    fingerprint: overtimeFingerprint(rows),
+    pendingDays: rows.filter((r) => r.status === "pending").length,
+  };
+}
+
+/** The finalize refusal while overtime is still waiting for a decision. */
+export function pendingOvertimeFinalizeError(
+  pendingDays: number,
+): string | null {
+  if (pendingDays <= 0) return null;
+  return `${pendingDays} day(s) of overtime in this period are waiting for a manager's decision. Ask the manager to approve or reject them in Approvals, recalculate the run, then finalize.`;
 }
 
 /* ------------------------------------------------------------------ approvals inbox */
@@ -528,10 +572,9 @@ export async function listOvertimeToApproveCore(
   }
   const me = await callerEmployeeId(context.supabase, context.userId);
   const pending = mapRows(pendingData).filter((r) => r.employee_id !== me);
-  const allowed = await authorizedEmployeeIds(
-    context.supabase,
-    [...new Set(pending.map((r) => r.employee_id))],
-  );
+  const allowed = await authorizedEmployeeIds(context.supabase, [
+    ...new Set(pending.map((r) => r.employee_id)),
+  ]);
   return {
     available: true,
     items: pending

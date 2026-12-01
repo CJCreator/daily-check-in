@@ -142,18 +142,31 @@ async function loadTaxableClaimTotals(
     .map((r) => r.id)
     .filter((id) => id !== run.id);
   if (runIds.length === 0) return { thisRun, earlierThisYear, taxableIds };
-  const { data: paid, error: paidError } = await (db as any)
-    .from("reimbursement_claims")
-    .select("employee_id, amount, taxable")
-    .eq("status", "paid")
-    .in("payroll_run_id", runIds)
-    .in("employee_id", employeeIds);
+  // Paged and ordered so a busy year never stops silently at the 1,000-row cap.
+  let paidError: unknown = null;
+  const { fetchAll } = await import("@/lib/fetch-all.server");
+  const paid = await fetchAll<any>(async (from, to) => {
+    const result = await (db as any)
+      .from("reimbursement_claims")
+      .select("id, employee_id, amount, taxable")
+      .eq("status", "paid")
+      .eq("taxable", true)
+      .in("payroll_run_id", runIds)
+      .in("employee_id", employeeIds)
+      .order("id")
+      .range(from, to);
+    if (result.error) {
+      paidError = result.error;
+      return { data: [], error: null };
+    }
+    return result;
+  });
   if (paidError) {
     if (isMissingColumnError(paidError))
       return { thisRun, earlierThisYear, taxableIds };
-    throw dbError(paidError, "Could not load reimbursement claims.");
+    throw dbError(paidError as any, "Could not load reimbursement claims.");
   }
-  for (const row of (paid ?? []) as any[]) {
+  for (const row of paid) {
     if (row.taxable !== true) continue;
     const id = String(row.employee_id);
     earlierThisYear.set(
@@ -1715,8 +1728,21 @@ export async function finalizePayrollRunCore(
       supabaseOneTimeLineStore(db),
       run.id,
     );
-    const { runOvertimeFingerprint, withOvertimeFingerprint } =
-      await import("@/lib/overtime-approval.server");
+    const {
+      pendingOvertimeFinalizeError,
+      runOvertimeAtFinalize,
+      withOvertimeFingerprint,
+    } = await import("@/lib/overtime-approval.server");
+    const overtimeAtFinalize = await runOvertimeAtFinalize(
+      db,
+      employees.map((e: any) => e.id as string),
+      run.period_start,
+      run.period_end,
+    );
+    const overtimeProblem = pendingOvertimeFinalizeError(
+      overtimeAtFinalize.pendingDays,
+    );
+    if (overtimeProblem) throw new Error(overtimeProblem);
     const currentHash = await computeInputFingerprint(
       currentEntries,
       employees,
@@ -1732,12 +1758,7 @@ export async function finalizePayrollRunCore(
           ).fingerprint,
           runLines.fingerprint,
         ),
-        await runOvertimeFingerprint(
-          db,
-          employees.map((e: any) => e.id as string),
-          run.period_start,
-          run.period_end,
-        ),
+        overtimeAtFinalize.fingerprint,
       ),
       (currentSalaryHistory ?? []) as any[],
     );
