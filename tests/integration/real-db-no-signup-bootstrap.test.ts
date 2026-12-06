@@ -99,15 +99,16 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect((rows as { open: boolean }[]).map((r) => r.open)).toEqual([false]);
     });
 
-    test("a new auth user is linked to an existing employee record by email, case-insensitively, and gains no role", async () => {
+    test("a new auth user is linked to a pending employee record by email, case-insensitively, and gains no role", async () => {
       const email = uniqueEmail("provisioned");
       const { linked, roles } = await asRole(
         "authenticated",
         async (tx) => {
           await tx.unsafe("RESET ROLE");
-          // Provisioned by HR, already active, no login yet; stored with different casing.
+          // Provisioned by HR, still pending, no login yet; stored with different casing. 0115 links
+          // only pending rows, so an active row with no login is not claimed by a sign-up.
           await tx`INSERT INTO public.employees (name, email, status)
-                   VALUES ('Provisioned Person', ${email.toUpperCase()}, 'active')`;
+                   VALUES ('Provisioned Person', ${email.toUpperCase()}, 'pending')`;
           const [{ id }] = await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), ${email}) RETURNING id`;
           const [emp] =

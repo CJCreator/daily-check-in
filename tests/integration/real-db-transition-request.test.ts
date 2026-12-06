@@ -863,7 +863,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.status).toBe("pending");
     });
 
-    test("a timeout that leaves nothing to act on completes the request, skips the rest and consumes the balance", async () => {
+    test("a timeout on a chain with no final approver leaves the request pending, skips nothing and consumes nothing (0133)", async () => {
       let id = "";
       let teammate = "";
       let codeId = "";
@@ -889,7 +889,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             teammate = f.teammateEmployeeId;
             codeId = f.attendanceCodeId;
             await tx`UPDATE public.leave_requests SET employee_id = ${f.teammateEmployeeId} WHERE id = ${f.leaveRequestId}`;
-            // No manager for the team, so the manager stage has nobody to act and is skipped.
+            // No manager for the team, so the final stage has nobody to act. 0133: a timeout must not
+            // auto-approve past the end of a chain; the request stays pending and is escalated instead.
             await attach(
               tx,
               f.leaveRequestId,
@@ -903,11 +904,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
         },
       );
-      expect(out.r.status).toBe("approved");
-      expect(out.r.skipped_stage_orders).toEqual([2]);
-      expect(out.state.status).toBe("approved");
-      expect(out.used).toBe(1);
-      expect(out.attendance.map((a) => a.approval_state)).toEqual(["approved"]);
+      expect(out.r.status).toBe("pending");
+      expect(out.r.skipped_stage_orders ?? []).toEqual([]);
+      expect(out.state.status).toBe("pending");
+      expect(out.used).toBe(0);
+      expect(out.attendance.map((a) => a.approval_state)).not.toEqual(["approved"]);
     });
 
     test("a stage timeout is refused on the final stage by the database (L6)", async () => {

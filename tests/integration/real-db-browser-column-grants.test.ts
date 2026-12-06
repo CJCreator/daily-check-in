@@ -693,7 +693,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("UIS-01: a signed-in employee can run companyProfileQuery's select and gets the row", async () => {
-      const read = findRead("src/lib/data.ts", "company_profile", [
+      const read = findRead("src/lib/employees.queries.ts", "company_profile", [
         "logo_pdf_url",
       ]);
       const { visible, total } = await asRole("authenticated", async (tx) => {
