@@ -6,13 +6,13 @@
 import { recordAuditLog, type AuditLogInput } from "@/lib/security";
 
 export type AuditWriter = (
-  db: any,
+  db: unknown,
   entry: AuditLogInput,
   options?: { critical?: boolean },
 ) => Promise<void>;
 
 export async function recordCriticalAudit(
-  db: any,
+  db: unknown,
   entry: AuditLogInput,
   write: AuditWriter = recordAuditLog,
 ): Promise<void> {
@@ -21,7 +21,7 @@ export async function recordCriticalAudit(
 
 /** Non-critical audit row (descriptive changes where the change itself must not be blocked). */
 export async function recordRoutineAudit(
-  db: any,
+  db: unknown,
   entry: AuditLogInput,
   write: AuditWriter = recordAuditLog,
 ): Promise<void> {

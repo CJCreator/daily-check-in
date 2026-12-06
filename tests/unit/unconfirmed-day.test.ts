@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { AdminClient } from "@/lib/server-utils.server";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
   applyAttendancePlan,
@@ -123,11 +124,15 @@ describe("auto checkout makes an Unconfirmed Day", () => {
       .from("notifications")
       .select("*")
       .eq("type", "unconfirmed_day");
-    const users = ((notes ?? []) as any[]).map((n) => n.user_id).sort();
+    const noteRows = (notes ?? []) as Array<{
+      user_id: string;
+      message: string;
+    }>;
+    const users = noteRows.map((n) => n.user_id).sort();
     expect(users).toEqual(["user-1", "user-mgr"]);
-    const managerNote = (notes as any[]).find((n) => n.user_id === "user-mgr");
-    expect(managerNote.message).toContain("Rahul Verma");
-    expect(managerNote.message).toContain("10 Oct 2026");
+    const managerNote = noteRows.find((n) => n.user_id === "user-mgr");
+    expect(managerNote?.message).toContain("Rahul Verma");
+    expect(managerNote?.message).toContain("10 Oct 2026");
   });
 
   it("lists the open day for payroll", async () => {
@@ -470,21 +475,30 @@ describe("payroll finalize", () => {
 describe("clearNeedsRecalc (bug 14)", () => {
   it("clears only a set flag and says whether it was set", async () => {
     const db = new InMemoryTestDatabase();
-    const client = db.createClient() as any;
-    (db as any).tables.payroll_runs = [
+    const client = db.createClient() as unknown as AdminClient;
+    db.tables.payroll_runs = [
       { id: "r1", status: "draft", needs_recalc: true },
       { id: "r2", status: "draft", needs_recalc: false },
     ];
     expect(await clearNeedsRecalc(client, "r1")).toBe(true);
-    expect((db as any).tables.payroll_runs[0].needs_recalc).toBe(false);
+    expect(db.tables.payroll_runs[0].needs_recalc).toBe(false);
     expect(await clearNeedsRecalc(client, "r2")).toBe(false);
     // A correction during the calculation sets it again; nothing clears it afterwards.
-    (db as any).tables.payroll_runs[0].needs_recalc = true;
-    expect((db as any).tables.payroll_runs[0].needs_recalc).toBe(true);
+    db.tables.payroll_runs[0].needs_recalc = true;
+    expect(db.tables.payroll_runs[0].needs_recalc).toBe(true);
   });
 
   it("reads a missing column as not set", async () => {
-    const failing: any = {
+    interface FailingQuery {
+      from: () => FailingQuery;
+      update: () => FailingQuery;
+      eq: () => FailingQuery;
+      select: () => Promise<{
+        data: null;
+        error: { code: string; message: string };
+      }>;
+    }
+    const failing: FailingQuery = {
       from: () => failing,
       update: () => failing,
       eq: () => failing,
@@ -493,7 +507,9 @@ describe("clearNeedsRecalc (bug 14)", () => {
         error: { code: "42703", message: "column needs_recalc does not exist" },
       }),
     };
-    expect(await clearNeedsRecalc(failing, "r1")).toBe(false);
+    expect(
+      await clearNeedsRecalc(failing as unknown as AdminClient, "r1"),
+    ).toBe(false);
   });
 });
 

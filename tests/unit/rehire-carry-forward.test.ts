@@ -71,6 +71,8 @@ function setup(serviceStartDate: string | null) {
   return { db, client: db.createSupabaseClient() };
 }
 
+type Row = Record<string, unknown>;
+
 describe("carryAllowedIntoYear", () => {
   it("allows carry only from a year inside the current period of service", () => {
     expect(carryAllowedIntoYear(2026, "2026-03-01")).toBe(false);
@@ -109,12 +111,12 @@ describe("rehire carry-forward", () => {
       month: 3,
     });
     const cl = db.tables.leave_balances.find(
-      (r: any) => r.code_id === CL && r.year === 2026,
+      (r: Row) => r.code_id === CL && r.year === 2026,
     );
     expect(Number(cl.carried_forward_days)).toBe(0);
     expect(
       db.tables.leave_balances.some(
-        (r: any) => r.code_id === EL && r.year === 2026,
+        (r: Row) => r.code_id === EL && r.year === 2026,
       ),
     ).toBe(false);
     const el = await getOrInitializeLeaveBalance(client, EMP, 2026, EL);
@@ -130,11 +132,11 @@ describe("rehire carry-forward", () => {
     await restoreLeaveConsumption(client, EMP, 2025, 2, CL);
     await recalculateCarryForward(client, EMP, EL, 2025);
     const cl = db.tables.leave_balances.find(
-      (r: any) => r.code_id === CL && r.year === 2026,
+      (r: Row) => r.code_id === CL && r.year === 2026,
     );
     expect(Number(cl.carried_forward_days)).toBe(0);
     // The old year's own row did change (the restore itself is not blocked).
-    const old = db.tables.leave_balances.find((r: any) => r.id === "cl-2025");
+    const old = db.tables.leave_balances.find((r: Row) => r.id === "cl-2025");
     expect(Number(old.used_days)).toBe(2);
   });
 
@@ -161,7 +163,7 @@ describe("rehire carry-forward", () => {
       },
     );
     await restoreLeaveConsumption(client, EMP, 2026, 1, CL);
-    const next = db.tables.leave_balances.find((r: any) => r.id === "cl-2027");
+    const next = db.tables.leave_balances.find((r: Row) => r.id === "cl-2027");
     expect(Number(next.carried_forward_days)).toBe(3);
   });
 
@@ -169,7 +171,7 @@ describe("rehire carry-forward", () => {
     const { db, client } = setup("2026-01-05");
     // Rehired with service starting 2026-01-05; the 2025 rows are from the earlier stint.
     await rolloverAnnualBalances(client, 2025, 2026);
-    const rows = db.tables.leave_balances.filter((r: any) => r.year === 2026);
+    const rows = db.tables.leave_balances.filter((r: Row) => r.year === 2026);
     expect(rows.length).toBe(2);
     for (const r of rows) expect(Number(r.carried_forward_days)).toBe(0);
   });
@@ -184,13 +186,13 @@ describe("rehire carry-forward", () => {
       month: 1,
     });
     const cl = db.tables.leave_balances.find(
-      (r: any) => r.code_id === CL && r.year === 2026,
+      (r: Row) => r.code_id === CL && r.year === 2026,
     );
     expect(Number(cl.carried_forward_days)).toBe(0);
     // A restore in 2025 does not push the mixed balance into 2026.
     await restoreLeaveConsumption(client, EMP, 2025, 2, CL);
     const after = db.tables.leave_balances.find(
-      (r: any) => r.code_id === CL && r.year === 2026,
+      (r: Row) => r.code_id === CL && r.year === 2026,
     );
     expect(Number(after.carried_forward_days)).toBe(0);
     // A code without a monthly allowance created later in 2026 starts at 0 too.
@@ -219,7 +221,7 @@ describe("rehire carry-forward", () => {
     const { db, client } = setup(null);
     await rolloverAnnualBalances(client, 2025, 2026);
     const cl = db.tables.leave_balances.find(
-      (r: any) => r.code_id === CL && r.year === 2026,
+      (r: Row) => r.code_id === CL && r.year === 2026,
     );
     expect(Number(cl.carried_forward_days)).toBe(6);
   });

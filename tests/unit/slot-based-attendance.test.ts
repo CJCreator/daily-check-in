@@ -50,7 +50,7 @@ test("Composite half-day entry creation: employee can have first_half and second
   assert.equal(queryErr, null);
   assert.equal(entries?.length, 2);
 
-  const slots = entries?.map((e: any) => e.slot).sort();
+  const slots = entries?.map((e: { slot: string }) => e.slot).sort();
   assert.deepEqual(slots, ["first_half", "second_half"]);
 });
 
@@ -87,7 +87,7 @@ test("Slot collision prevention: duplicate slot is rejected, opposite half is al
     duplicateErr,
     "Expected duplicate key violation for identical slot",
   );
-  assert.equal((duplicateErr as any).code, "23505");
+  assert.equal((duplicateErr as { code?: string } | null)?.code, "23505");
 
   // 3. Insert opposite half (second_half) -> must succeed without conflict
   const { error: oppositeErr } = await client
@@ -175,7 +175,7 @@ test("Leave application with slots: supports first_half and second_half range co
     .eq("date", "2026-06-17");
 
   assert.equal(requests?.length, 2);
-  const reqSlots = requests?.map((r: any) => r.slot).sort();
+  const reqSlots = requests?.map((r: { slot: string }) => r.slot).sort();
   assert.deepEqual(reqSlots, ["first_half", "second_half"]);
 
   // Verify both attendance_entries exist with their respective slots
@@ -186,7 +186,7 @@ test("Leave application with slots: supports first_half and second_half range co
     .eq("date", "2026-06-17");
 
   assert.equal(entries?.length, 2);
-  const entrySlots = entries?.map((e: any) => e.slot).sort();
+  const entrySlots = entries?.map((e: { slot: string }) => e.slot).sort();
   assert.deepEqual(entrySlots, ["first_half", "second_half"]);
 });
 

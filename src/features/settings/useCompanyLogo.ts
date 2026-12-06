@@ -10,6 +10,10 @@ import {
 } from "@/lib/company.functions";
 import { queryKeys } from "@/lib/queryKeys";
 
+function errorMessage(err: unknown): string | undefined {
+  return err instanceof Error ? err.message : undefined;
+}
+
 export function useCompanyLogo(
   setProfileDraft: Dispatch<SetStateAction<CompanyProfile | null>>,
 ) {
@@ -100,9 +104,9 @@ export function useCompanyLogo(
         queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
         toast.success("Company logo uploaded successfully");
       }
-    } catch (err: any) {
-      setLogoError(err.message || "Failed to upload company logo.");
-      toast.error(err.message || "Failed to upload company logo.");
+    } catch (err: unknown) {
+      setLogoError(errorMessage(err) || "Failed to upload company logo.");
+      toast.error(errorMessage(err) || "Failed to upload company logo.");
     } finally {
       setLogoUploading(false);
     }
@@ -127,9 +131,9 @@ export function useCompanyLogo(
         queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
         toast.success("Company logo removed");
       }
-    } catch (err: any) {
-      setLogoError(err.message || "Failed to remove company logo.");
-      toast.error(err.message || "Failed to remove company logo.");
+    } catch (err: unknown) {
+      setLogoError(errorMessage(err) || "Failed to remove company logo.");
+      toast.error(errorMessage(err) || "Failed to remove company logo.");
     } finally {
       setLogoUploading(false);
     }

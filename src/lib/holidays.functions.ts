@@ -5,6 +5,7 @@ import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import { requirePermission } from "@/lib/authz.server";
 import { dbError } from "@/lib/user-message";
+import type { Database } from "@/integrations/supabase/types";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -14,7 +15,7 @@ type AdminClient = Awaited<
 // client, in unit tests) so claimOptionalHolidayCore/getMyOptionalHolidayClaimsCore
 // are directly unit-testable without real Supabase env vars, mirroring the
 // same pattern approvals.functions.ts's own admin() helper already uses.
-async function admin(fallback?: any): Promise<AdminClient> {
+async function admin(fallback?: AdminClient): Promise<AdminClient> {
   if (
     !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
     !process.env["SUPABASE_URL"]
@@ -67,7 +68,10 @@ export async function fetchCompanyHolidays(
 }
 
 /** SRV-17: the explicit response field map. Exported for unit tests. */
-export function toCompanyHolidayRow(r: any): CompanyHoliday {
+type CompanyHolidayRow =
+  Database["public"]["Tables"]["company_holidays"]["Row"];
+
+export function toCompanyHolidayRow(r: CompanyHolidayRow): CompanyHoliday {
   return {
     id: r.id,
     date: r.date,
@@ -125,7 +129,7 @@ export type ApprovedLeaveOnHoliday = {
  * is changed. Exported for unit tests.
  */
 export async function findApprovedLeaveOnDate(
-  db: any,
+  db: AdminClient,
   date: string,
   locationId: string | null,
 ): Promise<ApprovedLeaveOnHoliday[]> {
@@ -143,7 +147,7 @@ export async function findApprovedLeaveOnDate(
     .select("id, name, location_id")
     .in("id", ids);
   const byId = new Map<string, { name: string; location_id: string | null }>();
-  for (const p of (people ?? []) as any[]) byId.set(p.id, p);
+  for (const p of people ?? []) byId.set(p.id, p);
 
   const out: ApprovedLeaveOnHoliday[] = [];
   for (const r of rows) {
@@ -161,7 +165,7 @@ async function assertLocationUsable(
   locationId: string | null,
 ) {
   if (!locationId) return;
-  const { data } = await (db as any)
+  const { data } = await db
     .from("locations")
     .select("id, active")
     .eq("id", locationId)
@@ -180,15 +184,14 @@ type HolidayWrite = {
 
 /** Insert, or update the row that already holds this date for the same location scope. */
 async function upsertHoliday(db: AdminClient, row: HolidayWrite) {
-  const d = db as any;
-  let q = d.from("company_holidays").select("id").eq("date", row.date);
+  let q = db.from("company_holidays").select("id").eq("date", row.date);
   q = row.location_id
     ? q.eq("location_id", row.location_id)
     : q.is("location_id", null);
   const { data: existing } = await q.maybeSingle();
   const { error } = existing
-    ? await d.from("company_holidays").update(row).eq("id", existing.id)
-    : await d.from("company_holidays").insert(row);
+    ? await db.from("company_holidays").update(row).eq("id", existing.id)
+    : await db.from("company_holidays").insert(row);
   if (error) throw new Error(friendlyHolidayError(error.message));
 }
 
@@ -245,7 +248,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
     };
 
     if (data.id) {
-      const { error } = await (db as any)
+      const { error } = await db
         .from("company_holidays")
         .update(payload)
         .eq("id", data.id);
@@ -421,7 +424,7 @@ export const OPTIONAL_HOLIDAY_CODE_KEY = "optional_holiday_leave_code_id";
 
 /** The leave code HR designated for optional holidays, or null if none yet. */
 export async function resolveOptionalHolidayCodeId(
-  db: any,
+  db: AdminClient,
 ): Promise<string | null> {
   const { data } = await db
     .from("app_config")
@@ -433,7 +436,10 @@ export async function resolveOptionalHolidayCodeId(
 }
 
 /** Exported for unit tests. Saves HR's choice after checking the code is usable. */
-export async function setOptionalHolidayCodeCore(db: any, codeId: string) {
+export async function setOptionalHolidayCodeCore(
+  db: AdminClient,
+  codeId: string,
+) {
   const { data: code } = await db
     .from("attendance_codes")
     .select("id, archived, requires_approval")
@@ -503,7 +509,7 @@ export async function claimOptionalHolidayCore({
   context,
 }: {
   holidayId: string;
-  context: { supabase: any; userId: string };
+  context: { supabase: AdminClient; userId: string };
 }) {
   const db = await admin(context.supabase);
   const { data: holiday } = await db
@@ -585,13 +591,13 @@ export async function claimOptionalHolidayCore({
     .gte("date", `${holiday.year}-01-01`)
     .lte("date", `${holiday.year}-12-31`);
   const claims = (yearRequests ?? []).filter(
-    (r: any) =>
+    (r) =>
       isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
       r.status !== "withdrawn",
   );
 
-  if (claims.some((r: any) => r.date === holiday.date)) {
+  if (claims.some((r) => r.date === holiday.date)) {
     throw new Error("You have already claimed this optional holiday.");
   }
   if (claims.length >= quota) {
@@ -637,7 +643,7 @@ export async function getMyOptionalHolidayClaimsCore({
   context,
 }: {
   year: number;
-  context: { supabase?: any; userId: string };
+  context: { supabase?: AdminClient; userId: string };
 }) {
   const db = await admin(context.supabase);
   const quota = await resolveOptionalHolidayQuota(db);
@@ -656,12 +662,12 @@ export async function getMyOptionalHolidayClaimsCore({
     .lte("date", `${year}-12-31`);
 
   const active = (yearRequests ?? []).filter(
-    (r: any) =>
+    (r) =>
       isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
       r.status !== "withdrawn",
   );
-  const claimedDates = active.map((r: any) => r.date as string);
+  const claimedDates = active.map((r) => r.date);
   const remainingQuota = Math.max(0, quota - claimedDates.length);
   return { claimedDates, remainingQuota };
 }

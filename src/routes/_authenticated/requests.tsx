@@ -111,7 +111,10 @@ function RequestsPage() {
   } | null>(null);
   const { openLeaveSheet } = useLeaveSheet();
   const [pendingWithdrawals, setPendingWithdrawals] = useState<
-    Map<string, { timeoutId: any; cancelFn: () => void }>
+    Map<
+      string,
+      { timeoutId: ReturnType<typeof setTimeout>; cancelFn: () => void }
+    >
   >(new Map());
 
   const withdraw = useServerFn(withdrawLeaveRequest);
@@ -220,8 +223,10 @@ function RequestsPage() {
           ? "Cancellation requested. An approver will decide."
           : "Request withdrawn.",
       );
-    } catch (err: any) {
-      toast.error(err.message || "Failed to withdraw request");
+    } catch (err: unknown) {
+      toast.error(
+        (err instanceof Error && err.message) || "Failed to withdraw request",
+      );
     } finally {
       pendingWithdrawalStore.remove(record.id);
       activeWithdrawalsRef.current.delete(record.id);

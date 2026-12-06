@@ -12,6 +12,7 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type { Sql } from "postgres";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
@@ -22,7 +23,7 @@ const SECOND_HR = "00000000-0000-4000-8000-00000000f0c2";
 
 /** Read as the connection owner, then go back to the role the call runs as. */
 async function asOwner<T>(
-  tx: any,
+  tx: Sql,
   role: "authenticated",
   read: () => Promise<T>,
 ): Promise<T> {
@@ -35,13 +36,13 @@ async function asOwner<T>(
 }
 
 /** Sign the session in as another user (the JWT claims PostgREST would set). */
-async function signInAs(tx: any, userId: string) {
+async function signInAs(tx: Sql, userId: string) {
   await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
 /** The server path has no signed-in user: auth.uid() is NULL, as it is for the service role. */
-async function noSignedInUser(tx: any) {
+async function noSignedInUser(tx: Sql) {
   await tx`SELECT set_config('request.jwt.claims', '', true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', '', true)`;
 }
@@ -52,7 +53,7 @@ async function noSignedInUser(tx: any) {
  * the callback passes in.
  */
 function asServer<T>(
-  fn: (tx: any, f: Fixture) => Promise<T>,
+  fn: (tx: Sql, f: Fixture) => Promise<T>,
   options: Parameters<typeof asRole>[2] = {},
 ): Promise<T> {
   return asRole(
@@ -66,7 +67,7 @@ function asServer<T>(
 }
 
 /** Seed a draft settlement for the fixture employee and a second HR user, with triggers off. */
-async function draftSettlementAndSecondHr(tx: any, f: Fixture) {
+async function draftSettlementAndSecondHr(tx: Sql, f: Fixture) {
   await tx`
     INSERT INTO public.fnf_settlements (id, employee_id, resignation_date, last_working_day, status)
     VALUES (${SETTLEMENT_ID}::uuid, ${f.employeeId}::uuid, '2026-04-01', '2026-06-15', 'draft')`;
@@ -78,7 +79,7 @@ async function draftSettlementAndSecondHr(tx: any, f: Fixture) {
 }
 
 /** Same as the draft seed, but the settlement is already settled (seeded with triggers off). */
-async function settledSettlementAndSecondHr(tx: any, f: Fixture) {
+async function settledSettlementAndSecondHr(tx: Sql, f: Fixture) {
   await draftSettlementAndSecondHr(tx, f);
   await tx`
     UPDATE public.fnf_settlements
@@ -86,14 +87,14 @@ async function settledSettlementAndSecondHr(tx: any, f: Fixture) {
      WHERE id = ${SETTLEMENT_ID}::uuid`;
 }
 
-async function countSettlements(tx: any): Promise<number> {
+async function countSettlements(tx: Sql): Promise<number> {
   const [row] = await tx`
     SELECT count(*)::int AS n FROM public.fnf_settlements WHERE id = ${SETTLEMENT_ID}::uuid`;
   return row.n as number;
 }
 
 /** The server's first call: record the preparer it was given. Locks nothing. */
-async function prepareAs(tx: any, userId: string) {
+async function prepareAs(tx: Sql, userId: string) {
   await tx`
     UPDATE public.fnf_settlements
        SET prepared_by_user_id = ${userId}::uuid, updated_at = now()
@@ -101,7 +102,7 @@ async function prepareAs(tx: any, userId: string) {
 }
 
 /** The server's second call: lock the settlement, recording the confirmer it was given. */
-async function settleAs(tx: any, confirmerId: string) {
+async function settleAs(tx: Sql, confirmerId: string) {
   await tx`
     UPDATE public.fnf_settlements
        SET status = 'settled', settled_at = now(), updated_at = now(),
@@ -109,7 +110,7 @@ async function settleAs(tx: any, confirmerId: string) {
      WHERE id = ${SETTLEMENT_ID}::uuid`;
 }
 
-async function readRow(tx: any) {
+async function readRow(tx: Sql) {
   const [row] = await tx`
     SELECT status, prepared_by_user_id, confirmed_by_user_id
       FROM public.fnf_settlements WHERE id = ${SETTLEMENT_ID}::uuid`;
@@ -303,7 +304,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           // A managed savepoint rolls itself back when the refused write throws, so the
           // transaction is never left aborted or open.
           await expect(
-            tx.savepoint((sp: any) => prepareAs(sp, f.userId)),
+            tx.savepoint((sp: Sql) => prepareAs(sp, f.userId)),
           ).rejects.toThrow(/permission denied/i);
           return asOwner(tx, "authenticated", () => readRow(tx));
         },

@@ -17,7 +17,7 @@ import {
   recordRoutineAudit,
   type AuditWriter,
 } from "@/lib/audit-events.server";
-import { createPendingAccount } from "@/lib/onboarding.server";
+import { createPendingAccount, type NewAccount } from "@/lib/onboarding.server";
 
 const entry = {
   actorUserId: "u1",
@@ -460,18 +460,30 @@ describe("sensitive paths write an audit row", () => {
 
 /** A database double for createPendingAccount: records audit rows and deletions. */
 function onboardingDb(opts: { failAuditFor?: string }) {
-  const audits: { action: string }[] = [];
+  const audits: Record<string, unknown>[] = [];
   const deleted: string[] = [];
   const roles: unknown[] = [];
   let deletedAuthUser = false;
-  const db: any = {
+  interface FakeChain {
+    select: () => FakeChain;
+    ilike: () => FakeChain;
+    maybeSingle: () => Promise<{ data: null }>;
+    single: () => Promise<{ data: { id: string }; error: null }>;
+    insert: (
+      row: Record<string, unknown>,
+    ) => FakeChain | Promise<{ error: { message: string } | null }>;
+    delete: () => {
+      eq: (column: string, id: string) => Promise<{ error: null }>;
+    };
+  }
+  const db = {
     from(table: string) {
-      const chain: any = {
+      const chain: FakeChain = {
         select: () => chain,
         ilike: () => chain,
         maybeSingle: async () => ({ data: null }),
         single: async () => ({ data: { id: "emp-1" }, error: null }),
-        insert: (row: any) => {
+        insert: (row: Record<string, unknown>) => {
           if (table === "audit_logs") {
             audits.push(row);
             return Promise.resolve({
@@ -515,7 +527,7 @@ function onboardingDb(opts: { failAuditFor?: string }) {
   };
 }
 
-const NEW_ACCOUNT: any = {
+const NEW_ACCOUNT: NewAccount = {
   name: "Asha",
   email: "asha@example.test",
   teamId: "team-1",
@@ -533,7 +545,7 @@ describe("onboarding audits the role grant", () => {
       "role_granted",
       "employee_onboarded",
     ]);
-    expect((audits[0] as any).metadata).toMatchObject({
+    expect(audits[0]?.metadata).toMatchObject({
       role: "manager",
       via: "onboarding",
     });

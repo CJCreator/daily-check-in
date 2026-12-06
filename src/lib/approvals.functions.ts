@@ -7,7 +7,11 @@ import { holidayDatesForEmployee } from "@/lib/holidays";
 import { primaryRole, type Role } from "@/lib/roles";
 import { isAttendanceCorrector } from "@/lib/attendance-correction";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
-import { hasOrgPermission, requireOrgPermission } from "@/lib/authz.server";
+import {
+  hasOrgPermission,
+  requireOrgPermission,
+  type UserClient,
+} from "@/lib/authz.server";
 import {
   balanceDeltaForOverride,
   type OverrideBalanceDelta,
@@ -15,11 +19,38 @@ import {
 } from "@/lib/override-balance";
 import { dbError } from "@/lib/user-message";
 import type { LocatedHoliday } from "@/lib/holidays";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Json, Tables } from "@/integrations/supabase/types";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
+
+type FlowFns = typeof import("@/lib/chain-flow.server");
+type OverrideCode =
+  import("@/lib/attendance-override-validation.server").OverrideCode;
+type OverrideTargetEmployee =
+  import("@/lib/attendance-override-validation.server").OverrideTargetEmployee;
+
+/** Attendance code columns the override helpers read; narrower selects also fit. */
+type CodeLookupRow = {
+  id: string;
+  short_code: string;
+  requires_approval?: boolean | null;
+};
+
+type ReqStatusRow = Pick<Tables<"leave_requests">, "status" | "code_id">;
+
+type RequestEventView = Pick<
+  Tables<"leave_request_events">,
+  | "id"
+  | "request_id"
+  | "stage_order"
+  | "action"
+  | "actor_employee_id"
+  | "actor_role"
+  | "comment"
+  | "created_at"
+> & { actor_name: string | null };
 
 /** How a notification names the person who changed a record: HR, the manager or the team lead. */
 function actorRoleWording(roles: Role[]): string {
@@ -31,7 +62,7 @@ function actorRoleWording(roles: Role[]): string {
       : "your team lead";
 }
 
-async function admin(fallback?: any): Promise<any> {
+async function admin(fallback?: AdminClient): Promise<AdminClient> {
   if (
     !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
     !process.env["SUPABASE_URL"]
@@ -51,7 +82,7 @@ async function flow() {
   return import("@/lib/chain-flow.server");
 }
 
-async function myContext(supabase: any, userId: string) {
+async function myContext(supabase: UserClient, userId: string) {
   const [{ data: roleRows }, { data: employee }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
     supabase
@@ -87,7 +118,7 @@ interface SubmitLeaveRangeParams {
   note?: string | null | undefined;
   slot?: "full_day" | "first_half" | "second_half" | undefined;
   allowShortfall?: boolean | undefined;
-  context: { supabase: any; userId: string };
+  context: { supabase: unknown; userId: string };
 }
 
 export async function submitLeaveRequestRangeCore({
@@ -99,7 +130,8 @@ export async function submitLeaveRequestRangeCore({
   allowShortfall,
   context,
 }: SubmitLeaveRangeParams) {
-  const { supabase, userId } = context;
+  const { userId } = context;
+  const supabase = context.supabase as UserClient;
   const { employee } = await myContext(supabase, userId);
   if (!employee)
     throw new Error("Your account isn't linked to an employee record.");
@@ -139,7 +171,7 @@ export async function submitLeaveRequestRangeCore({
     throw new Error("Cannot request more than 90 days of leave at once.");
 
   // F87: Use admin client for approver lookup, event writes, attendance upsert, notifications
-  const db = await admin(context.supabase);
+  const db = await admin(context.supabase as AdminClient);
   const {
     loadStages,
     findActionableStage,
@@ -253,9 +285,7 @@ export async function submitLeaveRequestRangeCore({
 
     if (coveredPayslips && coveredPayslips.length > 0) {
       const conflictingPast = pastDates.filter((d) =>
-        coveredPayslips.some(
-          (p: any) => p.period_start <= d && d <= p.period_end,
-        ),
+        coveredPayslips.some((p) => p.period_start <= d && d <= p.period_end),
       );
       if (conflictingPast.length > 0) {
         throw new Error(
@@ -302,12 +332,12 @@ export async function submitLeaveRequestRangeCore({
     .in("status", ["pending", "approved"]);
   if (active && active.length > 0) {
     const conflicted = active
-      .filter((a: any) => {
+      .filter((a) => {
         const aSlot = a.slot ?? "full_day";
         if (requestedSlot === "full_day" || aSlot === "full_day") return true;
         return aSlot === requestedSlot;
       })
-      .map((a: any) => a.date);
+      .map((a) => a.date);
     if (conflicted.length > 0) {
       throw new Error(
         `There is already a request for: ${conflicted.join(", ")}`,
@@ -324,14 +354,14 @@ export async function submitLeaveRequestRangeCore({
 
   if (existingEntries && existingEntries.length > 0) {
     const conflicted = existingEntries
-      .filter((e: any) => {
+      .filter((e) => {
         if (e.approval_state !== "approved" && e.approval_state !== "applied")
           return false;
         const eSlot = e.slot ?? "full_day";
         if (requestedSlot === "full_day" || eSlot === "full_day") return true;
         return eSlot === requestedSlot;
       })
-      .map((e: any) => e.date);
+      .map((e) => e.date);
     if (conflicted.length > 0) {
       throw new Error(
         `Cannot request leave: attendance is already marked for: ${conflicted.join(", ")}`,
@@ -413,11 +443,11 @@ export async function submitLeaveRequestRangeCore({
     throw new Error(insertError?.message || "Failed to create leave requests.");
   }
 
-  const insertedIds = insertedRequests.map((r: any) => r.id as string);
+  const insertedIds = insertedRequests.map((r) => r.id as string);
 
   try {
     // 2. Batch insert submission events
-    const eventsToInsert = insertedRequests.map((req: any) => ({
+    const eventsToInsert = insertedRequests.map((req) => ({
       request_id: req.id,
       stage_order: null,
       action: "submitted",
@@ -436,7 +466,7 @@ export async function submitLeaveRequestRangeCore({
     }
 
     // 4. Batch upsert attendance entries
-    const entriesToUpsert = insertedRequests.map((req: any) => ({
+    const entriesToUpsert = insertedRequests.map((req) => ({
       employee_id: employee.id,
       date: req.date,
       code_id: code.id,
@@ -466,7 +496,7 @@ export async function submitLeaveRequestRangeCore({
         : `${workingDates.length} days (${startDate} to ${endDate})`;
 
     if (!first || needsOwnerReview) {
-      const adminEvents = insertedRequests.map((req: any) => ({
+      const adminEvents = insertedRequests.map((req) => ({
         request_id: req.id,
         stage_order: null,
         action: "escalated_to_admin",
@@ -482,7 +512,7 @@ export async function submitLeaveRequestRangeCore({
         .select("user_id")
         .eq("role", "hr_admin");
       const hrUserIds = (hrAdmins ?? [])
-        .map((r: any) => r.user_id as string)
+        .map((r) => r.user_id as string)
         .filter((uid: string) => uid && uid !== userId);
       if (hrUserIds.length > 0) {
         await notify(
@@ -621,7 +651,7 @@ export const submitLeaveRequestRange = createServerFn({ method: "POST" })
  */
 export async function processLeaveDecision(
   db: AdminClient,
-  flowFns: any,
+  flowFns: FlowFns,
   requestId: string,
   action: "approve" | "reject",
   comment: string | null,
@@ -951,8 +981,8 @@ export const overrideLeaveRequest = createServerFn({ method: "POST" })
  * arguments. New code calls the Leave Approval module directly.
  */
 export async function overrideLeaveRequestCore(
-  db: any,
-  flowFns: any,
+  db: AdminClient,
+  flowFns: FlowFns,
   requestId: string,
   action: "approve" | "reject",
   comment: string | null | undefined,
@@ -990,7 +1020,7 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
     if (!reqs || reqs.length === 0) return {};
 
     const { data: allEmps } = await db.from("employees").select("id, name");
-    const nameMap = new Map((allEmps ?? []).map((e: any) => [e.id, e.name]));
+    const nameMap = new Map((allEmps ?? []).map((e) => [e.id, e.name]));
 
     const { data: events } = await db
       .from("leave_request_events")
@@ -1004,15 +1034,22 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
       .from("user_roles")
       .select("user_id")
       .eq("role", "hr_admin");
-    const hrUserIds = new Set((hrAdmins ?? []).map((r: any) => r.user_id));
+    const hrUserIds = new Set((hrAdmins ?? []).map((r) => r.user_id));
     const { data: hrEmps } = await db
       .from("employees")
       .select("name, user_id")
       .in("user_id", Array.from(hrUserIds));
-    const hrNames = (hrEmps ?? []).map((e: any) => e.name);
+    const hrNames = (hrEmps ?? []).map((e) => e.name);
 
     const flowFns = await flow();
-    const result: Record<string, any> = {};
+    const result: Record<
+      string,
+      {
+        requestId: string;
+        events: RequestEventView[];
+        hrApprovers: string[];
+      }
+    > = {};
     for (const req of reqs) {
       const isOwner = req.employee_id === employee.id;
       let canView =
@@ -1036,8 +1073,8 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
       if (!canView) throw new Error("Request not found.");
 
       const reqEvents = (events ?? [])
-        .filter((e: any) => e.request_id === req.id)
-        .map((e: any) => ({
+        .filter((e) => e.request_id === req.id)
+        .map((e) => ({
           ...e,
           actor_name: e.actor_employee_id
             ? (nameMap.get(e.actor_employee_id) ?? null)
@@ -1065,7 +1102,7 @@ function requireOverrideReason(reason: string | null | undefined): string {
 
 /** Balance view of a cell's stored code, or null when there is no code. */
 function overrideCodeRef(
-  codeById: Map<string, any>,
+  codeById: Map<string, CodeLookupRow>,
   codeId: string | null,
 ): OverrideCodeRef | null {
   if (!codeId) return null;
@@ -1131,7 +1168,7 @@ export function aggregateOverrideBalanceDeltas(
 
 /** Applies a balance delta for one changed cell. */
 async function applyOverrideBalance(
-  db: any,
+  db: AdminClient,
   employeeId: string,
   date: string,
   delta: OverrideBalanceDelta,
@@ -1176,7 +1213,7 @@ export type PriorDayRow = {
 export function dayOverrideBalanceMoves(
   priorRows: PriorDayRow[],
   newCode: OverrideCodeRef | null,
-  codeById: Map<string, any>,
+  codeById: Map<string, CodeLookupRow>,
   restoredBySupersede: { requestIds: Set<string>; codeIds: Set<string> },
 ): {
   restores: { codeId: string; days: number }[];
@@ -1216,7 +1253,7 @@ export function dayOverrideBalanceMoves(
  * after an override or correction landed on them. Never breaks the override:
  * before migration 0134 (or on any error) it does nothing.
  */
-async function flagDraftRunsForRecalc(db: any, dates: string[]) {
+async function flagDraftRunsForRecalc(db: AdminClient, dates: string[]) {
   try {
     const { markDraftRunsNeedRecalc } =
       await import("@/lib/attendance-correction.server");
@@ -1307,7 +1344,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         .select("id, short_code, archived")
         .eq("id", data.codeId)
         .maybeSingle();
-      validationServer.assertUsableOverrideCode(overrideCode as any);
+      validationServer.assertUsableOverrideCode(overrideCode);
       overrideCodeShort = overrideCode!.short_code;
     }
 
@@ -1408,8 +1445,8 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
           (id): id is string => !!id,
         ),
       );
-    const cellCodeById = new Map<string, any>(
-      (cellCodes ?? []).map((c: any) => [c.id, c]),
+    const cellCodeById = new Map<string, CodeLookupRow>(
+      (cellCodes ?? []).map((c) => [c.id, c]),
     );
     const newCode = overrideCodeRef(cellCodeById, data.codeId);
 
@@ -1503,7 +1540,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     const { notify } = await import("@/lib/notify.server");
     await notify(db, [
       {
-        userId: (targetUser as any)?.user_id ?? null,
+        userId: targetUser?.user_id ?? null,
         type: "attendance_overridden",
         entityType: "attendance_entries",
         entityId: data.employeeId,
@@ -1606,8 +1643,8 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         "id, team_id, skip_level_manager_id, join_date, exit_date, last_working_day, offboarding_status",
       )
       .in("id", targetEmployeeIds);
-    const targetEmpFullMap = new Map<string, any>(
-      (targetEmpsFull ?? []).map((e: any) => [e.id, e]),
+    const targetEmpFullMap = new Map<string, OverrideTargetEmployee>(
+      (targetEmpsFull ?? []).map((e) => [e.id, e]),
     );
     for (const entry of data.entries) {
       const emp = targetEmpFullMap.get(entry.employeeId);
@@ -1628,8 +1665,8 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         .from("attendance_codes")
         .select("id, short_code, archived")
         .in("id", requestedCodeIds);
-      const requestedCodeMap = new Map<string, any>(
-        (requestedCodes ?? []).map((c: any) => [c.id, c]),
+      const requestedCodeMap = new Map<string, OverrideCode>(
+        (requestedCodes ?? []).map((c) => [c.id, c]),
       );
       for (const codeId of requestedCodeIds) {
         validationServer.assertUsableOverrideCode(requestedCodeMap.get(codeId));
@@ -1662,17 +1699,17 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       .gte("date", minDate)
       .lte("date", maxDate);
     // A day can hold two half-day rows: keep every row for the day.
-    const priorRowsByKey = new Map<string, any[]>();
-    for (const row of (priorRows ?? []) as any[]) {
+    const priorRowsByKey = new Map<string, PriorDayRow[]>();
+    for (const row of priorRows ?? []) {
       const key = `${row.employee_id}|${row.date}`;
       const list = priorRowsByKey.get(key);
       if (list) list.push(row);
       else priorRowsByKey.set(key, [row]);
     }
-    const priorByKey = new Map<string, any>(
+    const priorByKey = new Map<string, PriorDayRow>(
       Array.from(priorRowsByKey.entries()).map(([key, rows]) => [
         key,
-        rows.find((r) => (r.slot ?? "full_day") === "full_day") ?? rows[0],
+        rows.find((r) => (r.slot ?? "full_day") === "full_day") ?? rows[0]!,
       ]),
     );
 
@@ -1688,9 +1725,10 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       const rows = priorRowsByKey.get(`${e.employeeId}|${e.date}`) ?? [];
       if (rows.length === 0) return e.codeId !== null;
       if (rows.length > 1) return true;
+      const only = rows[0]!;
       return (
-        (rows[0].slot ?? "full_day") !== "full_day" ||
-        (rows[0].code_id ?? null) !== e.codeId
+        (only.slot ?? "full_day") !== "full_day" ||
+        (only.code_id ?? null) !== e.codeId
       );
     });
 
@@ -1726,7 +1764,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       const missingKeys = new Set(
         missingLeaveCells.map((e) => `${e.employeeId}|${e.date}`),
       );
-      for (const row of (activeReqs ?? []) as any[]) {
+      for (const row of activeReqs ?? []) {
         const key = `${row.employee_id}|${row.date}`;
         if (missingKeys.has(key)) addCellLeaveId(key, row.id);
       }
@@ -1739,20 +1777,20 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         Array.from(cellLeaveIds.values()).flatMap((set) => Array.from(set)),
       ),
     );
-    const reqById = new Map<string, any>();
+    const reqById = new Map<string, ReqStatusRow>();
     if (attachedIds.length > 0) {
       const { data: reqRows } = await db
         .from("leave_requests")
         .select("id, status, code_id")
         .in("id", attachedIds);
-      for (const row of (reqRows ?? []) as any[]) reqById.set(row.id, row);
+      for (const row of reqRows ?? []) reqById.set(row.id, row);
     }
 
     const { data: codes } = await db
       .from("attendance_codes")
       .select("id, short_code, requires_approval");
-    const codeMap = new Map<string, any>(
-      (codes ?? []).map((c: any) => [c.id, c]),
+    const codeMap = new Map<string, CodeLookupRow>(
+      (codes ?? []).map((c) => [c.id, c]),
     );
 
     const restoredBySupersede = new Map<
@@ -1859,7 +1897,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       action: string;
       entity_type: string;
       entity_id: string;
-      metadata: Record<string, any>;
+      metadata: Record<string, Json | undefined>;
       ip_address: null;
       user_agent: null;
     }> = [];
@@ -1992,7 +2030,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         .select("id, user_id")
         .in("id", changedEmpIds);
       const userIdByEmp = new Map<string, string | null>(
-        (targetUsers ?? []).map((u: any) => [u.id, u.user_id]),
+        (targetUsers ?? []).map((u) => [u.id, u.user_id]),
       );
       const { notify } = await import("@/lib/notify.server");
       await notify(
@@ -2074,7 +2112,7 @@ export async function resolveApprovedLeaveCollision(
 
 /** The Work Clock's check: approved leave today that blocks a check-in until confirmed. */
 export async function resolveWorkClockLeaveCollision(
-  db: any,
+  db: AdminClient,
   employeeId: string,
   date: string,
   confirmCancelLeave: boolean,
@@ -2181,7 +2219,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
       .eq("employee_id", employee.id)
       .eq("date", today);
 
-    const conflictingEntry = (existingTodayEntries ?? []).find((e: any) => {
+    const conflictingEntry = (existingTodayEntries ?? []).find((e) => {
       const entrySlot = e.slot ?? "full_day";
       if (punchSlot === "full_day" || entrySlot === "full_day") return true;
       return entrySlot === punchSlot;
@@ -2201,7 +2239,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
       .eq("date", today)
       .in("status", ["pending", "approved"]);
 
-    const pendingReq = activeRequests?.find((r: any) => {
+    const pendingReq = activeRequests?.find((r) => {
       if (r.status !== "pending") return false;
       const rSlot = r.slot ?? "full_day";
       if (punchSlot === "full_day" || rSlot === "full_day") return true;
