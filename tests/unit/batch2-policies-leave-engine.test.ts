@@ -10,16 +10,16 @@ import {
   resolveLeaveRule,
   accrueMonthlyLeaveBalances,
 } from "@/lib/leave-balance.server";
-import { computePayslip } from "@/lib/payroll";
+import { computePayslip, type RuleParams } from "@/lib/payroll";
 import { finalizeAndSettleFnfCore } from "@/lib/fnf.server";
 
 describe("Batch 2: Policies and Leave Rules Engine", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
 
     db.tables.employees = [
       {
@@ -247,7 +247,10 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
         approvedCodes: codes,
         scopedDays: 30,
         baseSalary: 30000,
-        rule: { standard_days_per_period: 30, cl_monthly_allowance: 1 } as any,
+        rule: {
+          standard_days_per_period: 30,
+          cl_monthly_allowance: 1,
+        } as RuleParams,
         availableLeaveBalance: 3,
       });
       expect(resWith3.loss_of_pay_days).toBe(1);
@@ -258,7 +261,10 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
         approvedCodes: codes,
         scopedDays: 30,
         baseSalary: 30000,
-        rule: { standard_days_per_period: 30, cl_monthly_allowance: 1 } as any,
+        rule: {
+          standard_days_per_period: 30,
+          cl_monthly_allowance: 1,
+        } as RuleParams,
         availableLeaveBalance: 5,
       });
       expect(resWith5.loss_of_pay_days).toBe(0);

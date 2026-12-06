@@ -64,7 +64,12 @@ export function sanitizePersonForViewer(
   isHr: boolean,
 ): ScopedPerson {
   if (isHr) return { ...person };
-  const { salary, ctc, bank_account_number, ...sanitized } = person;
+  const {
+    salary: _salary,
+    ctc: _ctc,
+    bank_account_number: _bank_account_number,
+    ...sanitized
+  } = person;
   return sanitized;
 }
 

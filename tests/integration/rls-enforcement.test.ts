@@ -55,7 +55,7 @@ test("Integration RLS: Negative tests against permission matrix", async () => {
     .from("attendance_entries")
     .select("*");
   const attendanceReadIds = (empReadsAttendance.data ?? []).map(
-    (r: any) => r.employee_id,
+    (r: { employee_id: string }) => r.employee_id,
   );
   assert.ok(
     attendanceReadIds.includes(TEST_IDS.employees.employee),

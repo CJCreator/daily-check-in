@@ -191,7 +191,7 @@ export function createDeferredAction(
   commitFn: () => Promise<void> | void,
   delayMs = 5000,
 ) {
-  let timeoutId: any = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let cancelled = false;
 
   const promise = new Promise<boolean>((resolve) => {

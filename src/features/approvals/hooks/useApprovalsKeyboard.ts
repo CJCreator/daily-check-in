@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import type { RequestWithEvents } from "@/lib/data";
+
 import {
   REJECTION_PRESET_REASONS,
   type RejectDialogTarget,
@@ -78,7 +80,7 @@ interface UseApprovalsKeyboardInput {
   batchModalOpen: boolean;
   handleApproveWithDeferredUndo: (
     requestId: string,
-    requestData: any,
+    requestData: RequestWithEvents,
     isOverride?: boolean,
     approveComment?: string | null,
     convertToLwp?: boolean,

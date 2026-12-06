@@ -43,11 +43,12 @@
  * The demo password is a constant in this file and is never printed.
  */
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHmac, randomInt } from "node:crypto";
-import { validateChain } from "../src/lib/approval";
+import { type ChainStage, validateChain } from "../src/lib/approval";
+import type { Role } from "../src/lib/roles";
 import { buildDocumentPath } from "../src/lib/documents";
 import {
   formatLetterDate,
@@ -56,6 +57,17 @@ import {
 } from "../src/lib/letters";
 import { formatClaimAmount } from "../src/lib/reimbursements";
 import { financialYearOf } from "../src/lib/tax-declarations";
+
+/**
+ * One seeded row: a plain object keyed by column name. The seed builds rows as literals, so each
+ * column is read as `unknown` and narrowed where it is used.
+ */
+type SeedRow = Record<string, unknown>;
+
+/** The in-memory stand-in the seed writes into (tests/fixtures/test-db.ts). */
+interface SeedDbStandIn {
+  tables: Record<string, SeedRow[]>;
+}
 
 // =============================================================================
 // 0. SAFETY GUARDS & PASSWORD GENERATION
@@ -2135,7 +2147,7 @@ export function getFnfClearancesData() {
   const clearanceId = SEED_IDS.fnf.settlementClearance;
   const noticeId = SEED_IDS.fnf.settlementNotice;
 
-  const rows: any[] = [];
+  const rows = [];
 
   // 1. All completed clearances for Harish Pillai
   for (let i = 0; i < checkpoints.length; i++) {
@@ -3052,12 +3064,12 @@ export function getPhase6SeedData(todayStr?: string) {
   ]);
   const frontendTeam = [E.tlFrontend, ...E.feMembers];
   const workingDays = lastWorkingDays(today, 5);
-  const workSessions: any[] = [];
-  const workBreaks: any[] = [];
-  const sessionAttendance: any[] = [];
-  frontendTeam.forEach((employeeId, i) => {
-    workingDays.forEach((date, k) => {
-      if (busy.has(`${employeeId}|${date}`)) return;
+  const workSessions = [];
+  const workBreaks = [];
+  const sessionAttendance = [];
+  for (const [i, employeeId] of frontendTeam.entries()) {
+    for (const [k, date] of workingDays.entries()) {
+      if (busy.has(`${employeeId}|${date}`)) continue;
       const tail = `${String(i + 1).padStart(2, "0")}${date.replace(/-/g, "")}00`;
       const checkIn = 9 * 60 + 10 + ((i * 7 + k * 11) % 30);
       const breakStart = 13 * 60 + ((i * 5 + k * 3) % 20);
@@ -3094,8 +3106,8 @@ export function getPhase6SeedData(todayStr?: string) {
         leave_request_id: null,
         note: "Office check-in",
       });
-    });
-  });
+    }
+  }
 
   // --- notifications (recent): the bell for an approver, a manager and the employees
   const R = SEED_IDS.requests;
@@ -3281,7 +3293,7 @@ export function generateSqlScript(
 
   const escapeStr = (val: string | null | undefined) =>
     val === null || val === undefined ? "NULL" : `'${val.replace(/'/g, "''")}'`;
-  const jsonStr = (val: any) =>
+  const jsonStr = (val: SeedRow) =>
     `'${JSON.stringify(val).replace(/'/g, "''")}'::jsonb`;
 
   const sql: string[] = [
@@ -3814,7 +3826,7 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
   for (const b of data.workBreaks) {
     out.push(
       sqlInsertRow("work_breaks", b, `ON CONFLICT (id) DO NOTHING`, {
-        where: sessionExists(b.session_id),
+        where: sessionExists(String(b.session_id)),
       }),
     );
   }
@@ -3824,7 +3836,7 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
         "attendance_entries",
         a,
         `ON CONFLICT (employee_id, date, slot) DO NOTHING`,
-        { where: sessionExists(data.workSessions[i]!.id) },
+        { where: sessionExists(String(data.workSessions[i]!.id)) },
       ),
     );
   });
@@ -3861,7 +3873,7 @@ export interface SeedResult {
 }
 
 export interface SeedOptions {
-  dbInstance?: any;
+  dbInstance?: SeedDbStandIn;
   dryRun?: boolean;
   exportSql?: boolean;
   /** Also seed the admin-only and second-HR test personas (idempotent). */
@@ -3873,19 +3885,28 @@ export interface SeedOptions {
 }
 
 /**
+ * The three stage columns validateChain reads, taken from an untyped stand-in row. This is the one
+ * place the stand-in's values are asserted to their column types.
+ */
+function toChainStage(s: SeedRow): ChainStage {
+  return {
+    stage_order: s.stage_order as number,
+    approver_role: s.approver_role as Role,
+    timeout_days: s.timeout_days as number | null,
+  };
+}
+
+/**
  * Writes the Phase 6 rows into the in-memory stand-in and plays the database's part: the asset
  * assignment trigger (0091) marks assets assigned and gives Tanya Kapoor's open settlement its
  * "Return <asset>" checkpoint, and the employee columns (location, probation) are set.
  */
 export function applyPhase6InMemory(
-  db: any,
+  db: SeedDbStandIn,
   data: Phase6SeedData,
 ): Phase6SeedData {
   const t = db.tables;
-  const byId = <T extends { id: string }>(
-    existing: T[] | undefined,
-    rows: T[],
-  ) => {
+  const byId = <T extends SeedRow>(existing: T[] | undefined, rows: T[]) => {
     const ids = new Set(rows.map((r) => r.id));
     return [
       ...(existing ?? []).filter((r) => !ids.has(r.id)),
@@ -3895,7 +3916,7 @@ export function applyPhase6InMemory(
 
   t.locations = byId(t.locations, data.locations);
   t.company_holidays = byId(t.company_holidays, data.locationHolidays);
-  const locationEmployees = new Set(data.locationEmployeeIds);
+  const locationEmployees = new Set<unknown>(data.locationEmployeeIds);
   for (const e of t.employees ?? []) {
     if (locationEmployees.has(e.id)) e.location_id = data.locations[0]!.id;
     if (e.id === data.probation.employee_id) {
@@ -3912,16 +3933,16 @@ export function applyPhase6InMemory(
 
   t.assets = byId(t.assets, data.assets);
   t.asset_assignments = byId(t.asset_assignments, data.assetAssignments);
-  const settlements: any[] = t.fnf_settlements ?? [];
+  const settlements = t.fnf_settlements ?? [];
   t.fnf_clearances = t.fnf_clearances ?? [];
   data.assetAssignments.forEach((a, i) => {
-    const asset = t.assets.find((x: any) => x.id === a.asset_id);
+    const asset = t.assets.find((x: SeedRow) => x.id === a.asset_id);
     if (asset) asset.status = "assigned";
     const open = settlements.find(
       (s) => s.employee_id === a.employee_id && s.status !== "settled",
     );
     const linked = t.fnf_clearances.some(
-      (c: any) => c.asset_assignment_id === a.id,
+      (c: SeedRow) => c.asset_assignment_id === a.id,
     );
     if (open && asset && !linked) {
       t.fnf_clearances.push({
@@ -3959,11 +3980,10 @@ export function applyPhase6InMemory(
   // attendance_entries is unique per (employee_id, date, slot); seeded rows are all "full_day"
   // (the default), so in effect one per day, and the seed inserts with DO NOTHING:
   // an entry that already exists for the day wins.
-  const dayKey = (a: { employee_id: string; date: string }) =>
-    `${a.employee_id}|${a.date}`;
-  const seededIds = new Set(data.sessionAttendance.map((a) => a.id));
+  const dayKey = (a: SeedRow) => `${a.employee_id}|${a.date}`;
+  const seededIds = new Set<unknown>(data.sessionAttendance.map((a) => a.id));
   const existing = (t.attendance_entries ?? []).filter(
-    (a: any) => !seededIds.has(a.id),
+    (a: SeedRow) => !seededIds.has(a.id),
   );
   const taken = new Set(existing.map(dayKey));
   t.attendance_entries = [
@@ -4104,7 +4124,10 @@ export const UPSERT_CONFLICT_TARGETS: Record<string, string> = {
   employee_salary_history: "id",
 };
 
-function assertOkResult(operation: string, res: { error: any }) {
+function assertOkResult(
+  operation: string,
+  res: { error: { message?: string } | null },
+) {
   if (res.error) {
     throw new Error(
       `[Seed Failed] ${operation}: ${res.error.message || JSON.stringify(res.error)}`,
@@ -4113,10 +4136,10 @@ function assertOkResult(operation: string, res: { error: any }) {
 }
 
 export async function upsertRows(
-  supabase: any,
+  supabase: SupabaseClient,
   table: string,
-  rows: any[] | any,
-  options: { ignoreDuplicates?: boolean } = {},
+  rows: SeedRow[] | SeedRow,
+  options: { ignoreDuplicates?: boolean | undefined } = {},
 ) {
   const onConflict = UPSERT_CONFLICT_TARGETS[table];
   if (!onConflict) {
@@ -4124,9 +4147,12 @@ export async function upsertRows(
       `[Seed] No onConflict target registered for table "${table}". Add it to UPSERT_CONFLICT_TARGETS.`,
     );
   }
-  const res = await supabase
-    .from(table)
-    .upsert(rows, { onConflict, ignoreDuplicates: options.ignoreDuplicates });
+  const res = await supabase.from(table).upsert(rows, {
+    onConflict,
+    ...(options.ignoreDuplicates === undefined
+      ? {}
+      : { ignoreDuplicates: options.ignoreDuplicates }),
+  });
   assertOkResult(table, res);
   return res;
 }
@@ -4252,7 +4278,7 @@ export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
     db.tables.payroll_runs = demoPayroll.payrollRuns.map((r) => ({ ...r }));
     db.tables.payslips = demoPayroll.payslips.map((p) => ({ ...p }));
     for (const t of getDemoPayrollTransitions({ withTestPersonas })) {
-      const run = db.tables.payroll_runs.find((r: any) => r.id === t.runId);
+      const run = db.tables.payroll_runs.find((r: SeedRow) => r.id === t.runId);
       if (run && run.status === t.from) {
         run.status = t.to;
         if (t.to === "finalized") {
@@ -4452,7 +4478,7 @@ export function totpCode(
  * authenticator app (the seed cannot know that code): finish the run by hand in that case.
  */
 async function stepUpToTwoStep(
-  authClient: any,
+  authClient: SupabaseClient,
 ): Promise<{ accessToken: string } | { error: string }> {
   const fail = (what: string, err: unknown) => ({
     error: `Two-Step Sign-In step-up failed (${what}): ${
@@ -4494,7 +4520,7 @@ async function signInPersonaClient(
   email: string,
   password: string,
   options: { stepUpToTwoStep?: boolean } = {},
-): Promise<{ client: any; userId: string } | { error: string }> {
+): Promise<{ client: SupabaseClient; userId: string } | { error: string }> {
   const authClient = createClient(supabaseUrl, apiKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
@@ -4524,10 +4550,10 @@ async function signInPersonaClient(
  * already past a transition is left alone.
  */
 async function applyPayrollTransitionsViaApi(
-  supabase: any,
+  supabase: SupabaseClient,
   transitions: PayrollTransition[],
   personas: EmployeeSeedSpec[],
-  signIn: (email: string) => Promise<{ client: any } | { error: string }>,
+  signIn: (email: string) => Promise<{ client: unknown } | { error: string }>,
 ) {
   for (const t of transitions) {
     const { data: run, error } = await supabase
@@ -4552,7 +4578,8 @@ async function applyPayrollTransitionsViaApi(
     }
     const rpc =
       t.to === "finalized" ? "finalize_payroll_run" : "publish_payroll_run";
-    const { error: rpcErr } = await session.client.rpc(rpc, {
+    const actorClient = session.client as SupabaseClient;
+    const { error: rpcErr } = await actorClient.rpc(rpc, {
       _run_id: t.runId,
     });
     assertOkResult(`${rpc} as ${actor.email}`, { error: rpcErr });
@@ -4564,18 +4591,22 @@ async function applyPayrollTransitionsViaApi(
  * assert that every upsert carries its table's onConflict target (REQ-029 AC-2).
  */
 export async function seedWithSupabaseClient(
-  supabase: any,
+  client: unknown,
   options: {
     withTestPersonas: boolean;
     /** Needed for the payroll transitions (sign-in as the acting persona). */
     supabaseUrl?: string;
     signInKey?: string | undefined;
     /** Test hook: replaces the real password sign-in. */
-    signIn?: (email: string) => Promise<{ client: any } | { error: string }>;
+    signIn?: (
+      email: string,
+    ) => Promise<{ client: unknown } | { error: string }>;
     /** Test hook: the seed day for relative Phase 6 dates (defaults to today in IST). */
     today?: string | undefined;
   },
 ): Promise<SeedResult> {
+  // The client is the real Supabase client, or a recording fake in the unit tests.
+  const supabase = client as SupabaseClient;
   const withTestPersonas = options.withTestPersonas;
   const assertOk = assertOkResult;
   {
@@ -4590,7 +4621,7 @@ export async function seedWithSupabaseClient(
       .select("id, short_code");
     assertOk("select attendance_codes", { error: codesErr });
     const byShortCode = new Map(
-      (liveCodes ?? []).map((c: any) => [c.short_code, c.id]),
+      (liveCodes ?? []).map((c: SeedRow) => [c.short_code, c.id]),
     );
     const codeIdMap = new Map<string, string>();
     for (const code of seedCodes) {
@@ -4665,8 +4696,12 @@ export async function seedWithSupabaseClient(
             `Failed to create auth user ${emp.email}: ${error.message}`,
           );
         }
-      } catch (err: any) {
-        if (!isAlreadyRegisteredError(err?.message)) {
+      } catch (err) {
+        if (
+          !isAlreadyRegisteredError(
+            (err as { message?: string } | null)?.message,
+          )
+        ) {
           throw err;
         }
       }
@@ -4756,7 +4791,7 @@ export async function seedWithSupabaseClient(
 
     // 10. Rules & Policies
     // team_id is unique on salary_rules; a pre-existing row keeps its id.
-    for (const rule of getSalaryRulesData() as any[]) {
+    for (const rule of getSalaryRulesData() as SeedRow[]) {
       let q = supabase.from("salary_rules").select("id");
       q = rule.team_id ? q.eq("team_id", rule.team_id) : q.is("team_id", null);
       const { data: existing, error: sErr } = await q.maybeSingle();
@@ -4779,7 +4814,7 @@ export async function seedWithSupabaseClient(
 
     // (code_id, team_id) is unique on both tables, so a pre-existing row wins its id
     // and the seed row is merged into it. Returns a seed-id -> live-id map.
-    const mergeByCodeAndTeam = async (table: string, rows: any[]) => {
+    const mergeByCodeAndTeam = async (table: string, rows: SeedRow[]) => {
       const idMap = new Map<string, string>();
       for (const row of rows) {
         let query = supabase
@@ -4792,7 +4827,7 @@ export async function seedWithSupabaseClient(
         const { data: existing, error: mErr } = await query.maybeSingle();
         assertOk(`select ${table}`, { error: mErr });
         if (existing) {
-          idMap.set(row.id, existing.id);
+          idMap.set(String(row.id), existing.id);
           assertOk(
             `update ${table}`,
             await supabase
@@ -4801,25 +4836,25 @@ export async function seedWithSupabaseClient(
               .eq("id", existing.id),
           );
         } else {
-          idMap.set(row.id, row.id);
+          idMap.set(String(row.id), String(row.id));
           assertOk(`insert ${table}`, await supabase.from(table).insert(row));
         }
       }
       return idMap;
     };
 
-    await mergeByCodeAndTeam(
-      "leave_rules",
-      remapCode(getLeaveRulesData() as any[]),
-    );
+    await mergeByCodeAndTeam("leave_rules", remapCode(getLeaveRulesData()));
     const chainIdMap = await mergeByCodeAndTeam(
       "approval_chains",
-      remapCode(getApprovalChainsData() as any[]),
+      remapCode(getApprovalChainsData()),
     );
-    const remapChain = (rows: any[]) =>
+    const remapChain = (rows: SeedRow[]) =>
       rows.map((r) =>
         r.chain_id
-          ? { ...r, chain_id: chainIdMap.get(r.chain_id) ?? r.chain_id }
+          ? {
+              ...r,
+              chain_id: chainIdMap.get(String(r.chain_id)) ?? r.chain_id,
+            }
           : r,
       );
 
@@ -4836,13 +4871,13 @@ export async function seedWithSupabaseClient(
       "insert approval_chain_stages",
       await supabase
         .from("approval_chain_stages")
-        .insert(remapChain(getApprovalChainStagesData() as any[])),
+        .insert(remapChain(getApprovalChainStagesData())),
     );
     await upsertRows(supabase, "company_holidays", getCompanyHolidaysData());
     await upsertRows(
       supabase,
       "leave_balances",
-      remapCode(getLeaveBalancesData(getEmployeesSeedSpecs()) as any[]),
+      remapCode(getLeaveBalancesData(getEmployeesSeedSpecs())),
     );
 
     // 11. Requests, Events, and Attendance (Requests inserted before Attendance for FK integrity)
@@ -4850,7 +4885,7 @@ export async function seedWithSupabaseClient(
     await upsertRows(
       supabase,
       "leave_requests",
-      remapChain(remapCode(demoOps.leaveRequests as any[])),
+      remapChain(remapCode(demoOps.leaveRequests)),
     );
     await upsertRows(
       supabase,
@@ -4860,7 +4895,7 @@ export async function seedWithSupabaseClient(
     await upsertRows(
       supabase,
       "attendance_entries",
-      remapCode(demoOps.attendanceEntries as any[]),
+      remapCode(demoOps.attendanceEntries),
     );
 
     // 12. F&F Settings, Catalog, Settlements and Clearances
@@ -4903,7 +4938,7 @@ export async function seedWithSupabaseClient(
       );
     assertOk("select fnf_clearances", { error: clErr });
     const existingClearanceIds = new Set(
-      (existingClearances ?? []).map((c: any) => c.id),
+      (existingClearances ?? []).map((c: SeedRow) => c.id),
     );
     const clearanceRows = getFnfClearancesData().filter(
       (c) =>
@@ -4989,7 +5024,7 @@ export async function seedWithSupabaseClient(
 
 /** Live ids of catalogue rows (document types, categories) by key; seed id -> live id. */
 async function resolveIdsByKey(
-  supabase: any,
+  supabase: SupabaseClient,
   table: string,
   rows: { id: string; key: string }[],
 ): Promise<Map<string, string>> {
@@ -5002,7 +5037,7 @@ async function resolveIdsByKey(
     );
   assertOkResult(`select ${table}`, { error });
   const liveByKey = new Map<string, string>(
-    (data ?? []).map((r: any) => [r.key, r.id]),
+    (data ?? []).map((r: { key: string; id: string }) => [r.key, r.id]),
   );
   return new Map(rows.map((r) => [r.id, liveByKey.get(r.key) ?? r.id]));
 }
@@ -5012,7 +5047,7 @@ async function resolveIdsByKey(
  * no storage API (the unit-test recording client); the rows are written either way.
  */
 async function uploadDocumentFiles(
-  supabase: any,
+  supabase: SupabaseClient,
   files: Phase6SeedData["documentFiles"],
 ): Promise<number> {
   const storage = supabase?.storage;
@@ -5036,12 +5071,14 @@ async function uploadDocumentFiles(
  * user changed since. Exported for the unit tests (recording client).
  */
 export async function seedPhase6WithSupabaseClient(
-  supabase: any,
+  client: unknown,
   options: {
     today?: string | undefined;
     remapCode?: <T extends { code_id?: string | null }>(rows: T[]) => T[];
   } = {},
 ): Promise<Phase6SeedData> {
+  // The client is the real Supabase client, or a recording fake in the unit tests.
+  const supabase = client as SupabaseClient;
   const data = getPhase6SeedData(options.today);
   const remapCode = options.remapCode ?? (<T>(rows: T[]) => rows);
 
@@ -5119,7 +5156,7 @@ export async function seedPhase6WithSupabaseClient(
       data.assetAssignments.map((a) => a.id),
     );
   assertOkResult("select asset_assignments", { error: assignErr });
-  const assigned = new Set((liveAssignments ?? []).map((a: any) => a.id));
+  const assigned = new Set((liveAssignments ?? []).map((a: SeedRow) => a.id));
   const newAssignments = data.assetAssignments.filter(
     (a) => !assigned.has(a.id),
   );
@@ -5169,8 +5206,7 @@ export async function seedPhase6WithSupabaseClient(
 
   // 8. Work sessions. A day that already has a session (a real check-in) keeps it; breaks and
   //    attendance are written only for the seeded sessions.
-  const sessionKey = (r: { employee_id: string; date: string }) =>
-    `${r.employee_id}|${r.date}`;
+  const sessionKey = (r: SeedRow) => `${r.employee_id}|${r.date}`;
   const { data: liveSessions, error: sessErr } = await supabase
     .from("work_sessions")
     .select("id, employee_id, date")
@@ -5180,7 +5216,12 @@ export async function seedPhase6WithSupabaseClient(
     .in("date", [...new Set(data.workSessions.map((s) => s.date))]);
   assertOkResult("select work_sessions", { error: sessErr });
   const liveByKey = new Map<string, string>(
-    (liveSessions ?? []).map((s: any) => [sessionKey(s), s.id]),
+    (liveSessions ?? []).map(
+      (s: { employee_id: string; date: string; id: string }) => [
+        sessionKey(s),
+        s.id,
+      ],
+    ),
   );
   const sessions = data.workSessions.filter((s) => {
     const liveId = liveByKey.get(sessionKey(s));
@@ -5279,7 +5320,7 @@ export function makeSupabaseSignInProbe(
 }
 
 export async function verifyCompanyData(
-  dbInstance?: any,
+  dbInstance?: SeedDbStandIn,
   options: VerifyOptions = {},
 ): Promise<VerificationResult> {
   const checks: { name: string; passed: boolean; details?: string }[] = [];
@@ -5287,7 +5328,7 @@ export async function verifyCompanyData(
   const testPersonaSpecs = getTestPersonaSeedSpecs();
 
   // Helper reader across in-memory vs Supabase / Postgres
-  let readTable: (table: string) => Promise<any[]>;
+  let readTable: (table: string) => Promise<SeedRow[]>;
   let signInProbe: SignInProbe | undefined = options.signInProbe;
 
   if (dbInstance && dbInstance.tables) {
@@ -5295,7 +5336,7 @@ export async function verifyCompanyData(
     // The stand-in has no GoTrue: a persona "signs in" when its employee row carries its user id.
     signInProbe ??= async (email: string) => {
       const row = (dbInstance.tables.employees || []).find(
-        (e: any) => e.email === email,
+        (e: SeedRow) => e.email === email,
       );
       return row?.user_id
         ? { ok: true }
@@ -5339,7 +5380,7 @@ export async function verifyCompanyData(
 
   // 1. Check Company Profile
   const compRows = await readTable("company_profile");
-  const comp = compRows.find((c: any) => c.id === 1);
+  const comp = compRows.find((c: SeedRow) => c.id === 1);
   checks.push({
     name: "Company Profile Record (Singleton)",
     passed:
@@ -5355,15 +5396,15 @@ export async function verifyCompanyData(
   checks.push({
     name: "4 Operational Departments Created",
     passed: teams.length >= 4,
-    details: teams.map((t: any) => t.name).join(", "),
+    details: teams.map((t: SeedRow) => t.name).join(", "),
   });
 
   // 3. Check Employee Count (Exactly 26 base personas, by deterministic id)
   const empRows = await readTable("employees");
-  const baseIds = new Set(baseEmployees.map((e) => e.id));
-  const testIds = new Set(testPersonaSpecs.map((e) => e.id));
-  const seededEmps = empRows.filter((e: any) => baseIds.has(e.id));
-  const presentTestPersonas = empRows.filter((e: any) => testIds.has(e.id));
+  const baseIds = new Set<unknown>(baseEmployees.map((e) => e.id));
+  const testIds = new Set<unknown>(testPersonaSpecs.map((e) => e.id));
+  const seededEmps = empRows.filter((e: SeedRow) => baseIds.has(e.id));
+  const presentTestPersonas = empRows.filter((e: SeedRow) => testIds.has(e.id));
   const withTestPersonas = presentTestPersonas.length > 0;
   checks.push({
     name: "Total Headcount (1 HR + 1 Mgr + 4 TLs + 20 Members = 26)",
@@ -5375,8 +5416,8 @@ export async function verifyCompanyData(
   const roles = await readTable("user_roles");
   const allSeeded = [...seededEmps, ...presentTestPersonas];
   const countRole = (role: string) =>
-    allSeeded.filter((e: any) =>
-      roles.some((r: any) => r.user_id === e.user_id && r.role === role),
+    allSeeded.filter((e: SeedRow) =>
+      roles.some((r: SeedRow) => r.user_id === e.user_id && r.role === role),
     ).length;
   const expected = expectedRoleCounts(withTestPersonas);
   const actual = {
@@ -5410,7 +5451,7 @@ export async function verifyCompanyData(
     .every((e) => e.reporting_manager_id === SEED_IDS.employees.manager);
 
   const membersHaveLeads = seededEmps
-    .filter((e) => SEED_IDS.employees.feMembers.includes(e.id))
+    .filter((e) => SEED_IDS.employees.feMembers.includes(String(e.id)))
     .every(
       (e) =>
         e.reporting_manager_id === SEED_IDS.employees.tlFrontend &&
@@ -5426,7 +5467,7 @@ export async function verifyCompanyData(
   // 6. Check Manager Teams Coverage
   const mgrTeams = await readTable("manager_teams");
   const mgrCoveredCount = mgrTeams.filter(
-    (mt: any) => mt.manager_employee_id === SEED_IDS.employees.manager,
+    (mt: SeedRow) => mt.manager_employee_id === SEED_IDS.employees.manager,
   ).length;
   checks.push({
     name: "Manager Oversight (1:Many Coverage Across All 4 Teams)",
@@ -5449,9 +5490,9 @@ export async function verifyCompanyData(
 
   // 8. Check Salary Rules & Sparse Inheritance
   const sRules = await readTable("salary_rules");
-  const orgRule = sRules.find((r: any) => r.team_id === null);
+  const orgRule = sRules.find((r: SeedRow) => r.team_id === null);
   const devopsRule = sRules.find(
-    (r: any) => r.team_id === SEED_IDS.teams.devops,
+    (r: SeedRow) => r.team_id === SEED_IDS.teams.devops,
   );
   checks.push({
     name: "Salary Rules (Org Standard + DevOps Sparse Override)",
@@ -5470,14 +5511,14 @@ export async function verifyCompanyData(
   // Resolve by short code: a pre-existing Casual Leave code keeps its own id.
   const allCodes = await readTable("attendance_codes");
   const clCodeId =
-    allCodes.find((c: any) => c.short_code === "CL")?.id ??
+    allCodes.find((c: SeedRow) => c.short_code === "CL")?.id ??
     SEED_IDS.codes.casualLeave;
   const clChain = chains.find(
-    (c: any) => c.code_id === clCodeId && c.team_id === null,
+    (c: SeedRow) => c.code_id === clCodeId && c.team_id === null,
   );
   const clStages = stages
-    .filter((s: any) => s.chain_id === clChain?.id)
-    .sort((a: any, b: any) => a.stage_order - b.stage_order);
+    .filter((s) => s.chain_id === clChain?.id)
+    .sort((a, b) => Number(a.stage_order) - Number(b.stage_order));
   checks.push({
     name: "Approval Workflow (Multi-Stage TL -> Manager Chain)",
     passed:
@@ -5489,7 +5530,7 @@ export async function verifyCompanyData(
 
   // 10. Check Leave Balances (All 26 Employees)
   const balances = await readTable("leave_balances");
-  const seededBalances = balances.filter((b: any) =>
+  const seededBalances = balances.filter((b: SeedRow) =>
     seededEmps.some((e) => e.id === b.employee_id),
   );
   checks.push({
@@ -5510,34 +5551,34 @@ export async function verifyCompanyData(
   const leaveReqs = await readTable("leave_requests");
   const leaveEvents = await readTable("leave_request_events");
   const hasPendingLead = leaveReqs.some(
-    (r: any) => r.current_stage === 1 && r.status === "pending",
+    (r: SeedRow) => r.current_stage === 1 && r.status === "pending",
   );
   const hasPendingMgr = leaveReqs.some(
-    (r: any) =>
+    (r: SeedRow) =>
       r.current_stage === 2 &&
       r.status === "pending" &&
       leaveEvents.some(
-        (ev: any) => ev.request_id === r.id && ev.action === "approved",
+        (ev: SeedRow) => ev.request_id === r.id && ev.action === "approved",
       ),
   );
   const hasRejected = leaveReqs.some(
-    (r: any) =>
+    (r: SeedRow) =>
       r.status === "rejected" &&
       leaveEvents.some(
-        (ev: any) =>
+        (ev: SeedRow) =>
           ev.request_id === r.id && ev.action === "rejected" && ev.comment,
       ),
   );
   const hasWithdrawn = leaveReqs.some(
-    (r: any) =>
+    (r: SeedRow) =>
       r.status === "withdrawn" &&
       leaveEvents.some(
-        (ev: any) => ev.request_id === r.id && ev.action === "withdrawn",
+        (ev: SeedRow) => ev.request_id === r.id && ev.action === "withdrawn",
       ),
   );
-  const hasAutoEscalated = leaveReqs.some((r: any) =>
+  const hasAutoEscalated = leaveReqs.some((r: SeedRow) =>
     leaveEvents.some(
-      (ev: any) => ev.request_id === r.id && ev.action === "auto_approved",
+      (ev: SeedRow) => ev.request_id === r.id && ev.action === "auto_approved",
     ),
   );
 
@@ -5554,16 +5595,16 @@ export async function verifyCompanyData(
 
   // 13. Check Offboarding Lifecycle States (Notice, Clearance, Drafted, Settled)
   const noticeCount = seededEmps.filter(
-    (e: any) => e.offboarding_status === "notice_period",
+    (e: SeedRow) => e.offboarding_status === "notice_period",
   ).length;
   const clearanceCount = seededEmps.filter(
-    (e: any) => e.offboarding_status === "clearance_pending",
+    (e: SeedRow) => e.offboarding_status === "clearance_pending",
   ).length;
   const draftedCount = seededEmps.filter(
-    (e: any) => e.offboarding_status === "settlement_drafted",
+    (e: SeedRow) => e.offboarding_status === "settlement_drafted",
   ).length;
   const settledCount = seededEmps.filter(
-    (e: any) => e.offboarding_status === "settled_and_archived",
+    (e: SeedRow) => e.offboarding_status === "settled_and_archived",
   ).length;
 
   checks.push({
@@ -5579,14 +5620,15 @@ export async function verifyCompanyData(
   // 14. Check F&F Settlement Calculations & Property 4 Invariant
   const settlements = await readTable("fnf_settlements");
   const gratuitySettlement = settlements.find(
-    (s: any) => Number(s.gratuity_amount) > 0 && Number(s.gratuity_years) >= 5,
+    (s: SeedRow) =>
+      Number(s.gratuity_amount) > 0 && Number(s.gratuity_years) >= 5,
   );
   const recoverySettlement = settlements.find(
-    (s: any) =>
+    (s: SeedRow) =>
       Number(s.recovery_demand_amount) > 0 && Number(s.net_settlement) === 0,
   );
   const property4Holds = settlements.every(
-    (s: any) =>
+    (s: SeedRow) =>
       Math.min(Number(s.net_settlement), Number(s.recovery_demand_amount)) ===
         0 &&
       Number(s.net_settlement) >= 0 &&
@@ -5601,9 +5643,9 @@ export async function verifyCompanyData(
 
   // 15. Check Attendance & Leave Request Linkage
   const attendance = await readTable("attendance_entries");
-  const approvedReq = leaveReqs.find((r: any) => r.status === "approved");
+  const approvedReq = leaveReqs.find((r: SeedRow) => r.status === "approved");
   const linkedAttendance = attendance.find(
-    (a: any) => approvedReq && a.leave_request_id === approvedReq.id,
+    (a: SeedRow) => approvedReq && a.leave_request_id === approvedReq.id,
   );
   checks.push({
     name: "Attendance & Leave Request Linkage (Approved Leaves Sync to Attendance)",
@@ -5617,12 +5659,12 @@ export async function verifyCompanyData(
   //     Catalogue checkpoints only: "Return <asset>" rows added by the asset trigger (0091) for an
   //     open assignment (Tanya Kapoor's laptop, ISS-07) are checked by verifyPhase6Data.
   const clearances = (await readTable("fnf_clearances")).filter(
-    (c: any) => !c.asset_assignment_id,
+    (c: SeedRow) => !c.asset_assignment_id,
   );
   const allFourLeaversHaveClearances =
     settlements.length >= 4 &&
-    settlements.every((s: any) => {
-      const cls = clearances.filter((c: any) => c.settlement_id === s.id);
+    settlements.every((s: SeedRow) => {
+      const cls = clearances.filter((c: SeedRow) => c.settlement_id === s.id);
       return cls.length === 5;
     });
   checks.push({
@@ -5636,11 +5678,11 @@ export async function verifyCompanyData(
   const payrollRuns = await readTable("payroll_runs");
   const payslips = await readTable("payslips");
   const juneRun = payrollRuns.find(
-    (r: any) => r.id === SEED_IDS.payroll.juneRun,
+    (r: SeedRow) => r.id === SEED_IDS.payroll.juneRun,
   );
   const expectedRunStatus = getDemoPayrollTargetStatus({ withTestPersonas });
   const harishPayslip = payslips.find(
-    (p: any) =>
+    (p: SeedRow) =>
       p.employee_id === SEED_IDS.employees.pdMembers[3] &&
       p.period_start === "2026-06-01",
   );
@@ -5678,12 +5720,8 @@ export async function verifyCompanyData(
   let invalidReason = "";
   for (const ch of allChains) {
     const chStages = allStages
-      .filter((s: any) => s.chain_id === ch.id)
-      .map((s: any) => ({
-        stage_order: s.stage_order,
-        approver_role: s.approver_role,
-        timeout_days: s.timeout_days,
-      }));
+      .filter((s: SeedRow) => s.chain_id === ch.id)
+      .map(toChainStage);
     const validation = validateChain(chStages);
     if (!validation.ok) {
       allChainsValid = false;
@@ -5701,7 +5739,7 @@ export async function verifyCompanyData(
 
   // 19. Alumni portal window is 90 days (D6, ISS-06)
   const fnfSettingsRows = await readTable("fnf_settings");
-  const fnfSettings = fnfSettingsRows.find((s: any) => s.id === 1);
+  const fnfSettings = fnfSettingsRows.find((s: SeedRow) => s.id === 1);
   checks.push({
     name: "Alumni Portal Window (fnf_settings.alumni_portal_days = 90)",
     passed: Number(fnfSettings?.alumni_portal_days) === 90,
@@ -5740,10 +5778,10 @@ export async function verifyCompanyData(
  * fixed and by shape where it is derived from the seed day, so a verify on a later day still holds.
  */
 export async function verifyPhase6Data(
-  dbInstance?: any,
+  dbInstance?: SeedDbStandIn,
   options: { allowRemote?: boolean | undefined } = {},
 ): Promise<VerificationResult> {
-  let readTable: (table: string) => Promise<any[]>;
+  let readTable: (table: string) => Promise<SeedRow[]>;
   if (dbInstance && dbInstance.tables) {
     readTable = async (table: string) => dbInstance.tables[table] || [];
   } else {
@@ -5777,12 +5815,14 @@ export async function verifyPhase6Data(
   const P = SEED_IDS.phase6;
   const E = SEED_IDS.employees;
   const checks: { name: string; passed: boolean; details?: string }[] = [];
-  const idSet = (ids: Record<string, string>) => new Set(Object.values(ids));
+  const idSet = (ids: Record<string, string>) =>
+    new Set<unknown>(Object.values(ids));
 
   // 1. teams.department for all four teams
   const teams = await readTable("teams");
   const deptMismatches = getTeamsData().filter(
-    (t) => teams.find((x: any) => x.id === t.id)?.department !== t.department,
+    (t) =>
+      teams.find((x: SeedRow) => x.id === t.id)?.department !== t.department,
   );
   checks.push({
     name: `Team Departments (${expected.teamsWithDepartment} teams carry teams.department)`,
@@ -5797,15 +5837,15 @@ export async function verifyPhase6Data(
 
   // 2. Second location, its calendar, and who works there
   const locations = await readTable("locations");
-  const chennai = locations.find((l: any) => l.id === P.locationChennai);
+  const chennai = locations.find((l: SeedRow) => l.id === P.locationChennai);
   const holidays = (await readTable("company_holidays")).filter(
-    (h: any) => h.location_id === P.locationChennai,
+    (h: SeedRow) => h.location_id === P.locationChennai,
   );
   const employees = await readTable("employees");
   const atChennai = employees.filter(
-    (e: any) =>
+    (e: SeedRow) =>
       e.location_id === P.locationChennai &&
-      SECOND_LOCATION_EMPLOYEE_IDS.includes(e.id),
+      SECOND_LOCATION_EMPLOYEE_IDS.includes(String(e.id)),
   );
   checks.push({
     name: `Second Location (CHN) with its holiday calendar (${expected.locationHolidays} holidays, ${expected.locationEmployees} employees)`,
@@ -5822,7 +5862,7 @@ export async function verifyPhase6Data(
   // 3-4. Document types (one per category) and documents of every type
   const docTypes = await readTable("document_types");
   const missingTypes = getDocumentTypesData().filter(
-    (t) => !docTypes.some((x: any) => x.key === t.key),
+    (t) => !docTypes.some((x: SeedRow) => x.key === t.key),
   );
   checks.push({
     name: `Document Types (${expected.documentTypes} types, one per category)`,
@@ -5833,11 +5873,11 @@ export async function verifyPhase6Data(
         : `Missing: ${missingTypes.map((t) => t.key).join(", ")}`,
   });
   const seededDocIds = idSet(P.documents);
-  const docs = (await readTable("employee_documents")).filter((d: any) =>
+  const docs = (await readTable("employee_documents")).filter((d: SeedRow) =>
     seededDocIds.has(d.id),
   );
-  const keyOfType = new Map(docTypes.map((t: any) => [t.id, t.key]));
-  const typesUsed = new Set(docs.map((d: any) => keyOfType.get(d.type_id)));
+  const keyOfType = new Map(docTypes.map((t: SeedRow) => [t.id, t.key]));
+  const typesUsed = new Set(docs.map((d: SeedRow) => keyOfType.get(d.type_id)));
   const unusedTypes = getDocumentTypesData().filter(
     (t) => !typesUsed.has(t.key),
   );
@@ -5848,15 +5888,15 @@ export async function verifyPhase6Data(
   });
 
   // 5. Assets: two open assignments; Tanya Kapoor's open laptop blocks her clearance
-  const assets = (await readTable("assets")).filter((a: any) =>
+  const assets = (await readTable("assets")).filter((a: SeedRow) =>
     idSet(P.assets).has(a.id),
   );
   const openAssignments = (await readTable("asset_assignments")).filter(
-    (a: any) =>
+    (a: SeedRow) =>
       idSet(P.assetAssignments).has(a.id) && !a.returned_on && !a.recovered_on,
   );
   const tanyaCheckpoint = (await readTable("fnf_clearances")).find(
-    (c: any) =>
+    (c: SeedRow) =>
       c.asset_assignment_id === P.assetAssignments.tanyaLaptop &&
       c.settlement_id === SEED_IDS.fnf.settlementClearance &&
       c.status === "pending",
@@ -5872,10 +5912,10 @@ export async function verifyPhase6Data(
 
   // 6. Issued HR letter with its filed document
   const letter = (await readTable("issued_letters")).find(
-    (l: any) => l.id === P.letterRohanAppointment,
+    (l: SeedRow) => l.id === P.letterRohanAppointment,
   );
   const letterDoc = letter
-    ? docs.find((d: any) => d.id === letter.document_id)
+    ? docs.find((d: SeedRow) => d.id === letter.document_id)
     : undefined;
   checks.push({
     name: `HR Letters (${expected.issuedLetters} issued appointment letter with its filed document)`,
@@ -5887,21 +5927,21 @@ export async function verifyPhase6Data(
 
   // 7. Reimbursement categories, one submitted and one approved claim with receipts and history
   const categories = await readTable("reimbursement_categories");
-  const claims = (await readTable("reimbursement_claims")).filter((c: any) =>
-    idSet(P.claims).has(c.id),
+  const claims = (await readTable("reimbursement_claims")).filter(
+    (c: SeedRow) => idSet(P.claims).has(c.id),
   );
   const events = await readTable("reimbursement_events");
   const submitted = claims.find(
-    (c: any) => c.id === P.claims.submitted && c.status === "pending",
+    (c: SeedRow) => c.id === P.claims.submitted && c.status === "pending",
   );
   const approved = claims.find(
-    (c: any) => c.id === P.claims.approved && c.status === "approved",
+    (c: SeedRow) => c.id === P.claims.approved && c.status === "approved",
   );
-  const withReceipt = claims.filter((c: any) =>
-    docs.some((d: any) => d.id === c.receipt_document_id),
+  const withReceipt = claims.filter((c: SeedRow) =>
+    docs.some((d: SeedRow) => d.id === c.receipt_document_id),
   );
   const hasHistory = (id: string, n: number) =>
-    events.filter((e: any) => e.claim_id === id).length >= n;
+    events.filter((e: SeedRow) => e.claim_id === id).length >= n;
   checks.push({
     name: `Reimbursement Claims (${expected.reimbursementCategories} categories; 1 submitted + 1 approved, each with a receipt and history)`,
     passed:
@@ -5917,10 +5957,12 @@ export async function verifyPhase6Data(
   // 8. Tax declarations for at least two employees (three are seeded)
   const declarants = new Set(
     (await readTable("employee_tax_declarations"))
-      .filter((d: any) =>
-        [E.manager, E.tlBackend, E.feMembers[0]].includes(d.employee_id),
+      .filter((d: SeedRow) =>
+        [E.manager, E.tlBackend, E.feMembers[0]].includes(
+          String(d.employee_id),
+        ),
       )
-      .map((d: any) => d.employee_id),
+      .map((d: SeedRow) => d.employee_id),
   );
   checks.push({
     name: `Tax Declarations (${expected.taxDeclarationEmployees} employees declared)`,
@@ -5930,13 +5972,13 @@ export async function verifyPhase6Data(
 
   // 9. Onboarding checklist and probation for Meenakshi Sundaram
   const tasks = (await readTable("onboarding_tasks")).filter(
-    (t: any) => t.employee_id === E.tlProduct,
+    (t: SeedRow) => t.employee_id === E.tlProduct,
   );
-  const taskKeys = new Set(tasks.map((t: any) => t.template_key));
-  const meenakshi = employees.find((e: any) => e.id === E.tlProduct);
+  const taskKeys = new Set(tasks.map((t: SeedRow) => t.template_key));
+  const meenakshi = employees.find((e: SeedRow) => e.id === E.tlProduct);
   const onProbation =
     !!meenakshi?.probation_end_date &&
-    ["on_probation", "extended"].includes(meenakshi?.probation_status);
+    ["on_probation", "extended"].includes(String(meenakshi?.probation_status));
   checks.push({
     name: `Onboarding Checklist (${expected.onboardingTasks} tasks and a probation end date for Meenakshi Sundaram)`,
     passed:
@@ -5945,19 +5987,20 @@ export async function verifyPhase6Data(
   });
 
   // 10. Work sessions: Frontend Platform, check-in/out with a break, over 5 working days
-  const frontend = new Set<string>([E.tlFrontend, ...E.feMembers]);
+  const frontend = new Set<unknown>([E.tlFrontend, ...E.feMembers]);
   const sessions = (await readTable("work_sessions")).filter(
-    (s: any) => s.id.startsWith("e7000000-") && frontend.has(s.employee_id),
+    (s: SeedRow) =>
+      String(s.id).startsWith("e7000000-") && frontend.has(s.employee_id),
   );
   const breaks = await readTable("work_breaks");
   const complete = sessions.filter(
-    (s: any) =>
+    (s: SeedRow) =>
       !!s.check_out_at &&
       Number(s.worked_minutes) > 0 &&
-      breaks.some((b: any) => b.session_id === s.id && !!b.ended_at),
+      breaks.some((b: SeedRow) => b.session_id === s.id && !!b.ended_at),
   );
-  const days = new Set(sessions.map((s: any) => s.date));
-  const people = new Set(sessions.map((s: any) => s.employee_id));
+  const days = new Set(sessions.map((s: SeedRow) => s.date));
+  const people = new Set(sessions.map((s: SeedRow) => s.employee_id));
   checks.push({
     name: `Work Sessions (Frontend Platform, last ${expected.workSessionDays} working days, check-in/out with a break)`,
     passed:
@@ -5970,7 +6013,7 @@ export async function verifyPhase6Data(
 
   // 11. Notifications
   const seededNotifications = (await readTable("notifications")).filter(
-    (n: any) => n.id.startsWith("ec000000-"),
+    (n: SeedRow) => String(n.id).startsWith("ec000000-"),
   );
   checks.push({
     name: `Notifications (${expected.notifications} seeded)`,
@@ -5980,7 +6023,9 @@ export async function verifyPhase6Data(
 
   // 12. Salary history: joining salary and the April 2026 revision for every employee
   const history = (await readTable("employee_salary_history")).filter(
-    (h: any) => h.id.startsWith("ed000000-") || h.id.startsWith("ed100000-"),
+    (h: SeedRow) =>
+      String(h.id).startsWith("ed000000-") ||
+      String(h.id).startsWith("ed100000-"),
   );
   checks.push({
     name: `Salary History (${expected.salaryHistory} rows, 2 per employee)`,
@@ -6072,7 +6117,7 @@ export function generateRollbackSql(): string {
 }
 
 export async function rollbackCompanyData(
-  dbInstance?: any,
+  dbInstance?: SeedDbStandIn,
   options: { allowRemote?: boolean | undefined } = {},
 ): Promise<boolean> {
   console.log("[Rollback] Cleaning up seeded demo company records...");
@@ -6080,25 +6125,27 @@ export async function rollbackCompanyData(
   const allPersonas = getAllPersonaSpecs(true);
 
   if (dbInstance && dbInstance.tables) {
-    const demoEmpIds = new Set(allPersonas.map((e) => e.id));
-    const demoUserIds = new Set(allPersonas.map((e) => e.userId));
-    const demoTeamIds = new Set(Object.values(SEED_IDS.teams));
+    const demoEmpIds = new Set<unknown>(allPersonas.map((e) => e.id));
+    const demoUserIds = new Set<unknown>(allPersonas.map((e) => e.userId));
+    const demoTeamIds = new Set<unknown>(Object.values(SEED_IDS.teams));
 
     // Phase 6 (ISS-07): rows of the seeded people, and the seeded assets and location.
     const t = dbInstance.tables;
     const notDemo =
       (field: string) =>
-      (r: any): boolean =>
+      (r: SeedRow): boolean =>
         !demoEmpIds.has(r[field]);
-    const seededClaimIds = new Set(
+    const seededClaimIds = new Set<unknown>(
       (t.reimbursement_claims ?? [])
-        .filter((c: any) => demoEmpIds.has(c.employee_id))
-        .map((c: any) => c.id),
+        .filter((c: SeedRow) => demoEmpIds.has(c.employee_id))
+        .map((c: SeedRow) => c.id),
     );
-    const seededAssetIds = new Set(Object.values(SEED_IDS.phase6.assets));
+    const seededAssetIds = new Set<unknown>(
+      Object.values(SEED_IDS.phase6.assets),
+    );
     const chennai = SEED_IDS.phase6.locationChennai;
     t.reimbursement_events = (t.reimbursement_events ?? []).filter(
-      (e: any) => !seededClaimIds.has(e.claim_id),
+      (e: SeedRow) => !seededClaimIds.has(e.claim_id),
     );
     for (const [table, field] of [
       ["reimbursement_claims", "employee_id"],
@@ -6113,14 +6160,16 @@ export async function rollbackCompanyData(
     ] as const) {
       t[table] = (t[table] ?? []).filter(notDemo(field));
     }
-    t.assets = (t.assets ?? []).filter((a: any) => !seededAssetIds.has(a.id));
+    t.assets = (t.assets ?? []).filter(
+      (a: SeedRow) => !seededAssetIds.has(a.id),
+    );
     t.notifications = (t.notifications ?? []).filter(
-      (n: any) => !demoUserIds.has(n.user_id),
+      (n: SeedRow) => !demoUserIds.has(n.user_id),
     );
     t.company_holidays = (t.company_holidays ?? []).filter(
-      (h: any) => h.location_id !== chennai,
+      (h: SeedRow) => h.location_id !== chennai,
     );
-    t.locations = (t.locations ?? []).filter((l: any) => l.id !== chennai);
+    t.locations = (t.locations ?? []).filter((l: SeedRow) => l.id !== chennai);
 
     dbInstance.tables.payslips = [];
     dbInstance.tables.payroll_runs = [];
@@ -6132,19 +6181,19 @@ export async function rollbackCompanyData(
     dbInstance.tables.leave_requests = [];
     dbInstance.tables.attendance_entries = [];
     dbInstance.tables.employees = dbInstance.tables.employees.filter(
-      (e: any) => !demoEmpIds.has(e.id),
+      (e: SeedRow) => !demoEmpIds.has(e.id),
     );
     dbInstance.tables.user_roles = dbInstance.tables.user_roles.filter(
-      (r: any) => !demoUserIds.has(r.user_id),
+      (r: SeedRow) => !demoUserIds.has(r.user_id),
     );
     dbInstance.tables.manager_teams = dbInstance.tables.manager_teams.filter(
-      (mt: any) => !demoTeamIds.has(mt.team_id),
+      (mt: SeedRow) => !demoTeamIds.has(mt.team_id),
     );
     dbInstance.tables.teams = dbInstance.tables.teams.filter(
-      (t: any) => !demoTeamIds.has(t.id),
+      (t: SeedRow) => !demoTeamIds.has(t.id),
     );
     dbInstance.tables.leave_balances = dbInstance.tables.leave_balances.filter(
-      (b: any) => !demoEmpIds.has(b.employee_id),
+      (b: SeedRow) => !demoEmpIds.has(b.employee_id),
     );
     console.log("[Rollback] Cleaned from in-memory test database.");
     return true;
@@ -6187,7 +6236,7 @@ export async function rollbackCompanyData(
     const problems: string[] = [];
     const step = async (
       label: string,
-      promise: PromiseLike<{ error: any }>,
+      promise: PromiseLike<{ error: { message?: string } | null }>,
     ) => {
       const { error } = await promise;
       if (error) problems.push(`${label}: ${error.message ?? String(error)}`);
@@ -6397,7 +6446,7 @@ async function main() {
 
   if (flags.isVerify) {
     console.log("[CLI] Running verification suite...\n");
-    let testDb: any;
+    let testDb: SeedDbStandIn | undefined;
     const env = readEnvTargets();
 
     if (!env.serviceRoleKey) {
