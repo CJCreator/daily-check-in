@@ -6,11 +6,12 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type { Sql } from "postgres";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 /** The fixture request as approved on 2026-09-01: attendance entry and one day used. */
-async function approvedLeave(tx: any, f: Fixture, ownerId: string) {
+async function approvedLeave(tx: Sql, f: Fixture, ownerId: string) {
   await tx`UPDATE public.leave_requests
     SET status = 'approved', visible_status = 'approved', employee_id = ${ownerId}
     WHERE id = ${f.leaveRequestId}`;
@@ -22,7 +23,7 @@ async function approvedLeave(tx: any, f: Fixture, ownerId: string) {
 }
 
 /** A payroll run with the given status covering 2026-09-01, with an optional payslip for one employee. */
-async function payrollRun(tx: any, status: string, payslipFor: string | null) {
+async function payrollRun(tx: Sql, status: string, payslipFor: string | null) {
   const [{ run_id }] = await tx`
     INSERT INTO public.payroll_runs (period_start, period_end, status)
     VALUES ('2026-09-01', '2026-09-30', ${status}) RETURNING id AS run_id`;
@@ -33,7 +34,10 @@ async function payrollRun(tx: any, status: string, payslipFor: string | null) {
 }
 
 /** Ask for a cancellation as the signed-in employee. */
-async function requestCancellation(tx: any, requestId: string): Promise<any> {
+async function requestCancellation(
+  tx: Sql,
+  requestId: string,
+): Promise<Record<string, unknown>> {
   const [row] = await tx`
     SELECT public.transition_request(${requestId}::uuid, 'request_cancellation', ${"Plans changed"}) AS r`;
   return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
@@ -44,7 +48,7 @@ async function requestCancellation(tx: any, requestId: string): Promise<any> {
  * Returns the error message, or null when the call succeeded.
  */
 async function refusalOf(
-  tx: any,
+  tx: Sql,
   run: () => Promise<unknown>,
 ): Promise<string | null> {
   await tx.unsafe("SAVEPOINT lock_scope_check");
@@ -59,7 +63,7 @@ async function refusalOf(
 }
 
 /** Read as the connection owner, then go back to the role the call runs as. */
-async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
+async function asOwner<T>(tx: Sql, read: () => Promise<T>): Promise<T> {
   await tx`RESET ROLE`;
   try {
     return await read();
@@ -68,7 +72,7 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function cancelOpen(tx: any, id: string): Promise<boolean> {
+async function cancelOpen(tx: Sql, id: string): Promise<boolean> {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT cancellation_requested_at IS NOT NULL AS open FROM public.leave_requests WHERE id = ${id}`;

@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from "bun:test";
-import { InMemoryTestDatabase } from "../fixtures/test-db";
+import {
+  InMemoryTestDatabase,
+  type TestUserSession,
+} from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
 import {
   calculateFnfDraftCore,
@@ -8,17 +11,20 @@ import {
 import { filterDisbursablePayslips } from "@/features/payroll/helpers";
 import { loadPayslipsForRunAndStatutoryReports } from "@/lib/payroll-reports.functions";
 import type { Payslip } from "@/lib/payroll";
+import type { AdminClient } from "@/lib/server-utils.server";
+
+type Row = Record<string, unknown>;
 
 describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursement", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: AdminClient;
 
   const JUNE_RUN_ID = "run-2026-06";
   const SETTLEMENT_ID = "set-fnf-05";
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as AdminClient;
     db.tables.user_roles = [
       { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
       { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
@@ -213,7 +219,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
     // Before confirm: verify draft payslip still exists
     expect(
       db.tables.payslips.some(
-        (p: any) =>
+        (p: Row) =>
           p.employee_id === TEST_IDS.employees.employee &&
           p.payroll_run_id === JUNE_RUN_ID,
       ),
@@ -230,26 +236,26 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
 
     // The separating employee's draft payslip and override MUST be purged from the draft run
     const remainingDraftSlips = db.tables.payslips.filter(
-      (p: any) =>
+      (p: Row) =>
         p.payroll_run_id === JUNE_RUN_ID &&
         p.disbursement_channel === "regular_cycle",
     );
     expect(
       remainingDraftSlips.some(
-        (p: any) => p.employee_id === TEST_IDS.employees.employee,
+        (p: Row) => p.employee_id === TEST_IDS.employees.employee,
       ),
     ).toBe(false);
     // Continuing employee's draft payslip remains untouched
     expect(
       remainingDraftSlips.some(
-        (p: any) => p.employee_id === TEST_IDS.employees.manager,
+        (p: Row) => p.employee_id === TEST_IDS.employees.manager,
       ),
     ).toBe(true);
 
     // The blocker override for the separating employee is also purged
     expect(
       db.tables.payroll_run_overrides.some(
-        (o: any) => o.employee_id === TEST_IDS.employees.employee,
+        (o: Row) => o.employee_id === TEST_IDS.employees.employee,
       ),
     ).toBe(false);
   });
@@ -271,7 +277,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
 
     // Query synthesized payslip
     const synthesizedSlip = db.tables.payslips.find(
-      (p: any) =>
+      (p: Row) =>
         p.employee_id === TEST_IDS.employees.employee &&
         p.disbursement_channel === "off_cycle_settlement",
     );
@@ -295,7 +301,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
       .delete()
       .eq("id", synthesizedSlip.id);
     expect(delErr).toBeDefined();
-    expect(delErr.message).toMatch(
+    expect(delErr?.message).toMatch(
       /Cannot delete an off-cycle settlement separation payslip/,
     );
 
@@ -305,7 +311,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
       .update({ gross_pay: 99999 })
       .eq("id", synthesizedSlip.id);
     expect(updErr).toBeDefined();
-    expect(updErr.message).toMatch(
+    expect(updErr?.message).toMatch(
       /Cannot modify an off-cycle settlement separation payslip/,
     );
 
@@ -330,7 +336,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
         basic_wage: 25000,
         net_pay: 45000,
         disbursement_channel: "regular_cycle",
-      } as any,
+      } as Payslip,
       {
         id: "slip-offcycle-sep",
         payroll_run_id: JUNE_RUN_ID,
@@ -342,7 +348,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
         basic_wage: 10000,
         net_pay: 18000,
         disbursement_channel: "off_cycle_settlement",
-      } as any,
+      } as Payslip,
     ];
 
     const disbursable = filterDisbursablePayslips(mixedPayslips);
@@ -380,14 +386,14 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
     // Both continuing employee AND the separated employee's synthesized payslip are present
     expect(statutorySlips.length).toBe(2);
     const separatedSlip = statutorySlips.find(
-      (s: any) => s.employee_id === TEST_IDS.employees.employee,
+      (s: Row) => s.employee_id === TEST_IDS.employees.employee,
     );
     expect(separatedSlip).toBeDefined();
     expect(Number(separatedSlip.gross_pay)).toBe(draft.prorated_salary_amount);
     expect(Number(separatedSlip.deduction_pf)).toBeGreaterThan(0);
 
     const continuingSlip = statutorySlips.find(
-      (s: any) => s.employee_id === TEST_IDS.employees.manager,
+      (s: Row) => s.employee_id === TEST_IDS.employees.manager,
     );
     expect(continuingSlip).toBeDefined();
   });
@@ -411,7 +417,7 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
     const alumnusClient = db.createClient({
       userId: TEST_IDS.users.employee,
       role: "hr_admin",
-    } as any);
+    } as TestUserSession);
 
     const { data: mySlips, error } = await alumnusClient
       .from("payslips")

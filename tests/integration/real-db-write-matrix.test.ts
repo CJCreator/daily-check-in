@@ -15,6 +15,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import type { Sql } from "postgres";
 import { skipWithoutDb } from "./skip-guard";
 
 type Row = Record<string, unknown>;
@@ -22,7 +23,7 @@ type Row = Record<string, unknown>;
 type Outcome = "blocked" | "applied";
 type Attack = {
   name: string;
-  run: (tx: any, f: Fixture) => Promise<{ count: number }>;
+  run: (tx: Sql, f: Fixture) => Promise<{ count: number }>;
   /** Personas for which the write is allowed. Everyone else must be blocked. */
   allowed?: Persona[];
 };
@@ -140,10 +141,11 @@ async function attempt(persona: Persona, attack: Attack): Promise<Outcome> {
       { persona },
     );
     return count > 0 ? "applied" : "blocked";
-  } catch (err: any) {
+  } catch (err: unknown) {
     // Refusals surface as a permission error or an RLS violation; anything else is a broken
     // test (bad SQL, missing fixture) and must fail loudly rather than count as "blocked".
-    if (/permission denied|row-level security/i.test(err.message)) {
+    const message = err instanceof Error ? err.message : "";
+    if (/permission denied|row-level security/i.test(message)) {
       return "blocked";
     }
     throw err;
@@ -196,8 +198,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         WHERE n.nspname = 'public' AND r.rolname IN ('anon', 'authenticated')
           AND acl.privilege_type IN ('INSERT', 'UPDATE')`;
         return [...tables, ...columns].map(
-          (g: any) =>
-            `${g.role} ${g.tbl}${g.col ? `(${g.col})` : ""} ${g.priv}`,
+          (g: {
+            role: string;
+            tbl: string;
+            col: string | null;
+            priv: string;
+          }) => `${g.role} ${g.tbl}${g.col ? `(${g.col})` : ""} ${g.priv}`,
         );
       });
       expect([...new Set(grants)].sort()).toEqual([
@@ -214,7 +220,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         ORDER BY 1, 2`,
       );
       expect(
-        policies.map((p: any) => `${p.tablename}: ${p.policyname}`),
+        policies.map((p: Row) => `${p.tablename}: ${p.policyname}`),
       ).toEqual(["notifications: own notifications updatable"]);
     });
   },

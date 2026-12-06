@@ -129,7 +129,7 @@ export const LAST_HR_ADMIN_MESSAGE = "last_active_hr_admin";
 export function supabaseRoleStore(db: AdminClient): RoleRowStore {
   return {
     async revokeGuarded(userId, role) {
-      const { data, error } = await (db as any).rpc("revoke_role_guarded", {
+      const { data, error } = await db.rpc("revoke_role_guarded", {
         _user_id: userId,
         _role: role,
       });

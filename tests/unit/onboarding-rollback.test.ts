@@ -20,10 +20,23 @@ function fakeAdmin(
     roleRows: [] as Record<string, unknown>[],
   };
 
-  function employees() {
+  interface EmployeesQuery {
+    select: () => EmployeesQuery;
+    ilike: () => EmployeesQuery;
+    maybeSingle: () => Promise<{ data: null; error: null }>;
+    insert: (row: Record<string, unknown>) => EmployeesQuery;
+    single: () => Promise<{ data: { id: string }; error: null }>;
+    delete: () => EmployeesQuery;
+    eq: (
+      column: string,
+      value: string,
+    ) => EmployeesQuery | Promise<{ error: null }>;
+  }
+
+  function employees(): EmployeesQuery {
     let mode: "select" | "insert" | "delete" = "select";
     let payload: Record<string, unknown> = {};
-    const chain: any = {
+    const chain: EmployeesQuery = {
       select: () => chain,
       ilike: () => chain,
       maybeSingle: async () => ({ data: null, error: null }),
@@ -52,7 +65,7 @@ function fakeAdmin(
     return chain;
   }
 
-  const admin: any = {
+  const admin = {
     from(table: string) {
       if (table === "employees") return employees();
       if (table === "user_roles") {

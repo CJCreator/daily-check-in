@@ -15,9 +15,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         SELECT tablename, policyname FROM pg_policies
         WHERE schemaname = 'public'
           AND (coalesce(qual, '') || coalesce(with_check, '')) ~ '(hr_admin|is_admin\(\))'`;
-        expect(rows.map((r: any) => `${r.tablename}.${r.policyname}`)).toEqual(
-          [],
-        );
+        expect(
+          rows.map(
+            (r: { tablename: string; policyname: string }) =>
+              `${r.tablename}.${r.policyname}`,
+          ),
+        ).toEqual([]);
       });
     });
   },

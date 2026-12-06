@@ -1,3 +1,4 @@
+import type { AdminClient } from "@/lib/server-utils.server";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 import { SCHEDULED_JOBS } from "@/lib/cron-health";
 import { recordCronRun } from "@/lib/cron-runs.server";
@@ -15,7 +16,7 @@ export type CronFailureAlert = {
 
 export type CronJob = {
   name: string;
-  handler: (client: any) => Promise<CronJobResult>;
+  handler: (client: AdminClient) => Promise<CronJobResult>;
   heartbeat?: boolean;
   hrFailureAlert?: CronFailureAlert;
   completedAtKey?: string;
@@ -284,7 +285,7 @@ export async function runCronJob(
   const startedAt = now().toISOString();
 
   try {
-    const result = await job.handler(client);
+    const result = await job.handler(client as AdminClient);
     const completedAt = now().toISOString();
 
     await recordCronRun(client, {

@@ -4,6 +4,7 @@
  * The fixture's signed-in employee is the caller. The colleague sits on another team.
  */
 import { describe, expect, test } from "bun:test";
+import type { Sql } from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -12,14 +13,14 @@ import {
 } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
-const employeeRole = async (tx: any, f: Fixture) => {
+const employeeRole = async (tx: Sql, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
 };
 
 async function visibleEntryCount(
   persona: Persona,
   employeeOf: (f: Fixture) => string,
-  seed?: (tx: any, f: Fixture) => Promise<void>,
+  seed?: (tx: Sql, f: Fixture) => Promise<void>,
 ): Promise<number> {
   return asRole(
     "authenticated",
@@ -39,7 +40,7 @@ async function visibleEntryCount(
   );
 }
 
-const seedColleagueEntry = async (tx: any, f: Fixture) => {
+const seedColleagueEntry = async (tx: Sql, f: Fixture) => {
   await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id)
     SELECT ${f.colleagueEmployeeId}, '2026-09-04', ${f.attendanceCodeId}`;
 };
@@ -48,7 +49,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: attendance visibility (0070)",
   () => {
     test("an employee sees their own attendance entries", async () => {
-      const seedOwnEntry = async (tx: any, f: Fixture) => {
+      const seedOwnEntry = async (tx: Sql, f: Fixture) => {
         await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id)
           SELECT ${f.employeeId}, '2026-09-06', ${f.attendanceCodeId}`;
       };
@@ -58,7 +59,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a skip-level manager sees a report's attendance entry", async () => {
-      const seed = async (tx: any, f: Fixture) => {
+      const seed = async (tx: Sql, f: Fixture) => {
         await tx`UPDATE public.employees SET skip_level_manager_id = ${f.employeeId} WHERE id = ${f.colleagueEmployeeId}`;
         await seedColleagueEntry(tx, f);
       };
@@ -78,7 +79,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead sees a teammate's attendance entry", async () => {
-      const seed = async (tx: any, f: Fixture) => {
+      const seed = async (tx: Sql, f: Fixture) => {
         await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id)
           SELECT ${f.teammateEmployeeId}, '2026-09-05', ${f.attendanceCodeId}`;
       };

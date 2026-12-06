@@ -150,7 +150,7 @@ function setupTestScenario(options: {
       },
     ],
     callTransition: async (
-      _client: any,
+      _client: unknown,
       requestId: string,
       action: string,
       _comment: string | null,

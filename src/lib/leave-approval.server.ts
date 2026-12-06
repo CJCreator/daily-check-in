@@ -499,7 +499,7 @@ export async function decideBatch(
 
   const sortedIds =
     reqRows && reqRows.length > 0
-      ? reqRows.map((r: any) => r.id as string)
+      ? reqRows.map((r: { id: string }) => r.id)
       : requestIds;
 
   const results: PromiseSettledResult<LeaveDecisionResult>[] = [];
@@ -512,7 +512,7 @@ export async function decideBatch(
         actor,
       );
       results.push({ status: "fulfilled", value: res });
-    } catch (err: any) {
+    } catch (err: unknown) {
       results.push({ status: "rejected", reason: err });
     }
   }
