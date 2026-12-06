@@ -142,11 +142,20 @@ describe("off-cycle F&F payslips", () => {
     expect(merged.map((s) => s.employee_id)).toEqual(["e1", "e2", "e3"]);
   });
 
+  type FakeQuery = {
+    _off: boolean;
+    select(cols: string): FakeQuery;
+    eq(col: string): FakeQuery;
+    gte(): FakeQuery;
+    lte(): Promise<{ data: null; error: { message: string } }>;
+    then(res: (value: unknown) => unknown): Promise<unknown>;
+  };
+
   it("loader asks for both and fails loudly when F&F slips can't be read", async () => {
     const calls: string[] = [];
-    const db: any = {
+    const db = {
       from: () => {
-        const q: any = {
+        const q: FakeQuery = {
           _off: false,
           select(cols: string) {
             calls.push(cols);
@@ -160,7 +169,7 @@ describe("off-cycle F&F payslips", () => {
           lte() {
             return Promise.resolve({ data: null, error: { message: "boom" } });
           },
-          then(res: any) {
+          then(res: (value: unknown) => unknown) {
             return Promise.resolve({
               data: [{ id: "s1", employee_id: "e1", payroll_run_id: "r1" }],
               error: null,
@@ -172,7 +181,9 @@ describe("off-cycle F&F payslips", () => {
     };
     await expect(
       loadPayslipsForRunAndStatutoryReports(
-        db,
+        db as unknown as Parameters<
+          typeof loadPayslipsForRunAndStatutoryReports
+        >[0],
         "r1",
         "2026-10-01",
         "2026-10-31",

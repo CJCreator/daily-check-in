@@ -13,12 +13,16 @@
  * Runs only with TEST_DATABASE_URL set.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildMatrix } from "../../src/features/access/matrix";
 import { ROLE_PERMISSIONS, ROLE_KEYS } from "../../src/lib/permissions";
-import { supabaseRoleStore } from "../../src/lib/role-grants.server";
+import {
+  supabaseRoleStore,
+  type RevokeOutcome,
+} from "../../src/lib/role-grants.server";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
@@ -78,9 +82,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           expect(matrix).toHaveLength(perms.length);
           for (const row of matrix)
             expect(row.description.length).toBeGreaterThan(0);
-          expect(new Set(grants.map((g: any) => g.role_key))).toEqual(
-            new Set(ROLE_KEYS),
-          );
+          expect(
+            new Set(grants.map((g: { role_key: string }) => g.role_key)),
+          ).toEqual(new Set(ROLE_KEYS));
         },
         { persona: "hr_admin" },
       );
@@ -102,7 +106,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           }
           const actual = new Set(
             grants.map(
-              (g: any) => `${g.role_key}|${g.permission_key}|${g.scope}`,
+              (g: {
+                role_key: string;
+                permission_key: string;
+                scope: string;
+              }) => `${g.role_key}|${g.permission_key}|${g.scope}`,
             ),
           );
           // Later migrations may add grants (for example Admin confirming publish), never drop these.
@@ -132,7 +140,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 );
 
 /** A stand-in for the service-role client: rpc() runs the SQL function over a real connection. */
-function rpcClient(pool: any) {
+function rpcClient(pool: Pool) {
   return {
     async rpc(_name: string, args: { _user_id: string; _role: string }) {
       await jitter();
@@ -147,7 +155,7 @@ function rpcClient(pool: any) {
   } as never;
 }
 
-async function otherActiveAdmins(pool: any, users: string[]): Promise<number> {
+async function otherActiveAdmins(pool: Pool, users: string[]): Promise<number> {
   const [{ n }] = await pool`
     SELECT count(*)::int AS n
     FROM public.user_roles ur
@@ -172,7 +180,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       const employees: string[] = [];
 
       try {
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           for (const label of ["a", "b"]) {
             const [{ id: userId }] = await tx`
@@ -221,7 +229,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
           // Cleanup, not a guarded revoke: the remaining Admin is the last active holder, so the
           // guard (correctly) refuses it. Replica mode skips triggers for these test rows only.
-          await pool.begin(async (tx: any) => {
+          await pool.begin(async (tx: Tx) => {
             await tx`SET LOCAL session_replication_role = replica`;
             await tx`DELETE FROM public.user_roles
             WHERE user_id = ANY(${users}::uuid[]) AND role = 'admin'`;
@@ -231,7 +239,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         expect(outcomes.some((o) => o.startsWith("blocked/"))).toBe(true);
       } finally {
         await pool.end();
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           if (users.length) {
             await tx`DELETE FROM public.user_roles WHERE user_id = ANY(${users}::uuid[])`;
@@ -258,7 +266,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       const employees: string[] = [];
 
       try {
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           for (const label of ["direct", "rpc"]) {
             const [{ id: userId }] = await tx`
@@ -295,7 +303,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           // in pg_locks (bounded at 200 ms), so the guard is taken first without depending on timing.
           const runDirect = (): Promise<string> =>
             pool
-              .begin(async (tx: any) => {
+              .begin(async (tx: Tx) => {
                 await tx`DELETE FROM public.user_roles
                 WHERE user_id = ${users[0]!}::uuid AND role = 'admin'`;
               })
@@ -304,7 +312,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
                 (e: Error) => e.message,
               );
           let direct: Promise<string>;
-          let guarded: Promise<any>;
+          let guarded: Promise<RevokeOutcome>;
           if (round % 2 === 1) {
             guarded = store.revokeGuarded(users[1]!, "admin");
             for (let i = 0; i < 40; i += 1) {
@@ -344,7 +352,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           expect(remaining).toBe(1);
 
           // Cleanup, replica mode, so the guard does not refuse the test's own last row.
-          await pool.begin(async (tx: any) => {
+          await pool.begin(async (tx: Tx) => {
             await tx`SET LOCAL session_replication_role = replica`;
             await tx`DELETE FROM public.user_roles
             WHERE user_id = ANY(${users}::uuid[]) AND role = 'admin'`;
@@ -354,7 +362,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         expect(outcomes.some((o) => o.endsWith("/deleted"))).toBe(true);
       } finally {
         await pool.end();
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           if (users.length) {
             await tx`DELETE FROM public.user_roles WHERE user_id = ANY(${users}::uuid[])`;
@@ -381,7 +389,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       let peerUserId = "";
       let peerEmployeeId = "";
       try {
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           [{ id: userId }] = await tx`
           INSERT INTO auth.users (id, email)
@@ -409,7 +417,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
         // Deactivating the sole active Admin is refused (migration 0101), so a peer Admin stays active
         // first. A deactivated Admin is not an active holder, so removing the row never lowers the count.
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           [{ id: peerUserId }] = await tx`
           INSERT INTO auth.users (id, email)
@@ -424,7 +432,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         expect(await store.revokeGuarded(userId, "admin")).toBe("deleted");
       } finally {
         await pool.end();
-        await setup.begin(async (tx: any) => {
+        await setup.begin(async (tx: Tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           if (userId) {
             await tx`DELETE FROM public.user_roles WHERE user_id = ${userId}`;
@@ -467,8 +475,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
 type Seeded = { userId: string; employeeId: string };
 
+/** The postgres.js handles the helpers run SQL through. */
+type Tx = postgres.TransactionSql;
+type Pool = postgres.Sql;
+
 async function seedPeople(
-  tx: any,
+  tx: Tx,
   people: Array<{ label: string; roles: string[]; status?: string }>,
 ): Promise<Seeded[]> {
   await tx`SET LOCAL session_replication_role = replica`;
@@ -494,7 +506,7 @@ async function seedPeople(
 
 /** Active holders of the role outside `exclude`, using the guard's definition (alumni do not count). */
 async function otherActiveHolders(
-  tx: any,
+  tx: Tx,
   role: string,
   exclude: string[],
 ): Promise<number> {
@@ -512,7 +524,7 @@ async function otherActiveHolders(
 
 /** Runs one write under a savepoint. Returns the error message, or null when the write went through. */
 async function attempt(
-  tx: any,
+  tx: Tx,
   run: () => Promise<unknown>,
 ): Promise<string | null> {
   await tx.unsafe("SAVEPOINT guard_probe");
@@ -526,7 +538,7 @@ async function attempt(
   }
 }
 
-async function activeHolderCount(tx: any, userIds: string[]): Promise<number> {
+async function activeHolderCount(tx: Tx, userIds: string[]): Promise<number> {
   const [{ n }] = await tx`
     SELECT count(*)::int AS n FROM public.user_roles
     WHERE user_id = ANY(${userIds}::uuid[]) AND role IN ('admin', 'hr_admin')`;

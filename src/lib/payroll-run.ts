@@ -64,6 +64,20 @@ export function assertPayrollRunCalculated(run: PayrollRunLike): void {
  * table). Computed at calculate time and stored on `payroll_runs.input_hash`;
  * finalize recomputes it fresh and refuses to proceed if it no longer matches.
  */
+/** The employee fields a payslip depends on; each may be absent on a partial read. */
+export type FingerprintEmployee = {
+  id: string;
+  base_salary?: unknown;
+  is_pf_eligible?: unknown;
+  pf_capped?: unknown;
+  is_esi_eligible?: unknown;
+  monthly_tds?: unknown;
+  join_date?: unknown;
+  exit_date?: unknown;
+  team_id?: unknown;
+  location_id?: string | null;
+};
+
 export async function computeInputFingerprint(
   entries: {
     employee_id: string;
@@ -72,7 +86,7 @@ export async function computeInputFingerprint(
     approval_state: string;
     updated_at: string;
   }[],
-  employees: any[],
+  employees: readonly FingerprintEmployee[],
   holidayDates: string[],
   codeTreatments: {
     id: string;

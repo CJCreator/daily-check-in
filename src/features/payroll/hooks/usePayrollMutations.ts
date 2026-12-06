@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import type { CustomDeductionItem } from "@/lib/payroll";
+import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
 import {
   calculatePayrollRun,
   createPayrollRun,
@@ -71,8 +71,8 @@ export function usePayrollMutations({
         try {
           await calculate({ data: { runId: result.runId } });
           calculated = true;
-        } catch (err: any) {
-          calcError = err.message;
+        } catch (err) {
+          calcError = err instanceof Error ? err.message : null;
         }
       }
       return { ...result, calculated, calcError };
@@ -111,7 +111,7 @@ export function usePayrollMutations({
         ...(await publish({ data: { runId } })),
       };
     },
-    onSuccess: (result: any) => {
+    onSuccess: (result) => {
       refresh();
       onActionDone();
       toast.success(result.message);
@@ -177,7 +177,7 @@ export function usePayrollMutations({
     onMutate: async ({ payslipId, value, itemizedDeductions }) => {
       const queryKey = queryKeys.payslips.run(runId);
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<any[]>(queryKey);
+      const previous = queryClient.getQueryData<Payslip[]>(queryKey);
       if (previous) {
         queryClient.setQueryData(
           queryKey,

@@ -14,8 +14,23 @@ import {
   type ReimbursementItem,
 } from "@/lib/reimbursements";
 import { dbError } from "@/lib/server-utils.server";
+import type { ChainStage } from "@/lib/approval";
 
+// Typed as any: unit tests pass hand-written fakes to these functions, and a generated client type would reject them.
 type Db = any;
+
+/** One row of the payable-claims read (PAYABLE_COLUMNS, plus taxable when the migration exists). */
+type PayableClaimRow = {
+  id: string;
+  employee_id: string;
+  amount: number | string;
+  expense_date: string;
+  status: string;
+  description: string;
+  category?: { label?: string | null } | null;
+  receipt?: { archived_at?: string | null } | null;
+  taxable?: boolean | null;
+};
 
 const PAYABLE_COLUMNS =
   "id, employee_id, amount, expense_date, status, description, category:reimbursement_categories(label), receipt:employee_documents(archived_at)";
@@ -65,7 +80,7 @@ export async function loadRunReimbursements(
 
   const names = new Map(employees.map((e) => [e.id, e.name ?? null]));
   const claims: (PayableClaim & { employee_name?: string | null })[] = (
-    (data ?? []) as any[]
+    (data ?? []) as unknown as PayableClaimRow[]
   ).map((row) => ({
     id: row.id as string,
     employee_id: row.employee_id as string,
@@ -123,12 +138,12 @@ export async function claimApproverUserIds(
 ): Promise<string[]> {
   const { stageApproverUserIds, usersWithRole } =
     await import("@/lib/notify.server");
-  const stage = {
+  const stage: ChainStage = {
     id: "reimbursement",
     stage_order: 1,
     approver_role: "team_lead",
     timeout_days: null,
-  } as any;
+  };
   const scoped = await stageApproverUserIds(db, stage, employeeId);
   const hr = await usersWithRole(db, "hr_admin");
   const own = await (

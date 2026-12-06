@@ -10,7 +10,30 @@
 import { isArchivedStatus } from "@/lib/fnf";
 import { dbError } from "@/lib/server-utils.server";
 
+// Typed as any until src/integrations/supabase/types.ts includes migrations 0131+ (notice_buyout_* columns).
 type Db = any;
+
+/** The settlement columns the withdrawal reads (select("*") rows). */
+type SettlementListRow = {
+  id: string;
+  status: string | null;
+  last_working_day: string | null;
+  resignation_date: string | null;
+  net_settlement: number | null;
+  prepared_by_user_id: string | null;
+};
+
+/** The Notice Buyout columns of a settlement row (migration 0131). */
+type SettlementRow =
+  | {
+      notice_recovery_amount?: unknown;
+      notice_waived?: unknown;
+      notice_buyout_approved_at?: unknown;
+      notice_buyout_approved_by?: unknown;
+      notice_buyout_approved_amount?: unknown;
+    }
+  | null
+  | undefined;
 
 /**
  * The offboarding status to store when someone is (re-)initiated. Before a settlement is drafted
@@ -167,7 +190,7 @@ function money(v: unknown): number {
 }
 
 /** True when the settlement recovers a notice shortfall (a Notice Buyout) that has not been waived. */
-export function hasNoticeBuyout(settlement: any): boolean {
+export function hasNoticeBuyout(settlement: SettlementRow): boolean {
   return (
     money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived
   );
@@ -178,7 +201,9 @@ export function hasNoticeBuyout(settlement: any): boolean {
  * Before migration 0131 the approval columns don't exist and nothing is blocked (the row read with
  * select("*") simply has no `notice_buyout_approved_at` key).
  */
-export function noticeBuyoutApprovalProblem(settlement: any): string | null {
+export function noticeBuyoutApprovalProblem(
+  settlement: SettlementRow,
+): string | null {
   if (!settlement || !hasNoticeBuyout(settlement)) return null;
   if (!("notice_buyout_approved_at" in settlement)) return null;
   if (
@@ -195,7 +220,7 @@ export function noticeBuyoutApprovalProblem(settlement: any): string | null {
 }
 
 /** Throws the plain-English reason when the Notice Buyout still needs approval. */
-export function assertNoticeBuyoutApproved(settlement: any): void {
+export function assertNoticeBuyoutApproved(settlement: SettlementRow): void {
   const problem = noticeBuyoutApprovalProblem(settlement);
   if (problem) throw new Error(problem);
 }
@@ -369,7 +394,7 @@ export async function withdrawPendingExit(
     .select("*")
     .eq("employee_id", input.employeeId);
   if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
-  const all = (settlements ?? []) as any[];
+  const all = (settlements ?? []) as SettlementListRow[];
   // A settled row for this same exit means finalisation has already happened.
   if (
     all.some(
@@ -383,14 +408,20 @@ export async function withdrawPendingExit(
   const drafts = all.filter((s) => s.status !== "settled");
   const draftIds = drafts.map((s) => String(s.id));
 
-  let cancelledClearances: any[] = [];
+  let cancelledClearances: {
+    id: string;
+    checkpoint_name: string;
+    department: string;
+    status: string;
+    recovery_amount: number;
+  }[] = [];
   if (draftIds.length > 0) {
     const { data: clearances, error: clrErr } = await db
       .from("fnf_clearances")
       .select("id, checkpoint_name, department, status, recovery_amount")
       .in("settlement_id", draftIds);
     if (clrErr) throw dbError(clrErr, "Could not load fnf clearances.");
-    cancelledClearances = (clearances ?? []) as any[];
+    cancelledClearances = clearances ?? [];
 
     // The settlement goes first: if the lock refuses it (finalised meanwhile), the clearance
     // sign-offs are still intact. Its checkpoints cascade with it (0019); the explicit delete

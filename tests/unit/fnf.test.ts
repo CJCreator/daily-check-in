@@ -270,7 +270,7 @@ test("F&F: Salary rules sparse inheritance resolves team basic percentage and st
     },
   ];
 
-  const snapshot = buildSnapshot(rules as any);
+  const snapshot = buildSnapshot(rules);
 
   // General team employee uses org default
   const generalRule = ruleFor(snapshot, null);

@@ -6,7 +6,10 @@ import {
 } from "@/lib/approval-authority";
 import type { ChainStage } from "@/lib/approval";
 
-type Db = any;
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+type Db = AdminClient;
 
 export async function loadApprovalTopology(
   db: Db,
