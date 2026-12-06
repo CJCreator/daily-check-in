@@ -30,6 +30,23 @@ Swarm runs helpers in parallel only in a folder with no uncommitted changes. Thi
 
 Before wave 1, run the whole-plan check once on a clean tree, to get a baseline.
 
+## Build first, test at the end (owner decision, 2026-12-01)
+
+Wave 1, the clean-up and wave 2 items 1–3 were built and verified item by item. Per-item verification was too slow, so from wave 2 item 4 onwards:
+
+- **Build phase.** Each item gets one builder on its own branch. The builder runs only its item's own `Check` line (a scoped test plus `bun run typecheck`). There is no separate checker per item, no full unit suite and no lint per item.
+- **Tracks run in parallel** where files don't overlap, with at most 4 builders at once:
+  - Payroll and tax: wave 2 items 4–6, then wave 3.
+  - Exits: wave 4, after the payroll and tax track.
+  - Attendance: wave 5.
+  - Operations: wave 6.
+  - Frontend: wave 7, last, after everything else is combined.
+
+  Inside a track, a builder starts from the previous builder's branch when they share files.
+- **Test phase, once everything is built.** All branches are combined into one branch, conflicts are resolved, and then each item's `Check` is run by an independent checker. Finally the whole-plan check runs: `bun run typecheck && bun run build && bun run test:unit`. Failures go back to the item's builder.
+- **Nothing changes for production.** Nothing is merged into the wave branches or `main`, and no migration is applied, until the test phase passes and the owner says yes.
+- **Trade-off accepted:** bugs are found later, and a mistake in an early item can carry into the items built on top of it.
+
 ## Rules for every agent in every wave
 
 - Do not commit, push, merge, or run `db:migrate:prod`. The owner reviews and approves each of these.
