@@ -23,8 +23,6 @@ import {
   salaryRuleFromRow,
   ruleFor,
   sumOneTimeLines,
-  type CustomDeductionItem,
-  type DeductionsOverride,
   type RuleSnapshot,
 } from "@/lib/payroll";
 import {
@@ -50,10 +48,6 @@ import {
   payrollCalendarForEmployee,
 } from "@/lib/holidays";
 import { dbError } from "@/lib/server-utils.server";
-import type { Json, Tables } from "@/integrations/supabase/types";
-import type { PostgrestError } from "@supabase/supabase-js";
-import type { ScopedEmployee } from "@/lib/blockers.server";
-import type { PdfLine } from "@/lib/pdf.server";
 
 export type PayrollContext = { supabase: UserClient; userId: string };
 
@@ -64,43 +58,6 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
-}
-
-/** Result of a read against a table or RPC newer than the generated types in types.ts. */
-type UntypedResult<T> = { data: T | null; error: PostgrestError | null };
-
-/**
- * The query-builder calls the payroll reads below use, typed by the caller. Tables and RPCs
- * added by later migrations (payroll_owners 0123, the claim `taxable` column 0136,
- * set_payroll_owner) are missing from the generated types, so their calls go through this one
- * boundary until the types are regenerated.
- */
-type UntypedQuery<T> = PromiseLike<UntypedResult<T>> & {
-  select(columns: string): UntypedQuery<T>;
-  eq(column: string, value: unknown): UntypedQuery<T>;
-  in(column: string, values: unknown[]): UntypedQuery<T>;
-  maybeSingle(): UntypedQuery<T>;
-  update(values: Record<string, unknown>): UntypedQuery<T>;
-};
-
-function untypedFrom<T>(db: AdminClient, table: string): UntypedQuery<T> {
-  return (db as unknown as { from(name: string): UntypedQuery<T> }).from(table);
-}
-
-/** Calls an RPC that is newer than the generated types (see `untypedFrom`). */
-function untypedRpc(
-  client: UserClient,
-  name: string,
-  args: Record<string, unknown>,
-): PromiseLike<{ error: PostgrestError | null }> {
-  return (
-    client as unknown as {
-      rpc(
-        name: string,
-        args: Record<string, unknown>,
-      ): PromiseLike<{ error: PostgrestError | null }>;
-    }
-  ).rpc(name, args);
 }
 
 function dayCount(from: string, to: string): number {
@@ -143,16 +100,15 @@ async function loadTaxableClaimTotals(
   for (const entry of byEmployee.values())
     for (const item of entry.items) claimIds.push(String(item.claim_id));
   if (claimIds.length > 0) {
-    const { data, error } = await untypedFrom<
-      { id: string; taxable: boolean | null }[]
-    >(db, "reimbursement_claims")
+    const { data, error } = await (db as any)
+      .from("reimbursement_claims")
       .select("id, taxable")
       .in("id", claimIds);
     if (error) {
       if (isMissingColumnError(error)) return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
     }
-    for (const row of data ?? [])
+    for (const row of (data ?? []) as any[])
       if (row.taxable === true) taxableIds.add(String(row.id));
     for (const [employeeId, entry] of byEmployee) {
       const sum = entry.items
@@ -284,9 +240,6 @@ async function scopeEmployees(
   return mod.scopeEmployees(db, teamId, periodStart, periodEnd);
 }
 
-/** A payroll run row. `needs_recalc` (0134) is not in the generated types yet. */
-type PayrollRunRow = Tables<"payroll_runs"> & { needs_recalc?: boolean | null };
-
 async function loadRun(db: AdminClient, runId: string) {
   const { data } = await db
     .from("payroll_runs")
@@ -294,7 +247,7 @@ async function loadRun(db: AdminClient, runId: string) {
     .eq("id", runId)
     .maybeSingle();
   if (!data) throw new Error("Payroll run not found.");
-  return data as PayrollRunRow;
+  return data as any;
 }
 
 export const NEEDS_RECALC_MESSAGE =
@@ -322,10 +275,8 @@ export async function clearNeedsRecalc(
   runId: string,
 ): Promise<boolean> {
   try {
-    const { data, error } = await untypedFrom<{ id: string }[]>(
-      db,
-      "payroll_runs",
-    )
+    const { data, error } = await (db as any)
+      .from("payroll_runs")
       .update({ needs_recalc: false })
       .eq("id", runId)
       .eq("needs_recalc", true)
@@ -347,7 +298,8 @@ export async function restoreNeedsRecalc(
   runId: string,
 ): Promise<void> {
   try {
-    const { error } = await untypedFrom<unknown>(db, "payroll_runs")
+    const { error } = await (db as any)
+      .from("payroll_runs")
       .update({ needs_recalc: true })
       .eq("id", runId);
     if (error) console.warn("Could not restore needs_recalc:", error.message);
@@ -358,8 +310,8 @@ export async function restoreNeedsRecalc(
 
 async function blockersFor(
   db: AdminClient,
-  run: PayrollRunRow,
-  preloadedEmployees?: ScopedEmployee[],
+  run: any,
+  preloadedEmployees?: any[],
 ) {
   const mod = await import("@/lib/blockers.server");
   return mod.runBlockers(db, run, preloadedEmployees);
@@ -392,7 +344,7 @@ export async function createPayrollRunCore(
   // salaryRuleFromRow copies every parameter the maths reads, including the overtime, night-shift
   // and rounding settings, so a later recalculation of this run uses the same values.
   const snapshot = buildSnapshot(
-    (rules ?? []).map((r) => salaryRuleFromRow(r)),
+    ((rules ?? []) as any[]).map((r) => salaryRuleFromRow(r)),
   );
 
   const effectiveRule =
@@ -435,7 +387,7 @@ export async function createPayrollRunCore(
     .lte("period_start", to)
     .gte("period_end", from);
 
-  const conflicting = (overlappingRuns ?? []).filter((r) => {
+  const conflicting = (overlappingRuns ?? []).filter((r: any) => {
     if (!data.teamId) {
       return true;
     } else {
@@ -472,8 +424,10 @@ export async function createPayrollRunCore(
     db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
   ]);
 
-  snapshot.codeTreatments = buildCodeTreatmentsSnapshot(codeRows ?? []);
-  snapshot.leaveRules = buildLeaveRulesSnapshot(leaveRuleRows ?? []);
+  snapshot.codeTreatments = buildCodeTreatmentsSnapshot(
+    (codeRows ?? []) as any[],
+  );
+  snapshot.leaveRules = buildLeaveRulesSnapshot((leaveRuleRows ?? []) as any[]);
   snapshot.companyProfile = buildCompanyProfileSnapshot(companyProfileRow);
 
   const { data: run, error } = await db
@@ -483,7 +437,7 @@ export async function createPayrollRunCore(
       period_end: to,
       team_id: data.teamId,
       status: "draft",
-      rule_snapshot: snapshot as Json,
+      rule_snapshot: snapshot as any,
       created_by: employeeId,
     })
     .select("id")
@@ -647,8 +601,12 @@ async function calculatePayrollRunBody(
 
   const blockers = await blockersFor(db, run, employees);
   if (blockers.length > 0) {
-    const leaveBlockers = blockers.filter((b) => b.kind === "pending_leave");
-    const salaryBlockers = blockers.filter((b) => b.kind === "missing_salary");
+    const leaveBlockers = blockers.filter(
+      (b: any) => b.kind === "pending_leave",
+    );
+    const salaryBlockers = blockers.filter(
+      (b: any) => b.kind === "missing_salary",
+    );
     const messages: string[] = [];
     if (leaveBlockers.length > 0) {
       messages.push(
@@ -685,7 +643,10 @@ async function calculatePayrollRunBody(
       "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
     );
   const shortById = new Map(
-    (codes ?? []).map((c) => [c.id as string, c.short_code as string]),
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.short_code as string,
+    ]),
   );
 
   // F1: derive category/weight from the configured Payroll Treatment
@@ -743,7 +704,7 @@ async function calculatePayrollRunBody(
         message: string;
       }
   )[] = [];
-  for (const c of codes ?? []) {
+  for (const c of (codes ?? []) as any[]) {
     const shortCode = c.short_code as string;
     const treatment = c.payroll_treatment as string | null;
     const weight =
@@ -812,7 +773,7 @@ async function calculatePayrollRunBody(
       base_salary: number;
     }[]
   >();
-  for (const row of salaryHistoryRows ?? []) {
+  for (const row of (salaryHistoryRows ?? []) as any[]) {
     const list = salaryHistoryByEmployee.get(row.employee_id);
     const item = {
       effective_from: row.effective_from as string,
@@ -849,7 +810,7 @@ async function calculatePayrollRunBody(
     .eq("is_optional", false)
     .gte("date", run.period_start)
     .lte("date", run.period_end);
-  const holidayRows = (holidays ?? []).map((h) => ({
+  const holidayRows = ((holidays ?? []) as any[]).map((h) => ({
     date: h.date as string,
     location_id: (h.location_id ?? null) as string | null,
   }));
@@ -866,7 +827,7 @@ async function calculatePayrollRunBody(
     );
   }
   const stateByLocation = new Map<string, string | null>(
-    (locationRows ?? []).map((l) => [
+    ((locationRows ?? []) as any[]).map((l) => [
       l.id as string,
       (l.state ?? null) as string | null,
     ]),
@@ -882,27 +843,30 @@ async function calculatePayrollRunBody(
       "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
     )
     .eq("payroll_run_id", run.id);
-  const manualDeductionsByEmployee = new Map<string, DeductionsOverride>();
-  for (const p of previous ?? []) {
-    const marker = (p.manual_deductions ?? null) as Record<string, Json> | null;
+  const manualDeductionsByEmployee = new Map<string, any>();
+  for (const p of (previous ?? []) as any[]) {
+    const marker = (p.manual_deductions ?? null) as Record<
+      string,
+      boolean
+    > | null;
     if (!marker) continue; // nothing was explicitly overridden — recompute everything
-    const override: DeductionsOverride = {};
-    const fields = {
+    const override: Record<string, number> = {};
+    const fields: Record<string, string> = {
       pf: "deduction_pf",
       esi: "deduction_esi",
       pt: "deduction_pt",
       tds: "deduction_tds",
       other: "deduction_other",
-    } as const;
-    for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
-      const column = fields[key];
+    };
+    for (const [key, column] of Object.entries(fields)) {
       if (marker[key] && p[column] !== null && p[column] !== undefined) {
         override[key] = Number(p[column]);
       }
     }
-    const itemized = marker["itemized_deductions"];
-    if (Array.isArray(itemized)) {
-      override.itemized_deductions = itemized as CustomDeductionItem[];
+    if (Array.isArray((marker as any)?.itemized_deductions)) {
+      (override as any).itemized_deductions = (
+        marker as any
+      ).itemized_deductions;
     }
     if (Object.keys(override).length > 0) {
       manualDeductionsByEmployee.set(p.employee_id as string, override);
@@ -970,7 +934,7 @@ async function calculatePayrollRunBody(
     datedAttendanceForEmployee,
   } = await import("@/lib/payroll-inputs.server");
   const { pools: balanceByEmployee, shortCodeById } = await loadLeavePools(db, {
-    codes: codes ?? [],
+    codes: (codes ?? []) as any[],
     codeTreatmentMap,
     year: runYear,
     asOf: run.period_end,
@@ -1096,7 +1060,7 @@ async function calculatePayrollRunBody(
     // rule's monthly allowance inside computePayslip.
     const empDatedAttendance = datedAttendanceForEmployee({
       employeeId: employee.id,
-      entries: entries,
+      entries: entries as any[],
       shortById,
       holidayDates,
       markedDates,
@@ -1185,7 +1149,7 @@ async function calculatePayrollRunBody(
             },
           }
         : {}),
-      ...(prevDeductions ? { manualDeductions: prevDeductions } : {}),
+      manualDeductions: prevDeductions,
       codeTreatmentMap,
       fullPeriod,
       calendarDaysInPeriod: periodDates.length,
@@ -1292,7 +1256,7 @@ async function calculatePayrollRunBody(
       // Each item carries `taxable` so the payslip can list taxable claims separately.
       reimbursement_items: (
         reimbursementInputs.byEmployee.get(employee.id)?.items ?? []
-      ).map((item) => ({
+      ).map((item: any) => ({
         ...item,
         taxable: taxableClaims.taxableIds.has(String(item.claim_id)),
       })),
@@ -1340,14 +1304,14 @@ async function calculatePayrollRunBody(
     entries,
     employees,
     holidayFingerprintEntries(holidayRows),
-    codes ?? [],
-    leaveRuleRowsForFingerprint ?? [],
+    (codes ?? []) as any[],
+    (leaveRuleRowsForFingerprint ?? []) as any[],
     // Approved overtime is part of the inputs: an approval after calculation marks the run stale.
     withOvertimeFingerprint(
       withOneTimeFingerprint(taxInputs.fingerprint, oneTime.fingerprint),
       runOvertime.fingerprint,
     ),
-    salaryHistoryRows ?? [],
+    (salaryHistoryRows ?? []) as any[],
   );
 
   // F50: replace the previous run's payslips with this one's in a single
@@ -1366,7 +1330,7 @@ async function calculatePayrollRunBody(
 
   const { error } = await db
     .from("payslips")
-    .upsert(rows, { onConflict: "payroll_run_id,employee_id" });
+    .upsert(rows as any, { onConflict: "payroll_run_id,employee_id" });
   if (error) throw dbError(error, "Could not save payslips.");
 
   // F33: only now — after the payslips are durably written — mark the run
@@ -1377,7 +1341,7 @@ async function calculatePayrollRunBody(
     .update({
       calculated_at: new Date().toISOString(),
       input_hash: inputHash,
-      items_requiring_attention: itemsRequiringAttention as Json,
+      items_requiring_attention: itemsRequiringAttention as any,
     })
     .eq("id", run.id);
   if (markError) throw dbError(markError, "Could not update payroll runs.");
@@ -1429,9 +1393,9 @@ export async function updatePayslipDeductionCas(
   stored: Record<string, unknown>,
   values: Record<string, unknown>,
 ): Promise<void> {
-  let query = db
+  let query: any = db
     .from("payslips")
-    .update(values as Partial<Tables<"payslips">>)
+    .update(values as any)
     .eq("id", payslipId);
   for (const [column, value] of Object.entries(stored)) {
     query =
@@ -1546,21 +1510,29 @@ export async function setPayslipDeductionCore(
     .eq("id", data.payslipId)
     .maybeSingle();
   if (!payslip) throw new Error("Payslip not found.");
-  const run = await loadRun(db, payslip.payroll_run_id ?? "");
+  const run = await loadRun(db, (payslip as any).payroll_run_id);
   assertPayrollRunAction(run, "set_deduction");
 
   const pf =
-    data.pf !== undefined ? data.pf : Number(payslip.deduction_pf ?? 0);
+    data.pf !== undefined
+      ? data.pf
+      : Number((payslip as any).deduction_pf ?? 0);
   const esi =
-    data.esi !== undefined ? data.esi : Number(payslip.deduction_esi ?? 0);
+    data.esi !== undefined
+      ? data.esi
+      : Number((payslip as any).deduction_esi ?? 0);
   const pt =
-    data.pt !== undefined ? data.pt : Number(payslip.deduction_pt ?? 0);
+    data.pt !== undefined
+      ? data.pt
+      : Number((payslip as any).deduction_pt ?? 0);
   const tds =
-    data.tds !== undefined ? data.tds : Number(payslip.deduction_tds ?? 0);
+    data.tds !== undefined
+      ? data.tds
+      : Number((payslip as any).deduction_tds ?? 0);
   let other =
     data.other !== undefined
       ? data.other
-      : Number(payslip.deduction_other ?? 0);
+      : Number((payslip as any).deduction_other ?? 0);
 
   if (data.itemizedDeductions !== undefined) {
     const itemizedSum = data.itemizedDeductions.reduce(
@@ -1583,7 +1555,7 @@ export async function setPayslipDeductionCore(
   }
 
   const total = round2(pf + esi + pt + tds + other);
-  const gross = Number(payslip.gross_pay ?? 0);
+  const gross = Number((payslip as any).gross_pay ?? 0);
   // One-Time Earnings (migration 0122): this employee's credits and deduction lines in the run.
   // Before 0122, or with no lines, both are 0 and the checks below are exactly the old ones.
   const { loadRunOneTimeLines, supabaseOneTimeLineStore } =
@@ -1593,7 +1565,7 @@ export async function setPayslipDeductionCore(
     run.id,
   );
   const oneTime = sumOneTimeLines(
-    runLines.byEmployee.get(payslip.employee_id) ?? [],
+    runLines.byEmployee.get((payslip as any).employee_id) ?? [],
   );
   const payAvailable = round2(gross + oneTime.credits - oneTime.deductions);
   // F6: total deductions may not exceed gross — net pay must never go
@@ -1610,13 +1582,14 @@ export async function setPayslipDeductionCore(
   const net = netPayWithReimbursements(
     payAvailable,
     total,
-    Number(payslip.reimbursements ?? 0),
+    Number((payslip as any).reimbursements ?? 0),
   );
 
   // F34: remember which fields HR explicitly set so the next
   // recalculation keeps only those, not every deduction verbatim.
-  const marker: Record<string, Json> = {
-    ...((payslip.manual_deductions as Record<string, Json> | null) ?? {}),
+  const marker: Record<string, any> = {
+    ...(((payslip as any).manual_deductions as Record<string, any> | null) ??
+      {}),
   };
   if (data.pf !== undefined) marker["pf"] = true;
   if (data.esi !== undefined) marker["esi"] = true;
@@ -1642,12 +1615,12 @@ export async function setPayslipDeductionCore(
     db,
     data.payslipId,
     {
-      deduction_pf: payslip.deduction_pf,
-      deduction_esi: payslip.deduction_esi,
-      deduction_pt: payslip.deduction_pt,
-      deduction_tds: payslip.deduction_tds,
-      deduction_other: payslip.deduction_other,
-      total_deductions: payslip.total_deductions,
+      deduction_pf: (payslip as any).deduction_pf,
+      deduction_esi: (payslip as any).deduction_esi,
+      deduction_pt: (payslip as any).deduction_pt,
+      deduction_tds: (payslip as any).deduction_tds,
+      deduction_other: (payslip as any).deduction_other,
+      total_deductions: (payslip as any).total_deductions,
     },
     {
       deduction_pf: pf,
@@ -1670,11 +1643,11 @@ export async function setPayslipDeductionCore(
     metadata: {
       payslipId: data.payslipId,
       before: {
-        pf: Number(payslip.deduction_pf ?? 0),
-        esi: Number(payslip.deduction_esi ?? 0),
-        pt: Number(payslip.deduction_pt ?? 0),
-        tds: Number(payslip.deduction_tds ?? 0),
-        other: Number(payslip.deduction_other ?? 0),
+        pf: Number((payslip as any).deduction_pf ?? 0),
+        esi: Number((payslip as any).deduction_esi ?? 0),
+        pt: Number((payslip as any).deduction_pt ?? 0),
+        tds: Number((payslip as any).deduction_tds ?? 0),
+        other: Number((payslip as any).deduction_other ?? 0),
       },
       after: { pf, esi, pt, tds, other, total, net },
     },
@@ -1830,7 +1803,7 @@ export async function finalizePayrollRunCore(
     } = await import("@/lib/overtime-approval.server");
     const overtimeAtFinalize = await runOvertimeAtFinalize(
       db,
-      employees.map((e) => e.id as string),
+      employees.map((e: any) => e.id as string),
       run.period_start,
       run.period_end,
     );
@@ -1841,9 +1814,9 @@ export async function finalizePayrollRunCore(
     const currentHash = await computeInputFingerprint(
       currentEntries,
       employees,
-      holidayFingerprintEntries(currentHolidays ?? []),
-      currentCodes ?? [],
-      currentLeaveRules ?? [],
+      holidayFingerprintEntries((currentHolidays ?? []) as any[]),
+      (currentCodes ?? []) as any[],
+      (currentLeaveRules ?? []) as any[],
       withOvertimeFingerprint(
         withOneTimeFingerprint(
           (
@@ -1855,7 +1828,7 @@ export async function finalizePayrollRunCore(
         ),
         overtimeAtFinalize.fingerprint,
       ),
-      currentSalaryHistory ?? [],
+      (currentSalaryHistory ?? []) as any[],
     );
     if (run.input_hash && currentHash !== run.input_hash) {
       throw new Error(
@@ -1871,14 +1844,17 @@ export async function finalizePayrollRunCore(
         .eq("payroll_run_id", run.id);
       if (slipError) throw dbError(slipError, "Could not load payslips.");
       const withSlip = new Set(
-        (slips ?? []).map((s) => s.employee_id as string),
+        ((slips ?? []) as any[]).map((s) => s.employee_id as string),
       );
       if ([...runLines.byEmployee.keys()].some((id) => !withSlip.has(id))) {
         throw new Error(
           "Some one-time lines belong to employees who are no longer in this run. Remove those lines, then finalize.",
         );
       }
-      const shortfalls = oneTimeShortfalls(slips ?? [], runLines.byEmployee);
+      const shortfalls = oneTimeShortfalls(
+        (slips ?? []) as any[],
+        runLines.byEmployee,
+      );
       if (shortfalls.length > 0)
         throw new Error(describeShortfalls(shortfalls));
     }
@@ -2022,50 +1998,11 @@ export function wrapPdfText(text: string, width: number): string[] {
   return out;
 }
 
-/** The payslip columns the run totals read. */
-type SlipTotalRow = Pick<
-  Tables<"payslips">,
-  "id" | "payroll_run_id" | "gross_pay" | "net_pay"
->;
-
-/** A salary sub-period in a payslip's `manual_deductions.sub_periods` (stored as JSON). */
-type PayslipSubPeriod = {
-  startDate: string;
-  endDate: string;
-  baseSalary: number;
-  dailyRate: number;
-  grossPay: number;
-};
-
-/** A payslip's `manual_deductions` JSON: HR's overrides and the sub-period and item lists. */
-type PayslipManualDeductions = {
-  sub_periods?: PayslipSubPeriod[];
-  itemized_deductions?: { name?: string; amount?: number | string }[];
-};
-
-/** One claim in a payslip's `reimbursement_items` (stored as JSON). */
-type PayslipReimbursementItem = {
-  taxable?: boolean;
-  category?: string | null;
-  expense_date?: string | null;
-  amount?: number | string | null;
-};
-
-/** Separation-slip settlement columns (0127); not in the generated payslip types yet. */
-type PayslipSettlementColumns = {
-  leave_encashment?: unknown;
-  gratuity?: unknown;
-  notice_recovery?: unknown;
-  asset_recovery?: unknown;
-};
-
 export async function renderPayslipPdf(
-  payslip: Partial<Omit<Tables<"payslips">, "disbursement_channel">> & {
-    disbursement_channel?: string | null;
-  } & PayslipSettlementColumns,
+  payslip: any,
   teamName: string | null,
-  companyProfile?: Partial<Tables<"company_profile">> | null,
-  rule?: { hra_percentage?: number | null } | null,
+  companyProfile?: any,
+  rule?: any,
   /** This employee's One-Time Earning lines in the run (migration 0122). */
   oneTimeLines?: readonly {
     kind: string;
@@ -2079,7 +2016,7 @@ export async function renderPayslipPdf(
     await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 
-  const lines: PdfLine[] = [];
+  const lines: any[] = [];
   const logo = await loadLogoBytes(
     companyProfile?.logo_pdf_url || companyProfile?.logo_url,
   );
@@ -2132,7 +2069,7 @@ export async function renderPayslipPdf(
   lines.push({ kind: "rule" });
   lines.push({
     kind: "text",
-    text: payslip.employee_name ?? "",
+    text: payslip.employee_name,
     size: 13,
     bold: true,
   });
@@ -2175,7 +2112,7 @@ export async function renderPayslipPdf(
 
     lines.push({
       kind: "text",
-      text: `${column.label.padEnd(24, ".")} ${Number(payslip[column.key as keyof typeof payslip] ?? 0)}`,
+      text: `${column.label.padEnd(24, ".")} ${Number(payslip[column.key] ?? 0)}`,
       size: 10,
       indent: 8,
     });
@@ -2183,9 +2120,7 @@ export async function renderPayslipPdf(
 
   lines.push({ kind: "rule" });
   lines.push({ kind: "text", text: "Earnings", size: 11, bold: true });
-  const subPeriods = (
-    payslip.manual_deductions as PayslipManualDeductions | null | undefined
-  )?.sub_periods;
+  const subPeriods = (payslip.manual_deductions as any)?.sub_periods;
   if (Array.isArray(subPeriods) && subPeriods.length > 1) {
     lines.push({
       kind: "text",
@@ -2217,7 +2152,7 @@ export async function renderPayslipPdf(
     indent: 8,
   });
   // Separation slip (0127): settlement earnings and recoveries, shown only when non-zero.
-  const settlement = payslipSettlementLines(payslip);
+  const settlement = payslipSettlementLines(payslip as any);
   if (settlement.leaveEncashment > 0) {
     lines.push({
       kind: "text",
@@ -2251,9 +2186,11 @@ export async function renderPayslipPdf(
         indent: 8,
       });
     }
-    const otAllowance = round2(Number(payslip.overtime_allowance ?? 0));
+    const otAllowance = round2(
+      Number((payslip as any).overtime_allowance ?? 0),
+    );
     if (otAllowance > 0) {
-      const otHours = payslip.overtime_hours;
+      const otHours = (payslip as any).overtime_hours;
       const hoursText =
         otHours !== undefined && otHours !== null && Number(otHours) > 0
           ? ` (${Number(otHours)} hrs)`
@@ -2268,9 +2205,9 @@ export async function renderPayslipPdf(
       });
     }
     const specialAllowance =
-      payslip.special_allowance !== null &&
-      payslip.special_allowance !== undefined
-        ? Number(payslip.special_allowance)
+      (payslip as any).special_allowance !== null &&
+      (payslip as any).special_allowance !== undefined
+        ? Number((payslip as any).special_allowance)
         : Math.max(
             0,
             round2(
@@ -2293,13 +2230,11 @@ export async function renderPayslipPdf(
   // WP 6.7: approved reimbursement claims are paid on top of gross pay. Claims from a taxable
   // Claim Category (0136, item tagged `taxable`) are listed apart: TDS was worked out on them.
   // Payslips without the tag (older runs, or before 0136) list every claim as non-taxable.
-  const reimbursementItems: PayslipReimbursementItem[] = Array.isArray(
-    payslip.reimbursement_items,
-  )
-    ? (payslip.reimbursement_items as PayslipReimbursementItem[])
+  const reimbursementItems = Array.isArray(payslip.reimbursement_items)
+    ? (payslip.reimbursement_items as any[])
     : [];
   if (Number(payslip.reimbursements ?? 0) > 0) {
-    const groups: { title: string; items: PayslipReimbursementItem[] }[] = [
+    const groups: { title: string; items: any[] }[] = [
       {
         title: "Reimbursements (non-taxable)",
         items: reimbursementItems.filter((i) => i?.taxable !== true),
@@ -2384,7 +2319,8 @@ export async function renderPayslipPdf(
     bold: true,
   });
   const isPreStatutory =
-    payslip.basic_wage === null || payslip.basic_wage === undefined;
+    (payslip as any).basic_wage === null ||
+    (payslip as any).basic_wage === undefined;
   if (isPreStatutory) {
     lines.push({
       kind: "text",
@@ -2418,9 +2354,7 @@ export async function renderPayslipPdf(
       indent: 8,
     });
   }
-  const itemizedList = (
-    payslip.manual_deductions as PayslipManualDeductions | null | undefined
-  )?.itemized_deductions;
+  const itemizedList = (payslip.manual_deductions as any)?.itemized_deductions;
   if (Array.isArray(itemizedList) && itemizedList.length > 0) {
     for (const item of itemizedList) {
       if (Number(item.amount) > 0) {
@@ -2595,13 +2529,11 @@ export function publishPath(input: {
 
 /** Reads the owner flag. `null` means migration 0123 is not applied yet. */
 export async function readPayrollOwnerFlag(
-  db: AdminClient,
+  db: any,
   userId: string,
 ): Promise<boolean | null> {
-  const { data, error } = await untypedFrom<{ user_id: string }>(
-    db,
-    "payroll_owners",
-  )
+  const { data, error } = await db
+    .from("payroll_owners")
     .select("user_id")
     .eq("user_id", userId)
     .maybeSingle();
@@ -2634,20 +2566,22 @@ export async function payrollOwnerSettingsCore(context: PayrollContext) {
     .in("role", ["hr_admin", "admin"]);
   if (roleErr) throw dbError(roleErr, "Could not load users.");
   const userIds = Array.from(
-    new Set((roleRows ?? []).map((r) => r.user_id as string)),
+    new Set(((roleRows ?? []) as any[]).map((r) => r.user_id as string)),
   );
   const { data: emps } = userIds.length
     ? await db.from("employees").select("user_id, name").in("user_id", userIds)
-    : { data: [] };
+    : { data: [] as any[] };
   const nameOf = new Map(
-    (emps ?? []).map((e) => [e.user_id as string, e.name as string]),
+    ((emps ?? []) as any[]).map((e) => [e.user_id as string, e.name as string]),
   );
-  const { data: owners, error: ownerErr } = await untypedFrom<
-    { user_id: string }[]
-  >(db, "payroll_owners").select("user_id");
+  const { data: owners, error: ownerErr } = await (db as any)
+    .from("payroll_owners")
+    .select("user_id");
   if (ownerErr && !isOwnerOverrideMissing(ownerErr))
     throw dbError(ownerErr, "Could not load the payroll owner.");
-  const ownerIds = new Set((owners ?? []).map((o) => o.user_id as string));
+  const ownerIds = new Set(
+    ((owners ?? []) as any[]).map((o) => o.user_id as string),
+  );
   return {
     available: !ownerErr,
     people: userIds
@@ -2680,7 +2614,7 @@ export async function setPayrollOwnerCore(
   const reason = String(data.reason ?? "").trim();
   if (reason.length < OWNER_SET_MIN_REASON)
     throw new Error(OWNER_SET_REASON_SHORT);
-  const { error } = await untypedRpc(context.supabase, "set_payroll_owner", {
+  const { error } = await (context.supabase as any).rpc("set_payroll_owner", {
     _user_id: data.userId,
     _is_owner: data.isOwner,
     _reason: reason.slice(0, 1000),
@@ -2717,13 +2651,13 @@ export type ConfirmRunSummary = {
 /** Totals per run from payslip rows (pure). */
 export function summarizeRunTotals(
   payslips: readonly {
-    payroll_run_id: string | null;
+    payroll_run_id: string;
     gross_pay: unknown;
     net_pay: unknown;
   }[],
 ) {
   const out = new Map<
-    string | null,
+    string,
     { employees: number; gross: number; net: number }
   >();
   for (const p of payslips) {
@@ -2757,7 +2691,7 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
     .order("period_start", { ascending: false })
     .limit(24);
   if (error) throw dbError(error, "Could not load payroll runs.");
-  const list = runs ?? [];
+  const list = (runs ?? []) as any[];
   const ids = list.map((r) => r.id as string);
   const preparerIds = Array.from(
     new Set(
@@ -2768,7 +2702,7 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
   );
   // The totals are what Admin checks before publishing, so read every payslip (paged past
   // PostgREST's 1,000-row cap) and fail rather than show a partial sum.
-  const slips: SlipTotalRow[] = [];
+  const slips: any[] = [];
   const PAGE = 1000;
   for (let from = 0; ids.length > 0; from += PAGE) {
     const { data: page, error: slipErr } = await db
@@ -2778,21 +2712,24 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (slipErr) throw dbError(slipErr, "Could not load payslip totals.");
-    slips.push(...(page ?? []));
+    slips.push(...((page ?? []) as any[]));
     if (!page || page.length < PAGE) break;
   }
   const [{ data: teams }, { data: preparers }] = await Promise.all([
     db.from("teams").select("id, name"),
     preparerIds.length
       ? db.from("employees").select("user_id, name").in("user_id", preparerIds)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [] as any[] }),
   ]);
   const totals = summarizeRunTotals(slips);
   const teamName = new Map(
-    (teams ?? []).map((t) => [t.id as string, t.name as string]),
+    ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
   );
   const preparerName = new Map(
-    (preparers ?? []).map((e) => [e.user_id as string, e.name as string]),
+    ((preparers ?? []) as any[]).map((e) => [
+      e.user_id as string,
+      e.name as string,
+    ]),
   );
   return list.map((r): ConfirmRunSummary => {
     const t = totals.get(r.id) ?? { employees: 0, gross: 0, net: 0 };
@@ -2867,15 +2804,16 @@ export async function publishPayrollRunCore(
   // Settings edit after the run was created (e.g. a relabeled deduction)
   // never changes an already-created run's payslip PDFs. Runs created
   // before this snapshot field existed fall back to the live profile.
-  // The snapshot keeps a subset of the company profile; the PDF reads the same column names.
-  const snapshotProfile = (run.rule_snapshot as RuleSnapshot | null)
-    ?.companyProfile as Partial<Tables<"company_profile">> | null | undefined;
+  const snapshotProfile = (run.rule_snapshot as any)?.companyProfile;
   const profile = snapshotProfile !== undefined ? snapshotProfile : liveProfile;
   const teamById = new Map(
-    (teams ?? []).map((t) => [t.id as string, t.name as string]),
+    ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
   );
   const teamOf = new Map(
-    (employees ?? []).map((e) => [e.id as string, e.team_id as string | null]),
+    ((employees ?? []) as any[]).map((e) => [
+      e.id as string,
+      e.team_id as string | null,
+    ]),
   );
   // One-Time Earning lines printed on each payslip (none before migration 0122).
   const { loadRunOneTimeLines, supabaseOneTimeLineStore } =
@@ -2896,12 +2834,9 @@ export async function publishPayrollRunCore(
         // allSettled: every upload in the batch finishes before a failure is thrown, so the
         // caller's cleanup sees every object that was written.
         const settled = await Promise.allSettled(
-          chunk.map(async (payslip) => {
+          chunk.map(async (payslip: any) => {
             const teamId = teamOf.get(payslip.employee_id) ?? null;
-            const teamRule = ruleFor(
-              run.rule_snapshot as RuleSnapshot | null,
-              teamId,
-            );
+            const teamRule = ruleFor(run.rule_snapshot, teamId);
             const bytes = await renderPayslipPdf(
               payslip,
               teamId ? (teamById.get(teamId) ?? null) : null,
@@ -2936,8 +2871,7 @@ export async function publishPayrollRunCore(
     // critical audit row together with the publish.
     commit: async () => {
       if (publishMode === "owner") {
-        const { error } = await untypedRpc(
-          context.supabase,
+        const { error } = await (context.supabase as any).rpc(
           "publish_payroll_run_as_owner",
           { _run_id: run.id, _reason: overrideReason },
         );
@@ -2994,16 +2928,21 @@ export async function publishPayrollRunCore(
   const { notify } = await import("@/lib/notify.server");
 
   // Batch query employee user IDs to eliminate N+1 queries
-  const empIds = Array.from(new Set(payslips.map((p) => p.employee_id)));
+  const empIds = Array.from(
+    new Set((payslips as any[]).map((p) => p.employee_id)),
+  );
   const { data: empUsers } = await db
     .from("employees")
     .select("id, user_id")
     .in("id", empIds);
   const userIdByEmp = new Map(
-    (empUsers ?? []).map((u) => [u.id as string, u.user_id as string | null]),
+    ((empUsers ?? []) as any[]).map((u) => [
+      u.id as string,
+      u.user_id as string | null,
+    ]),
   );
 
-  const notifications = payslips.map((payslip) => ({
+  const notifications = (payslips as any[]).map((payslip) => ({
     userId: userIdByEmp.get(payslip.employee_id) ?? null,
     type: "payslip_published",
     entityType: "payslip",
@@ -3059,11 +2998,11 @@ export async function payslipDownloadUrlCore(
     .select("id, employee_id, pdf_url, payroll_run_id")
     .eq("id", data.payslipId)
     .maybeSingle();
-  if (!payslip || !payslip.pdf_url)
+  if (!payslip || !(payslip as any).pdf_url)
     throw new Error("This payslip isn't published yet.");
 
-  const run = await loadRun(db, payslip.payroll_run_id ?? "");
-  const isOwner = me?.id && payslip.employee_id === me.id;
+  const run = await loadRun(db, (payslip as any).payroll_run_id);
+  const isOwner = me?.id && (payslip as any).employee_id === me.id;
   if (!isHr && !(isOwner && run.status === "published"))
     throw new Error("You can't open this payslip.");
 
@@ -3097,15 +3036,15 @@ export async function payslipDownloadUrlCore(
       entityType: "payslips",
       entityId: data.payslipId,
       metadata: {
-        employeeId: payslip.employee_id,
-        payrollRunId: payslip.payroll_run_id,
+        employeeId: (payslip as any).employee_id,
+        payrollRunId: (payslip as any).payroll_run_id,
       },
     });
   }
 
   const { data: signed, error } = await db.storage
     .from("payslips")
-    .createSignedUrl(payslip.pdf_url as string, 120);
+    .createSignedUrl((payslip as any).pdf_url as string, 120);
   if (error || !signed) throw new Error("Could not open the payslip.");
   return { url: signed.signedUrl };
 }

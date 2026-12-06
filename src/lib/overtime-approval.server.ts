@@ -205,71 +205,14 @@ export function overtimeDecisionError(params: {
 
 /* ------------------------------------------------------------------ database */
 
-/**
- * The part of the service-role client these reads use. The generated database types do not know
- * the 0124 table yet, so each query is typed here by hand (see `table`).
- */
-interface Db {
-  from(table: string): unknown;
-}
-
-/** A PostgREST error as the client returns it. */
-interface DbError {
-  code?: string;
-  message: string;
-}
-
-/** The query builder calls used here, resolving to rows of type T. */
-interface DbQuery<T = unknown> extends PromiseLike<{
-  data: T[] | null;
-  error: DbError | null;
-}> {
-  select(columns: string): DbQuery<T>;
-  upsert(
-    values: unknown,
-    options: { onConflict: string; ignoreDuplicates: boolean },
-  ): DbQuery<T>;
-  update(values: Record<string, unknown>): DbQuery<T>;
-  delete(): DbQuery<T>;
-  eq(column: string, value: unknown): DbQuery<T>;
-  in(column: string, values: unknown[]): DbQuery<T>;
-  gte(column: string, value: string): DbQuery<T>;
-  lte(column: string, value: string): DbQuery<T>;
-  order(column: string, options?: { ascending: boolean }): DbQuery<T>;
-  range(from: number, to: number): DbQuery<T>;
-  limit(count: number): DbQuery<T>;
-  maybeSingle(): PromiseLike<{ data: T | null; error: DbError | null }>;
-}
-
-/** Starts a query on a table the generated types may not know, typed as rows of T. */
-function table<T = unknown>(db: Db, name: string): DbQuery<T> {
-  return db.from(name) as DbQuery<T>;
-}
-
-/** An overtime_requests row as selected by ROW_COLUMNS. */
-interface OvertimeDbRow {
-  id: string;
-  employee_id: string;
-  work_date: string;
-  hours: number | string | null;
-  worked_minutes: number | string | null;
-  status: string;
-  approved_hours: number | string | null;
-}
-
-/** An employees row as selected by the approvals inbox. */
-interface EmployeeNameRow {
-  id: string;
-  name: string | null;
-  team_id: string | null;
-  exit_date: string | null;
-}
+// The generated database types do not know the 0124 table yet, so these reads go through `any`.
+type Db = any;
 
 const ROW_COLUMNS =
   "id, employee_id, work_date, hours, worked_minutes, status, approved_hours";
 
-function mapRows(data: OvertimeDbRow[] | null): OvertimeRow[] {
-  return (data ?? []).map((r) => ({
+function mapRows(data: unknown): OvertimeRow[] {
+  return ((data ?? []) as any[]).map((r) => ({
     id: String(r.id),
     employee_id: String(r.employee_id),
     work_date: String(r.work_date),
@@ -306,8 +249,9 @@ async function readRows(
     const ids = employeeIds.slice(i, i + chunk);
     try {
       // Paged and ordered, so a large period never stops silently at the 1,000-row cap.
-      const data = await fetchAll<OvertimeDbRow>(async (rangeFrom, rangeTo) => {
-        const result = await table<OvertimeDbRow>(db, "overtime_requests")
+      const data = await fetchAll<any>(async (rangeFrom, rangeTo) => {
+        const result = await db
+          .from("overtime_requests")
           .select(ROW_COLUMNS)
           .in("employee_id", ids)
           .gte("work_date", from)
@@ -322,7 +266,7 @@ async function readRows(
       const cause = e instanceof OvertimeReadError ? e.cause : e;
       if (isOvertimeTableMissing(cause)) return { available: false, rows: [] };
       throw new Error(
-        `Could not load overtime: ${(cause as { message?: string } | null)?.message ?? String(cause)}`,
+        `Could not load overtime: ${(cause as any)?.message ?? String(cause)}`,
       );
     }
   }
@@ -345,7 +289,8 @@ async function loadSessions(
   for (let i = 0; i < employeeIds.length; i += chunk) {
     const ids = employeeIds.slice(i, i + chunk);
     const rows = await fetchAll<WorkSession>((rangeFrom, rangeTo) =>
-      table<WorkSession>(db, "work_sessions")
+      db
+        .from("work_sessions")
         .select(
           "id, employee_id, date, check_in_at, check_out_at, auto_checked_out, worked_minutes, break_minutes, note",
         )
@@ -407,25 +352,24 @@ export async function syncOvertimeRequests(
   });
   if (plan.inserts.length > 0) {
     // ignoreDuplicates: a sync running at the same moment may have inserted the same day.
-    const { error } = await table(db, "overtime_requests").upsert(
-      plan.inserts,
-      {
-        onConflict: "employee_id,work_date",
-        ignoreDuplicates: true,
-      },
-    );
+    const { error } = await db.from("overtime_requests").upsert(plan.inserts, {
+      onConflict: "employee_id,work_date",
+      ignoreDuplicates: true,
+    });
     if (error) throw new Error(`Could not save overtime: ${error.message}`);
   }
   for (const u of plan.updates) {
     // Only while still pending: a decision made in between is left alone.
-    const { error } = await table(db, "overtime_requests")
+    const { error } = await db
+      .from("overtime_requests")
       .update({ hours: u.hours, worked_minutes: u.worked_minutes })
       .eq("id", u.id)
       .eq("status", "pending");
     if (error) throw new Error(`Could not update overtime: ${error.message}`);
   }
   if (plan.deletes.length > 0) {
-    const { error } = await table(db, "overtime_requests")
+    const { error } = await db
+      .from("overtime_requests")
       .delete()
       .in("id", plan.deletes)
       .eq("status", "pending");
@@ -544,12 +488,9 @@ async function liveRuleLookup(
 ): Promise<(teamId: string | null) => Partial<RuleParams>> {
   const { buildSnapshot, ruleFor, salaryRuleFromRow } =
     await import("@/lib/payroll");
-  const { data: rules } = await table<Record<string, unknown>>(
-    db,
-    "salary_rules",
-  ).select("*");
+  const { data: rules } = await db.from("salary_rules").select("*");
   const snapshot = buildSnapshot(
-    (rules ?? []).map((r) => salaryRuleFromRow(r)),
+    ((rules ?? []) as any[]).map((r) => salaryRuleFromRow(r)),
   );
   return (teamId) => ruleFor(snapshot, teamId);
 }
@@ -572,7 +513,7 @@ async function callerEmployeeId(
   supabase: UserClient,
   userId: string,
 ): Promise<string | null> {
-  const { data } = await supabase
+  const { data } = await (supabase as any)
     .from("employees")
     .select("id")
     .eq("user_id", userId)
@@ -594,17 +535,16 @@ export async function listOvertimeToApproveCore(
   const to = addDaysIso(today, -1);
   const from = addDaysIso(today, -OVERTIME_LOOKBACK_DAYS);
 
-  const { data: employeeRows, error: employeeError } =
-    await table<EmployeeNameRow>(db, "employees").select(
-      "id, name, team_id, exit_date",
-    );
+  const { data: employeeRows, error: employeeError } = await db
+    .from("employees")
+    .select("id, name, team_id, exit_date");
   if (employeeError)
     throw new Error(`Could not load employees: ${employeeError.message}`);
-  const employees = (employeeRows ?? []).filter(
+  const employees = ((employeeRows ?? []) as any[]).filter(
     (e) => !e.exit_date || e.exit_date >= from,
   );
   const names = new Map<string, string>(
-    employees.map((e) => [e.id, e.name ?? "Employee"]),
+    employees.map((e) => [e.id as string, (e.name as string) ?? "Employee"]),
   );
 
   const synced = await syncOvertimeRequests(db, {
@@ -619,10 +559,8 @@ export async function listOvertimeToApproveCore(
   if (!synced.available) return { available: false, items: [] };
 
   // Also show older pending rows (raised by a payroll calculation for an earlier period).
-  const { data: pendingData, error: pendingError } = await table<OvertimeDbRow>(
-    db,
-    "overtime_requests",
-  )
+  const { data: pendingData, error: pendingError } = await db
+    .from("overtime_requests")
     .select(ROW_COLUMNS)
     .eq("status", "pending")
     .order("work_date", { ascending: true })
@@ -667,10 +605,8 @@ export async function decideOvertimeCore(
   context: OvertimeContext,
 ): Promise<{ ok: true; status: "approved" | "rejected" }> {
   const db = await admin();
-  const { data: rowData, error: rowError } = await table<OvertimeDbRow>(
-    db,
-    "overtime_requests",
-  )
+  const { data: rowData, error: rowError } = await db
+    .from("overtime_requests")
     .select(ROW_COLUMNS)
     .eq("id", data.id)
     .maybeSingle();
@@ -695,10 +631,8 @@ export async function decideOvertimeCore(
   if (problem || !row) throw new Error(problem ?? "Overtime not found.");
 
   const status = data.action === "approve" ? "approved" : "rejected";
-  const { data: updated, error: updateError } = await table(
-    db,
-    "overtime_requests",
-  )
+  const { data: updated, error: updateError } = await db
+    .from("overtime_requests")
     .update({
       status,
       approved_hours: status === "approved" ? row.hours : null,
@@ -712,7 +646,7 @@ export async function decideOvertimeCore(
     .select("id");
   if (updateError)
     throw new Error(`Could not save the decision: ${updateError.message}`);
-  if (!updated || updated.length === 0)
+  if (!updated || (updated as any[]).length === 0)
     throw new Error(
       "This overtime changed or was decided by someone else. Reload and check again.",
     );

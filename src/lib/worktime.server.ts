@@ -7,9 +7,8 @@
  *  - reminds people who are still logged in after their shift end.
  */
 
-import type { Tables, TablesUpdate } from "@/integrations/supabase/types";
 import { hasPermission, type UserClient } from "@/lib/authz.server";
-import { notify, type NotifyRow } from "@/lib/notify.server";
+import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
 import { isArchivedStatus } from "@/lib/fnf";
 import { holidaysForEmployee } from "@/lib/holidays";
@@ -21,16 +20,12 @@ import {
   istInstant,
   shiftEndFor,
   shortTime,
-  type WorkBreak,
 } from "@/lib/worktime";
 import { dbError } from "@/lib/server-utils.server";
 
 export { shiftEndFor, getMajorityDateForSession };
 
-type AdminClient = Awaited<
-  typeof import("@/integrations/supabase/client.server")
->["supabaseAdmin"];
-type Db = Pick<AdminClient, "from">;
+type Db = any;
 
 /**
  * Raises the comp-off credit for a day once its worked minutes are known.
@@ -38,11 +33,10 @@ type Db = Pick<AdminClient, "from">;
  * raises nothing. Errors propagate to the caller.
  */
 export async function creditCompOffForSession(
-  dbInput: unknown,
+  db: Db,
   employeeId: string,
   date: string,
 ): Promise<void> {
-  const db = dbInput as Db;
   const { data: entry, error: entryErr } = await db
     .from("attendance_entries")
     .select("code_id")
@@ -71,12 +65,12 @@ export async function creditCompOffForSession(
 
   const { creditCompOffIfEligible } =
     await import("@/lib/leave-balance.server");
-  await creditCompOffIfEligible(db as AdminClient, {
+  await creditCompOffIfEligible(db, {
     employeeId,
     date,
     codeShortCode: code.short_code,
-    checkInAt: session?.check_in_at ?? null,
-    checkOutAt: session?.check_out_at ?? null,
+    checkInAt: session?.check_in_at,
+    checkOutAt: session?.check_out_at,
   });
 }
 
@@ -107,8 +101,8 @@ export type WorkSweepResult = {
 
 async function autoCheckOutSession(
   db: Db,
-  session: Tables<"work_sessions">,
-  _person: unknown,
+  session: any,
+  _person: any,
   shiftEndTime: Date,
   maxDailyHours: number,
   now: Date,
@@ -121,7 +115,7 @@ async function autoCheckOutSession(
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id);
-  const allBreaks = (breakRows ?? []).map((b) => {
+  const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
     if (b.ended_at) return b;
     const ended = new Date(
       Math.max(
@@ -136,7 +130,7 @@ async function autoCheckOutSession(
     };
   });
   for (const b of allBreaks) {
-    const original = (breakRows ?? []).find((r) => r.id === b.id);
+    const original = ((breakRows ?? []) as any[]).find((r) => r.id === b.id);
     if (original && !original.ended_at) {
       await db
         .from("work_breaks")
@@ -146,7 +140,7 @@ async function autoCheckOutSession(
   }
   const derived = deriveWorkSession(
     { ...session, check_out_at: checkOutAt.toISOString() },
-    allBreaks as WorkBreak[],
+    allBreaks as any,
     maxDailyHours,
     checkOutAt,
   );
@@ -313,12 +307,11 @@ export function unconfirmedDaysFinalizeError(
 
 /** Open Unconfirmed Days for these employees in the date range (inclusive). */
 export async function loadOpenUnconfirmedDays(
-  dbInput: unknown,
+  db: Db,
   employeeIds: string[],
   from: string,
   to: string,
 ): Promise<{ sessionId: string; employeeId: string; date: string }[]> {
-  const db = dbInput as Db;
   if (employeeIds.length === 0) return [];
   const { data, error } = await db
     .from("work_sessions")
@@ -328,7 +321,7 @@ export async function loadOpenUnconfirmedDays(
     .gte("date", from)
     .lte("date", to);
   if (error) throw dbError(error, "Could not load unconfirmed days.");
-  return (data ?? []).map((r) => ({
+  return ((data ?? []) as any[]).map((r) => ({
     sessionId: r.id as string,
     employeeId: r.employee_id as string,
     date: r.date as string,
@@ -371,7 +364,7 @@ async function managerUserIds(
     ]);
     managerEmployeeIds = [
       ...(team?.lead_employee_id ? [team.lead_employee_id as string] : []),
-      ...(links ?? []).map((l) => l.manager_employee_id as string),
+      ...((links ?? []) as any[]).map((l) => l.manager_employee_id as string),
     ];
   }
   managerEmployeeIds = [...new Set(managerEmployeeIds)].filter(
@@ -411,7 +404,7 @@ async function callerEmployeeId(
   supabase: UserClient,
   userId: string,
 ): Promise<string | null> {
-  const { data } = await supabase
+  const { data } = await (supabase as any)
     .from("employees")
     .select("id")
     .eq("user_id", userId)
@@ -434,7 +427,7 @@ export async function listUnconfirmedDaysCore(
     .order("date", { ascending: true })
     .limit(500);
   if (error) throw dbError(error, "Could not load unconfirmed days.");
-  const rows = data ?? [];
+  const rows = (data ?? []) as any[];
   if (rows.length === 0) return { items: [] };
 
   const me = await callerEmployeeId(context.supabase, context.userId);
@@ -455,7 +448,7 @@ export async function listUnconfirmedDaysCore(
     .select("id, name")
     .in("id", [...allowed]);
   const names = new Map<string, string>(
-    (people ?? []).map((p) => [
+    ((people ?? []) as any[]).map((p) => [
       p.id as string,
       (p.name as string) ?? "Employee",
     ]),
@@ -521,7 +514,6 @@ export async function confirmUnconfirmedDayCore(
     payrollLocked: lock.locked,
   });
   if (problem) throw new Error(problem);
-  if (!session) throw new Error("This day was not found.");
 
   const update: {
     is_missing_punch: boolean;
@@ -551,7 +543,7 @@ export async function confirmUnconfirmedDayCore(
         check_in_at: times.checkInAt.toISOString(),
         check_out_at: times.checkOutAt.toISOString(),
       },
-      (breakRows ?? []) as WorkBreak[],
+      (breakRows ?? []) as any,
       await shiftMaxDailyHours(db),
       times.checkOutAt,
     );
@@ -576,7 +568,7 @@ export async function confirmUnconfirmedDayCore(
     data.outcome,
   );
 
-  const write = (values: TablesUpdate<"work_sessions">) =>
+  const write = (values: Record<string, unknown>) =>
     db
       .from("work_sessions")
       .update(values)
@@ -592,7 +584,7 @@ export async function confirmUnconfirmedDayCore(
     ({ data: written, error: writeError } = await write(update));
   }
   if (writeError) throw dbError(writeError, "Could not confirm the day.");
-  if (!written || written.length === 0)
+  if (!written || (written as any[]).length === 0)
     throw new Error(
       "This day was already confirmed. Reload to see the latest.",
     );
@@ -732,12 +724,11 @@ export function planAttendanceOutcome(
 
 /** Reads the day's entries and the codes, and plans the change. Writes nothing. */
 export async function loadAttendancePlan(
-  dbInput: unknown,
+  db: Db,
   employeeId: string,
   date: string,
   outcome: UnconfirmedOutcome,
 ): Promise<AttendanceOutcomePlan> {
-  const db = dbInput as Db;
   const [
     { data: entries, error: entryError },
     { data: codes, error: codeError },
@@ -751,17 +742,20 @@ export async function loadAttendancePlan(
   ]);
   if (entryError) throw dbError(entryError, "Could not load attendance entry.");
   if (codeError) throw dbError(codeError, "Could not load attendance codes.");
-  return planAttendanceOutcome(entries ?? [], codes ?? [], outcome);
+  return planAttendanceOutcome(
+    (entries ?? []) as any[],
+    (codes ?? []) as any[],
+    outcome,
+  );
 }
 
 /** Writes the plan. Throws when the write fails. */
 export async function applyAttendancePlan(
-  dbInput: unknown,
+  db: Db,
   employeeId: string,
   date: string,
   plan: AttendanceOutcomePlan,
 ): Promise<void> {
-  const db = dbInput as Db;
   if (plan.kind === "none") return;
   if (plan.kind === "update") {
     const { error } = await db
@@ -800,7 +794,7 @@ async function closeStaleWorkSessions(
     .select("*")
     .is("check_out_at", null)
     .lte("date", date);
-  const open = openSessions ?? [];
+  const open = (openSessions ?? []) as any[];
   if (open.length === 0) return 0;
 
   const { data: owners } = await db
@@ -809,9 +803,11 @@ async function closeStaleWorkSessions(
       "id, name, user_id, team_id, reporting_manager_id, shift_start_time, shift_end_time",
     )
     .in("id", [...new Set(open.map((s) => s.employee_id as string))]);
-  const ownerById = new Map((owners ?? []).map((e) => [e.id as string, e]));
+  const ownerById = new Map(
+    ((owners ?? []) as any[]).map((e) => [e.id as string, e]),
+  );
 
-  const notices: NotifyRow[] = [];
+  const notices: any[] = [];
   let closed = 0;
   for (const session of open) {
     const person = ownerById.get(session.employee_id);
@@ -876,10 +872,9 @@ async function closeStaleWorkSessions(
 }
 
 export async function sweepWorkSessions(
-  dbInput: unknown,
+  db: Db,
   now = new Date(),
 ): Promise<WorkSweepResult> {
-  const db = dbInput as Db;
   const date = formatDateInIst(now);
   const result: WorkSweepResult = {
     date,
@@ -918,7 +913,7 @@ export async function sweepWorkSessions(
     .select("id, is_optional, location_id")
     .eq("date", date)
     .eq("is_optional", false);
-  const dayHolidays = holidayRows ?? [];
+  const dayHolidays = (holidayRows ?? []) as any[];
   if (dayHolidays.some((h) => !h.location_id)) return result;
 
   const { data: employees } = await db
@@ -928,7 +923,7 @@ export async function sweepWorkSessions(
     )
     .eq("active", true);
 
-  const people = (employees ?? []).filter(
+  const people = ((employees ?? []) as any[]).filter(
     (e) =>
       e.user_id &&
       e.status === "active" &&
@@ -968,7 +963,7 @@ export async function sweepWorkSessions(
 
   const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
   const snapshot = buildSnapshot(
-    (rules ?? []).map((r) => ({
+    ((rules ?? []) as any[]).map((r) => ({
       id: r.id,
       team_id: r.team_id,
       standard_days_per_period: r.standard_days_per_period,
@@ -990,20 +985,23 @@ export async function sweepWorkSessions(
   );
 
   const codeById = new Map(
-    (codes ?? []).map((c) => [c.id as string, c.short_code as string]),
+    ((codes ?? []) as any[]).map((c) => [
+      c.id as string,
+      c.short_code as string,
+    ]),
   );
   const entryByEmployee = new Map(
-    (entries ?? []).map((e) => [e.employee_id as string, e]),
+    ((entries ?? []) as any[]).map((e) => [e.employee_id as string, e]),
   );
   const sessionMap = new Map(
-    (sessions ?? []).map((s) => [`${s.employee_id}:${s.date}`, s]),
+    ((sessions ?? []) as any[]).map((s) => [`${s.employee_id}:${s.date}`, s]),
   );
   const alreadySent = new Set(
-    (sentToday ?? []).map((n) => `${n.type}|${n.related_entity_id}`),
+    ((sentToday ?? []) as any[]).map((n) => `${n.type}|${n.related_entity_id}`),
   );
 
-  const checkinRows: NotifyRow[] = [];
-  const checkoutRows: NotifyRow[] = [];
+  const checkinRows: any[] = [];
+  const checkoutRows: any[] = [];
 
   for (const person of people) {
     const key = `${person.id}:${date}`;

@@ -82,7 +82,7 @@ export function overrideRuleTags(
  * audit log as an `override_rule_tags` row. Returns the tags.
  */
 export async function recordOverrideRuleTags(
-  db: unknown,
+  db: any,
   params: OverrideRuleParams,
 ): Promise<OverrideRuleTag[]> {
   const rules = overrideRuleTags(params);

@@ -22,7 +22,6 @@ import {
   recordNoticeBuyoutApproval,
 } from "@/lib/offboarding.server";
 import {
-  type CriticalAuditEntry,
   DEFAULT_LINK_DAYS,
   LINK_ALREADY_CLOSED,
   LINK_ANONYMISED,
@@ -47,36 +46,12 @@ import {
   revokeSecureDocumentLink,
 } from "@/lib/secure-document-link.server";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, any>;
 type Filter = {
   op: "eq" | "neq" | "in" | "is" | "gt" | "lte";
   field: string;
-  val: unknown;
+  val: any;
 };
-
-/** One rpc() call the fake database received. */
-type RpcCall = { fn: string; args: unknown };
-
-/** The chainable query the fake returns. Filters return the chain; awaiting it runs the query. */
-interface FakeChain {
-  select(): FakeChain;
-  insert(p: Row | Row[]): FakeChain;
-  update(p: Row): FakeChain;
-  delete(): FakeChain;
-  eq(field: string, val: unknown): FakeChain;
-  neq(field: string, val: unknown): FakeChain;
-  in(field: string, val: unknown): FakeChain;
-  is(field: string, val: unknown): FakeChain;
-  gt(field: string, val: unknown): FakeChain;
-  lte(field: string, val: unknown): FakeChain;
-  order(): FakeChain;
-  maybeSingle(): Promise<{ data: unknown; error: unknown }>;
-  single(): Promise<{ data: unknown; error: unknown }>;
-  then(
-    resolve: (value: unknown) => unknown,
-    reject?: (reason: unknown) => unknown,
-  ): Promise<unknown>;
-}
 
 const HR = "11111111-1111-4111-8111-111111111111";
 const HR2 = "22222222-2222-4222-8222-222222222222";
@@ -168,7 +143,7 @@ function makeDb(
     seconds: number;
     download?: string;
   }[] = [];
-  const rpcCalls: RpcCall[] = [];
+  const rpcCalls: { fn: string; args: any }[] = [];
   let nextId = 1;
 
   const matches = (row: Row, filters: Filter[]) =>
@@ -180,7 +155,7 @@ function makeDb(
         case "neq":
           return v !== f.val;
         case "in":
-          return (f.val as unknown[]).includes(v);
+          return (f.val as any[]).includes(v);
         case "is":
           return (v ?? null) === f.val;
         case "gt":
@@ -192,7 +167,7 @@ function makeDb(
 
   function from(table: string) {
     let action: "select" | "insert" | "update" | "delete" = "select";
-    let payload: Row | Row[] | null = null;
+    let payload: any = null;
     const filters: Filter[] = [];
     const run = () => {
       if (opts.missingTables?.includes(table))
@@ -211,7 +186,7 @@ function makeDb(
       const rows = (tables[table] ??= []);
       if (action === "insert") {
         const list = (Array.isArray(payload) ? payload : [payload]).map(
-          (r) => ({
+          (r: Row) => ({
             id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
             consumed_at: null,
             revoked_at: null,
@@ -233,32 +208,32 @@ function makeDb(
       for (const r of hit) Object.assign(r, structuredClone(payload));
       return { data: hit.map((r) => ({ id: r.id })), error: null };
     };
-    const chain: FakeChain = {
+    const chain: any = {
       select: () => chain,
-      insert: (p) => ((action = "insert"), (payload = p), chain),
-      update: (p) => ((action = "update"), (payload = p), chain),
+      insert: (p: any) => ((action = "insert"), (payload = p), chain),
+      update: (p: any) => ((action = "update"), (payload = p), chain),
       delete: () => ((action = "delete"), chain),
-      eq: (field: string, val: unknown) => (
+      eq: (field: string, val: any) => (
         filters.push({ op: "eq", field, val }),
         chain
       ),
-      neq: (field: string, val: unknown) => (
+      neq: (field: string, val: any) => (
         filters.push({ op: "neq", field, val }),
         chain
       ),
-      in: (field: string, val: unknown) => (
+      in: (field: string, val: any) => (
         filters.push({ op: "in", field, val }),
         chain
       ),
-      is: (field: string, val: unknown) => (
+      is: (field: string, val: any) => (
         filters.push({ op: "is", field, val }),
         chain
       ),
-      gt: (field: string, val: unknown) => (
+      gt: (field: string, val: any) => (
         filters.push({ op: "gt", field, val }),
         chain
       ),
-      lte: (field: string, val: unknown) => (
+      lte: (field: string, val: any) => (
         filters.push({ op: "lte", field, val }),
         chain
       ),
@@ -271,15 +246,16 @@ function makeDb(
         const r = run();
         return { data: r.data ? (r.data[0] ?? null) : null, error: r.error };
       },
-      then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
+      then: (resolve: any, reject: any) =>
+        Promise.resolve(run()).then(resolve, reject),
     };
     return chain;
   }
 
-  const db = {
+  const db: any = {
     from,
     failTable: (t: string) => failing.add(t),
-    rpc: async (fn: string, args: unknown) => {
+    rpc: async (fn: string, args: any) => {
       rpcCalls.push({ fn, args });
       return { data: 0, error: null };
     },
@@ -312,8 +288,8 @@ function makeDb(
 }
 
 function auditSpy(fail = false) {
-  const calls: CriticalAuditEntry[] = [];
-  const fn = async (_db: unknown, entry: CriticalAuditEntry) => {
+  const calls: any[] = [];
+  const fn = async (_db: any, entry: any) => {
     if (fail) throw new Error("Could not record audit log: down");
     calls.push(entry);
   };
@@ -323,7 +299,7 @@ function auditSpy(fail = false) {
 const fakeForm16 = async () => ({ bytes: new Uint8Array([37, 80, 68, 70]) });
 
 async function issue(
-  db: unknown,
+  db: any,
   documents: unknown = [{ kind: "payslip", id: PS1 }],
   extra: Partial<{ expiresInDays: unknown; employeeId: string }> = {},
 ) {
@@ -464,7 +440,7 @@ describe("issueSecureDocumentLink", () => {
   it("refuses to hand over files when the anonymised check fails at use time", async () => {
     const { db, tables } = makeDb();
     const { res } = await issue(db);
-    db.failTable("pii_anonymised_employees");
+    (db as any).failTable("pii_anonymised_employees");
     const out = await redeemSecureDocumentLink(db, res.token, {
       audit: auditSpy().fn,
       now: () => NOW,
@@ -515,10 +491,10 @@ describe("issueSecureDocumentLink", () => {
 });
 
 describe("HR-only entry points", () => {
-  const session = (allowed: boolean, calls: RpcCall[] = []) => ({
+  const session = (allowed: boolean, calls: any[] = []) => ({
     userId: HR,
     supabase: {
-      rpc: async (fn: string, args: unknown) => {
+      rpc: async (fn: string, args: any) => {
         calls.push({ fn, args });
         return { data: allowed, error: null };
       },
@@ -528,7 +504,7 @@ describe("HR-only entry points", () => {
   it("refuse without people.offboard held company-wide: no row, no audit", async () => {
     const { db, tables } = makeDb();
     const audit = auditSpy();
-    const calls: RpcCall[] = [];
+    const calls: any[] = [];
     await expect(
       issueSecureDocumentLinkAsHr(
         session(false, calls),
@@ -857,7 +833,7 @@ describe("public pages", () => {
 
 /* ---------------------------------------------------------- Notice Buyout */
 
-function settlement(extra: Row = {}): Row & { id: string } {
+function settlement(extra: Row = {}): Row {
   return {
     id: "f0000000-0000-4000-8000-000000000001",
     employee_id: EMP,

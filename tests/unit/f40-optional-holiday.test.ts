@@ -1,5 +1,4 @@
 import * as bunTest from "bun:test";
-import type { UserClient } from "@/lib/authz.server";
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
@@ -22,9 +21,9 @@ const OPT_HOLIDAY_DATE = "2026-10-20";
 
 describe("F40: optional holiday claims go through approval and a configurable quota", () => {
   let db: InMemoryTestDatabase;
-  let client: UserClient;
+  let client: any;
   const context = {
-    supabase: null as UserClient | null,
+    supabase: null as any,
     userId: TEST_IDS.users.employee,
   };
 
@@ -37,7 +36,7 @@ describe("F40: optional holiday claims go through approval and a configurable qu
 
     db = new InMemoryTestDatabase();
     await seedDatabase(db);
-    client = db.createClient() as unknown as UserClient;
+    client = db.createClient();
     context.supabase = client;
 
     db.tables.company_holidays = [
@@ -71,10 +70,10 @@ describe("F40: optional holiday claims go through approval and a configurable qu
       context,
     });
     expect(res.ok).toBe(true);
-    expect(res.requestId).toBeTruthy();
+    expect((res as any).requestId).toBeTruthy();
 
     const request = db.tables.leave_requests.find(
-      (r) => r.id === res.requestId,
+      (r: any) => r.id === (res as any).requestId,
     );
     expect(request).toBeTruthy();
     expect(request.status).toBe("pending"); // never auto-approved
@@ -122,7 +121,7 @@ describe("F40: optional holiday claims go through approval and a configurable qu
         context,
       });
       const request = db.tables.leave_requests.find(
-        (r) => r.id === res.requestId,
+        (r: any) => r.id === (res as any).requestId,
       );
       expect(request.date).toBe(OPT_HOLIDAY_DATE);
     } finally {

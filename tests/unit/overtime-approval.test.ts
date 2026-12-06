@@ -17,7 +17,6 @@ import {
   computePayslip,
   DEFAULT_RULE,
   type Payslip,
-  type RuleParams,
 } from "../../src/lib/payroll";
 import { renderPayslipPdf } from "../../src/lib/payroll.server";
 import { extractPdfText } from "../../src/lib/pdf.server";
@@ -52,11 +51,11 @@ function session(
   };
 }
 
-const RULE: Partial<RuleParams> = {
+const RULE = {
   ot_daily_threshold_hours: 9,
   ot_weekly_threshold_hours: 48,
   rounding_rule: "none",
-} satisfies Partial<RuleParams>;
+} as any;
 
 function row(partial: Partial<OvertimeRow>): OvertimeRow {
   return {

@@ -392,10 +392,10 @@ describe("Form 16 salary includes One-Time Earnings", () => {
     });
 
     it("before 0127 (no lump-sum columns) the slip is counted at its wages", async () => {
-      const old: Record<string, unknown> = separation();
-      delete old.leave_encashment;
-      delete old.gratuity;
-      delete old.fnf_settlement_id;
+      const old = separation();
+      delete (old as any).leave_encashment;
+      delete (old as any).gratuity;
+      delete (old as any).fnf_settlement_id;
       const got = await publishedPayslipsForYear(
         fakeDb({ payroll_runs: runs, payslips: [old], employees }),
         "e1",
@@ -573,7 +573,7 @@ describe("Form 16 salary includes One-Time Earnings", () => {
       id: `l${String(i).padStart(5, "0")}`,
     }));
     const store = supabaseOneTimeLineStore(
-      fakeDb({ payroll_one_time_lines: many }),
+      fakeDb({ payroll_one_time_lines: many }) as any,
     );
     expect(await store.listForRuns(["r1"])).toHaveLength(2345);
   });
@@ -729,18 +729,6 @@ function line(
   };
 }
 
-/** The chainable part of the fake query builder. Each step returns the builder; awaiting it resolves the rows. */
-interface FakeBuilder {
-  select(): FakeBuilder;
-  order(): FakeBuilder;
-  range(from: number, to: number): FakeBuilder;
-  eq(col: string, v: unknown): FakeBuilder;
-  in(col: string, vs: unknown[]): FakeBuilder;
-  gte(col: string, v: string): FakeBuilder;
-  lte(col: string, v: string): FakeBuilder;
-  then(resolve: (v: unknown) => void): void;
-}
-
 /** Just enough of the Supabase query builder for the loader. */
 function fakeDb(
   tables: Record<string, Record<string, unknown>[]>,
@@ -750,7 +738,7 @@ function fakeDb(
     from(table: string) {
       const filters: ((row: Record<string, unknown>) => boolean)[] = [];
       let window: [number, number] | null = null;
-      const builder: FakeBuilder = {
+      const builder: any = {
         select: () => builder,
         order: () => builder,
         range: (from: number, to: number) => {

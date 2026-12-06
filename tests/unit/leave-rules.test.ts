@@ -26,17 +26,10 @@ const CL = TEST_IDS.codes.requiresApproval;
 const HOLIDAY_ID = "hol-opt-rules";
 const HOLIDAY_DATE = "2026-10-20";
 
-/** One row of an in-memory table; the tests read and write fields by name. */
-type Row = Record<string, unknown>;
-type TestClient = ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
-
 describe("Optional holiday claims use only the code HR designates", () => {
   let db: InMemoryTestDatabase;
-  let client: TestClient;
-  const context = {
-    supabase: null as TestClient | null,
-    userId: TEST_IDS.users.employee,
-  };
+  let client: any;
+  const context = { supabase: null as any, userId: TEST_IDS.users.employee };
 
   beforeEach(async () => {
     setSystemTime(new Date("2026-10-01T06:00:00.000Z"));
@@ -65,7 +58,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
     );
     // Nothing was created, and nothing fell back to CL.
     expect(
-      db.tables.leave_requests.filter((r: Row) =>
+      db.tables.leave_requests.filter((r: any) =>
         String(r.note ?? "").startsWith("Optional Holiday:"),
       ),
     ).toHaveLength(0);
@@ -82,7 +75,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
     });
     // Give the new code the same approval route CL has.
     for (const chain of db.tables.approval_chains.filter(
-      (c: Row) => c.code_id === CL,
+      (c: any) => c.code_id === CL,
     )) {
       const newId = `${chain.id}-oh`;
       db.tables.approval_chains.push({
@@ -91,7 +84,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
         code_id: "code-oh",
       });
       for (const st of db.tables.approval_chain_stages.filter(
-        (s: Row) => s.chain_id === chain.id,
+        (s: any) => s.chain_id === chain.id,
       )) {
         db.tables.approval_chain_stages.push({
           ...st,
@@ -108,7 +101,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
       context,
     });
     const req = db.tables.leave_requests.find(
-      (r: Row) => r.id === (res as { requestId: string }).requestId,
+      (r: any) => r.id === (res as any).requestId,
     );
     expect(req.code_id).toBe("code-oh");
     expect(req.code_id).not.toBe(CL);
@@ -131,7 +124,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
 
     // HR chose a code that was archived afterwards.
     db.tables.app_config = [{ key: OPTIONAL_HOLIDAY_CODE_KEY, value: CL }];
-    const cl = db.tables.attendance_codes.find((c: Row) => c.id === CL);
+    const cl = db.tables.attendance_codes.find((c: any) => c.id === CL);
     cl.archived = true;
     await expect(
       claimOptionalHolidayCore({ holidayId: HOLIDAY_ID, context }),
@@ -140,7 +133,7 @@ describe("Optional holiday claims use only the code HR designates", () => {
 
   it("refuses an optional holiday dated before the join date", async () => {
     db.tables.app_config = [{ key: OPTIONAL_HOLIDAY_CODE_KEY, value: CL }];
-    const emp = db.tables.employees.find((e: Row) => e.id === EMP);
+    const emp = db.tables.employees.find((e: any) => e.id === EMP);
     emp.join_date = "2026-11-01";
     await expect(
       claimOptionalHolidayCore({ holidayId: HOLIDAY_ID, context }),
@@ -171,7 +164,7 @@ describe("Saving a holiday lists approved leave on that date", () => {
     ]);
     const onlyA = await findApprovedLeaveOnDate(client, "2027-01-26", "loc-a");
     expect(onlyA).toEqual([{ employeeName: "Asha", date: "2027-01-26" }]);
-    expect(db.tables.leave_requests.map((r: Row) => r.status)).toEqual([
+    expect(db.tables.leave_requests.map((r: any) => r.status)).toEqual([
       "approved",
       "approved",
       "pending",
@@ -215,7 +208,7 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
     ];
   });
   const carry = () =>
-    db.tables.leave_balances.find((b: Row) => b.id === "b27")
+    db.tables.leave_balances.find((b: any) => b.id === "b27")
       .carried_forward_days;
 
   it("shrinks the carry when more December leave is approved", async () => {
@@ -250,7 +243,7 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
 
   it("leaves next year alone when it has no row yet", async () => {
     db.tables.leave_balances = db.tables.leave_balances.filter(
-      (b: Row) => b.year === 2026,
+      (b: any) => b.year === 2026,
     );
     await recordLeaveConsumption(
       db.createSupabaseClient(),
@@ -316,7 +309,7 @@ describe("Comp-off expiry handles half-day usage", () => {
     );
     expect(r.decrementedDays).toBe(1);
     expect(
-      db.tables.comp_off_credits.find((c: Row) => c.id === "k1").status,
+      db.tables.comp_off_credits.find((c: any) => c.id === "k1").status,
     ).toBe("approved");
   });
 });

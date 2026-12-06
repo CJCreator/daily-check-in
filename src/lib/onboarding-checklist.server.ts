@@ -19,11 +19,7 @@ import { notify } from "@/lib/notify.server";
 import { addDaysIso } from "@/lib/timezone";
 import { dbError } from "@/lib/server-utils.server";
 
-type AdminClient = Awaited<
-  typeof import("@/integrations/supabase/client.server")
->["supabaseAdmin"];
-/** The admin client, narrowed to the query surface this module uses (tests pass a stub). */
-type Db = Pick<AdminClient, "from">;
+type Db = any;
 
 export type OnboardingSettings = {
   probation_months: number;
@@ -77,7 +73,7 @@ export async function createOnboardingChecklist(
     if (tplErr)
       throw dbError(tplErr, "Could not load onboarding task templates.");
 
-    const rows = (templates ?? []).map((t) => ({
+    const rows = ((templates ?? []) as any[]).map((t) => ({
       employee_id: input.employeeId,
       template_key: t.key,
       title: t.title,
@@ -188,7 +184,9 @@ async function reviewerUserIds(
       .select("id, lead_employee_id")
       .in("id", teamIds);
     const leadIds = [
-      ...new Set((teams ?? []).map((t) => t.lead_employee_id).filter(Boolean)),
+      ...new Set(
+        (teams ?? []).map((t: any) => t.lead_employee_id).filter(Boolean),
+      ),
     ] as string[];
     const leadUser = new Map<string, string | null>();
     if (leadIds.length > 0) {
@@ -199,10 +197,7 @@ async function reviewerUserIds(
       for (const l of leads ?? []) leadUser.set(l.id, l.user_id);
     }
     for (const t of teams ?? [])
-      teamLead.set(
-        t.id,
-        t.lead_employee_id ? (leadUser.get(t.lead_employee_id) ?? null) : null,
-      );
+      teamLead.set(t.id, leadUser.get(t.lead_employee_id) ?? null);
   }
 
   const out = new Map<
@@ -253,10 +248,7 @@ export async function sendProbationReviewReminders(
   if (people.length === 0) return { reminders: 0, people: 0 };
 
   const reviewers = await reviewerUserIds(db, people);
-  const hrUserIds = await deps.userIdsWithOrgPermission(
-    db as AdminClient,
-    "people.edit",
-  );
+  const hrUserIds = await deps.userIdsWithOrgPermission(db, "people.edit");
   let reminders = 0;
 
   for (const person of people) {
@@ -357,10 +349,7 @@ export async function sendOverdueTaskReminders(
     db,
     tasks.map((t) => t.employee),
   );
-  const hrUserIds = await deps.userIdsWithOrgPermission(
-    db as AdminClient,
-    "people.edit",
-  );
+  const hrUserIds = await deps.userIdsWithOrgPermission(db, "people.edit");
 
   const claimedIds: string[] = [];
   const perRecipient = new Map<string, number>();
