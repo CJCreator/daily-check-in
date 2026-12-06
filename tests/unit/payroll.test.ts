@@ -391,7 +391,7 @@ test("Payroll: isWeekOff accurately calculates 5-day, 6-day, alternate Saturday,
     },
     { id: "r-team", team_id: "t-1", cl_monthly_allowance: 2 },
   ];
-  const snapshot = buildSnapshot(rules as any);
+  const snapshot = buildSnapshot(rules as Parameters<typeof buildSnapshot>[0]);
   assert.equal(snapshot.org.cl_monthly_allowance, 1);
   assert.equal(snapshot.teams["t-1"].cl_monthly_allowance, 2);
   assert.equal(snapshot.teams["t-1"].basic_percentage, 50); // Inherited from org!

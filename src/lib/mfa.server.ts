@@ -6,10 +6,13 @@
  * trusted. Roles are read with the caller's own client (a person can read their own roles).
  * People who are not HR or Admin are never blocked here; see assertTwoStepSession in mfa.ts.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Database } from "@/integrations/supabase/types";
 import { assertTwoStepSession } from "@/lib/mfa";
 
 export async function requireTwoStepSession(context: {
-  supabase: any;
+  supabase: SupabaseClient<Database>;
   userId: string;
   claims?: { aal?: unknown } | null;
 }): Promise<void> {

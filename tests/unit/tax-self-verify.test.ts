@@ -2,11 +2,19 @@ import { describe, expect, it } from "bun:test";
 
 import { handleVerifyTaxDeclaration } from "@/lib/tax.functions";
 
+/** The chain the handler uses: update and insert record the payload, eq returns the chain, then resolves. */
+interface FakeBuilder {
+  update(values: unknown): FakeBuilder;
+  insert(values: unknown): FakeBuilder;
+  eq(): FakeBuilder;
+  then(resolve: (v: unknown) => void): void;
+}
+
 function makeDb() {
   const writes: unknown[] = [];
-  const db: any = {
-    from() {
-      const builder: any = {
+  const db = {
+    from(): FakeBuilder {
+      const builder: FakeBuilder = {
         update(values: unknown) {
           writes.push(values);
           return builder;

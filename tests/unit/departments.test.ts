@@ -7,6 +7,10 @@ import {
   getDepartmentForEmployee,
 } from "../../src/lib/departments";
 import type { ShiftSettings } from "../../src/lib/worktime";
+import type { BuildDailyHoursDashboardParams } from "../../src/lib/departments";
+
+type Employee = NonNullable<Parameters<typeof getDepartmentForEmployee>[0]>;
+type DashboardEmployee = BuildDailyHoursDashboardParams["employees"][number];
 
 describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", () => {
   it("'Chrome Team' is not Human Resources (no substring matching)", () => {
@@ -20,7 +24,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
       id: "e-chris",
       name: "Chris Evans",
       email: "chris@example.com",
-    } as any;
+    } as Employee;
 
     const dept = getDepartmentForEmployee(employee, chromeTeam);
     expect(dept).toBe("Unassigned");
@@ -64,7 +68,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
       join_date: "2025-01-01",
       shift_start_time: "09:00",
       shift_end_time: "18:00",
-    } as any;
+    } as DashboardEmployee;
 
     const testDate = "2026-09-15";
 
@@ -106,7 +110,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
       email: "future@example.com",
       active: true,
       join_date: "2026-10-01",
-    } as any;
+    } as DashboardEmployee;
 
     const exitedEmployee = {
       id: "e-exited",
@@ -115,7 +119,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
       active: true,
       join_date: "2025-01-01",
       exit_date: "2026-08-31",
-    } as any;
+    } as DashboardEmployee;
 
     const dashboard = buildDailyHoursDashboard({
       date: "2026-09-15",
@@ -144,7 +148,7 @@ describe("WP6 / F48: Department Resolution and Dashboard Attendance Exclusion", 
       email: "emp@example.com",
       active: true,
       join_date: "2025-01-01",
-    } as any;
+    } as DashboardEmployee;
 
     const holidayDate = "2026-09-25";
 

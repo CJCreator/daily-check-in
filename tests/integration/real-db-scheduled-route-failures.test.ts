@@ -9,11 +9,15 @@
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
+import type postgres from "postgres";
+
+/** The transaction handle passed to the real-database helpers. */
+type Tx = postgres.TransactionSql;
 
 const PATH = "/api/public/cron/leave-accrual";
-const failuresFor = (tx: any, job: string) =>
+const failuresFor = (tx: Tx, job: string) =>
   tx`SELECT status, error_message FROM public.cron_job_runs WHERE job_name = ${job} ORDER BY created_at`;
-const setBaseUrl = (tx: any) =>
+const setBaseUrl = (tx: Tx) =>
   tx`INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://app.example.test')
      ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
 

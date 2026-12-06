@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 
@@ -34,7 +34,7 @@ export function AttentionStrip() {
         {groups.map((g) => (
           <li key={g.key} className="rounded-md border p-2 text-xs">
             <Link
-              to={g.href as any}
+              to={g.href as NonNullable<LinkProps["to"]>}
               className="flex min-h-[44px] items-center justify-between gap-2 font-medium text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             >
               <span>{g.title}</span>

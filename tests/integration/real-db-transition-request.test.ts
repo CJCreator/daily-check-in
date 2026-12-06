@@ -14,13 +14,17 @@ import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
 import { canActorActOnStage } from "../../src/lib/approval-authority";
 import type { Role } from "../../src/lib/roles";
 import { skipWithoutDb } from "./skip-guard";
+import type postgres from "postgres";
+
+/** The transaction handle passed to the real-database helpers. */
+type Tx = postgres.TransactionSql;
 
 type Stage = [approverRole: string, timeoutDays: number | null];
 
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
 /** Chain on a fresh attendance code. Run this while seeding (connection owner, no SET ROLE). */
-async function chainWith(tx: any, stages: Stage[]): Promise<string> {
+async function chainWith(tx: Tx, stages: Stage[]): Promise<string> {
   const [{ code_id }] = await tx`
     INSERT INTO public.attendance_codes (short_code, label)
     VALUES (${`T${suffix()}`}, 'Test code') RETURNING id AS code_id`;
@@ -39,12 +43,12 @@ async function chainWith(tx: any, stages: Stage[]): Promise<string> {
   return chain_id;
 }
 
-async function attach(tx: any, requestId: string, chainId: string) {
+async function attach(tx: Tx, requestId: string, chainId: string) {
   await tx`UPDATE public.leave_requests SET chain_id = ${chainId}, current_stage = 1 WHERE id = ${requestId}`;
 }
 
 async function requestFor(
-  tx: any,
+  tx: Tx,
   employeeId: string,
   date: string,
   codeId: string,
@@ -58,7 +62,7 @@ async function requestFor(
 }
 
 /** An active manager of the team (signed-in account, so they count as an approver). */
-async function addManagerOf(tx: any, teamId: string): Promise<string> {
+async function addManagerOf(tx: Tx, teamId: string): Promise<string> {
   const [{ uid }] = await tx`
     INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), ${`mgr-${suffix()}@example.test`})
     RETURNING id AS uid`;
@@ -70,17 +74,17 @@ async function addManagerOf(tx: any, teamId: string): Promise<string> {
   return eid;
 }
 
-async function pastDue(tx: any, requestId: string) {
+async function pastDue(tx: Tx, requestId: string) {
   await tx`UPDATE public.leave_requests SET stage_entered_at = now() - interval '10 days' WHERE id = ${requestId}`;
 }
 
 /** Call the function as the current role (authenticated or service_role). */
 async function transition(
-  tx: any,
+  tx: Tx,
   requestId: string,
   action: string,
   comment: string | null = null,
-): Promise<any> {
+): Promise<Record<string, unknown>> {
   const [row] = await tx`
     SELECT public.transition_request(${requestId}::uuid, ${action}, ${comment}) AS r`;
   return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
@@ -88,7 +92,7 @@ async function transition(
 
 /** Read as the connection owner, then go back to the role the call runs as. */
 async function asOwner<T>(
-  tx: any,
+  tx: Tx,
   role: "authenticated" | "service_role",
   read: () => Promise<T>,
 ): Promise<T> {
@@ -101,7 +105,7 @@ async function asOwner<T>(
 }
 
 async function stateOf(
-  tx: any,
+  tx: Tx,
   role: "authenticated" | "service_role",
   id: string,
 ) {
@@ -117,14 +121,14 @@ async function stateOf(
 }
 
 async function eventActions(
-  tx: any,
+  tx: Tx,
   role: "authenticated" | "service_role",
   id: string,
 ) {
   return asOwner(tx, role, async () => {
     const rows = await tx`
       SELECT action, stage_order FROM public.leave_request_events WHERE request_id = ${id} ORDER BY created_at, id`;
-    return rows.map((r: any) => ({
+    return rows.map((r) => ({
       action: r.action as string,
       stage_order: r.stage_order as number | null,
     }));
@@ -132,7 +136,7 @@ async function eventActions(
 }
 
 async function balanceUsed(
-  tx: any,
+  tx: Tx,
   role: "authenticated" | "service_role",
   employeeId: string,
   codeId: string,
@@ -258,7 +262,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
                 const key = `${owner}/${stageRole}`;
                 const requestId = cases[key]!;
                 const sql = await tx
-                  .savepoint(async (sp: any) => {
+                  .savepoint(async (sp: Tx) => {
                     let outcome: string;
                     try {
                       const r = await transition(sp, requestId, "approve");
@@ -422,9 +426,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.visible_status).toBe("applied");
       expect(out.state.status).toBe("pending");
       expect(out.state.current_stage).toBe(2);
-      expect(out.attendance.map((a: any) => a.approval_state)).toEqual([
-        "applied",
-      ]);
+      expect(out.attendance.map((a) => a.approval_state)).toEqual(["applied"]);
       expect(out.balance).toBe(0);
     });
 
@@ -505,9 +507,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         },
       );
       expect(out.r.status).toBe("approved");
-      expect(out.attendance.map((a: any) => a.approval_state)).toEqual([
-        "approved",
-      ]);
+      expect(out.attendance.map((a) => a.approval_state)).toEqual(["approved"]);
     });
 
     test("approve_complete approves every remaining stage and records one event per stage", async () => {
@@ -542,8 +542,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.status).toBe("approved");
       // Every event in one transaction shares created_at, so compare the set, not the order.
       const approved = out.events
-        .filter((e: any) => e.action === "approved")
-        .map((e: any) => e.stage_order as number)
+        .filter((e) => e.action === "approved")
+        .map((e) => e.stage_order as number)
         .sort();
       expect(approved).toEqual([1, 2]);
     });
@@ -585,7 +585,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.approver_role_of_next_stage).toBe("hr_admin");
       expect(out.state.status).toBe("pending");
       expect(out.state.current_stage).toBe(2);
-      expect(out.events.map((e: any) => e.action)).toContain("needs_review");
+      expect(out.events.map((e) => e.action)).toContain("needs_review");
     });
 
     test("an HR stage whose only HR user is the requester is not auto-approved on timeout (L5, F92)", async () => {
@@ -649,7 +649,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         "authenticated",
         async (tx, f) => {
           await tx
-            .savepoint(async (sp: any) => {
+            .savepoint(async (sp: Tx) => {
               await transition(sp, f.leaveRequestId, "withdraw");
             })
             .catch((err: Error) => {
@@ -733,7 +733,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         "authenticated",
         async (tx, _f) => {
           const error = await tx
-            .savepoint(async (sp: any) => {
+            .savepoint(async (sp: Tx) => {
               await transition(sp, id, "approve");
             })
             .then(
@@ -834,7 +834,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.stage_order_completed).toBe(1);
       expect(out.r.next_stage_order).toBe(2);
       expect(out.r.status).toBe("pending");
-      expect(out.events.map((e: any) => e.action)).toContain("auto_approved");
+      expect(out.events.map((e) => e.action)).toContain("auto_approved");
     });
 
     test("a timeout that is not yet due does nothing", async () => {
@@ -907,9 +907,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.skipped_stage_orders).toEqual([2]);
       expect(out.state.status).toBe("approved");
       expect(out.used).toBe(1);
-      expect(out.attendance.map((a: any) => a.approval_state)).toEqual([
-        "approved",
-      ]);
+      expect(out.attendance.map((a) => a.approval_state)).toEqual(["approved"]);
     });
 
     test("a stage timeout is refused on the final stage by the database (L6)", async () => {
@@ -988,7 +986,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     /** A payroll run with the given status over the period. */
     async function payrollRunOver(
-      tx: any,
+      tx: Tx,
       status: string,
       periodStart = "2026-09-01",
       periodEnd = "2026-09-30",
@@ -999,7 +997,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     /** Attendance entries for the employee on the date, read as the connection owner. */
     async function attendanceCount(
-      tx: any,
+      tx: Tx,
       role: "authenticated" | "service_role",
       employeeId: string,
       date: string,
@@ -1014,7 +1012,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     /** Run a call that is expected to fail, inside a savepoint. Returns the message, or null on success. */
     async function refusalOf(
-      tx: any,
+      tx: Tx,
       run: () => Promise<unknown>,
     ): Promise<string | null> {
       await tx.unsafe("SAVEPOINT payroll_lock_check");

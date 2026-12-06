@@ -20,7 +20,30 @@ import {
   requestBankDetailChange,
 } from "../../src/lib/bank-detail-change.server";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+
+/** What the fake answers a query with: data (a row, a list or null) and a PostgREST-style error. */
+type QueryResult = {
+  data: unknown;
+  error: { code: string; message: string } | null;
+};
+
+/** The chainable query builder the fake hands out. */
+interface QueryBuilder {
+  select(): QueryBuilder;
+  insert(row: Row): QueryBuilder;
+  update(row: Row): QueryBuilder;
+  delete(): QueryBuilder;
+  eq(col: string, val: unknown): QueryBuilder;
+  in(col: string, vals: unknown[]): QueryBuilder;
+  order(): QueryBuilder;
+  maybeSingle(): Promise<QueryResult>;
+  single(): Promise<QueryResult>;
+  then(
+    resolve: (value: QueryResult) => unknown,
+    reject: (reason: unknown) => unknown,
+  ): Promise<unknown>;
+}
 
 /** PostgREST-shaped fake: select, insert, update, delete with eq / in filters. */
 function fakeDb(
@@ -36,7 +59,7 @@ function fakeDb(
     const filters: ((r: Row) => boolean)[] = [];
     let op: "select" | "insert" | "update" | "delete" = "select";
     let payload: Row | null = null;
-    const api: any = {
+    const api: QueryBuilder = {
       select: () => api,
       insert: (row: Row) => ((op = "insert"), (payload = row), api),
       update: (row: Row) => ((op = "update"), (payload = row), api),
@@ -52,7 +75,7 @@ function fakeDb(
       order: () => api,
       maybeSingle: () => run(true),
       single: () => run(true),
-      then: (resolve: any, reject: any) => run(false).then(resolve, reject),
+      then: (resolve, reject) => run(false).then(resolve, reject),
     };
     async function run(single: boolean) {
       if (opts.missingTable && table === "bank_detail_changes") {
@@ -161,13 +184,13 @@ function savePayload(overrides: Row = {}) {
 }
 
 const audits: Row[] = [];
-const write = async (_db: any, entry: Row) => {
+const write = async (_db: unknown, entry: Row) => {
   audits.push(entry);
 };
 
 /** The saveEmployee update path, using the same helpers in the same order as the handler. */
 async function saveAsha(
-  db: any,
+  db: { from: (table: string) => QueryBuilder },
   tables: Record<string, Row[]>,
   payload: Row,
   canEditSalary: boolean,
@@ -283,7 +306,7 @@ describe("a salary editor's bank change waits for a second approver", () => {
   test("the requester can't approve their own change", async () => {
     const { db, tables } = seed();
     await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
-    const changeId = tables.bank_detail_changes[0].id;
+    const changeId = String(tables.bank_detail_changes[0].id);
     await expect(
       approveBankDetailChange(db, { changeId, approverUserId: HR_A }, write),
     ).rejects.toThrow(BANK_CHANGE_SELF_APPROVAL_MESSAGE);
@@ -294,7 +317,7 @@ describe("a salary editor's bank change waits for a second approver", () => {
   test("the account holder can't approve a change to their own account", async () => {
     const { db, tables } = seed();
     await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
-    const changeId = tables.bank_detail_changes[0].id;
+    const changeId = String(tables.bank_detail_changes[0].id);
     await expect(
       approveBankDetailChange(
         db,
@@ -310,7 +333,7 @@ describe("a salary editor's bank change waits for a second approver", () => {
     const { db, tables } = seed();
     await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
     expect(asha(tables)).toMatchObject(OLD_BANK);
-    const changeId = tables.bank_detail_changes[0].id;
+    const changeId = String(tables.bank_detail_changes[0].id);
 
     await approveBankDetailChange(
       db,
@@ -341,7 +364,7 @@ describe("a salary editor's bank change waits for a second approver", () => {
   test("a failed approval audit puts the old details back", async () => {
     const { db, tables } = seed();
     await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
-    const changeId = tables.bank_detail_changes[0].id;
+    const changeId = String(tables.bank_detail_changes[0].id);
     const failing = async () => {
       throw new Error("audit refused");
     };
@@ -356,7 +379,7 @@ describe("a salary editor's bank change waits for a second approver", () => {
     audits.length = 0;
     const { db, tables } = seed();
     await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
-    const changeId = tables.bank_detail_changes[0].id;
+    const changeId = String(tables.bank_detail_changes[0].id);
     await rejectBankDetailChange(
       db,
       { changeId, deciderUserId: HR_B, note: "Cheque doesn't match" },

@@ -40,7 +40,7 @@ function findHookViolationsInSource(
   );
 
   function checkFunction(node: ts.Node) {
-    const body = (node as any).body;
+    const body = (node as { body?: ts.Node }).body;
     if (!body || !ts.isBlock(body)) return;
 
     let returned = false;
@@ -431,12 +431,12 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       });
 
       const rendered = boundary.render();
-      const html = renderToString(rendered as any);
+      const html = renderToString(rendered as React.ReactElement);
       expect(html).toContain("Healthy Content");
     });
 
     it("catches render errors, provides user-friendly fallback, and logs diagnostics", () => {
-      const consoleErrorMock = mock((..._args: any[]) => {});
+      const consoleErrorMock = mock((..._args: unknown[]) => {});
       const originalConsoleError = console.error;
       console.error = consoleErrorMock;
 
@@ -461,17 +461,21 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       };
 
       // 2. componentDidCatch logs diagnostics and reports telemetry
-      boundary.componentDidCatch(testError, testErrorInfo as any);
+      boundary.componentDidCatch(testError, testErrorInfo);
       expect(consoleErrorMock).toHaveBeenCalled();
       const loggedCall = consoleErrorMock.mock.calls.find((c: unknown[]) =>
         String(c[0]).includes("[CustomTestBoundary]"),
       );
       expect(loggedCall).toBeDefined();
-      expect(loggedCall![1].message).toBe("Simulated rendering explosion");
-      expect(loggedCall![1].componentStack).toContain("CrashingComponent");
+      const loggedDetail = loggedCall![1] as {
+        message: string;
+        componentStack: string;
+      };
+      expect(loggedDetail.message).toBe("Simulated rendering explosion");
+      expect(loggedDetail.componentStack).toContain("CrashingComponent");
 
       // 3. Renders user-friendly alert with Retry / Reload / Home actions
-      const html = renderToString(boundary.render() as any);
+      const html = renderToString(boundary.render() as React.ReactElement);
       expect(html).toContain("Something went wrong");
       expect(html).toContain("An unexpected application error occurred");
       expect(html).toContain("Try Again");
@@ -495,7 +499,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       boundary.state = {
         hasError: true,
         error: new Error("Temporary crash"),
-        errorInfo: { componentStack: "stack" } as any,
+        errorInfo: { componentStack: "stack" },
         isDetailsOpen: false,
       };
 
@@ -564,7 +568,7 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
         isDetailsOpen: false,
       };
 
-      const html = renderToString(boundary.render() as any);
+      const html = renderToString(boundary.render() as React.ReactElement);
       expect(html).toContain("Custom: Custom fatal error");
       expect(html).toContain("Custom Retry");
     });

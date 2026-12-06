@@ -29,7 +29,11 @@ const OCT = { periodStart: "2026-10-01", periodEnd: "2026-10-31" };
 /** A rule as a run created today sees it: from a fresh snapshot, so the ceiling follows the date. */
 function liveRule(overrides: Partial<RuleParams> = {}): RuleParams {
   const snap = buildSnapshot([
-    { id: "org", team_id: null, ...overrides } as any,
+    {
+      id: "org",
+      team_id: null,
+      ...overrides,
+    } as Parameters<typeof buildSnapshot>[0][number],
   ]);
   return ruleFor(snap, null);
 }
@@ -172,8 +176,12 @@ describe("payslip PF", () => {
 
   it("new snapshots carry the date marker for team rules too", () => {
     const snap = buildSnapshot([
-      { id: "org", team_id: null } as any,
-      { id: "t", team_id: "team-1", basic_percentage: 50 } as any,
+      { id: "org", team_id: null } as Parameters<
+        typeof buildSnapshot
+      >[0][number],
+      { id: "t", team_id: "team-1", basic_percentage: 50 } as Parameters<
+        typeof buildSnapshot
+      >[0][number],
     ]);
     expect(snap.pfCeilingByDate).toBe(true);
     expect(ruleFor(snap, "team-1").pf_ceiling_by_date).toBe(true);
