@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, type LinkProps } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -72,8 +72,8 @@ function NotificationsPage() {
             return (
               <li key={item.id}>
                 <Link
-                  to={dest.to as any}
-                  search={dest.search as any}
+                  to={dest.to as NonNullable<LinkProps["to"]>}
+                  search={dest.search as NonNullable<LinkProps["search"]>}
                   onClick={() => {
                     if (!item.read_at) markRead.mutate([item.id]);
                   }}

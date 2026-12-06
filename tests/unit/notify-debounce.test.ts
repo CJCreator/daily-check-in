@@ -9,13 +9,23 @@ import {
 } from "../../src/lib/notify.server";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 
+/** An audit_logs row as the notification code inserts it. */
+type AuditRow = {
+  action: string;
+  actor_role: string;
+  metadata: Record<string, unknown>;
+};
+
+/** The JSON body the Zoho Cliq webhook receives. */
+type CliqPayload = { text: string; card: { title: string } };
+
 describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", () => {
   beforeEach(() => {
     _resetBlockerScanCache();
   });
 
   it("logs failing notification inserts to audit_logs so they appear in System Health", async () => {
-    const auditRows: any[] = [];
+    const auditRows: AuditRow[] = [];
     const mockDb = {
       from: (table: string) => {
         if (table === "notifications") {
@@ -28,7 +38,7 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
         }
         if (table === "audit_logs") {
           return {
-            insert: (row: any) => {
+            insert: (row: AuditRow) => {
               auditRows.push(row);
               return Promise.resolve({ error: null });
             },
@@ -57,15 +67,18 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
   });
 
   it("sendZohoCliqNotification sanitizes names and awaits completion", async () => {
-    let sentPayload: any = null;
+    const sentPayloads: CliqPayload[] = [];
     const originalFetch = globalThis.fetch;
 
-    globalThis.fetch = (async (_url: any, init: any) => {
-      sentPayload = JSON.parse(init.body);
+    globalThis.fetch = (async (
+      _url: unknown,
+      init: RequestInit | undefined,
+    ) => {
+      sentPayloads.push(JSON.parse(init?.body as string) as CliqPayload);
       return new Response(JSON.stringify({ status: "success" }), {
         status: 200,
       });
-    }) as any;
+    }) as typeof fetch;
 
     try {
       process.env["ZOHO_CLIQ_WEBHOOK_URL"] =
@@ -76,6 +89,7 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
         "Approval Alert",
       );
 
+      const sentPayload = sentPayloads[0];
       expect(res).toBe(true);
       expect(sentPayload).toBeDefined();
       expect(sentPayload.card.title).toBe("Approval Alert");
@@ -88,12 +102,12 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
   });
 
   it("logs failing Zoho Cliq webhook calls to audit_logs with action zoho_cliq_webhook_failed and sanitized metadata", async () => {
-    const auditRows: any[] = [];
+    const auditRows: AuditRow[] = [];
     const mockDb = {
       from: (table: string) => {
         if (table === "audit_logs") {
           return {
-            insert: (row: any) => {
+            insert: (row: AuditRow) => {
               auditRows.push(row);
               return Promise.resolve({ error: null });
             },
@@ -108,7 +122,7 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => {
       throw new Error("Connection refused to cliq webhook");
-    }) as any;
+    }) as typeof fetch;
 
     try {
       process.env["ZOHO_CLIQ_WEBHOOK_URL"] =

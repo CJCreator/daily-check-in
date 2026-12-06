@@ -16,6 +16,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { UserClient } from "@/lib/authz.server";
 import { isFinancialYear } from "@/lib/tax-declarations";
 
 export const PREVIOUS_EMPLOYER_UNAVAILABLE =
@@ -24,6 +25,33 @@ export const PREVIOUS_EMPLOYER_VIEW_DENIED =
   "Only HR can view previous employer income.";
 export const PREVIOUS_EMPLOYER_EDIT_DENIED =
   "Only HR can record previous employer income.";
+
+type DbError = Parameters<typeof import("@/lib/user-message").dbError>[0];
+
+/**
+ * The previous-employer table is not in the generated Database types until migration 0126 is
+ * applied, so the production dependencies query it through this narrow shape.
+ */
+type PostgrestResult<T> = { data: T | null; error: DbError };
+type FilterBuilder = {
+  eq(column: string, value: string): FilterBuilder;
+  maybeSingle<T>(): Promise<PostgrestResult<T>>;
+};
+type UntypedTable = {
+  select(columns: string): FilterBuilder;
+  upsert(
+    values: Record<string, unknown>,
+    options: { onConflict: string },
+  ): Promise<{ error: DbError }>;
+};
+type UntypedClient = { from(table: string): UntypedTable };
+
+type PreviousEmployerRow = {
+  previous_gross: number | string | null;
+  previous_tds: number | string | null;
+  employer_name: string | null;
+  updated_at: string | null;
+};
 
 const MAX_AMOUNT = 1_000_000_000;
 const MAX_NAME = 200;
@@ -192,12 +220,13 @@ export async function savePreviousEmployerCore(
 }
 
 async function productionDeps(context: {
-  supabase: any;
+  supabase: UserClient;
   userId: string;
 }): Promise<PreviousEmployerDeps> {
   const { requireOrgPermission } = await import("@/lib/authz.server");
-  const { supabaseAdmin: db } =
+  const { supabaseAdmin } =
     await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as UntypedClient;
   const server = await import("@/lib/tax-payroll.server");
   const { dbError } = await import("@/lib/user-message");
   return {
@@ -205,22 +234,22 @@ async function productionDeps(context: {
       requireOrgPermission(context.supabase, perm, message),
     actorUserId: context.userId,
     employeeName: async (employeeId) => {
-      const { data } = await (db as any)
+      const { data } = await db
         .from("employees")
         .select("name")
         .eq("id", employeeId)
-        .maybeSingle();
+        .maybeSingle<{ name: string | null }>();
       return data ? String(data.name ?? "") : null;
     },
     load: async (employeeId, financialYear) => {
-      const { data, error } = await (db as any)
+      const { data, error } = await db
         .from(server.PREVIOUS_EMPLOYER_TABLE)
         .select(
           "employee_id, financial_year, previous_gross, previous_tds, employer_name, updated_at",
         )
         .eq("employee_id", employeeId)
         .eq("financial_year", financialYear)
-        .maybeSingle();
+        .maybeSingle<PreviousEmployerRow>();
       if (error) {
         if (server.isPreviousEmployerTableMissing(error))
           return { record: null, available: false };
@@ -238,20 +267,18 @@ async function productionDeps(context: {
       };
     },
     save: async (input, actorUserId) => {
-      const { error } = await (db as any)
-        .from(server.PREVIOUS_EMPLOYER_TABLE)
-        .upsert(
-          {
-            employee_id: input.employeeId,
-            financial_year: input.financialYear,
-            previous_gross: input.previousGross,
-            previous_tds: input.previousTds,
-            employer_name: input.employerName,
-            updated_by: actorUserId,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "employee_id,financial_year" },
-        );
+      const { error } = await db.from(server.PREVIOUS_EMPLOYER_TABLE).upsert(
+        {
+          employee_id: input.employeeId,
+          financial_year: input.financialYear,
+          previous_gross: input.previousGross,
+          previous_tds: input.previousTds,
+          employer_name: input.employerName,
+          updated_by: actorUserId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "employee_id,financial_year" },
+      );
       if (error) {
         if (server.isPreviousEmployerTableMissing(error))
           throw new Error(PREVIOUS_EMPLOYER_UNAVAILABLE);
@@ -277,12 +304,12 @@ export const getPreviousEmployerIncome = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) =>
-    getPreviousEmployerCore(data, await productionDeps(context as any)),
+    getPreviousEmployerCore(data, await productionDeps(context)),
   );
 
 export const savePreviousEmployerIncome = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: SavePreviousEmployerInput) => input)
   .handler(async ({ data, context }) =>
-    savePreviousEmployerCore(data, await productionDeps(context as any)),
+    savePreviousEmployerCore(data, await productionDeps(context)),
   );

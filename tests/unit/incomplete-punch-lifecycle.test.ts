@@ -167,7 +167,9 @@ describe("Ticket 01: Incomplete Punch Lifecycle & 0.5-Day Loss of Pay Deduction"
         .eq("employee_id", empId)
         .eq("date", yesterday);
       expect(
-        (entries ?? []).filter((e: any) => e.code_id === incCodeId),
+        (entries ?? []).filter(
+          (e: { code_id: string | null }) => e.code_id === incCodeId,
+        ),
       ).toEqual([]);
 
       const { data: session } = await client

@@ -15,6 +15,23 @@ setDefaultTimeout(30_000);
 
 const ROOT = process.cwd();
 
+/** The chainable query double that `syncRequest` drives; every builder method returns it. */
+type FakeQuery = {
+  select: () => FakeQuery;
+  eq: () => FakeQuery;
+  update: () => FakeQuery;
+  delete: () => FakeQuery;
+  maybeSingle: () => Promise<{
+    data: Record<string, unknown> | null;
+    error: null;
+  }>;
+  upsert: (
+    row: Record<string, unknown>,
+    options: { onConflict: string },
+  ) => Promise<{ error: { message: string } | null }>;
+  then: (resolve: (v: unknown) => void) => void;
+};
+
 describe("attendance_entries conflict target is slot-aware", () => {
   it("0117 transition_request writes the request's slot and targets (employee_id, date, slot)", () => {
     const sql = readFileSync(
@@ -80,11 +97,14 @@ describe("attendance_entries conflict target is slot-aware", () => {
   });
 
   it("syncRequest upserts the approved entry on the request's slot and surfaces errors", async () => {
-    const upserts: { row: any; options: any }[] = [];
+    const upserts: {
+      row: Record<string, unknown>;
+      options: { onConflict: string };
+    }[] = [];
     let upsertError: { message: string } | null = null;
     const db = {
       from(table: string) {
-        const q: any = {
+        const q: FakeQuery = {
           select: () => q,
           eq: () => q,
           update: () => q,
@@ -102,7 +122,10 @@ describe("attendance_entries conflict target is slot-aware", () => {
                   error: null,
                 }
               : { data: null, error: null },
-          upsert: async (row: any, options: any) => {
+          upsert: async (
+            row: Record<string, unknown>,
+            options: { onConflict: string },
+          ) => {
             upserts.push({ row, options });
             return { error: upsertError };
           },

@@ -20,7 +20,17 @@ import {
   type PaymentBatchStore,
 } from "../../src/lib/payment-batch.server";
 
-type Tables = Record<string, any[]>;
+/** One fake table row; the double reads and writes fields by name. */
+type Row = Record<string, unknown>;
+type Tables = Record<string, Row[]>;
+
+/** The fields of an audit row that these tests read. */
+type AuditRecord = {
+  action: string;
+  entityId: string | null;
+  metadata: Record<string, unknown>;
+};
+type MemoryStore = ReturnType<typeof memoryBatchStore>;
 
 function baseTables(): Tables {
   return {
@@ -85,19 +95,19 @@ function fakeDb(tables: Tables): BankFileDb {
       select: () => ({
         eq: (col: string, v: string) => {
           const rows = tables[t].filter((r) => r[col] === v);
-          const p: any = Promise.resolve({ data: rows, error: null });
-          p.maybeSingle = () =>
-            Promise.resolve({ data: rows[0] ?? null, error: null });
-          return p;
+          return Object.assign(Promise.resolve({ data: rows, error: null }), {
+            maybeSingle: () =>
+              Promise.resolve({ data: rows[0] ?? null, error: null }),
+          });
         },
-        in: (col: string, vs: string[]) =>
+        in: (col: string, vs: unknown[]) =>
           Promise.resolve({
             data: tables[t].filter((r) => vs.includes(r[col])),
             error: null,
           }),
       }),
     }),
-  } as BankFileDb;
+  } as unknown as BankFileDb;
 }
 
 /** Behaves like the table with its "one active batch per run" unique index. */
@@ -159,11 +169,11 @@ function setup(
   const tables = opts.tables ?? baseTables();
   const store = opts.store ?? memoryBatchStore();
   const built: (string | number)[][][] = [];
-  const audits: any[] = [];
+  const audits: AuditRecord[] = [];
   const deps = {
     db: async () => fakeDb(tables),
     batches: async () => store,
-    audit: async (entry: any) => {
+    audit: async (entry: AuditRecord) => {
       if (opts.failAudit === entry.action) throw new Error("audit down");
       audits.push(entry);
     },
@@ -212,7 +222,7 @@ describe("bank sheet contents", () => {
       "The bank sheet was not made because these employees have no bank account number or IFSC code: Asha, Ravi.",
     );
     expect(built.length).toBe(0);
-    expect((store as any).rows.length).toBe(0);
+    expect((store as MemoryStore).rows.length).toBe(0);
   });
 
   it("refuses when an included employee has no employee record", async () => {
@@ -247,7 +257,7 @@ describe("payment batch", () => {
   it("records a batch with who, count and total, and audits it", async () => {
     const { store, audits, deps } = setup();
     await exportBankPayoutBatchCore({ runId: "run-1" }, ctx(), deps);
-    const rows = (store as any).rows as PaymentBatch[];
+    const rows = (store as MemoryStore).rows as PaymentBatch[];
     expect(rows.length).toBe(1);
     expect(rows[0]).toMatchObject({
       payrollRunId: "run-1",
@@ -257,8 +267,8 @@ describe("payment batch", () => {
       totalAmount: 90000.5,
     });
     const created = audits.find((a) => a.action === "payment_batch_created");
-    expect(created.entityId).toBe(rows[0].id);
-    expect(created.metadata).toEqual({
+    expect(created?.entityId).toBe(rows[0].id);
+    expect(created?.metadata).toEqual({
       payrollRunId: "run-1",
       employeeCount: 2,
       totalAmount: 90000.5,
@@ -300,8 +310,8 @@ describe("payment batch", () => {
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.cancelReason).toBe("Bank rejected the file");
     const audit = audits.find((a) => a.action === "payment_batch_cancelled");
-    expect(audit.entityId).toBe(first.batchId);
-    expect(audit.metadata.reason).toBe("Bank rejected the file");
+    expect(audit?.entityId).toBe(first.batchId);
+    expect(audit?.metadata.reason).toBe("Bank rejected the file");
 
     const second = await exportBankPayoutBatchCore(
       { runId: "run-1" },
@@ -309,7 +319,7 @@ describe("payment batch", () => {
       deps,
     );
     expect(second.batchId).not.toBe(first.batchId);
-    const rows = (store as any).rows as PaymentBatch[];
+    const rows = (store as MemoryStore).rows as PaymentBatch[];
     expect(rows.map((r) => r.status)).toEqual(["cancelled", "active"]);
   });
 
@@ -402,7 +412,7 @@ describe("payment batch", () => {
         exportBankPayoutBatchCore({ runId: "run-1" }, ctx(), deps),
       ).rejects.toThrow();
       expect(built.length).toBe(0);
-      const rows = (store as any).rows as PaymentBatch[];
+      const rows = (store as MemoryStore).rows as PaymentBatch[];
       expect(rows.length).toBe(1);
       expect(rows[0].status).toBe("cancelled");
       expect(rows[0].cancelReason).toContain("Cancelled automatically");
@@ -411,18 +421,21 @@ describe("payment batch", () => {
 });
 
 /** A minimal double of the service-role client's query builder for payment_batches. */
-function pgDouble(result: { data: any; error: any }) {
-  const calls: { op: string; args: any[] }[] = [];
-  const chain: any = {};
+function pgDouble(result: { data: unknown; error: unknown }) {
+  const calls: { op: string; args: unknown[] }[] = [];
+  const chain: Record<string, unknown> = {};
   for (const op of ["insert", "update", "select", "eq", "order"]) {
-    chain[op] = (...args: any[]) => {
+    chain[op] = (...args: unknown[]) => {
       calls.push({ op, args });
       return chain;
     };
   }
   chain.single = async () => result;
   chain.maybeSingle = async () => result;
-  chain.then = (res: any, rej: any) => Promise.resolve(result).then(res, rej);
+  chain.then = (
+    res: (value: unknown) => unknown,
+    rej: (reason: unknown) => unknown,
+  ) => Promise.resolve(result).then(res, rej);
   return { db: { from: () => chain }, calls };
 }
 

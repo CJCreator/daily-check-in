@@ -52,7 +52,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           AND (has_column_privilege('authenticated', 'public.employees', a.attname, 'UPDATE')
             OR has_column_privilege('authenticated', 'public.employees', a.attname, 'INSERT'))`,
       );
-      expect(rows.map((r: any) => r.attname)).toEqual([]);
+      expect(rows.map((r) => r.attname)).toEqual([]);
     });
   },
 );

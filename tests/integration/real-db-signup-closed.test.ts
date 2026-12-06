@@ -15,6 +15,7 @@
  * The migration-file checks at the bottom run everywhere.
  */
 import { describe, expect, test } from "bun:test";
+import type { TransactionSql } from "postgres";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
@@ -73,7 +74,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           expect(n).toBe(0);
           // In a savepoint, so the transaction stays usable to inspect what the refusal left behind.
           const refusal: string | null = await tx
-            .savepoint(async (sp: any) => {
+            .savepoint(async (sp: TransactionSql) => {
               await sp`INSERT INTO auth.users (id, email)
                      VALUES (gen_random_uuid(), 'first@example.test')`;
             })
@@ -110,8 +111,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           try {
             await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'LINKED@example.test')`;
-          } catch (e: any) {
-            error = String(e.message);
+          } catch (e) {
+            error = String((e as Error).message);
             await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
           }
           const [emp] = await tx`SELECT user_id FROM public.employees
@@ -136,8 +137,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           try {
             await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'active-unlinked@example.test')`;
-          } catch (e: any) {
-            error = String(e.message);
+          } catch (e) {
+            error = String((e as Error).message);
             await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
           }
           const [emp] = await tx`SELECT user_id FROM public.employees
@@ -165,8 +166,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           try {
             await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'once@example.test')`;
-          } catch (e: any) {
-            error = String(e.message);
+          } catch (e) {
+            error = String((e as Error).message);
             await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
           }
           const [emp] = await tx`SELECT user_id FROM public.employees

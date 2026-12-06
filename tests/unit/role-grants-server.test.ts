@@ -15,7 +15,23 @@ import {
   type RoleRowStore,
 } from "../../src/lib/role-grants.server";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+
+/** The chainable query double the role-grant code drives; builder methods return it. */
+type FakeBuilder = {
+  select: () => FakeBuilder;
+  insert: (row: Row) => FakeBuilder;
+  update: (row: Row) => FakeBuilder;
+  delete: () => FakeBuilder;
+  eq: (col: string, val: unknown) => FakeBuilder;
+  in: (col: string, vals: unknown[]) => FakeBuilder;
+  order: () => FakeBuilder;
+  maybeSingle: () => Promise<unknown>;
+  then: (
+    resolve: (v: unknown) => unknown,
+    reject: (r: unknown) => unknown,
+  ) => Promise<unknown>;
+};
 
 /** A tiny PostgREST-shaped fake: select, insert, update, delete with eq / in filters. */
 function fakeDb(
@@ -33,7 +49,7 @@ function fakeDb(
     const filters: ((r: Row) => boolean)[] = [];
     let op: "select" | "insert" | "update" | "delete" = "select";
     let payload: Row | null = null;
-    const api: any = {
+    const api: FakeBuilder = {
       select: () => api,
       insert: (row: Row) => {
         op = "insert";
@@ -59,7 +75,7 @@ function fakeDb(
       },
       order: () => api,
       maybeSingle: () => run(true),
-      then: (resolve: any, reject: any) => run(false).then(resolve, reject),
+      then: (resolve, reject) => run(false).then(resolve, reject),
     };
     async function run(single: boolean) {
       const rows = (tables[table] ??= []);
@@ -117,7 +133,7 @@ function fakeDb(
       (r) => r.user_id === args._user_id && r.role === args._role,
     );
     if (!held) return { data: false, error: null };
-    const active = (userId: string) =>
+    const active = (userId: unknown) =>
       (tables["employees"] ?? []).some(
         (e) =>
           e.user_id === userId &&

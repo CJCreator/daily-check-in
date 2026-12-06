@@ -12,6 +12,7 @@
  * commits its own rows and removes them again.
  */
 import { describe, expect, test } from "bun:test";
+import type { TransactionSql } from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -26,10 +27,12 @@ type Row = Record<string, unknown>;
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
 type SeededClaim = { claimId: string; documentId: string };
+/** Claims planted by an extraSeed callback, keyed by the name each test reads them under. */
+type ClaimBag = Record<string, SeededClaim>;
 
 /** A receipt document and a claim for an employee, planted as the connection owner. */
 async function seedClaim(
-  tx: any,
+  tx: TransactionSql,
   employeeId: string,
   opts: {
     status?: string;
@@ -67,7 +70,7 @@ async function seedClaim(
 let savepointCounter = 0;
 /** Run a statement in a savepoint. Returns the error message, or null when it succeeded. */
 async function refused(
-  tx: any,
+  tx: TransactionSql,
   run: () => Promise<unknown>,
 ): Promise<string | null> {
   const name = `sp_reimb_${++savepointCounter}`;
@@ -83,7 +86,7 @@ async function refused(
 }
 
 async function transition(
-  tx: any,
+  tx: TransactionSql,
   claimId: string,
   action: string,
   comment: string | null = null,
@@ -94,7 +97,10 @@ async function transition(
 }
 
 /** Read as the connection owner, then go back to the role the call runs as. */
-async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
+async function asOwner<T>(
+  tx: TransactionSql,
+  read: () => Promise<T>,
+): Promise<T> {
   await tx`RESET ROLE`;
   try {
     return await read();
@@ -103,7 +109,7 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
   }
 }
 
-const claimRow = (tx: any, id: string) =>
+const claimRow = (tx: TransactionSql, id: string) =>
   asOwner(tx, async () => {
     const [row] = await tx`
       SELECT status, decided_by, decision_comment, forced, payroll_run_id, payslip_id,
@@ -120,11 +126,11 @@ const claimRow = (tx: any, id: string) =>
     };
   });
 
-const eventActions = (tx: any, id: string) =>
+const eventActions = (tx: TransactionSql, id: string) =>
   asOwner(tx, async () => {
     const rows = await tx`
       SELECT action FROM public.reimbursement_events WHERE claim_id = ${id} ORDER BY created_at, id`;
-    return rows.map((r: any) => r.action as string);
+    return rows.map((r: Row) => r.action as string);
   });
 
 /** Seed claims for the fixture's own employee, a teammate (same team) and the colleague (other team). */
@@ -133,7 +139,7 @@ function claimsSeed(out: {
   teammate?: SeededClaim;
   colleague?: SeededClaim;
 }) {
-  return async (tx: any, f: Fixture) => {
+  return async (tx: TransactionSql, f: Fixture) => {
     out.own = await seedClaim(tx, f.employeeId);
     out.teammate = await seedClaim(tx, f.teammateEmployeeId);
     out.colleague = await seedClaim(tx, f.colleagueEmployeeId);
@@ -147,7 +153,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   () => {
     // ---------------------------------------------------------------- read matrix
     test("an employee reads only their own claims and history", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       const rows = await asRole(
         "authenticated",
         async (tx) => ({
@@ -156,51 +162,51 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         }),
         { persona: "employee", extraSeed: claimsSeed(ids) },
       );
-      expect(rows.claims.map((r: any) => r.id)).toEqual([ids.own.claimId]);
-      expect(rows.events.map((r: any) => r.claim_id)).toEqual([
+      expect(rows.claims.map((r: Row) => r.id)).toEqual([ids.own.claimId]);
+      expect(rows.events.map((r: Row) => r.claim_id)).toEqual([
         ids.own.claimId,
       ]);
     });
 
     test("a manager reads claims of the team they manage, not of other teams", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       const rows = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT id FROM public.reimbursement_claims`,
         { persona: "manager", extraSeed: claimsSeed(ids) },
       );
-      const seen = rows.map((r: any) => r.id);
+      const seen = rows.map((r: Row) => r.id);
       expect(seen).toContain(ids.own.claimId);
       expect(seen).toContain(ids.teammate.claimId);
       expect(seen).not.toContain(ids.colleague.claimId);
     });
 
     test("a team lead reads claims of the team they lead, not of other teams", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       const rows = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT id FROM public.reimbursement_claims`,
         { persona: "team_lead", extraSeed: claimsSeed(ids) },
       );
-      const seen = rows.map((r: any) => r.id);
+      const seen = rows.map((r: Row) => r.id);
       expect(seen).toContain(ids.teammate.claimId);
       expect(seen).not.toContain(ids.colleague.claimId);
     });
 
     test("HR reads every claim", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       const rows = await asRole<Row[]>(
         "authenticated",
         (tx) => tx`SELECT id FROM public.reimbursement_claims`,
         { persona: "hr_admin", extraSeed: claimsSeed(ids) },
       );
-      const seen = rows.map((r: any) => r.id);
+      const seen = rows.map((r: Row) => r.id);
       for (const c of [ids.own, ids.teammate, ids.colleague])
         expect(seen).toContain(c.claimId);
     });
 
     test("anon can read nothing and cannot call the decision function", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "anon",
         async (tx) => {
@@ -234,7 +240,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (tx) =>
           tx`SELECT key FROM public.reimbursement_categories ORDER BY sort_order`,
       );
-      expect(rows.map((r: any) => r.key)).toEqual([
+      expect(rows.map((r: Row) => r.key)).toEqual([
         "travel",
         "meals",
         "internet_phone",
@@ -247,7 +253,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     // ---------------------------------------------------------------- no browser writes
     for (const persona of personas) {
       test(`${persona}: direct inserts, updates and deletes are denied`, async () => {
-        const ids: any = {};
+        const ids: ClaimBag = {};
         await asRole(
           "authenticated",
           async (tx, f) => {
@@ -320,7 +326,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           AND p.proname IN ('transition_reimbursement', 'guard_reimbursement_claim',
                             'log_reimbursement_submitted', 'guard_reimbursement_event')`,
       );
-      const byName = Object.fromEntries(rows.map((r: any) => [r.proname, r]));
+      const byName = Object.fromEntries(rows.map((r: Row) => [r.proname, r]));
       expect(byName["transition_reimbursement"].anon_exec).toBe(false);
       expect(byName["transition_reimbursement"].auth_exec).toBe(true);
       for (const trigger of [
@@ -335,7 +341,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     // ---------------------------------------------------------------- decisions
     test("a manager approves a claim of their team: status, decider and history are written", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -360,7 +366,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead approves a claim of their team", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -373,7 +379,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     test("an approver cannot decide a claim outside their scope", async () => {
       for (const persona of ["manager", "team_lead"] as Persona[]) {
-        const ids: any = {};
+        const ids: ClaimBag = {};
         await asRole(
           "authenticated",
           async (tx) => {
@@ -394,7 +400,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a plain employee cannot approve or reject anyone's claim", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -410,7 +416,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     test("nobody decides their own claim, whatever their role", async () => {
       for (const persona of ["team_lead", "manager", "hr_admin"] as Persona[]) {
-        const ids: any = {};
+        const ids: ClaimBag = {};
         await asRole(
           "authenticated",
           async (tx) => {
@@ -436,7 +442,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a rejection needs a reason and records it", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -464,7 +470,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a decided claim cannot be decided again", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -485,7 +491,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("HR steps in on any claim with force_approve and force_reject", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -509,7 +515,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("only HR can force-resolve", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -524,7 +530,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("the claimant withdraws their own pending claim, and only that", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -550,7 +556,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("an approved claim cannot be withdrawn", async () => {
-      const own: any = {};
+      const own: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -572,7 +578,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("an unknown action is refused", async () => {
-      const ids: any = {};
+      const ids: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -586,7 +592,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     // ---------------------------------------------------------------- paid claims are final
     test("a paid claim cannot change, even for the table owner", async () => {
-      const paid: any = {};
+      const paid: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -634,7 +640,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("the paid decision and the pay-out cannot go through the decision function", async () => {
-      const paid: any = {};
+      const paid: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -665,7 +671,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a pending claim cannot jump to paid, and a paid claim needs its run and payslip", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -704,7 +710,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     // ---------------------------------------------------------------- finalize pays claims
     /** Plants a draft-run payslip for the teammate that lists the given claims. */
     async function listOnPayslip(
-      tx: any,
+      tx: TransactionSql,
       payslipId: string,
       items: { id: string; amount: number }[],
       total?: number,
@@ -723,7 +729,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     }
 
     test("finalize marks the run's claims paid with the run and payslip, history and audit rows", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -781,7 +787,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a claim that is not payable aborts the finalize and leaves everything as it was", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -821,7 +827,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a claim already paid by another run cannot be paid again", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -860,7 +866,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a payslip whose reimbursements do not match its claims cannot be finalized", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -890,7 +896,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a claim listed for another employee's payslip cannot be paid on it", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -917,7 +923,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a claim dated after the period end cannot be paid by that run", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -961,7 +967,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a finalized run's payslip, with its reimbursements, is immutable", async () => {
-      const seeded: any = {};
+      const seeded: ClaimBag = {};
       await asRole(
         "authenticated",
         async (tx, f) => {
@@ -1008,7 +1014,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       } = { users: [], employees: [] };
 
       async function person(
-        tx: any,
+        tx: TransactionSql,
         label: string,
         teamId: string,
         manager: boolean,
@@ -1033,7 +1039,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       let managerA!: { userId: string; employeeId: string };
       let managerB!: { userId: string; employeeId: string };
       try {
-        await admin.begin(async (tx: any) => {
+        await admin.begin(async (tx: TransactionSql) => {
           await tx`SET LOCAL session_replication_role = replica`;
           const [{ id: teamId }] =
             await tx`INSERT INTO public.teams (name) VALUES (${`Race team ${tag}`}) RETURNING id`;
@@ -1058,7 +1064,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             let release!: () => void;
             const gate = new Promise<void>((r) => (release = r));
             const run = sql
-              .begin(async (tx: any) => {
+              .begin(async (tx: TransactionSql) => {
                 await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: who.userId, role: "authenticated", aal: "aal2" })}, true)`;
                 await tx`SELECT set_config('request.jwt.claim.sub', ${who.userId}, true)`;
                 await tx.unsafe("SET LOCAL ROLE authenticated");
@@ -1067,7 +1073,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
                 return result;
               })
               .then(
-                (value: any) => ({ ok: true as const, value }),
+                (value: unknown) => ({ ok: true as const, value }),
                 (error: Error) => ({
                   ok: false as const,
                   error: error.message,
@@ -1100,12 +1106,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         expect(row.decided_by).toBe(managerA.employeeId);
         const events = await admin`
         SELECT action FROM public.reimbursement_events WHERE claim_id = ${claimId} ORDER BY created_at, id`;
-        expect(events.map((e: any) => e.action)).toEqual([
+        expect(events.map((e: Row) => e.action)).toEqual([
           "submitted",
           "approved",
         ]);
       } finally {
-        await admin.begin(async (tx: any) => {
+        await admin.begin(async (tx: TransactionSql) => {
           await tx`SET LOCAL session_replication_role = replica`;
           if (created.claim) {
             await tx`DELETE FROM public.reimbursement_events WHERE claim_id = ${created.claim}`;

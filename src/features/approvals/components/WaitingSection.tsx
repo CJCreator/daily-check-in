@@ -226,9 +226,14 @@ export function WaitingSection({
                 const advisory = policyAdvisoryFor(request);
                 const isItemFocused = focusedIndex === index;
 
+                const shortfallFlags = request as typeof request & {
+                  slot?: string | null;
+                  allowShortfall?: boolean;
+                  allow_shortfall?: boolean;
+                };
                 const code = codeById.get(request.code_id);
                 const weight =
-                  (request as any).slot && (request as any).slot !== "full_day"
+                  shortfallFlags.slot && shortfallFlags.slot !== "full_day"
                     ? 0.5
                     : code
                       ? weightOf(code.short_code)
@@ -246,8 +251,8 @@ export function WaitingSection({
                     Number(balanceRow.used_days ?? 0)
                   : 0;
                 const hasShortfall = Boolean(
-                  (request as any).allowShortfall ||
-                  (request as any).allow_shortfall ||
+                  shortfallFlags.allowShortfall ||
+                  shortfallFlags.allow_shortfall ||
                   (code?.requires_approval &&
                     (balanceRow ? closingBalance < weight : false)) ||
                   request.note?.toLowerCase().includes("shortfall"),

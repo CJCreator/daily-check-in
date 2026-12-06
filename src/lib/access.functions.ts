@@ -18,10 +18,18 @@ import type { PermissionKey } from "@/lib/permissions";
 import {
   GRANT_AUDIT_ACTIONS,
   isEmployeeActive,
+  type EmployeeStanding,
   type GrantAuditAction,
 } from "@/lib/role-grants";
 import type { Role } from "@/lib/roles";
 import { fields, parseInput } from "@/lib/validation";
+
+/** Employee row read for the manager list; `EmployeeStanding` fields feed `isEmployeeActive`. */
+type ManagerPersonRow = {
+  id: string;
+  name: string;
+  email: string;
+} & EmployeeStanding;
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -240,7 +248,7 @@ export const listManagerTeams = createServerFn({ method: "GET" })
       byManager.set(l.manager_employee_id, list);
     }
     return {
-      managers: (people.data ?? []).map((p: any) => ({
+      managers: (people.data ?? []).map((p: ManagerPersonRow) => ({
         employeeId: p.id,
         name: p.name,
         email: p.email,
@@ -366,12 +374,15 @@ export const listGrantHistory = createServerFn({ method: "GET" })
         : Promise.resolve({ data: [], error: null }),
     ]);
     const nameOfEmployee = new Map(
-      (byId.data ?? []).map((e: any) => [e.id as string, e.name as string]),
+      (byId.data ?? []).map((e: { id: string; name: string }) => [
+        e.id,
+        e.name,
+      ]),
     );
     const nameOfUser = new Map(
-      (byUser.data ?? []).map((e: any) => [
+      (byUser.data ?? []).map((e: { user_id: string | null; name: string }) => [
         e.user_id as string,
-        e.name as string,
+        e.name,
       ]),
     );
     return {

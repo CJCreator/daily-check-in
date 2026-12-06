@@ -9,16 +9,20 @@
  * by any browser role; templates and settings are readable by HR only.
  */
 import { describe, expect, test } from "bun:test";
+import type { TransactionSql } from "postgres";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
-const run = async (q: any) => {
+const run = async (q: PromiseLike<unknown>) => {
   await q;
 };
 
 type Ids = { own: string; teammate: string; colleague: string };
 
-async function seedTasks(tx: any, f: Fixture): Promise<Ids> {
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
+async function seedTasks(tx: TransactionSql, f: Fixture): Promise<Ids> {
   const add = async (employeeId: string, key: string, owner = "hr") => {
     const [row] = await tx`
       INSERT INTO public.onboarding_tasks (employee_id, template_key, title, owner, due_on)
@@ -33,9 +37,10 @@ async function seedTasks(tx: any, f: Fixture): Promise<Ids> {
   };
 }
 
-const withSeed = (keep: (ids: Ids) => void) => async (tx: any, f: Fixture) => {
-  keep(await seedTasks(tx, f));
-};
+const withSeed =
+  (keep: (ids: Ids) => void) => async (tx: TransactionSql, f: Fixture) => {
+    keep(await seedTasks(tx, f));
+  };
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: onboarding checklist",
@@ -48,7 +53,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             tx`SELECT key, owner, category, due_offset_days FROM public.onboarding_task_templates
              WHERE active ORDER BY sort_order`,
         );
-        expect(rows.map((r: any) => r.key)).toEqual([
+        expect(rows.map((r: Row) => r.key)).toEqual([
           "email_and_system_accounts",
           "laptop_and_access_card",
           "id_proof_upload",
@@ -57,7 +62,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           "policy_acknowledgement",
           "thirty_day_check_in",
         ]);
-        expect(new Set(rows.map((r: any) => r.owner))).toEqual(
+        expect(new Set(rows.map((r: Row) => r.owner))).toEqual(
           new Set(["hr", "manager", "employee"]),
         );
       });
@@ -136,7 +141,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           (tx) => tx`SELECT id FROM public.onboarding_tasks`,
           { extraSeed: withSeed((i) => (ids = i)) },
         );
-        expect(rows.map((r: any) => r.id)).toEqual([ids.own]);
+        expect(rows.map((r: Row) => r.id)).toEqual([ids.own]);
       });
 
       test("a colleague's task is not readable by id", async () => {
@@ -158,7 +163,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             (tx) => tx`SELECT id FROM public.onboarding_tasks`,
             { persona, extraSeed: withSeed((i) => (ids = i)) },
           );
-          expect(rows.map((r: any) => r.id).sort()).toEqual(
+          expect(rows.map((r: Row) => r.id).sort()).toEqual(
             [ids.own, ids.teammate].sort(),
           );
         });

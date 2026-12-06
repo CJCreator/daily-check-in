@@ -4,18 +4,16 @@
  * returned at once rather than repeated.
  */
 
-type ErrorLike =
-  { status?: number; name?: string; message?: string } | null | undefined;
-
 /**
  * Whether an error from Supabase Auth is worth retrying: rate limiting, a server error, or the
  * network failing before any response (status 0, or the client's own retryable-fetch error).
  */
-export function isTransientAuthError(error: ErrorLike): boolean {
-  if (!error) return false;
-  if (error.name === "AuthRetryableFetchError") return true;
+export function isTransientAuthError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ("name" in error && error.name === "AuthRetryableFetchError") return true;
+  if (!("status" in error)) return false;
   const status = error.status;
-  if (status === undefined) return false;
+  if (typeof status !== "number") return false;
   return status === 0 || status === 429 || status >= 500;
 }
 
@@ -24,7 +22,7 @@ export type RetryOptions = {
   attempts?: number;
   /** Delay before the second try; doubles each time. */
   baseDelayMs?: number;
-  isTransient: (error: any) => boolean;
+  isTransient: (error: unknown) => boolean;
   /** Injectable so tests do not wait. */
   sleep?: (ms: number) => Promise<void>;
 };

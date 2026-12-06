@@ -112,10 +112,10 @@ export function useReportEdits({
             reason: c.reason,
           },
         });
-      } catch (err: any) {
+      } catch (err) {
         patchEntriesCache(c.employeeId, c.date, c.previousCodeId, me?.userId);
         toast.error(
-          `Failed to update attendance for ${c.employeeName}: ${err.message}`,
+          `Failed to update attendance for ${c.employeeName}: ${(err as Error).message}`,
         );
       }
     }
@@ -180,10 +180,10 @@ export function useReportEdits({
               },
             });
             queryClient.invalidateQueries({ queryKey: ["requests"] });
-          } catch (err: any) {
+          } catch (err) {
             patchEntriesCache(employeeId, date, previousCodeId, me?.userId);
             toast.error(
-              `Failed to update attendance for ${name}: ${err.message}`,
+              `Failed to update attendance for ${name}: ${(err as Error).message}`,
             );
           }
         }, 5000),
