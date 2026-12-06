@@ -7,6 +7,7 @@
  * the fixture team; the colleague sits on the other team.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -20,7 +21,9 @@ async function can(
   perm: string,
   target: (f: Fixture) => string | null,
   options: {
-    extraSeed?: ((tx: any, fixture: Fixture) => Promise<void>) | undefined;
+    extraSeed?:
+      | ((tx: postgres.TransactionSql, fixture: Fixture) => Promise<void>)
+      | undefined;
   } = {},
 ): Promise<boolean> {
   return asRole(
@@ -38,7 +41,7 @@ async function can(
 
 // Sign-up stores an `employee` user_roles row for every employee (0000/0001/0002/0022), but the
 // fixture's `employee` persona holds no role row. Seed it, or the employee cases pass vacuously.
-const employeeRole = async (tx: any, f: Fixture) => {
+const employeeRole = async (tx: postgres.TransactionSql, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
 };
 
@@ -103,16 +106,16 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("(d) a deactivated user is denied every permission (0042 gate)", async () => {
-      const deactivate = async (tx: any, f: Fixture) => {
+      const deactivate = async (tx: postgres.TransactionSql, f: Fixture) => {
         await tx`UPDATE public.employees SET active = false WHERE id = ${f.employeeId}`;
       };
-      const archive = async (tx: any, f: Fixture) => {
+      const archive = async (tx: postgres.TransactionSql, f: Fixture) => {
         await tx`UPDATE public.employees SET offboarding_status = 'settled_and_archived' WHERE id = ${f.employeeId}`;
       };
 
       for (const deactivation of [deactivate, archive]) {
         for (const persona of ["hr_admin", "manager", "employee"] as const) {
-          const seed = async (tx: any, f: Fixture) => {
+          const seed = async (tx: postgres.TransactionSql, f: Fixture) => {
             await deactivation(tx, f);
             if (persona === "employee") await employeeRole(tx, f);
           };

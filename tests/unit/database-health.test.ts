@@ -1,17 +1,29 @@
 import { describe, it, expect } from "bun:test";
 import { runDatabaseHealthChecks } from "@/lib/database-health.functions";
 
+type PgErr = { code?: string; message: string };
+
+/** The chainable query the mock returns. Each step returns the chain or a settled promise. */
+interface MockChain {
+  select(cols: string): unknown;
+  eq(col: string, val: unknown): unknown;
+  is(): MockChain;
+  lt(): MockChain;
+  limit(): unknown;
+  then(resolve: (value: unknown) => unknown): unknown;
+}
+
 function createMockDb(overrides?: {
-  tableErrors?: Record<string, any>;
-  columnErrors?: Record<string, Record<string, any>>;
-  duplicateRuns?: any[];
-  staleSessions?: any[];
-  rpcResponses?: Record<string, any>;
-  clientErrors?: Record<string, any>;
+  tableErrors?: Record<string, PgErr>;
+  columnErrors?: Record<string, Record<string, PgErr>>;
+  duplicateRuns?: Record<string, unknown>[];
+  staleSessions?: Record<string, unknown>[];
+  rpcResponses?: Record<string, { data: unknown; error: PgErr | null }>;
+  clientErrors?: Record<string, PgErr>;
 }) {
   return {
     from: (tableName: string) => {
-      const chain: any = {
+      const chain: MockChain = {
         select: (cols: string) => {
           if (overrides?.columnErrors?.[tableName]) {
             for (const [colName, err] of Object.entries(
@@ -41,7 +53,7 @@ function createMockDb(overrides?: {
           }
           return chain;
         },
-        eq: (_col: string, val: any) => {
+        eq: (_col: string, val: unknown) => {
           if (tableName === "payroll_runs" && val === "draft") {
             const data = overrides?.duplicateRuns ?? [];
             return Promise.resolve({ data, error: null });
@@ -59,11 +71,11 @@ function createMockDb(overrides?: {
           }
           return Promise.resolve({ data: [{ id: "mock-1" }], error: null });
         },
-        then: (resolve: any) => resolve({ data: [], error: null }),
+        then: (resolve) => resolve({ data: [], error: null }),
       };
       return chain;
     },
-    rpc: (name: string, _args: any) => {
+    rpc: (name: string, _args: unknown) => {
       if (overrides?.rpcResponses?.[name]) {
         return Promise.resolve(overrides.rpcResponses[name]);
       }

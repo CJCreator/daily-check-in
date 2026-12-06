@@ -5,6 +5,7 @@
  * about (no double credit, no self-approval, no silent overwrite), not a line.
  */
 import { afterEach, describe, expect, it } from "bun:test";
+import type { ChainStage } from "@/lib/approval";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
   accrueMonthlyLeaveBalances,
@@ -31,23 +32,30 @@ function asDb(db: InMemoryTestDatabase): Db {
 
 /** Wrap a client so that `from(table)` has the given methods replaced. */
 function overriding(
-  client: any,
+  client: Db,
   table: string,
-  overrides: Record<string, (...args: any[]) => any>,
-) {
+  overrides: Record<string, unknown>,
+): Db {
+  const base = client as unknown as { from(name: string): object };
   return {
     ...client,
     from(name: string) {
-      const q = client.from(name);
+      const q = base.from(name);
       if (name === table) Object.assign(q, overrides);
       return q;
     },
-  };
+  } as unknown as Db;
+}
+
+/** The query stub's chain: eq() keeps the chain, select() settles with no rows. */
+interface UpdateStub {
+  eq(): UpdateStub;
+  select(): Promise<{ data: unknown[]; error: null }>;
 }
 
 /** A query stub whose conditional update never matches a row (lost race). */
 function neverMatchingUpdate() {
-  const chain: any = {
+  const chain: UpdateStub = {
     eq: () => chain,
     select: async () => ({ data: [], error: null }),
   };
@@ -62,8 +70,11 @@ const failingInsert =
   });
 
 /** A client whose rpc() is replaced; everything else is the in-memory client. */
-function withRpc(client: any, rpc: (name: string, args: any) => Promise<any>) {
-  return { ...client, rpc };
+function withRpc(
+  client: Db,
+  rpc: (name: string, args: unknown) => Promise<unknown>,
+): Db {
+  return { ...client, rpc } as unknown as Db;
 }
 
 describe("leave balance: concurrent-write safety", () => {
@@ -126,7 +137,9 @@ describe("leave rollover", () => {
 
     const first = await rolloverAnnualBalances(client, 2025, 2026);
     expect(first.processed).toBe(1);
-    const rolled = db.tables.leave_balances.find((b: any) => b.year === 2026);
+    const rolled = db.tables.leave_balances.find(
+      (b: Record<string, unknown>) => b.year === 2026,
+    );
     expect(rolled.carried_forward_days).toBe(3); // 8 left, capped at 3
 
     // Simulate accrual having posted to 2026, then a late re-run of rollover.
@@ -134,7 +147,9 @@ describe("leave rollover", () => {
     const second = await rolloverAnnualBalances(client, 2025, 2026);
     expect(second.processed).toBe(0);
     expect(
-      db.tables.leave_balances.find((b: any) => b.year === 2026).accrued_days,
+      db.tables.leave_balances.find(
+        (b: Record<string, unknown>) => b.year === 2026,
+      ).accrued_days,
     ).toBe(4);
   });
 
@@ -197,7 +212,9 @@ describe("monthly accrual guards", () => {
     const res = await accrueMonthlyLeaveBalances(client, 2026, 6);
     expect(res).toEqual({ processed: 0, skipped: 1 });
     expect(
-      db.tables.leave_balances.every((b: any) => b.accrued_days === 0),
+      db.tables.leave_balances.every(
+        (b: Record<string, unknown>) => b.accrued_days === 0,
+      ),
     ).toBe(true);
   });
 
@@ -224,7 +241,9 @@ describe("monthly accrual guards", () => {
       "Could not process leave rules.",
     );
     expect(
-      db.tables.leave_balances.every((b: any) => b.accrued_days === 0),
+      db.tables.leave_balances.every(
+        (b: Record<string, unknown>) => b.accrued_days === 0,
+      ),
     ).toBe(true);
   });
 
@@ -280,7 +299,7 @@ describe("monthly accrual guards", () => {
 });
 
 describe("monthly accrual without leave_rules (salary_rules CL fallback)", () => {
-  function seed(salaryRules: any[], withClCode = true) {
+  function seed(salaryRules: Record<string, unknown>[], withClCode = true) {
     const db = new InMemoryTestDatabase();
     db.tables.employees = [{ id: "e1", active: true, team_id: null }];
     db.tables.attendance_codes = withClCode
@@ -489,7 +508,9 @@ describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
     const after = await getOrInitializeLeaveBalance(client, "e1", 2026, "ccl");
     expect(after.accrued_days).toBe(1);
     expect(
-      db.tables.audit_logs.some((a: any) => a.action === "comp_off_approved"),
+      db.tables.audit_logs.some(
+        (a: Record<string, unknown>) => a.action === "comp_off_approved",
+      ),
     ).toBe(true);
   });
 
@@ -538,14 +559,14 @@ describe("approval chain flow", () => {
   it("flags owner review when the requester is the only HR admin, instead of skipping the stage", async () => {
     const db = baseDb();
     db.tables.user_roles = [{ user_id: "u-req", role: "hr_admin" }];
-    const stages = [
+    const stages: ChainStage[] = [
       {
         id: "s1",
         stage_order: 1,
         approver_role: "hr_admin",
         timeout_days: null,
       },
-    ] as any;
+    ];
 
     const res = await findActionableStage(asDb(db), stages, 1, "req");
     expect(res.stage).toBeNull();
@@ -570,17 +591,19 @@ describe("approval chain flow", () => {
     expect(await sweepApprovalTimeouts(client)).toBe(1);
     expect(
       db.tables.leave_request_events.filter(
-        (e: any) => e.action === "escalated_to_admin",
+        (e: Record<string, unknown>) => e.action === "escalated_to_admin",
       ).length,
     ).toBe(1);
-    expect(db.tables.notifications.some((n: any) => n.user_id === "u-hr")).toBe(
-      true,
-    );
+    expect(
+      db.tables.notifications.some(
+        (n: Record<string, unknown>) => n.user_id === "u-hr",
+      ),
+    ).toBe(true);
 
     expect(await sweepApprovalTimeouts(client)).toBe(0);
     expect(
       db.tables.leave_request_events.filter(
-        (e: any) => e.action === "escalated_to_admin",
+        (e: Record<string, unknown>) => e.action === "escalated_to_admin",
       ).length,
     ).toBe(1);
   });
