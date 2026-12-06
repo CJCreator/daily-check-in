@@ -19,10 +19,21 @@ import {
 
 type Call = { op: string; args: unknown[] };
 
+/** The chained query builder the payslip double answers; only the calls the code under test makes. */
+type QueryDouble = {
+  update(values: unknown): QueryDouble;
+  eq(column: string, value: unknown): QueryDouble;
+  is(column: string, value: unknown): QueryDouble;
+  select(columns: string): Promise<{
+    data: { id: string }[] | null;
+    error: { message: string } | null;
+  }>;
+};
+
 /** A payslips query double: records each chained call and answers the final select. */
 function payslipDb(opts: { matches?: boolean; error?: string }) {
   const calls: Call[] = [];
-  const builder: any = {
+  const builder: QueryDouble = {
     update(values: unknown) {
       calls.push({ op: "update", args: [values] });
       return builder;
@@ -45,13 +56,16 @@ function payslipDb(opts: { matches?: boolean; error?: string }) {
       });
     },
   };
-  const db: any = {
+  const db = {
     from(table: string) {
       calls.push({ op: "from", args: [table] });
       return builder;
     },
   };
-  return { db, calls };
+  return {
+    db: db as unknown as Parameters<typeof updatePayslipDeductionCas>[0],
+    calls,
+  };
 }
 
 const STORED = {

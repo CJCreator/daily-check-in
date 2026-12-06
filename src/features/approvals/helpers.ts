@@ -15,7 +15,7 @@ export const REJECTION_PRESET_REASONS = [
 export interface DeferredCommit {
   requestId: string;
   isOverride: boolean;
-  requestData: any;
+  requestData: RequestWithEvents;
   empName: string;
   date: string;
   comment?: string | null | undefined;

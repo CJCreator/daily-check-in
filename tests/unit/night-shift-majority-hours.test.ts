@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach } from "bun:test";
+import type { UserClient } from "@/lib/authz.server";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
 import {
@@ -141,11 +142,11 @@ describe("Ticket 06: Night Shift Majority Hours Rule & Comp-Off Alignment", () =
 
   describe("creditCompOffIfEligible with Majority Hours Rule", () => {
     let db: InMemoryTestDatabase;
-    let client: any;
+    let client: UserClient;
 
     beforeEach(() => {
       db = new InMemoryTestDatabase();
-      client = db.createClient();
+      client = db.createClient() as unknown as UserClient;
 
       db.tables.employees = [
         {
@@ -229,7 +230,7 @@ describe("Ticket 06: Night Shift Majority Hours Rule & Comp-Off Alignment", () =
         .select("*")
         .eq("employee_id", TEST_IDS.employees.employee);
       expect(credits).toHaveLength(1);
-      expect(credits[0].date).toBe("2026-05-16");
+      expect(credits?.[0]?.date).toBe("2026-05-16");
     });
 
     it("Sunday night shift (22:00 Sun -> 06:00 Mon) is evaluated as Monday normal workday and rejects comp-off", async () => {
@@ -300,7 +301,7 @@ describe("Ticket 06: Night Shift Majority Hours Rule & Comp-Off Alignment", () =
         .from("comp_off_credits")
         .select("*")
         .eq("employee_id", TEST_IDS.employees.employee);
-      expect(credits[0].date).toBe("2026-05-22");
+      expect(credits?.[0]?.date).toBe("2026-05-22");
     });
 
     it("Holiday boundary: Night of holiday attributes to next day and rejects comp-off if next day is normal working day", async () => {
@@ -376,7 +377,7 @@ describe("Ticket 06: Night Shift Majority Hours Rule & Comp-Off Alignment", () =
         .from("comp_off_credits")
         .select("*")
         .eq("employee_id", TEST_IDS.employees.employee);
-      expect(credits[0].date).toBe("2026-05-22");
+      expect(credits?.[0]?.date).toBe("2026-05-22");
     });
   });
 });

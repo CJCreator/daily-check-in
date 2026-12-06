@@ -72,7 +72,18 @@ type UploadInput = {
   expiresOn: string | null;
 };
 
-function parseUpload(input: any): UploadInput {
+/** The raw upload body as it arrives from the client; every field is checked before use. */
+type RawUploadInput = {
+  typeKey?: unknown;
+  title?: unknown;
+  fileName?: unknown;
+  contentType?: unknown;
+  base64?: unknown;
+  issuedOn?: unknown;
+  expiresOn?: unknown;
+};
+
+function parseUpload(input: RawUploadInput | null | undefined): UploadInput {
   const base64 = String(input?.base64 ?? "");
   // 4 base64 characters carry 3 bytes; refuse early so a huge body is never decoded.
   if (base64.length > Math.ceil((MAX_DOCUMENT_BYTES * 4) / 3) + 8)

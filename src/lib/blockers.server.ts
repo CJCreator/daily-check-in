@@ -132,7 +132,10 @@ function nextStepFor(kind: RunBlocker["kind"]): {
 
 export async function runBlockers(
   db: Db,
-  run: any,
+  run: Pick<
+    Tables<"payroll_runs">,
+    "id" | "team_id" | "period_start" | "period_end"
+  >,
   preloadedEmployees?: ScopedEmployee[],
 ): Promise<RunBlocker[]> {
   const employees =

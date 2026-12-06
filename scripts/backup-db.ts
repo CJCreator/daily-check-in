@@ -29,7 +29,15 @@ import * as zlib from "node:zlib";
 import postgres from "postgres";
 
 /** Any query handle: a connection or a transaction. */
-export type Db = postgres.ISql<any>;
+export type Db = postgres.ISql;
+
+/** Rows of storage.buckets and storage.objects as the Complete Backup reads them. */
+type BucketRow = { id: string; public: boolean };
+type StoredObjectRow = {
+  bucket_id: string;
+  name: string;
+  content_type: string | null;
+};
 
 /** Quote a SQL identifier. Table and column names here come from the code, never from users. */
 export function quoteIdent(name: string): string {
@@ -47,7 +55,7 @@ const LOCAL_HOSTS: ReadonlySet<string> = new Set([
  * The hosts a connection would use, as postgres.js resolves them. This includes a `host` query
  * parameter and comma-separated lists, so it is the host the connection really goes to.
  */
-export function connectionHosts(sql: postgres.Sql<any>): string[] {
+export function connectionHosts(sql: postgres.Sql): string[] {
   return [...sql.options.host];
 }
 
@@ -234,7 +242,7 @@ export async function primaryKeyColumns(
       ORDER BY array_position(i.indkey::int2[], a.attnum)`,
     [`${schema}.${quoteIdent(table)}`],
   );
-  return rows.map((r: any) => String(r.col));
+  return rows.map((r) => String(r.col));
 }
 
 function sha256(data: string | Uint8Array): string {
@@ -386,10 +394,10 @@ export async function listStorageObjects(db: Db): Promise<StorageListing> {
       "storage.objects is missing: a Complete Backup must include the stored files.",
     );
   }
-  const buckets: any[] = await db.unsafe(
+  const buckets = await db.unsafe<BucketRow[]>(
     "SELECT id, public FROM storage.buckets ORDER BY id",
   );
-  const objects: any[] = await db.unsafe(
+  const objects = await db.unsafe<StoredObjectRow[]>(
     `SELECT bucket_id, name, metadata->>'mimetype' AS content_type
        FROM storage.objects WHERE name IS NOT NULL ORDER BY bucket_id, name`,
   );
@@ -588,7 +596,7 @@ export function assertSafeRelativePath(file: string): void {
  * transaction, then the files downloaded after it commits. Writes the version 3.0 manifest.
  */
 export async function executeCompleteBackup(options: {
-  sql: postgres.Sql<any>;
+  sql: postgres.Sql;
   outputDir: string;
   fetchObject: ObjectFetcher;
   tables?: readonly string[];
@@ -623,7 +631,7 @@ export async function executeCompleteBackup(options: {
  * in UTC. `sql` must not be a pooled PostgREST or Supabase REST client.
  */
 export async function executeSnapshotBackup(options: {
-  sql: postgres.Sql<any>;
+  sql: postgres.Sql;
   outputDir: string;
   tables?: readonly string[];
 }): Promise<BackupManifest> {
@@ -737,7 +745,7 @@ export function supabaseBucketDestination(
           `The backup bucket ${bucket} could not be read (HTTP ${res.status}). Create it as a private bucket first.`,
         );
       }
-      const info: any = await res.json();
+      const info: { public?: unknown } | null = await res.json();
       if (info?.public !== false) {
         throw new Error(
           `Refusing to upload: the backup bucket ${bucket} is public. Make it private first.`,
@@ -872,8 +880,9 @@ async function main() {
       );
       await destination.assertPrivate();
     }
-  } catch (err: any) {
-    console.error(`Error: ${err?.message ?? err}`);
+  } catch (err) {
+    const e = err as { message?: unknown } | null;
+    console.error(`Error: ${e?.message ?? err}`);
     process.exit(1);
   }
 
@@ -935,9 +944,10 @@ async function main() {
         `\n SUCCESS: written to ${backupDir}. It is NOT encrypted: keep it private and delete it when done.`,
       );
     }
-  } catch (err: any) {
+  } catch (err) {
     failed = true;
-    console.error(`\n FAILED: Backup stopped with error:`, err?.message || err);
+    const e = err as { message?: unknown } | null;
+    console.error(`\n FAILED: Backup stopped with error:`, e?.message || err);
   } finally {
     await sql.end();
     // An uploaded backup leaves no plaintext behind, whatever happened.

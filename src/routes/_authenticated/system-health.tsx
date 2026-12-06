@@ -101,7 +101,7 @@ function SystemHealthPage() {
   const runSweepServer = useServerFn(runApprovalTimeouts);
   const triggerSweep = useMutation({
     mutationFn: async () => runSweepServer({}),
-    onSuccess: (res: any) => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["cron-runs"] });
       queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -109,7 +109,7 @@ function SystemHealthPage() {
         `Approval sweep completed. ${res.advanced ?? 0} stage(s) advanced.`,
       );
     },
-    onError: (err: any) => {
+    onError: (err) => {
       toast.error(`Sweep execution failed: ${err.message}`);
     },
   });

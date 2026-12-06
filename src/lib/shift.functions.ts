@@ -118,6 +118,10 @@ const standardsSchema = z.object({
     .max(24, "The daily cap cannot exceed 24 hours."),
 });
 
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
 export type ShiftStandardsInput = z.infer<typeof standardsSchema>;
 
 /**
@@ -126,7 +130,7 @@ export type ShiftStandardsInput = z.infer<typeof standardsSchema>;
  * the previous standards are put back, so a change never survives without its audit trail.
  */
 export async function saveShiftStandardsCore(
-  ctx: { supabase: UserClient; db: any; userId: string },
+  ctx: { supabase: UserClient; db: AdminClient; userId: string },
   input: unknown,
 ): Promise<{ ok: true }> {
   await requireOrgPermission(ctx.supabase, "policies.manage", DENIED_STANDARDS);

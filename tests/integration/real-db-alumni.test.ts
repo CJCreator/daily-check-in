@@ -8,6 +8,7 @@
  *
  * Runs against a real Postgres (TEST_DATABASE_URL); every case rolls back.
  */
+import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { alumniAccessUntil } from "../../src/lib/fnf";
@@ -22,7 +23,7 @@ const PAYSLIP_PERIOD = "2031-03-01"; // tags the rows this file plants
  * the same helper finalize uses, so the test checks the production rule rather than a copy of it.
  */
 function alumniWithPayslip(daysSinceSettlement: number) {
-  return async (tx: any, f: Fixture) => {
+  return async (tx: postgres.ISql, f: Fixture) => {
     const [{ run_id }] = await tx`
       INSERT INTO public.payroll_runs (period_start, period_end, status)
       VALUES (${PAYSLIP_PERIOD}, '2031-03-31', 'published') RETURNING id AS run_id`;
