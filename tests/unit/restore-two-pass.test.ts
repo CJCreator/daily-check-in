@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import type { BackupManifest } from "../../scripts/backup-db";
 import {
   DEFERRED_RESTORE_COLUMNS,
   SEEDED_CONFIG_TABLES,
@@ -76,6 +77,7 @@ describe("restore: two-pass rows", () => {
 });
 
 type Row = Record<string, unknown>;
+type ReplicaSql = Parameters<typeof executeReplicaRestore>[0]["sql"];
 type Write = {
   table: string;
   op: "insert" | "update" | "delete";
@@ -96,7 +98,10 @@ function replicaRecorder(
   const counts: Record<string, number> = { ...existing };
   let role = "origin";
   const tableOf = (text: string) => /public\."([^"]+)"/.exec(text)?.[1] ?? "";
-  const unsafe = async (text: string, params: unknown[] = []): Promise<any> => {
+  const unsafe = async (
+    text: string,
+    params: unknown[] = [],
+  ): Promise<Row[]> => {
     const rowsOf = () => JSON.parse(String(params[0])) as Row[];
     if (text.includes("session_replication_role = replica")) role = "replica";
     if (text.includes("session_replication_role = origin")) role = "origin";
@@ -133,15 +138,16 @@ function replicaRecorder(
     if (text.startsWith("UPDATE public.cron_secrets")) return [];
     throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
   };
-  const tx: any = { unsafe, json: (value: unknown) => JSON.stringify(value) };
-  const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
-  return { sql, writes };
+  const tx = { unsafe, json: (value: unknown) => JSON.stringify(value) };
+  const sql = { begin: async (cb: (t: typeof tx) => unknown) => cb(tx) };
+  // The recording fake implements only begin/unsafe/json; the cast is confined to this return.
+  return { sql: sql as unknown as ReplicaSql, writes };
 }
 
 describe("executeReplicaRestore against a recording transaction", () => {
   function backupOf(tables: Record<string, Row[]>) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-rec-"));
-    const manifest: any = {
+    const manifest: BackupManifest = {
       version: "2.0",
       timestamp: "t",
       totalTables: 0,

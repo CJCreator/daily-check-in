@@ -39,6 +39,9 @@ const everyone: LeaveBalance[] = [
   row("hr", "cl", 2025),
 ];
 
+/** The PostgREST client behind the Supabase client; only `from` is faked here. */
+type PostgrestLike = { from: (...a: unknown[]) => unknown };
+
 describe("scopeLeaveBalancesToEmployee", () => {
   it("keeps only the signed-in employee's rows (fails on the pre-fix all-employees list)", () => {
     const own = scopeLeaveBalancesToEmployee(everyone, "hr");
@@ -148,9 +151,9 @@ describe("companyProfileQuery", () => {
   const savedEnv = ENV_KEYS.map((k) => [k, process.env[k]] as const);
   process.env["SUPABASE_URL"] ||= "http://127.0.0.1:9";
   process.env["SUPABASE_PUBLISHABLE_KEY"] ||= "test-publishable-key";
-  let rest: { from: (...a: unknown[]) => unknown };
+  let rest: PostgrestLike;
   try {
-    rest = (supabase as any).rest;
+    rest = (supabase as unknown as { rest: PostgrestLike }).rest;
   } finally {
     for (const [k, v] of savedEnv) {
       if (v === undefined) delete process.env[k];

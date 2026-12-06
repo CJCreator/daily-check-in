@@ -18,7 +18,23 @@ import {
 } from "../../src/lib/chain-flow.server";
 import { decide, override } from "../../src/lib/leave-approval.server";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+
+/** The chainable query the fake returns; `await` resolves to the matching rows. */
+type FakeQuery = {
+  select: () => FakeQuery;
+  eq: (column: string, value: unknown) => FakeQuery;
+  in: (column: string, values: unknown[]) => FakeQuery;
+  order: () => FakeQuery;
+  limit: (n: number) => FakeQuery;
+  update: (values: Row) => FakeQuery;
+  maybeSingle: () => Promise<{ data: Row | null; error: null }>;
+  insert: (payload: Row | Row[]) => Promise<{ data: null; error: null }>;
+  then: (
+    resolve: (value: { data: Row[]; error: null }) => unknown,
+    reject: (reason: unknown) => unknown,
+  ) => Promise<unknown>;
+};
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
@@ -72,7 +88,7 @@ function fakeDb(seed: Partial<Record<string, Row[]>>) {
       return { data: hit, error: null };
     };
 
-    const query: any = {
+    const query: FakeQuery = {
       select: () => query,
       eq: (column: string, value: unknown) => {
         filters.push((row) => row[column] === value);
@@ -96,8 +112,7 @@ function fakeDb(seed: Partial<Record<string, Row[]>>) {
         rows.push(...(Array.isArray(payload) ? payload : [payload]));
         return { data: null, error: null };
       },
-      then: (resolve: any, reject: any) =>
-        Promise.resolve(run()).then(resolve, reject),
+      then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
     };
     return query;
   }
@@ -173,7 +188,8 @@ const notified = (db: ReturnType<typeof fakeDb>, type: string) =>
 
 const originalFetch = globalThis.fetch;
 beforeAll(() => {
-  globalThis.fetch = (async () => new Response("{}", { status: 200 })) as any;
+  globalThis.fetch = (async () =>
+    new Response("{}", { status: 200 })) as unknown as typeof fetch;
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -388,7 +404,7 @@ describe("Resolve on Behalf", () => {
       action: "resolve_on_behalf_approve",
       entity_id: "req-1",
     });
-    expect(db.tables.audit_logs![0]!.metadata.reason).toBe(
+    expect((db.tables.audit_logs![0]!.metadata as Row).reason).toBe(
       "Manager has left; confirmed with the team.",
     );
   });

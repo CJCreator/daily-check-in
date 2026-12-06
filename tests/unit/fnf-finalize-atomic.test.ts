@@ -25,6 +25,30 @@ import {
 } from "@/lib/fnf.server";
 import { computeFnfSettlement, round2 } from "@/lib/fnf";
 
+/** A row of an in-memory table. */
+type Row = Record<string, unknown>;
+/** Arguments the faked finalize rpc receives; the tests read these named fields. */
+type RpcArgs = {
+  _settlement_id: string;
+  _actor_user_id: string;
+  _owner_override: boolean;
+  _expected: Record<string, number>;
+  _payslip: Record<string, number>;
+  [key: string]: unknown;
+};
+
+/**
+ * Replaces the fake client's rpc. The typed client view does not accept a plain function here, so
+ * the fake is installed as a property, as the suite always did.
+ */
+function fakeRpc(
+  client: TestClient,
+  impl: (name: string, args: RpcArgs) => Promise<unknown>,
+) {
+  Object.assign(client, { rpc: impl });
+}
+type TestClient = ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
+
 const EMP = TEST_IDS.employees.employee;
 const HR = TEST_IDS.users.hrAdmin;
 const HR2 = "usr-hr-confirmer";
@@ -151,13 +175,13 @@ function seed(db: InMemoryTestDatabase) {
 }
 
 /** Store the recomputed figures on the draft, as saving the draft does. */
-async function storeDraft(client: any, db: InMemoryTestDatabase) {
+async function storeDraft(client: TestClient, db: InMemoryTestDatabase) {
   const draft = await calculateFnfDraftCore(client, SET, {
     settlementTds: 1000,
   });
-  const row = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+  const row = db.tables.fnf_settlements.find((s: Row) => s.id === SET);
   for (const { column, computed } of DRAFT_FIGURES) {
-    row[column] = (draft as any)[computed];
+    row[column] = (draft as Row)[computed];
   }
   return draft;
 }
@@ -174,11 +198,11 @@ function snapshot(db: InMemoryTestDatabase) {
 
 describe("Synthesized Separation Payslip is complete", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
   });
 
@@ -285,19 +309,19 @@ describe("Synthesized Separation Payslip is complete", () => {
 
 describe("Finalising with migration 0127: one database call, all or nothing", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
-  let calls: { name: string; args: any }[];
+  let client: TestClient;
+  let calls: { name: string; args: RpcArgs }[];
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
     calls = [];
   });
 
   it("prepares (HR), then confirms through finalize_fnf_settlement only, with the complete payslip", async () => {
     const draft = await storeDraft(client, db);
-    client.rpc = async (name: string, args: any) => {
+    fakeRpc(client, async (name: string, args: RpcArgs) => {
       calls.push({ name, args });
       return {
         data: {
@@ -307,7 +331,7 @@ describe("Finalising with migration 0127: one database call, all or nothing", ()
         },
         error: null,
       };
-    };
+    });
 
     const prepared = await finalizeAndSettleFnfCore(client, SET, HR);
     expect(prepared.stage).toBe("prepared");
@@ -335,14 +359,14 @@ describe("Finalising with migration 0127: one database call, all or nothing", ()
   it("a refusal from the database leaves everything as it was and shows its message", async () => {
     await storeDraft(client, db);
     await finalizeAndSettleFnfCore(client, SET, HR);
-    client.rpc = async () => ({
+    fakeRpc(client, async () => ({
       data: null,
       error: {
         code: "P0001",
         message:
           "This settlement changed while it was being finalised. Refresh the page and try again.",
       },
-    });
+    }));
     const before = snapshot(db);
     await expect(finalizeAndSettleFnfCore(client, SET, HR2)).rejects.toThrow(
       /changed while it was being finalised/,
@@ -379,11 +403,11 @@ describe("Finalising with migration 0127: one database call, all or nothing", ()
 
 describe("Before migration 0127: step by step, and a retry never duplicates", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
   });
 
@@ -393,19 +417,19 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
     const first = await finalizeAndSettleFnfCore(client, SET, HR2);
     expect(first).toMatchObject({ ok: true, stage: "settled" });
 
-    const settlement = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+    const settlement = db.tables.fnf_settlements.find((s: Row) => s.id === SET);
     expect(settlement.status).toBe("settled");
     expect(db.tables.employees[0].offboarding_status).toBe("alumni");
     expect(db.tables.employees[0].active).toBe(false);
     expect(
-      db.tables.leave_requests.find((r: any) => r.id === "lr-future").status,
+      db.tables.leave_requests.find((r: Row) => r.id === "lr-future").status,
     ).toBe("withdrawn");
     const sepSlips = () =>
       db.tables.payslips.filter(
-        (p: any) => p.disbursement_channel === "off_cycle_settlement",
+        (p: Row) => p.disbursement_channel === "off_cycle_settlement",
       );
     expect(sepSlips()).toHaveLength(1);
-    expect(db.tables.payslips.some((p: any) => p.id === "slip-draft")).toBe(
+    expect(db.tables.payslips.some((p: Row) => p.id === "slip-draft")).toBe(
       false,
     );
     // Before 0127 the slip has no settlement columns (they do not exist yet).
@@ -424,7 +448,7 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
     await storeDraft(client, db);
     await finalizeAndSettleFnfCore(client, SET, HR);
     // Simulate the older path failing right after the lock.
-    const settlement = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+    const settlement = db.tables.fnf_settlements.find((s: Row) => s.id === SET);
     settlement.status = "settled";
     settlement.settled_at = "2026-06-20T10:00:00.000Z";
 
@@ -433,14 +457,14 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
     expect(db.tables.employees[0].offboarding_status).toBe("alumni");
     expect(
       db.tables.payslips.filter(
-        (p: any) => p.disbursement_channel === "off_cycle_settlement",
+        (p: Row) => p.disbursement_channel === "off_cycle_settlement",
       ),
     ).toHaveLength(1);
 
     await finalizeAndSettleFnfCore(client, SET, HR2);
     expect(
       db.tables.payslips.filter(
-        (p: any) => p.disbursement_channel === "off_cycle_settlement",
+        (p: Row) => p.disbursement_channel === "off_cycle_settlement",
       ),
     ).toHaveLength(1);
   });
@@ -449,10 +473,10 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
 describe("A settled settlement never touches an employee who came back", () => {
   it("a retry after rehire is a no-op success: no archive, no leave withdrawn, no slip", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: TestClient = db.createSupabaseClient();
     seed(db);
     await storeDraft(client, db);
-    const settlement = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+    const settlement = db.tables.fnf_settlements.find((s: Row) => s.id === SET);
     settlement.prepared_by_user_id = HR;
     settlement.status = "settled";
     settlement.settled_at = "2026-06-20T10:00:00.000Z";
@@ -461,11 +485,11 @@ describe("A settled settlement never touches an employee who came back", () => {
       offboarding_status: "active",
       active: true,
     });
-    const calls: any[] = [];
-    client.rpc = async (name: string, args: any) => {
+    const calls: { name: string; args: RpcArgs }[] = [];
+    fakeRpc(client, async (name: string, args: RpcArgs) => {
       calls.push({ name, args });
       return { data: {}, error: null };
-    };
+    });
     const before = snapshot(db);
     const result = await finalizeAndSettleFnfCore(client, SET, HR2);
     expect(result).toMatchObject({ ok: true, alreadySettled: true });
@@ -493,11 +517,11 @@ describe("A settled settlement never touches an employee who came back", () => {
 
 describe("Who may prepare and confirm", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
   });
 
@@ -506,13 +530,13 @@ describe("Who may prepare and confirm", () => {
     await expect(finalizeAndSettleFnfCore(client, SET, ADMIN)).rejects.toThrow(
       FNF_PREPARE_HR_ONLY,
     );
-    const settlement = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+    const settlement = db.tables.fnf_settlements.find((s: Row) => s.id === SET);
     expect(settlement.prepared_by_user_id).toBeNull();
 
     const prepared = await finalizeAndSettleFnfCore(client, SET, HR);
     expect(prepared.stage).toBe("prepared");
     expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === SET)
+      db.tables.fnf_settlements.find((s: Row) => s.id === SET)
         .prepared_by_user_id,
     ).toBe(HR);
   });
@@ -536,11 +560,11 @@ describe("Who may prepare and confirm", () => {
 
     // Flagged owner, migration 0127 present: the database call carries the override request.
     db.tables.payroll_owners = [{ user_id: HR }];
-    const calls: any[] = [];
-    client.rpc = async (name: string, args: any) => {
+    const calls: { name: string; args: RpcArgs }[] = [];
+    fakeRpc(client, async (name: string, args: RpcArgs) => {
       calls.push({ name, args });
       return { data: { settled_at: "2026-06-20T10:00:00.000Z" }, error: null };
-    };
+    });
     const result = await finalizeAndSettleFnfCore(client, SET, HR);
     expect(result.stage).toBe("settled");
     expect(calls[0].args._owner_override).toBe(true);
@@ -569,11 +593,11 @@ describe("Who may prepare and confirm", () => {
 
 describe("Exit-month pay uses the payroll rules for PT and ESI", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
   });
 

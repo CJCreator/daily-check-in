@@ -22,8 +22,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           await tx`INSERT INTO public.work_sessions (employee_id, date)
                    VALUES (${f.employeeId}, '2026-10-20')`;
           return null;
-        } catch (err: any) {
-          return err.code as string;
+        } catch (err) {
+          return (err as { code: string }).code;
         }
       });
       expect(code).toBe("23505");
@@ -36,7 +36,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           tx`SELECT conname FROM pg_constraint
            WHERE conrelid = 'public.work_sessions'::regclass AND contype = 'u'`,
       );
-      const names = rows.map((r: any) => r.conname as string);
+      const names = rows.map((r) => r.conname);
       expect(names).not.toContain("work_sessions_employee_date_punch_unique");
 
       const [{ n }] = await asRole<{ n: number }[]>(

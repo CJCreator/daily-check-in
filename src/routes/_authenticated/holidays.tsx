@@ -236,7 +236,7 @@ function HolidaysPage() {
         data: { year: selectedYear },
       });
       await downloadWorkbook(res.base64, res.filename);
-    } catch (err: any) {
+    } catch (err) {
       toast.error(
         `Failed to download sample: ${err instanceof Error ? err.message : "Unknown error"}`,
       );

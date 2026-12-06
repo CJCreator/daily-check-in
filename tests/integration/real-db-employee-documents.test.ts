@@ -7,17 +7,24 @@
  * nothing. The private bucket's storage policy gives the same answers as the table.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
+
+/** The transaction handle the fixture passes to each callback (postgres.js). */
+type Tx = postgres.Sql;
+
+/** The rows seedDocs plants, as the read and write tests use them. */
+type SeededIds = Awaited<ReturnType<typeof seedDocs>>;
 
 const BUCKET = "employee-documents";
 
 /** postgres.js queries are lazy thenables; run them so a rejection is a real promise. */
-const run = async (q: any) => {
+const run = async (q: PromiseLike<unknown>) => {
   await q;
 };
 
-async function seedDocs(tx: any, f: Fixture) {
+async function seedDocs(tx: Tx, f: Fixture) {
   // The bare test-database shim grants the browser roles nothing on storage.objects; Supabase's
   // Storage service does. Mirror that here (rolled back with everything else).
   await tx`GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated`;
@@ -47,8 +54,8 @@ async function seedDocs(tx: any, f: Fixture) {
 }
 
 const seedWithRole =
-  (_persona: string, keep: (ids: any) => void) =>
-  async (tx: any, f: Fixture) => {
+  (_persona: string, keep: (ids: SeededIds) => void) =>
+  async (tx: Tx, f: Fixture) => {
     keep(await seedDocs(tx, f));
   };
 
@@ -61,7 +68,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (tx) =>
           tx`SELECT key, requires_expiry FROM public.document_types ORDER BY sort_order`,
       );
-      expect(rows.map((r: any) => r.key)).toEqual([
+      expect(rows.map((r) => r.key)).toEqual([
         "id_proof",
         "address_proof",
         "education_certificate",
@@ -73,14 +80,14 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         "other",
         "receipt",
       ]);
-      expect(
-        rows.filter((r: any) => r.requires_expiry).map((r: any) => r.key),
-      ).toEqual(["contract"]);
+      expect(rows.filter((r) => r.requires_expiry).map((r) => r.key)).toEqual([
+        "contract",
+      ]);
     });
 
     describe("reads", () => {
       test("an employee sees their own current documents and nobody else's", async () => {
-        let ids: any;
+        let ids!: SeededIds;
         const rows = await asRole(
           "authenticated",
           async (tx) =>
@@ -91,11 +98,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             },
           },
         );
-        expect(rows.map((r: any) => r.id)).toEqual([ids.own.id]);
+        expect(rows.map((r: { id: string }) => r.id)).toEqual([ids.own.id]);
       });
 
       test("an employee cannot read a colleague's document by id, nor an archived one of their own", async () => {
-        let ids: any;
+        let ids!: SeededIds;
         const rows = await asRole(
           "authenticated",
           async (tx) =>
@@ -110,7 +117,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       });
 
       test("HR sees every document, archived included", async () => {
-        let ids: any;
+        let ids!: SeededIds;
         const rows = await asRole(
           "authenticated",
           async (tx) =>
@@ -127,7 +134,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
       for (const persona of ["team_lead", "manager"] as const) {
         test(`a ${persona} sees only their own documents, not their team's`, async () => {
-          let ids: any;
+          let ids!: SeededIds;
           const rows = await asRole(
             "authenticated",
             async (tx) => {
@@ -148,7 +155,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
               },
             },
           );
-          expect(rows.map((r: any) => r.id)).toEqual([ids.own.id]);
+          expect(rows.map((r: { id: string }) => r.id)).toEqual([ids.own.id]);
         });
       }
 
@@ -182,9 +189,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     describe("writes are server-only", () => {
       for (const persona of ["employee", "hr_admin"] as const) {
         const denied = (
-          write: (tx: any, f: Fixture, ids: any) => PromiseLike<unknown>,
+          write: (tx: Tx, f: Fixture, ids: SeededIds) => PromiseLike<unknown>,
         ) => {
-          let ids: any;
+          let ids!: SeededIds;
           return expect(
             asRole("authenticated", (tx, f) => run(write(tx, f, ids)), {
               persona,
@@ -224,7 +231,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     describe("rules held in the table", () => {
       const base = (
-        tx: any,
+        tx: Tx,
         f: Fixture,
         key: string,
         extra: Record<string, unknown>,
@@ -286,9 +293,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         ));
 
       const asService = <T>(
-        fn: (tx: any, f: Fixture, ids: any) => Promise<T>,
+        fn: (tx: Tx, f: Fixture, ids: SeededIds) => Promise<T>,
       ): Promise<T> => {
-        let ids: any;
+        let ids!: SeededIds;
         return asRole("service_role", (tx, f) => fn(tx, f, ids), {
           extraSeed: async (tx, f) => {
             ids = await seedDocs(tx, f);
@@ -337,11 +344,13 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     describe("storage policy matches the table", () => {
-      const visibleObjects = (tx: any) =>
-        tx`SELECT name FROM storage.objects WHERE bucket_id = ${BUCKET}`;
+      const visibleObjects = async (tx: Tx) =>
+        tx<
+          { name: string }[]
+        >`SELECT name FROM storage.objects WHERE bucket_id = ${BUCKET}`;
 
       test("an employee sees only the file of their own current document", async () => {
-        let ids: any;
+        let ids!: SeededIds;
         const rows = await asRole<{ name: string }[]>(
           "authenticated",
           visibleObjects,
@@ -351,11 +360,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             },
           },
         );
-        expect(rows.map((r: any) => r.name)).toEqual([ids.own.path]);
+        expect(rows.map((r) => r.name)).toEqual([ids.own.path]);
       });
 
       test("HR sees every file in the bucket", async () => {
-        let ids: any;
+        let ids!: SeededIds;
         const rows = await asRole<{ name: string }[]>(
           "authenticated",
           visibleObjects,
@@ -366,7 +375,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             },
           },
         );
-        expect(rows.map((r: any) => r.name).sort()).toEqual(
+        expect(rows.map((r) => r.name).sort()).toEqual(
           [ids.own.path, ids.ownArchived.path, ids.colleague.path].sort(),
         );
       });

@@ -24,13 +24,14 @@ import {
   isArchivedStatus,
   type ClearanceStatus,
   type ExitCause,
+  type FnfSettlement,
 } from "@/lib/fnf";
 
 /**
  * The figures HR saved, shaped like a calculation. Used when the live calculation is refused, for
  * example for an Admin, who may confirm a settlement HR prepared but not recalculate it.
  */
-function storedCalculation(s: any) {
+function storedCalculation(s: FnfSettlement) {
   const gross = Number(s.gross_settlement ?? 0);
   const net = Number(s.net_settlement ?? 0);
   const demand = Number(s.recovery_demand_amount ?? 0);
@@ -268,14 +269,13 @@ export function useOffboarding() {
   /** The stored settlement row being looked at (for the 0129 fields and the approval line). */
   const selectedSettlement = useMemo(
     () =>
-      employees.find((e: any) => e.settlement?.id === selectedSettlementId)
+      employees.find((e) => e.settlement?.id === selectedSettlementId)
         ?.settlement ?? null,
     [employees, selectedSettlementId],
-  ) as any;
+  );
 
   const nameForUser = (userId: string | null | undefined) =>
-    (userId &&
-      (allEmployees as any[]).find((e) => e.user_id === userId)?.name) ||
+    (userId && allEmployees.find((e) => e.user_id === userId)?.name) ||
     "an HR user";
 
   const openClearanceInspector = async (
@@ -336,9 +336,9 @@ export function useOffboarding() {
     setSelectedEmployeeName(empName);
     setSettlementModalOpen(true);
     setCalcLoading(true);
-    const stored: any =
-      employees.find((e: any) => e.settlement?.id === settlementId)
-        ?.settlement ?? null;
+    const stored =
+      employees.find((e) => e.settlement?.id === settlementId)?.settlement ??
+      null;
     const cause = exitCauseOf(stored?.exit_cause);
     setExitCause(cause);
     setNomineeName(stored?.nominee_name ?? "");

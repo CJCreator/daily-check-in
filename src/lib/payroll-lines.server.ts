@@ -28,7 +28,48 @@ import {
   type OneTimeLineKind,
 } from "@/lib/payroll";
 
-type Db = any;
+/** The error fields the mappers read from a PostgREST result. */
+type DbError = { code?: string | null; message?: string | null } | null;
+
+/** One row of payroll_one_time_lines as PostgREST returns it (the table is not in the generated types). */
+type LineRow = {
+  id?: unknown;
+  employee_id?: unknown;
+  kind?: unknown;
+  direction?: unknown;
+  amount?: unknown;
+  reason?: unknown;
+  payroll_run_id?: string | null;
+  source_run_id?: string | null;
+  claimed_at?: string | null;
+  created_by?: unknown;
+  created_at?: unknown;
+};
+
+/** The chainable query builder for the calls this file makes. */
+interface OneTimeQuery extends PromiseLike<{
+  data: LineRow[] | null;
+  error: DbError;
+}> {
+  select(columns: string): OneTimeQuery;
+  eq(column: string, value: unknown): OneTimeQuery;
+  in(column: string, values: readonly unknown[]): OneTimeQuery;
+  is(column: string, value: null): OneTimeQuery;
+  not(column: string, operator: string, value: unknown): OneTimeQuery;
+  order(column: string, options?: { ascending?: boolean }): OneTimeQuery;
+  range(from: number, to: number): OneTimeQuery;
+  insert(values: Record<string, unknown>): OneTimeQuery;
+  update(values: Record<string, unknown>): OneTimeQuery;
+  delete(): OneTimeQuery;
+  maybeSingle(): PromiseLike<{ data: LineRow | null; error: DbError }>;
+  single(): PromiseLike<{ data: LineRow; error: DbError }>;
+}
+
+/** The service-role client (or a test double) the store reads and writes through. */
+type Db = { from(table: string): unknown };
+
+/** The same client, with the query builder typed for the calls this file makes. */
+type LooseDb = { from(table: string): OneTimeQuery };
 
 export const ONE_TIME_LINES_TABLE = "payroll_one_time_lines";
 
@@ -58,7 +99,7 @@ export function isOneTimeLinesTableMissing(error: unknown): boolean {
   );
 }
 
-function toLine(row: any): OneTimeLine {
+function toLine(row: LineRow): OneTimeLine {
   return {
     id: String(row.id),
     employee_id: String(row.employee_id),
@@ -74,7 +115,7 @@ function toLine(row: any): OneTimeLine {
   };
 }
 
-function failed(what: string, error: any): never {
+function failed(what: string, error: DbError): never {
   console.error(
     `[one-time-lines] ${what} failed code=${error?.code ?? "none"}`,
   );
@@ -115,7 +156,10 @@ export interface OneTimeLineStore {
 }
 
 /** The service-role implementation of OneTimeLineStore. */
-export function supabaseOneTimeLineStore(db: Db): OneTimeLineStore {
+export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
+  const db: LooseDb = {
+    from: (table) => client.from(table) as OneTimeQuery,
+  };
   return {
     async listForRun(runId) {
       const { data, error } = await db
@@ -148,7 +192,7 @@ export function supabaseOneTimeLineStore(db: Db): OneTimeLineStore {
           if (isOneTimeLinesTableMissing(error)) return [];
           failed("read the one-time lines", error);
         }
-        const rows = (data ?? []) as any[];
+        const rows = data ?? [];
         out.push(...rows.map(toLine));
         if (rows.length < PAGE) break;
       }
@@ -491,9 +535,13 @@ export type OneTimeDeps = {
   audit: (entry: AuditEntry) => Promise<void>;
 };
 
-type Ctx = { supabase: any; userId: string };
+type UserClient = import("@/lib/authz.server").UserClient;
 
-async function requirePayrollRun(context: Ctx) {
+/** The caller context. The supabase client is typed where the cores check the permission. */
+type Ctx = { supabase: unknown; userId: string };
+type AuthedCtx = { supabase: UserClient; userId: string };
+
+async function requirePayrollRun(context: AuthedCtx) {
   const { requirePermission } = await import("@/lib/authz.server");
   await requirePermission(context.supabase, "payroll.run", ONE_TIME_DENIED);
 }
@@ -517,7 +565,7 @@ export async function listRunOneTimeLinesCore(
   lines: OneTimeLineView[];
   pendingFromThisRun: OneTimeLineView[];
 }> {
-  await requirePayrollRun(context);
+  await requirePayrollRun(context as AuthedCtx);
   if (!data?.runId) throw new Error("Choose a payroll run.");
   const store = await deps.store();
   const { available, lines } = await store.listForRun(data.runId);
@@ -549,7 +597,7 @@ export async function addOneTimeLineCore(
   context: Ctx,
   deps: OneTimeDeps,
 ): Promise<OneTimeLineView> {
-  await requirePayrollRun(context);
+  await requirePayrollRun(context as AuthedCtx);
   if (!data?.runId) throw new Error("Choose a payroll run.");
   if (!data.employeeId) throw new Error("Choose an employee.");
   const clean = validateOneTimeLineInput(data);
@@ -624,7 +672,7 @@ export async function removeOneTimeLineCore(
   context: Ctx,
   deps: Pick<OneTimeDeps, "store" | "loadRun" | "audit">,
 ): Promise<{ ok: true }> {
-  await requirePayrollRun(context);
+  await requirePayrollRun(context as AuthedCtx);
   if (!data?.lineId) throw new Error("Choose a line to remove.");
   const store = await deps.store();
   const line = await store.get(data.lineId);
@@ -665,7 +713,7 @@ function formatInrPlain(amount: number): string {
 
 /* ---------------------------------------------- service-role wiring */
 
-async function adminDb(): Promise<Db> {
+async function adminDb() {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }

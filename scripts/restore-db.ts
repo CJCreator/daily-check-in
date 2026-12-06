@@ -209,6 +209,23 @@ export const DEFERRED_RESTORE_COLUMNS: Record<string, string[]> = {
 
 type Row = Record<string, unknown>;
 
+/** A foreign key found in the catalog, as the orphan check reads it. */
+type ForeignKeyRow = {
+  conname: string;
+  child: string;
+  parent: string;
+  child_cols: string[];
+  parent_cols: string[];
+};
+
+/** A thrown value's message, or the value itself when it has none (for log lines). */
+function thrownDetail(err: unknown): unknown {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    return err.message ?? err;
+  }
+  return err;
+}
+
 /** The row as it is first inserted: deferred foreign-key columns are written as NULL. */
 export function firstPassRow(table: string, row: Row): Row {
   const out: Row = { ...row };
@@ -355,7 +372,7 @@ export async function restoreAuthTables(
           ORDER BY ordinal_position`,
         [table],
       )
-    ).map((r: any) => String(r.column_name));
+    ).map((r) => String(r.column_name));
     const pk = await primaryKeyColumns(tx, table, "auth");
     const cols = columns.map(quoteIdent).join(", ");
     const others = columns.filter((c) => !pk.includes(c));
@@ -370,7 +387,7 @@ export async function restoreAuthTables(
     for (let i = 0; i < rows.length; i += 500) {
       await tx.unsafe(
         `INSERT INTO ${t} (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) ${conflict}`,
-        [(tx as any).json(rows.slice(i, i + 500))],
+        [tx.json(rows.slice(i, i + 500) as postgres.JSONValue)],
       );
     }
   }
@@ -527,7 +544,7 @@ async function columnNames(db: Db, table: string): Promise<string[]> {
       WHERE table_schema = 'public' AND table_name = $1 ORDER BY ordinal_position`,
     [table],
   );
-  return rows.map((r: any) => String(r.column_name));
+  return rows.map((r) => String(r.column_name));
 }
 
 async function sessionReplicationRole(db: Db): Promise<string> {
@@ -543,7 +560,7 @@ async function sessionReplicationRole(db: Db): Promise<string> {
  * which matches how PostgreSQL itself enforces foreign keys (MATCH SIMPLE).
  */
 export async function orphanedForeignKeys(db: Db): Promise<string[]> {
-  const fks: any[] = await db.unsafe(`
+  const fks = await db.unsafe<ForeignKeyRow[]>(`
     SELECT c.conname,
            c.conrelid::regclass::text AS child,
            c.confrelid::regclass::text AS parent,
@@ -603,7 +620,7 @@ export function assertRestoreTargetHosts(
 
 export interface ReplicaRestoreOptions {
   /** A direct connection. The restore is one transaction on it. */
-  sql: postgres.Sql<any>;
+  sql: postgres.Sql<Record<string, unknown>>;
   backupDir: string;
   /**
    * A restore is for an empty database. By default it refuses to run when any business table
@@ -635,9 +652,9 @@ export async function executeReplicaRestore(
   return sql.begin(async (tx) => {
     try {
       await tx.unsafe("SET LOCAL session_replication_role = replica");
-    } catch (err: any) {
+    } catch (err) {
       throw new Error(
-        `Could not enter replica mode (SET session_replication_role): ${err?.message ?? err}. ` +
+        `Could not enter replica mode (SET session_replication_role): ${thrownDetail(err)}. ` +
           `The restore role must be allowed to set it (docs/runbooks/backup-and-restore.md, gate G0).`,
       );
     }
@@ -696,7 +713,7 @@ export async function executeReplicaRestore(
       await tx.unsafe(
         `DELETE FROM ${t} AS d
           WHERE NOT EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) AS r WHERE ${match})`,
-        [tx.json(backedUp as any)],
+        [tx.json(backedUp as postgres.JSONValue)],
       );
     }
 
@@ -728,7 +745,7 @@ export async function executeReplicaRestore(
           .map((row) => firstPassRow(table, row));
         await tx.unsafe(
           `INSERT INTO ${t} SELECT * FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) ${conflict}`,
-          [tx.json(batch as any)],
+          [tx.json(batch as postgres.JSONValue)],
         );
       }
       const [{ n }] = await tx.unsafe(`SELECT count(*)::int AS n FROM ${t}`);
@@ -760,7 +777,7 @@ export async function executeReplicaRestore(
           `UPDATE ${t} AS t SET ${set}
              FROM jsonb_populate_recordset(NULL::${t}, $1::jsonb) AS r
             WHERE ${join}`,
-          [tx.json(batch as any)],
+          [tx.json(batch as postgres.JSONValue)],
         );
         // A silent no-op would leave the deferred columns NULL. Every row must be completed.
         if (updated.count !== batch.length) {
@@ -859,9 +876,9 @@ async function fetchMain(name: string | undefined, folder: string | undefined) {
     console.log(
       `[Fetch] Folder: ${outDir}\n[Fetch] It is NOT encrypted. Delete it once the restore is done.`,
     );
-  } catch (err: any) {
+  } catch (err) {
     fs.rmSync(outDir, { recursive: true, force: true });
-    console.error(`\n FAILED: ${err?.message ?? err}`);
+    console.error(`\n FAILED: ${thrownDetail(err)}`);
     process.exit(1);
   }
 }
@@ -908,8 +925,8 @@ async function main() {
         supabaseStorageWriter(storageUrl, storageKey),
       );
       console.log(`\n SUCCESS: Files restored: ${written}`);
-    } catch (err: any) {
-      console.error(`\n FAILED: ${err?.message ?? err}`);
+    } catch (err) {
+      console.error(`\n FAILED: ${thrownDetail(err)}`);
       process.exit(1);
     }
     return;
@@ -979,8 +996,11 @@ async function main() {
         );
       }
     }
-  } catch (err: any) {
-    console.error(`\n FAILED: Restore aborted with error:`, err.message || err);
+  } catch (err) {
+    console.error(
+      `\n FAILED: Restore aborted with error:`,
+      thrownDetail(err) || err,
+    );
     process.exit(1);
   } finally {
     await sql.end();
