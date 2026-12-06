@@ -295,7 +295,9 @@ describe("recordSalaryRevisionCore", () => {
     const { deps, calls } = fakeDeps();
     const res = await recordSalaryRevisionCore(INPUT, CTX, deps);
     expect(calls.map((c) => c.kind)).toEqual(["arrears", "salary", "audit"]);
-    const line = calls[0]!.value as any;
+    const line = calls[0]!.value as Parameters<
+      SalaryRevisionDeps["insertArrears"]
+    >[0];
     expect(line).toMatchObject({
       employeeId: "emp-1",
       sourceRunId: "run-oct",
@@ -303,13 +305,17 @@ describe("recordSalaryRevisionCore", () => {
       amount: 6000,
       createdBy: "user-hr",
     });
-    const salary = calls[1]!.value as any;
+    const salary = calls[1]!.value as Parameters<
+      SalaryRevisionDeps["writeSalary"]
+    >[0];
     expect(salary.revisedBy).toBe("emp-hr");
-    expect(salary.plan.startingRow.base_salary).toBe(30000);
-    const audit = calls[2]!.value as any;
+    expect(salary.plan.startingRow!.base_salary).toBe(30000);
+    const audit = calls[2]!.value as Parameters<
+      SalaryRevisionDeps["recordCriticalAudit"]
+    >[0];
     expect(audit.action).toBe("record_salary_revision");
     expect(audit.actorUserId).toBe("user-hr");
-    expect(audit.metadata.arrearsLineIds).toEqual(["line-run-oct"]);
+    expect(audit.metadata!.arrearsLineIds).toEqual(["line-run-oct"]);
     expect(res.arrears).toEqual([
       { amount: 6000, direction: "credit", month: "October 2026" },
     ]);

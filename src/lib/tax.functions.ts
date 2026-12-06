@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 
+import type { Tables } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { hasOrgPermission, requireOrgPermission } from "@/lib/authz.server";
+import {
+  hasOrgPermission,
+  requireOrgPermission,
+  type UserClient,
+} from "@/lib/authz.server";
 import {
   DEFAULT_DECLARATION,
   financialYearOf,
@@ -9,6 +14,7 @@ import {
   normalizeDeclaration,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
+import type { TaxProofDocument } from "@/lib/tax";
 import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
@@ -37,7 +43,9 @@ export type TaxDeclarationView = {
   declaration: DeclarationFields;
 };
 
-function rowToDeclaration(row: any): DeclarationFields {
+function rowToDeclaration(
+  row: Tables<"employee_tax_declarations">,
+): DeclarationFields {
   return {
     ...DEFAULT_DECLARATION,
     regime: row.regime === "old" ? "old" : "new",
@@ -61,13 +69,16 @@ function rowToDeclaration(row: any): DeclarationFields {
     section_24b_verified: Number(row.section_24b_verified ?? 0),
     annual_rent_paid_verified: Number(row.annual_rent_paid_verified ?? 0),
     other_exemptions_verified: Number(row.other_exemptions_verified ?? 0),
-    proof_documents: row.proof_documents ?? [],
-    verification_status: row.verification_status ?? "pending",
+    proof_documents:
+      (row.proof_documents as unknown as TaxProofDocument[] | null) ?? [],
+    verification_status:
+      (row.verification_status as DeclarationFields["verification_status"]) ??
+      "pending",
   };
 }
 
 async function myEmployee(
-  supabase: any,
+  supabase: UserClient,
   userId: string,
 ): Promise<{ id: string; name: string }> {
   const { data } = await supabase
@@ -142,14 +153,14 @@ export function cutoffLabel(
 }
 
 /** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
-export async function loadTaxCutoff(db: any): Promise<string> {
+export async function loadTaxCutoff(db: AdminClient): Promise<string> {
   try {
     const { data } = await db
       .from("company_profile")
       .select("tax_verification_cutoff_date")
       .eq("id", 1)
       .maybeSingle();
-    return normalizeCutoff((data as any)?.tax_verification_cutoff_date);
+    return normalizeCutoff(data?.tax_verification_cutoff_date);
   } catch {
     return DEFAULT_TAX_CUTOFF;
   }
@@ -261,7 +272,7 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
         actorUserId: context.userId,
         action: "read_employee_tax_declaration",
         entityType: "employee_tax_declarations",
-        entityId: (row as any)?.id ?? null,
+        entityId: row?.id ?? null,
         metadata: { employeeId: targetId, financialYear: data.financialYear },
       });
     }
@@ -271,14 +282,14 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
       financialYear: data.financialYear,
       readOnly: !isSelf,
       filed: Boolean(row),
-      status: (row as any)?.status ?? null,
+      status: row?.status ?? null,
       locked: isDeclarationLocked(
         data.financialYear,
         (await import("@/lib/timezone")).getTodayInIst(),
         cutoff,
       ),
       cutoff,
-      updatedAt: (row as any)?.updated_at ?? null,
+      updatedAt: row?.updated_at ?? null,
       declaration: row ? rowToDeclaration(row) : { ...DEFAULT_DECLARATION },
     };
   });
@@ -421,7 +432,7 @@ export const downloadForm16 = createServerFn({ method: "POST" })
   });
 
 export async function handleUploadTaxProof(
-  db: any,
+  dbInput: unknown,
   employeeId: string,
   data: {
     financialYear: string;
@@ -432,6 +443,7 @@ export async function handleUploadTaxProof(
   },
   todayIst?: string,
 ) {
+  const db = dbInput as AdminClient;
   const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
   assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
   assertStoredDocumentRef(data.fileUrl, employeeId);
@@ -443,8 +455,9 @@ export async function handleUploadTaxProof(
     .eq("financial_year", data.financialYear)
     .maybeSingle();
 
-  const existingDocs = Array.isArray(decl?.proof_documents)
-    ? (decl.proof_documents as any[])
+  // proof_documents is a Json column; the rows were written by this module.
+  const existingDocs: TaxProofDocument[] = Array.isArray(decl?.proof_documents)
+    ? (decl.proof_documents as unknown as TaxProofDocument[])
     : [];
 
   const newDoc = {
@@ -484,7 +497,7 @@ export async function handleUploadTaxProof(
 }
 
 export async function handleVerifyTaxDeclaration(
-  db: any,
+  dbInput: unknown,
   verifierEmployeeId: string,
   verifierUserId: string,
   data: {
@@ -511,6 +524,7 @@ export async function handleVerifyTaxDeclaration(
       "You can't verify your own tax declaration. Ask another HR person.",
     );
   }
+  const db = dbInput as AdminClient;
 
   const now = new Date().toISOString();
 

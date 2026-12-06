@@ -2,9 +2,10 @@ import { Link } from "@tanstack/react-router";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import type { RunBlocker } from "@/lib/blockers.server";
 
 interface Props {
-  blockers: any[];
+  blockers: RunBlocker[];
   overrideSalary: { isPending: boolean; mutate: (employeeId: string) => void };
   forceLop: { isPending: boolean; mutate: (leaveRequestId: string) => void };
 }
@@ -20,7 +21,7 @@ export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
         authorize an override.
       </p>
       <ul className="mt-3 space-y-2">
-        {blockers.map((blocker: any) => (
+        {blockers.map((blocker) => (
           <li
             key={blocker.id}
             className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-2 text-xs"

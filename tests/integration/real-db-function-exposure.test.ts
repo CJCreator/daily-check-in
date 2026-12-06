@@ -38,7 +38,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
         ORDER BY 1`,
       );
-      const names = [...new Set(rows.map((r: any) => r.proname as string))];
+      const names = [...new Set(rows.map((r) => r.proname as string))];
       expect(names.filter((n) => !ANON_ALLOWED.includes(n))).toEqual([]);
     });
 
@@ -66,7 +66,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     }
 
     test("an anonymous caller cannot make the database send a cron token to a host of their choosing", async () => {
-      let queued: any[] = [];
+      let queued: Row[] = [];
       await expect(
         asRole("anon", async (tx) => {
           // Ops has configured the base URL, as the R1 checklist requires.
@@ -151,7 +151,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           AND (has_function_privilege('anon', p.oid, 'EXECUTE')
                OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))`,
       );
-      expect(rows.map((r: any) => r.fn)).toEqual([]);
+      expect(rows.map((r) => r.fn)).toEqual([]);
     });
 
     // REM-041 (DB-21): every invoker function in public pins its search_path.
@@ -165,7 +165,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           AND NOT EXISTS (SELECT 1 FROM pg_depend d
             WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`,
       );
-      expect(rows.map((r: any) => r.fn)).toEqual([]);
+      expect(rows.map((r) => r.fn)).toEqual([]);
     });
 
     // REM-041 (DB-20): the payslip-file helper answers for the caller's session, never for an id the caller passes.

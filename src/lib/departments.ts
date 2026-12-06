@@ -1,5 +1,5 @@
 import type { Employee, Team } from "@/lib/data";
-import { isWeekOff } from "@/lib/payroll";
+import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
 import { isArchivedStatus } from "@/lib/fnf";
 import { holidaysForEmployee } from "@/lib/holidays";
 import {
@@ -9,6 +9,7 @@ import {
   type WorkBreak,
   type WorkSession,
 } from "@/lib/worktime";
+import type { SalaryRuleRef } from "@/lib/today-roster";
 
 /**
  * Standard enterprise department identifiers and metadata.
@@ -75,13 +76,11 @@ export function getDepartmentForEmployee(
   ) {
     return team.department.trim();
   }
-  if (
-    employee &&
-    (employee as any).department &&
-    typeof (employee as any).department === "string" &&
-    (employee as any).department.trim()
-  ) {
-    return (employee as any).department.trim();
+  const employeeDepartment = (
+    employee as { department?: unknown } | null | undefined
+  )?.department;
+  if (typeof employeeDepartment === "string" && employeeDepartment.trim()) {
+    return employeeDepartment.trim();
   }
   return "Unassigned";
 }
@@ -191,7 +190,7 @@ export interface BuildDailyHoursDashboardParams {
     | undefined;
   companyHolidays?:
     { date: string; location_id?: string | null | undefined }[] | undefined;
-  salaryRules?: any[] | undefined;
+  salaryRules?: SalaryRuleRef[] | undefined;
   now?: Date | undefined;
 }
 
@@ -310,14 +309,16 @@ export function buildDailyHoursDashboard({
         liveStatus = "holiday";
       } else {
         const empRule =
-          salaryRules?.find((r: any) => r.team_id === emp.team_id) ??
-          salaryRules?.find((r: any) => !r.team_id);
+          salaryRules?.find((r) => r.team_id === emp.team_id) ??
+          salaryRules?.find((r) => !r.team_id);
         if (
           empRule &&
           isWeekOff(
             date,
-            empRule.week_off_pattern,
-            empRule.custom_week_off_days,
+            // The stored pattern is free text; isWeekOff falls back to weekends for unknown values.
+            (empRule.week_off_pattern ?? undefined) as
+              WeekOffPattern | undefined,
+            empRule.custom_week_off_days as number[] | undefined,
           )
         ) {
           liveStatus = "week_off";

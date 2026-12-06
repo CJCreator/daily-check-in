@@ -12,6 +12,13 @@ setDefaultTimeout(30_000);
 
 type Row = Record<string, unknown>;
 
+interface CronRunChain {
+  eq: () => CronRunChain;
+  like: () => CronRunChain;
+  gte: () => CronRunChain;
+  limit: () => Promise<{ data: Row[] }>;
+}
+
 function fakeClient(options: { dbToken?: string; hrAdmins?: string[] } = {}) {
   const runs: Row[] = [];
   const notifications: Row[] = [];
@@ -19,7 +26,7 @@ function fakeClient(options: { dbToken?: string; hrAdmins?: string[] } = {}) {
   const client = {
     from(table: string) {
       if (table === "cron_job_runs") {
-        const chain: any = {
+        const chain: CronRunChain = {
           eq: () => chain,
           like: () => chain,
           gte: () => chain,
