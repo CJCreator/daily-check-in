@@ -127,8 +127,8 @@ export function useReportData(month: string, team: string, search: string) {
       map.get(e.employee_id)!.set(e.date, {
         codeId: e.code_id,
         state: (e.approval_state ?? "approved") as VisibleStatus,
-        leaveRequestId: (e as any).leave_request_id ?? null,
-        createdBy: (e as any).created_by ?? null,
+        leaveRequestId: e.leave_request_id ?? null,
+        createdBy: e.created_by ?? null,
       });
     }
     return map;

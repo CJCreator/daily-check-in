@@ -248,7 +248,7 @@ export function DeclarationForm({
         data: { path, employeeId: employeeId ?? null },
       });
       window.open(res.url, "_blank", "noopener,noreferrer");
-    } catch (err: any) {
+    } catch (err) {
       toastError(err, "Could not open the proof.");
     }
   }
@@ -291,7 +291,7 @@ export function DeclarationForm({
         toast.success("Investment proof attached successfully.");
         queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
       }
-    } catch (err: any) {
+    } catch (err) {
       toastError(err, "Failed to attach proof document.");
     } finally {
       setIsUploadingProof(false);
@@ -336,7 +336,7 @@ export function DeclarationForm({
         `Tax declaration ${status === "verified" ? "verified" : status === "partially_verified" ? "partially verified" : "rejected"} successfully.`,
       );
       queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
-    } catch (err: any) {
+    } catch (err) {
       toastError(err, "Failed to update verification status.");
     } finally {
       setIsVerifying(false);

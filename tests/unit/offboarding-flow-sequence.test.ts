@@ -7,8 +7,11 @@ import {
 } from "@/lib/fnf.server";
 import { computeFnfSettlement } from "@/lib/fnf";
 
+/** The client the F&F core functions take (the service-role client type). */
+type AdminClient = Parameters<typeof finalizeAndSettleFnfCore>[0];
+
 /** D11: one HR user prepares, a different user confirms and settles. */
-function settle(client: any, settlementId: string) {
+function settle(client: AdminClient, settlementId: string) {
   return finalizeAndSettleFnfCore(
     client,
     settlementId,
@@ -20,11 +23,11 @@ function settle(client: any, settlementId: string) {
 
 describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Preview, and Hard Lock", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: AdminClient;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     db.tables.user_roles = [
       { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
       { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
@@ -191,9 +194,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
       await settle(client, "settlement-1");
 
       // Employee record verification
-      const emp = db.tables.employees.find(
-        (e: any) => e.id === "emp-offboard-1",
-      );
+      const emp = db.tables.employees.find((e) => e.id === "emp-offboard-1");
       expect(emp.active).toBe(false);
       expect(emp.offboarding_status).toBe("alumni");
       // D6: the window is settlement time + 90 days (fnf_settings is empty here).
@@ -203,7 +204,7 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
 
       // Settlement record verification
       const settlement = db.tables.fnf_settlements.find(
-        (s: any) => s.id === "settlement-1",
+        (s) => s.id === "settlement-1",
       );
       expect(settlement.status).toBe("settled");
       expect(settlement.settled_at).toBeDefined();

@@ -1,3 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Database, Json } from "@/integrations/supabase/types";
+
 /**
  * Authentication and Session Security Policies.
  * Enforces strong password complexity, privileged session timeouts,
@@ -70,7 +74,7 @@ export type AuditLogInput = {
   action: string;
   entityType: string;
   entityId?: string | null;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   ipAddress?: string | null;
   userAgent?: string | null;
 };
@@ -86,7 +90,7 @@ export type AuditLogInput = {
  * privileged writes) to make a failed log write fail the request itself.
  */
 export async function recordAuditLog(
-  db: any,
+  db: SupabaseClient<Database>,
   entry: AuditLogInput,
   options?: { critical?: boolean },
 ): Promise<void> {
@@ -97,7 +101,7 @@ export async function recordAuditLog(
       action: entry.action,
       entity_type: entry.entityType,
       entity_id: entry.entityId ?? null,
-      metadata: entry.metadata ?? {},
+      metadata: (entry.metadata ?? {}) as Json,
       ip_address: entry.ipAddress ?? null,
       user_agent: entry.userAgent ?? null,
     });

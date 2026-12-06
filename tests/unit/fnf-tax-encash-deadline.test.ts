@@ -22,6 +22,9 @@ import {
   upsertOffboardingSettlementCore,
 } from "@/lib/fnf.server";
 
+/** The client the F&F core functions take (the service-role client type). */
+type AdminClient = Parameters<typeof finalizeAndSettleFnfCore>[0];
+
 /**
  * Wave 4 item 2: settlement TDS from the tax engine, Encashable Leave Types, the notice-pay
  * divisor, exit-month attendance awaiting approval, the Final Dues Deadline, statutory withholding
@@ -149,11 +152,11 @@ function seed(
   ];
 }
 
-async function storeDraft(client: any, db: InMemoryTestDatabase) {
+async function storeDraft(client: AdminClient, db: InMemoryTestDatabase) {
   const draft = await calculateFnfDraftCore(client, SET);
-  const row = db.tables.fnf_settlements.find((s: any) => s.id === SET);
+  const row = db.tables.fnf_settlements.find((s) => s.id === SET);
   for (const { column, computed } of DRAFT_FIGURES)
-    row[column] = (draft as any)[computed];
+    row[column] = (draft as Record<string, unknown>)[computed];
   return draft;
 }
 
@@ -185,7 +188,7 @@ describe("Final Dues Deadline", () => {
 
   it("is computed for a settlement, skipping the employee's week-offs and location holidays", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db);
     // LWD Mon 2026-06-15; Tue 16 is a company holiday; Sunday-only week-off.
     db.tables.company_holidays = [
@@ -197,7 +200,7 @@ describe("Final Dues Deadline", () => {
 
   it("is stored when the exit is recorded, and HR is alerted once a day when it is overdue", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db);
     db.tables.fnf_settlements = [];
     const { id } = await upsertOffboardingSettlementCore(client, {
@@ -207,7 +210,7 @@ describe("Final Dues Deadline", () => {
       exit_reason: null,
       notice_period_days: 30,
     });
-    const row = db.tables.fnf_settlements.find((s: any) => s.id === id);
+    const row = db.tables.fnf_settlements.find((s) => s.id === id);
     // Sat 13 -> Mon 15, Tue 16 (Sunday is the week-off).
     expect(row.final_dues_deadline).toBe("2026-06-16");
 
@@ -220,19 +223,19 @@ describe("Final Dues Deadline", () => {
     db.tables.notifications = [];
     expect(await alertOverdueFnfSettlementsCore(client, "2026-06-17")).toBe(1);
     const sent = db.tables.notifications.filter(
-      (n: any) => n.type === FNF_OVERDUE_NOTIFICATION,
+      (n) => n.type === FNF_OVERDUE_NOTIFICATION,
     );
-    expect(sent.map((n: any) => n.user_id).sort()).toEqual([HR, HR2].sort());
+    expect(sent.map((n) => n.user_id).sort()).toEqual([HR, HR2].sort());
     expect(sent[0].message).toContain("16 Jun 2026");
   });
 });
 
 describe("Encashable Leave Types and the notice-pay divisor", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: AdminClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db);
   });
 
@@ -306,7 +309,7 @@ describe("Encashable Leave Types and the notice-pay divisor", () => {
 describe("Exit-month attendance awaiting approval", () => {
   it("is listed for HR, and finalising is refused until it is decided", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db);
     db.tables.attendance_entries[9].approval_state = "applied";
     db.tables.attendance_entries[9].code_id = "code-cl";
@@ -323,7 +326,7 @@ describe("Exit-month attendance awaiting approval", () => {
 describe("Statutory withholding: settlement net, separation payslip and ECR agree", () => {
   it("withholds the exit month's employee PF and PT, and the payslip net equals the settlement net", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db);
     const draft = await calculateFnfDraftCore(client, SET);
     expect(draft.deduction_pf).toBeGreaterThan(0);
@@ -393,10 +396,10 @@ describe("Statutory withholding: settlement net, separation payslip and ECR agre
 
 describe("Settlement TDS from the full tax engine", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: AdminClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
     seed(db, { base_salary: 200000, is_pf_eligible: false });
     // Earlier employment this financial year (Form 12B).
     db.tables.employee_previous_employer_income = [
@@ -415,7 +418,7 @@ describe("Settlement TDS from the full tax engine", () => {
     expect(draft.tds_source).toBe("tax_engine");
     expect(draft.computed_tds).toBeGreaterThan(0);
     expect(draft.settlement_tds).toBe(draft.computed_tds);
-    expect((draft.tds_basis as any).ytdGross).toBe(1800000);
+    expect((draft.tds_basis as Record<string, unknown>).ytdGross).toBe(1800000);
 
     // More taxable lump sums mean more TDS.
     // Beyond the 10-months-of-basic exemption, so part of it is taxable.
@@ -472,7 +475,7 @@ describe("Settlement TDS from the full tax engine", () => {
 describe("One-time lines of a leaver", () => {
   it("are paid in the settlement and removed from the draft run when it is finalised", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db);
     db.tables.payroll_runs = [
       {
@@ -531,12 +534,14 @@ describe("One-time lines of a leaver", () => {
     );
 
     // Before migration 0127: the step-by-step path.
-    client.rpc = async () => ({
-      data: null,
-      error: {
-        code: "PGRST202",
-        message: "Could not find the function public.finalize_fnf_settlement",
-      },
+    Object.assign(client, {
+      rpc: async () => ({
+        data: null,
+        error: {
+          code: "PGRST202",
+          message: "Could not find the function public.finalize_fnf_settlement",
+        },
+      }),
     });
     expect(await finalizeAndSettleFnfCore(client, SET, HR)).toMatchObject({
       stage: "prepared",
@@ -544,11 +549,11 @@ describe("One-time lines of a leaver", () => {
     expect(await finalizeAndSettleFnfCore(client, SET, HR2)).toMatchObject({
       stage: "settled",
     });
-    expect(db.tables.payroll_one_time_lines.map((l: any) => l.id)).toEqual([
+    expect(db.tables.payroll_one_time_lines.map((l) => l.id)).toEqual([
       "otl-3",
     ]);
     const slip = db.tables.payslips.find(
-      (p: any) => p.disbursement_channel === "off_cycle_settlement",
+      (p) => p.disbursement_channel === "off_cycle_settlement",
     );
     expect(slip).toBeDefined();
   });
@@ -557,7 +562,7 @@ describe("One-time lines of a leaver", () => {
 describe("Re-offboarding after a Rehire", () => {
   it("adds a new settlement beside the finalised one, and gratuity counts from the new start", async () => {
     const db = new InMemoryTestDatabase();
-    const client: any = db.createClient();
+    const client: AdminClient = db.createSupabaseClient();
     seed(db, { join_date: "2015-01-01", service_start_date: "2024-01-01" });
     db.tables.fnf_settlements[0].status = "settled";
     db.tables.fnf_settlements[0].last_working_day = "2022-06-30";
@@ -571,9 +576,9 @@ describe("Re-offboarding after a Rehire", () => {
     });
     expect(id).not.toBe(SET);
     expect(db.tables.fnf_settlements).toHaveLength(2);
-    expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === SET).status,
-    ).toBe("settled");
+    expect(db.tables.fnf_settlements.find((s) => s.id === SET).status).toBe(
+      "settled",
+    );
 
     // Running it again updates the same open settlement.
     const again = await upsertOffboardingSettlementCore(client, {
