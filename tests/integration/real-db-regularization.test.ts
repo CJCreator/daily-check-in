@@ -11,8 +11,12 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
+
+/** The postgres.js transaction handle that asRole passes to each callback. */
+type Tx = postgres.TransactionSql;
 
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
@@ -30,7 +34,7 @@ const OLD = istDate(-45);
 
 /** A fresh non-leave code (paid_working by default) with an approval route: one manager stage. */
 async function paidCodeWithChain(
-  tx: any,
+  tx: Tx,
 ): Promise<{ codeId: string; chainId: string }> {
   const [{ code_id }] = await tx`
     INSERT INTO public.attendance_codes (short_code, label)
@@ -44,7 +48,7 @@ async function paidCodeWithChain(
 
 /** A finalized payroll run covering the month of `date`, with a payslip for the employee. */
 async function finalizedPayrollCovering(
-  tx: any,
+  tx: Tx,
   employeeId: string,
   date: string,
 ) {
@@ -59,7 +63,7 @@ async function finalizedPayrollCovering(
 }
 
 /** Read as the connection owner, then go back to the role the call runs as. */
-async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
+async function asOwner<T>(tx: Tx, read: () => Promise<T>): Promise<T> {
   await tx`RESET ROLE`;
   try {
     return await read();
@@ -70,7 +74,7 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
 
 /** A manager of the team, with a signed-in account, created inside the transaction. */
 async function addManager(
-  tx: any,
+  tx: Tx,
   teamId: string,
 ): Promise<{ userId: string; employeeId: string }> {
   return asOwner(tx, async () => {
@@ -90,14 +94,14 @@ async function addManager(
 }
 
 /** Switch the signed-in identity for the rest of this transaction. The role stays authenticated. */
-async function becomeUser(tx: any, userId: string) {
+async function becomeUser(tx: Tx, userId: string) {
   await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
 /** File a correction as the current user. Returns the new request id. */
 async function fileRegularization(
-  tx: any,
+  tx: Tx,
   employeeId: string,
   date: string,
   codeId: string,
@@ -111,7 +115,7 @@ async function fileRegularization(
 /** Call a function in a savepoint. Returns the error message, or null when it succeeded. */
 let savepointCounter = 0;
 async function refused(
-  tx: any,
+  tx: Tx,
   run: () => Promise<unknown>,
 ): Promise<string | null> {
   const name = `sp_regularization_${++savepointCounter}`;
@@ -128,7 +132,7 @@ async function refused(
 
 /** Call transition_request as the current user. */
 async function transition(
-  tx: any,
+  tx: Tx,
   requestId: string,
   action: string,
   comment: string | null = null,
@@ -138,7 +142,7 @@ async function transition(
   return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
 }
 
-async function requestRow(tx: any, id: string) {
+async function requestRow(tx: Tx, id: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT request_kind, status, chain_id, code_id, date::text AS date, note
@@ -162,14 +166,14 @@ type AttendanceRow = {
 };
 
 async function attendanceRows(
-  tx: any,
+  tx: Tx,
   employeeId: string,
 ): Promise<AttendanceRow[]> {
   return asOwner(tx, async () => {
     const rows = await tx`
       SELECT date::text AS date, code_id, approval_state, leave_request_id
       FROM public.attendance_entries WHERE employee_id = ${employeeId} ORDER BY date, id`;
-    return rows.map((r: any) => ({
+    return rows.map((r) => ({
       date: r.date as string,
       code_id: r.code_id as string,
       approval_state: r.approval_state as string,
@@ -178,7 +182,7 @@ async function attendanceRows(
   });
 }
 
-async function balanceTotals(tx: any, employeeId: string) {
+async function balanceTotals(tx: Tx, employeeId: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT count(*)::int AS n, COALESCE(sum(used_days), 0)::float AS used
@@ -187,7 +191,7 @@ async function balanceTotals(tx: any, employeeId: string) {
   });
 }
 
-async function regularizationCount(tx: any, employeeId: string) {
+async function regularizationCount(tx: Tx, employeeId: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT count(*)::int AS n FROM public.leave_requests

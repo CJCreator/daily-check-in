@@ -6,6 +6,7 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Each case plants its own rows and rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -15,7 +16,16 @@ import {
 } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
-async function plant(tx: any, f: Fixture) {
+/** The postgres.js transaction handle that asRole passes to each callback. */
+type Tx = postgres.TransactionSql;
+
+/** What `refused` reads back: the value of a successful run, or the error it threw. */
+type Outcome = {
+  value?: { count?: number } | undefined;
+  error?: string | undefined;
+};
+
+async function plant(tx: Tx, f: Fixture) {
   for (const id of [f.employeeId, f.colleagueEmployeeId]) {
     await tx`INSERT INTO public.employee_tax_declarations (employee_id, financial_year, regime)
              VALUES (${id}, '2026-27', 'old')`;
@@ -29,10 +39,10 @@ const TABLES = ["employee_tax_declarations", "payroll_ytd_accumulators"];
 async function idsVisible(persona: Persona, table: string, role: DbRole) {
   return asRole(
     role,
-    async (tx, f) => {
+    async (tx: Tx, f) => {
       const rows = await tx.unsafe(`SELECT employee_id FROM public.${table}`);
       return {
-        ids: rows.map((r: any) => r.employee_id as string),
+        ids: rows.map((r) => r.employee_id as string),
         own: f.employeeId,
         other: f.colleagueEmployeeId,
       };
@@ -43,15 +53,15 @@ async function idsVisible(persona: Persona, table: string, role: DbRole) {
 
 async function refused(
   persona: Persona,
-  run: (tx: any, f: Fixture) => Promise<unknown>,
+  run: (tx: Tx, f: Fixture) => Promise<unknown>,
   role: DbRole = "authenticated",
 ) {
   try {
-    const result: any = await asRole(
+    const result = await asRole<Outcome>(
       role,
-      async (tx, f) => {
+      async (tx: Tx, f) => {
         try {
-          return { value: await run(tx, f) };
+          return { value: (await run(tx, f)) as Outcome["value"] };
         } catch (e) {
           return { error: String((e as Error).message) };
         }
@@ -104,7 +114,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         const denied = await refused(
           "employee",
           (tx) =>
-            tx.unsafe(`SELECT 1 FROM public.${table}`).then((rows: any) => ({
+            tx.unsafe(`SELECT 1 FROM public.${table}`).then((rows) => ({
               count: rows.length,
             })),
           "anon",

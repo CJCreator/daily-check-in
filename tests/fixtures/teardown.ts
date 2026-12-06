@@ -2,10 +2,12 @@
  * Teardown Script fully resetting state after each test run (Specification 1).
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { InMemoryTestDatabase, testDatabaseInstance } from "./test-db";
 
 export async function teardownDatabase(
-  db: InMemoryTestDatabase | any = testDatabaseInstance,
+  db: InMemoryTestDatabase | SupabaseClient = testDatabaseInstance,
 ) {
   if (db instanceof InMemoryTestDatabase) {
     db.reset();

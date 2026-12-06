@@ -3,12 +3,18 @@
  * bulk upload go through these helpers so the rules never drift apart.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Database } from "@/integrations/supabase/types";
 import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { isArchivedStatus } from "@/lib/fnf";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/server-utils.server";
+
+/** The caller's client or the service-role client: both are SupabaseClient<Database>. */
+type Db = SupabaseClient<Database>;
 
 export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -45,7 +51,7 @@ export type NewAccount = {
 
 /** Reads the caller's roles and managed teams with their own (RLS-scoped) client. */
 export async function loadScope(
-  supabase: any,
+  supabase: Db,
   userId: string,
 ): Promise<OnboardScope> {
   const { data: roleRows, error } = await supabase
@@ -207,7 +213,7 @@ export function normalizeJoinDate(value: unknown): string {
  * fails. Best effort: the original error is what the caller sees.
  */
 export async function rollbackPendingAccount(
-  admin: any,
+  admin: Db,
   employeeId: string,
   authUserId: string,
 ): Promise<void> {
@@ -387,7 +393,7 @@ export async function createPendingAccount(
  * hire back: it is audited and returned as `checklist.warning` for the caller to show.
  */
 export async function createPendingAccountWithChecklist(
-  admin: any,
+  admin: Db,
   input: NewAccount,
 ): Promise<{ employeeId: string; checklist: ChecklistResult }> {
   const employeeId = await createPendingAccount(admin, input);
@@ -457,7 +463,7 @@ export type RehireInput = {
 };
 
 type CriticalAudit = (
-  db: any,
+  db: Db,
   entry: {
     actorUserId: string;
     action: string;
@@ -468,7 +474,7 @@ type CriticalAudit = (
 ) => Promise<void>;
 
 async function defaultRehireAudit(
-  db: any,
+  db: Db,
   entry: Parameters<CriticalAudit>[1],
 ): Promise<void> {
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -476,13 +482,13 @@ async function defaultRehireAudit(
 }
 
 type SeedRehireBalances = (
-  db: any,
+  db: Db,
   employeeId: string,
   serviceStartDate: string,
 ) => Promise<unknown>;
 
 async function defaultSeedRehireBalances(
-  db: any,
+  db: Db,
   employeeId: string,
   serviceStartDate: string,
 ): Promise<unknown> {

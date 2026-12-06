@@ -11,6 +11,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Role } from "@/lib/roles";
 
+/** One in-memory row. Columns are read by name and narrowed where a typed helper needs them. */
+type TestRow = Record<string, unknown>;
+
+/** What the fake RPC layer resolves to (see callRpc). */
+type RpcResult = { data: unknown; error: { message: string } | null };
+
 export interface TestUserSession {
   userId: string;
   employeeId: string;
@@ -25,7 +31,7 @@ export interface QueryFilter {
   field: string;
   op:
     "eq" | "neq" | "in" | "gte" | "lte" | "gt" | "lt" | "is" | "like" | "ilike";
-  val: any;
+  val: unknown;
 }
 
 /**
@@ -82,7 +88,7 @@ export class InMemoryTestDatabase {
     attendance_entries: [["employee_id", "date", "slot"]],
   };
 
-  public storageBuckets: Record<string, Map<string, any>> = {
+  public storageBuckets: Record<string, Map<string, unknown>> = {
     payslips: new Map(),
     exports: new Map(),
   };
@@ -237,11 +243,11 @@ export class InMemoryTestDatabase {
    * rollback when the balance row is missing, is covered by
    * tests/integration/real-db-balances.test.ts.
    */
-  public callRpc(name: string, args: Record<string, any>): any {
+  public callRpc(name: string, args: Record<string, unknown>): RpcResult {
     if (name === "accrue_leave_slot") {
       const log = (this.tables.leave_accrual_log ??= []);
       const balance = this.tables.leave_balances.find(
-        (b: any) =>
+        (b) =>
           b.employee_id === args.p_employee_id &&
           b.code_id === args.p_code_id &&
           b.year === args.p_year,
@@ -253,7 +259,7 @@ export class InMemoryTestDatabase {
         };
       }
       const claimed = log.some(
-        (l: any) =>
+        (l) =>
           l.employee_id === args.p_employee_id &&
           l.code_id === args.p_code_id &&
           l.year === args.p_year &&
@@ -277,7 +283,7 @@ export class InMemoryTestDatabase {
 
     if (name === "approve_comp_off_credit") {
       const credit = this.tables.comp_off_credits?.find(
-        (c: any) => c.id === args.p_credit_id,
+        (c) => c.id === args.p_credit_id,
       );
       if (!credit) return { data: null, error: { message: "not found" } };
       if (credit.status !== "pending") {
@@ -295,7 +301,7 @@ export class InMemoryTestDatabase {
       }
       const year = Number(String(credit.date).slice(0, 4));
       const balance = this.tables.leave_balances.find(
-        (b: any) =>
+        (b) =>
           b.employee_id === credit.employee_id &&
           b.code_id === credit.code_id &&
           b.year === year,
@@ -323,8 +329,8 @@ export class InMemoryTestDatabase {
    */
   public createSupabaseClient(
     session?: TestUserSession | null,
-  ): SupabaseClient<any> {
-    return this.createClient(session) as unknown as SupabaseClient<any>;
+  ): SupabaseClient {
+    return this.createClient(session) as unknown as SupabaseClient;
   }
 
   public createClient(session?: TestUserSession | null) {
@@ -351,7 +357,7 @@ export class InMemoryTestDatabase {
           // Recorded on the test database so a test can assert it happened.
           updateUserById: async (
             userId: string,
-            attrs: Record<string, any>,
+            attrs: Record<string, unknown>,
           ) => {
             db.bannedUserIds ??= new Set<string>();
             if (attrs?.ban_duration) db.bannedUserIds.add(userId);
@@ -365,7 +371,11 @@ export class InMemoryTestDatabase {
       },
       storage: {
         from: (bucket: string) => ({
-          upload: async (filePath: string, bytes: any, _options?: any) => {
+          upload: async (
+            filePath: string,
+            bytes: unknown,
+            _options?: unknown,
+          ) => {
             if (!db.storageBuckets[bucket])
               db.storageBuckets[bucket] = new Map();
             db.storageBuckets[bucket].set(filePath, bytes);
@@ -384,7 +394,7 @@ export class InMemoryTestDatabase {
           }),
         }),
       },
-      rpc: async (name: string, args: Record<string, any>) =>
+      rpc: async (name: string, args: Record<string, unknown>) =>
         db.callRpc(name, args),
       from: (tableName: string) => {
         return new MockTableQuery(db, tableName, session, isServiceRole);
@@ -407,7 +417,7 @@ export class MockTableQuery {
 
   private pendingAction: "select" | "insert" | "update" | "delete" | "upsert" =
     "select";
-  private pendingPayload: any;
+  private pendingPayload: unknown;
 
   constructor(
     private db: InMemoryTestDatabase,
@@ -416,47 +426,47 @@ export class MockTableQuery {
     private isServiceRole: boolean = false,
   ) {}
 
-  select(columns: string = "*", _options?: any) {
+  select(columns: string = "*", _options?: unknown) {
     void columns;
     return this;
   }
 
-  eq(field: string, val: any) {
+  eq(field: string, val: unknown) {
     this.filters.push({ field, op: "eq", val });
     return this;
   }
 
-  neq(field: string, val: any) {
+  neq(field: string, val: unknown) {
     this.filters.push({ field, op: "neq", val });
     return this;
   }
 
-  in(field: string, val: any[]) {
+  in(field: string, val: unknown[]) {
     this.filters.push({ field, op: "in", val });
     return this;
   }
 
-  gte(field: string, val: any) {
+  gte(field: string, val: unknown) {
     this.filters.push({ field, op: "gte", val });
     return this;
   }
 
-  lte(field: string, val: any) {
+  lte(field: string, val: unknown) {
     this.filters.push({ field, op: "lte", val });
     return this;
   }
 
-  gt(field: string, val: any) {
+  gt(field: string, val: unknown) {
     this.filters.push({ field, op: "gt", val });
     return this;
   }
 
-  lt(field: string, val: any) {
+  lt(field: string, val: unknown) {
     this.filters.push({ field, op: "lt", val });
     return this;
   }
 
-  is(field: string, val: any) {
+  is(field: string, val: unknown) {
     this.filters.push({ field, op: "is", val });
     return this;
   }
@@ -494,13 +504,13 @@ export class MockTableQuery {
     return this;
   }
 
-  insert(values: any | any[]) {
+  insert(values: unknown) {
     this.pendingAction = "insert";
     this.pendingPayload = values;
     return this;
   }
 
-  update(updates: any) {
+  update(updates: unknown) {
     this.pendingAction = "update";
     this.pendingPayload = updates;
     return this;
@@ -511,26 +521,26 @@ export class MockTableQuery {
     return this;
   }
 
-  upsert(values: any | any[], options?: { onConflict?: string }) {
+  upsert(values: unknown, options?: { onConflict?: string }) {
     this.pendingAction = "upsert";
     this.pendingPayload = { values, options };
     return this;
   }
 
-  private enforceReadRls(row: any): boolean {
+  private enforceReadRls(row: TestRow): boolean {
     if (this.isServiceRole) return true;
     const userId = this.session?.userId;
     if (!userId) return false;
 
     switch (this.tableName) {
       case "employees":
-        return this.db.canViewEmployee(row.id, userId);
+        return this.db.canViewEmployee(row.id as string, userId);
 
       case "attendance_entries":
-        return this.db.canViewEmployee(row.employee_id, userId);
+        return this.db.canViewEmployee(row.employee_id as string, userId);
 
       case "leave_requests":
-        return this.db.canViewEmployee(row.employee_id, userId);
+        return this.db.canViewEmployee(row.employee_id as string, userId);
 
       case "leave_request_events": {
         const req = this.db.tables.leave_requests.find(
@@ -566,7 +576,7 @@ export class MockTableQuery {
         );
 
       case "comp_off_credits":
-        return this.db.canViewEmployee(row.employee_id, userId);
+        return this.db.canViewEmployee(row.employee_id as string, userId);
 
       case "attendance_codes":
       case "company_holidays":
@@ -592,17 +602,19 @@ export class MockTableQuery {
     }
   }
 
-  private filterRow(row: any): boolean {
+  private filterRow(row: TestRow): boolean {
     for (const f of this.filters) {
       const val = row[f.field];
       if (f.op === "eq" && val !== f.val) return false;
       if (f.op === "neq" && val === f.val) return false;
       if (f.op === "in" && (!Array.isArray(f.val) || !f.val.includes(val)))
         return false;
-      if (f.op === "gte" && !(val >= f.val)) return false;
-      if (f.op === "lte" && !(val <= f.val)) return false;
-      if (f.op === "gt" && !(val > f.val)) return false;
-      if (f.op === "lt" && !(val < f.val)) return false;
+      if (f.op === "gte" && !((val as number) >= (f.val as number)))
+        return false;
+      if (f.op === "lte" && !((val as number) <= (f.val as number)))
+        return false;
+      if (f.op === "gt" && !((val as number) > (f.val as number))) return false;
+      if (f.op === "lt" && !((val as number) < (f.val as number))) return false;
       if (f.op === "is" && (val ?? null) !== (f.val ?? null)) return false;
       if (f.op === "like" || f.op === "ilike") {
         const str = String(val ?? "");
@@ -624,7 +636,7 @@ export class MockTableQuery {
         const [field, op, expected] = p.split(".");
         const val = row[field];
         if (op === "eq") return String(val) === expected;
-        if (op === "gte") return val >= expected;
+        if (op === "gte") return (val as string) >= expected;
         return false;
       });
       if (!matchesAny) return false;
@@ -633,7 +645,7 @@ export class MockTableQuery {
     return true;
   }
 
-  private sanitizeColumns(row: any): any {
+  private sanitizeColumns(row: TestRow): TestRow {
     if (this.isServiceRole) return { ...row };
     const userId = this.session?.userId;
     const isHr = this.db.hasRole(userId, "hr_admin");
@@ -652,12 +664,12 @@ export class MockTableQuery {
 
   async execute(): Promise<{ data: any; error: any }> {
     if (this.pendingAction === "insert") {
-      const values = this.pendingPayload;
+      const values = this.pendingPayload as TestRow | TestRow[];
       const items = Array.isArray(values) ? values : [values];
-      const inserted: any[] = [];
+      const inserted: TestRow[] = [];
 
       for (const item of items) {
-        const row = {
+        const row: TestRow = {
           id: item.id || `id_${Math.random().toString(36).substring(2, 9)}`,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -682,7 +694,7 @@ export class MockTableQuery {
               }),
             );
             if (clashes) {
-              const err: any = new Error(
+              const err: Error & { code?: string } = new Error(
                 `duplicate key value violates unique constraint on ${this.tableName}(${cols.join(",")})`,
               );
               err.code = "23505";
@@ -712,8 +724,8 @@ export class MockTableQuery {
           if (this.tableName === "attendance_entries") {
             const currentIst = new Date().toISOString().slice(0, 10);
             const allowed = this.db.canEditAttendance(
-              row.employee_id,
-              row.date,
+              row.employee_id as string,
+              row.date as string,
               userId,
               currentIst,
             );
@@ -740,8 +752,8 @@ export class MockTableQuery {
     }
 
     if (this.pendingAction === "update") {
-      const updates = this.pendingPayload;
-      const updatedRows: any[] = [];
+      const updates = this.pendingPayload as TestRow;
+      const updatedRows: TestRow[] = [];
       const currentIst = new Date().toISOString().slice(0, 10);
 
       const table = this.db.tables[this.tableName] || [];
@@ -837,7 +849,10 @@ export class MockTableQuery {
     }
 
     if (this.pendingAction === "upsert") {
-      const { values, options } = this.pendingPayload;
+      const { values, options } = this.pendingPayload as {
+        values: TestRow | TestRow[];
+        options?: { onConflict?: string };
+      };
       const items = Array.isArray(values) ? values : [values];
       const conflictKeys: string[] = options?.onConflict
         ? options.onConflict.split(",")
@@ -879,15 +894,15 @@ export class MockTableQuery {
 
     // Default: select
     const rawTable = this.db.tables[this.tableName] || [];
-    let matched = rawTable
+    let matched: TestRow[] = rawTable
       .filter((r) => this.enforceReadRls(r))
       .filter((r) => this.filterRow(r))
       .map((r) => this.sanitizeColumns(r));
 
     if (this.sortField) {
       matched.sort((a, b) => {
-        const va = a[this.sortField!];
-        const vb = b[this.sortField!];
+        const va = a[this.sortField!] as string;
+        const vb = b[this.sortField!] as string;
         if (va < vb) return this.sortAscending ? -1 : 1;
         if (va > vb) return this.sortAscending ? 1 : -1;
         return 0;

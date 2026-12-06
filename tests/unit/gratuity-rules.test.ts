@@ -14,6 +14,8 @@ import {
 } from "@/lib/fnf";
 import { normalizeFnfSettingsInput } from "@/lib/fnf.functions";
 
+type NormalizeInput = Parameters<typeof normalizeFnfSettingsInput>[0];
+
 const root = join(import.meta.dir, "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
@@ -249,12 +251,14 @@ describe("settlement routes (follow-ups)", () => {
 
   test("notice divisor setting is normalised", () => {
     expect(
-      normalizeFnfSettingsInput({ notice_divisor: "calendar_days" } as any)
-        .notice_divisor,
+      normalizeFnfSettingsInput({
+        notice_divisor: "calendar_days",
+      } as NormalizeInput).notice_divisor,
     ).toBe("calendar_days");
     expect(
-      normalizeFnfSettingsInput({ notice_divisor: "bogus" } as any)
-        .notice_divisor,
+      normalizeFnfSettingsInput({
+        notice_divisor: "bogus",
+      } as unknown as NormalizeInput).notice_divisor,
     ).toBeNull();
   });
 

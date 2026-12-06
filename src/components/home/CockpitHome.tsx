@@ -198,7 +198,7 @@ export function CockpitHome() {
         (r.status === "pending" || r.status === "approved") &&
         (r.request_kind === "regularization" ||
           !r.request_kind ||
-          (r as any).request_kind === "correction"),
+          (r.request_kind as string) === "correction"),
     );
   }, [requests, yesterday]);
 
@@ -416,8 +416,8 @@ export function CockpitHome() {
             : "Day started Remote (WFH) & Shift Clock active!",
         );
       }
-    } catch (err: any) {
-      toast.error(err.message || "Failed to start day");
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to start day");
     } finally {
       endPunch();
     }
@@ -447,8 +447,8 @@ export function CockpitHome() {
         toast.success(`${BREAK_LABEL[kind]} started. Take your time!`);
       }
       refresh();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update break");
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to update break");
     } finally {
       endPunch();
     }
@@ -466,8 +466,8 @@ export function CockpitHome() {
       await checkOut();
       refresh();
       toast.success("Session concluded! Great job.");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to check out");
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to check out");
     } finally {
       endPunch();
     }

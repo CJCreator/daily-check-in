@@ -8,6 +8,7 @@
  *     `authenticated`, RLS on) and checks what comes back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRole, testDbUrl } from "../fixtures/real-db";
@@ -120,7 +121,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         teams: await tx`SELECT id FROM public.teams`,
         own: f.teamId,
       }));
-      expect(teams.map((t: any) => t.id)).toEqual([own]);
+      expect(teams.map((t: { id: string }) => t.id)).toEqual([own]);
     });
   },
 );
@@ -227,11 +228,14 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   () => {
     const HOLIDAY_NAME = "Fixture Holiday";
 
-    async function holidaySeed(tx: any) {
+    async function holidaySeed(tx: postgres.TransactionSql) {
       await tx`INSERT INTO public.company_holidays (date, name, year) VALUES ('2031-01-15', ${HOLIDAY_NAME}, 2031)`;
     }
 
-    async function finalizeFixtureRun(tx: any, f: { payrollRunId: string }) {
+    async function finalizeFixtureRun(
+      tx: postgres.TransactionSql,
+      f: { payrollRunId: string },
+    ) {
       await tx`UPDATE public.payroll_runs SET status = 'finalized' WHERE id = ${f.payrollRunId}::uuid`;
     }
 
@@ -318,7 +322,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     // REM-038. The fixture run covers 2031-01-01..2031-01-31; 2031-02-xx is outside it.
-    async function holidayOn(tx: any, date: string) {
+    async function holidayOn(tx: postgres.TransactionSql, date: string) {
       await tx`INSERT INTO public.company_holidays (date, name, year) VALUES (${date}, ${HOLIDAY_NAME}, 2031)`;
     }
 

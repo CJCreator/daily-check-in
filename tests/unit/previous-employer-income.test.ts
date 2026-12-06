@@ -22,7 +22,7 @@ const FY = "2026-27";
 function deps(over: Partial<PreviousEmployerDeps> = {}) {
   const calls = {
     saved: [] as unknown[],
-    audits: [] as any[],
+    audits: [] as Parameters<PreviousEmployerDeps["audit"]>[0][],
     perms: [] as string[],
   };
   const d: PreviousEmployerDeps = {
@@ -107,7 +107,7 @@ describe("savePreviousEmployerCore", () => {
     });
     await savePreviousEmployerCore({ ...good, actorUserId: "someone-else" }, d);
     expect(calls.perms).toEqual(["salary.edit"]);
-    expect((calls.saved[0] as any).actor).toBe("user-hr");
+    expect((calls.saved[0] as { actor: string }).actor).toBe("user-hr");
     expect(calls.audits[0].actorUserId).toBe("user-hr");
     expect(calls.audits[0].metadata.before).toEqual({
       previousGross: 100,
@@ -167,11 +167,42 @@ describe("withPreviousEmployerIncome", () => {
   });
 });
 
+/** What a fake query resolves to: the same shape the Supabase client returns. */
+type FakeResult = { data: unknown; error: unknown };
+
+/** A chainable, awaitable stand-in for a Supabase query builder. */
+type FakeQuery = {
+  select: () => FakeQuery;
+  eq: () => FakeQuery;
+  in: () => FakeQuery;
+  gte: () => FakeQuery;
+  lt: () => FakeQuery;
+  order: () => FakeQuery;
+  range: () => FakeQuery;
+  maybeSingle: () => Promise<FakeResult>;
+  then: (resolve: (v: unknown) => void) => void;
+};
+
+function fakeQuery(result: () => FakeResult): FakeQuery {
+  const b: FakeQuery = {
+    select: () => b,
+    eq: () => b,
+    in: () => b,
+    gte: () => b,
+    lt: () => b,
+    order: () => b,
+    range: () => b,
+    maybeSingle: async () => result(),
+    then: (resolve) => resolve(result()),
+  };
+  return b;
+}
+
 /** A tiny fake database for the tables loadRunTaxInputs reads. */
-function fakeDb(opts: { previous?: any[] | "missing" }) {
+function fakeDb(opts: { previous?: Record<string, unknown>[] | "missing" }) {
   return {
     from(table: string) {
-      const result = () => {
+      const result = (): FakeResult => {
         if (table === "employee_previous_employer_income") {
           if (opts.previous === "missing")
             return {
@@ -183,18 +214,7 @@ function fakeDb(opts: { previous?: any[] | "missing" }) {
         if (table === "company_profile") return { data: null, error: null };
         return { data: [], error: null };
       };
-      const b: any = {
-        select: () => b,
-        eq: () => b,
-        in: () => b,
-        gte: () => b,
-        lt: () => b,
-        order: () => b,
-        range: () => b,
-        maybeSingle: async () => result(),
-        then: (resolve: (v: unknown) => void) => resolve(result()),
-      };
-      return b;
+      return fakeQuery(result);
     },
   };
 }
@@ -213,17 +233,12 @@ describe("loadPreviousEmployerIncome", () => {
     ).toBe(false);
   });
   it("throws on any other database error", async () => {
-    const db: any = {
-      from: () => {
-        const b: any = {
-          select: () => b,
-          eq: () => b,
-          in: () => b,
-          then: (r: (v: unknown) => void) =>
-            r({ data: null, error: { code: "XX000", message: "boom" } }),
-        };
-        return b;
-      },
+    const db = {
+      from: () =>
+        fakeQuery(() => ({
+          data: null,
+          error: { code: "XX000", message: "boom" },
+        })),
     };
     await expect(loadPreviousEmployerIncome(db, [EMP], FY)).rejects.toThrow();
   });
@@ -292,16 +307,6 @@ describe("loadRunTaxInputs with previous employer income", () => {
 });
 
 describe("tax projection", () => {
-  const base = {
-    id: "e",
-    name: "Asha",
-    basic_salary: 50000,
-    hra: 0,
-    special_allowance: 0,
-    other_allowances: 0,
-  } as any;
-  void base;
-
   it("previous gross raises the remaining tax and previous TDS lowers it, never below zero", async () => {
     const { calculateProjectedMonthlyTds } = await import("@/lib/tax");
     const common = {
@@ -312,11 +317,11 @@ describe("tax projection", () => {
       currentDate: "2026-11-30",
     };
     const call = (ytdGross: number, ytdTdsDeducted: number) =>
-      (calculateProjectedMonthlyTds as any)({
+      calculateProjectedMonthlyTds({
         ...common,
         ytdGross,
         ytdTdsDeducted,
-      }).monthlyTds as number;
+      }).monthlyTds;
     const none = call(700000, 0);
     const withIncome = call(700000 + 400000, 0);
     const withIncomeAndTds = call(700000 + 400000, 50000);

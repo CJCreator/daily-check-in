@@ -227,9 +227,10 @@ export function LeaveRequestSheet({
       announce("Leave request submitted");
       onOpenChange(false);
       onSuccess?.();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit leave request");
-      announce(err.message || "Failed to submit leave request", "assertive");
+    } catch (err) {
+      const message = (err as Error).message;
+      toast.error(message || "Failed to submit leave request");
+      announce(message || "Failed to submit leave request", "assertive");
     } finally {
       setSubmitting(false);
     }

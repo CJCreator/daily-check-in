@@ -185,6 +185,10 @@ describe("fingerprint reacts to location holidays and employee location", () => 
 });
 
 describe("attendance and roster screens use the employee calendar", () => {
+  type RosterEmployee = Parameters<
+    typeof filterTodayRoster
+  >[0]["employees"][number];
+
   const employee = (id: string, location_id: string) =>
     ({
       id,
@@ -201,7 +205,7 @@ describe("attendance and roster screens use the employee calendar", () => {
       reporting_manager_id: null,
       skip_level_manager_id: null,
       hr_contact_id: null,
-    }) as any;
+    }) as RosterEmployee;
 
   it("shows the holiday only for people at the location that has it", () => {
     const roster = filterTodayRoster({

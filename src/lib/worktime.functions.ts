@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
 import { isArchivedStatus } from "@/lib/fnf";
 import { checkPunchBounds } from "@/lib/punch-bounds";
 import type { Role } from "@/lib/roles";
@@ -14,7 +16,10 @@ import {
 } from "@/lib/worktime";
 import { dbError } from "@/lib/user-message";
 
-async function admin(fallback?: any): Promise<any> {
+/** The service-role client, or the caller's own client when no service credentials are set. */
+type Db = SupabaseClient<Database>;
+
+async function admin(fallback?: Db): Promise<Db> {
   if (
     !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
     !process.env["SUPABASE_URL"]
@@ -30,7 +35,7 @@ async function admin(fallback?: any): Promise<any> {
   }
 }
 
-async function myContext(supabase: any, userId: string) {
+async function myContext(supabase: Db, userId: string) {
   const [{ data: roleRows }, { data: employee }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
     supabase
@@ -58,21 +63,21 @@ async function myContext(supabase: any, userId: string) {
 }
 
 /** The employee's one session for a day (unique per employee and date, migration 0079). */
-async function findSessionOnDay(db: any, employeeId: string, date: string) {
+async function findSessionOnDay(db: Db, employeeId: string, date: string) {
   const { data } = await db
     .from("work_sessions")
     .select("*")
     .eq("employee_id", employeeId)
     .eq("date", date)
     .maybeSingle();
-  return (data ?? null) as any;
+  return data ?? null;
 }
 
 /**
  * The session that is still open: today's, or yesterday's for an overnight shift
  * that started yesterday. Null when nothing is open.
  */
-async function findOpenSession(db: any, employeeId: string, today: string) {
+async function findOpenSession(db: Db, employeeId: string, today: string) {
   const { data } = await db
     .from("work_sessions")
     .select("*")
@@ -81,7 +86,7 @@ async function findOpenSession(db: any, employeeId: string, today: string) {
     .is("check_out_at", null)
     .order("date", { ascending: false })
     .limit(1);
-  return (data?.[0] ?? null) as any;
+  return data?.[0] ?? null;
 }
 
 export async function checkInWorkSessionCore(

@@ -7,13 +7,17 @@
  * Runs against a real Postgres (TEST_DATABASE_URL); read-only.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw catalog query; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
 
-const catalog = (fn: (tx: any) => Promise<Row[]>) => asRole("service_role", fn);
+/** The postgres.js transaction handle that asRole passes to each callback. */
+type Tx = postgres.TransactionSql;
+
+const catalog = (fn: (tx: Tx) => Promise<Row[]>) => asRole("service_role", fn);
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: schema-wide access invariants",
@@ -25,7 +29,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
         ORDER BY 1`,
       );
-      expect(rows.map((r: any) => r.relname)).toEqual([]);
+      expect(rows.map((r) => r.relname)).toEqual([]);
     });
 
     test("no row policy applies to the anonymous role or to PUBLIC", async () => {
@@ -35,7 +39,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         WHERE schemaname = 'public' AND roles && ARRAY['anon', 'public']::name[]
         ORDER BY 1`,
       );
-      expect(rows.map((r: any) => r.policy)).toEqual([]);
+      expect(rows.map((r) => r.policy)).toEqual([]);
     });
 
     // has_table_privilege sees every grant. information_schema.table_privileges does not: it only
@@ -64,15 +68,15 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         ["anon", "authenticated"],
         ["TRUNCATE", "TRIGGER", "REFERENCES"],
       );
-      expect(rows.map((r: any) => r.grant_)).toEqual([]);
+      expect(rows.map((r) => r.grant_)).toEqual([]);
     });
 
     test("the audit trail is read-only for signed-in users and invisible to anon", async () => {
       const all = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"];
       const rows = (
         await ownedPrivileges(["anon", "authenticated"], all)
-      ).filter((r: any) => r.grant_.startsWith("audit_logs "));
-      expect(rows.map((r: any) => r.grant_)).toEqual([
+      ).filter((r) => String(r.grant_).startsWith("audit_logs "));
+      expect(rows.map((r) => r.grant_)).toEqual([
         "audit_logs authenticated SELECT",
       ]);
     });
@@ -108,7 +112,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     }
 
     test("only HR can read deployment configuration", async () => {
-      const seed = async (tx: any) => {
+      const seed = async (tx: Tx) => {
         await tx`INSERT INTO public.app_config (key, value) VALUES ('app_base_url', 'https://app.example.test')
                ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
       };
