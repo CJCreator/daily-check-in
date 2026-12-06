@@ -9,13 +9,21 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type { TransactionSql } from "postgres";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 const SETTLEMENT_ID = "00000000-0000-4000-8000-0000000a5e01";
 
+/** One row of a raw SQL result; callers narrow the fields they read. */
+type Row = Record<string, unknown>;
+
 /** Run a statement that must fail, inside a savepoint so the transaction stays usable. */
-async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
+async function failsWith(
+  tx: TransactionSql,
+  fn: () => Promise<unknown>,
+  pattern: RegExp,
+) {
   let message = "";
   try {
     await tx.savepoint(async () => {
@@ -27,7 +35,11 @@ async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
   expect(message).toMatch(pattern);
 }
 
-async function newAsset(tx: any, name: string, status = "available") {
+async function newAsset(
+  tx: TransactionSql,
+  name: string,
+  status = "available",
+) {
   const [row] = await tx`
     INSERT INTO public.assets (tag, name, category, status)
     VALUES (${`T-${name}-${Math.random().toString(36).slice(2, 8)}`}, ${name}, 'laptop', ${status})
@@ -36,24 +48,24 @@ async function newAsset(tx: any, name: string, status = "available") {
 }
 
 /** Plants an open settlement for the fixture employee (triggers are off while seeding). */
-async function withSettlement(tx: any, f: Fixture) {
+async function withSettlement(tx: TransactionSql, f: Fixture) {
   await tx`
     INSERT INTO public.fnf_settlements (id, employee_id, resignation_date, last_working_day, status)
     VALUES (${SETTLEMENT_ID}::uuid, ${f.employeeId}::uuid, '2026-04-01', '2026-06-15', 'draft')`;
 }
 
-async function assign(tx: any, assetId: string, employeeId: string) {
+async function assign(tx: TransactionSql, assetId: string, employeeId: string) {
   const [row] = await tx`
     INSERT INTO public.asset_assignments (asset_id, employee_id)
     VALUES (${assetId}::uuid, ${employeeId}::uuid) RETURNING id`;
   return row.id as string;
 }
 
-const assetStatus = async (tx: any, id: string) =>
+const assetStatus = async (tx: TransactionSql, id: string) =>
   (await tx`SELECT status FROM public.assets WHERE id = ${id}::uuid`)[0]
     .status as string;
 
-const clearances = (tx: any) =>
+const clearances = (tx: TransactionSql) =>
   tx`SELECT id, checkpoint_name, status, recovery_amount, asset_assignment_id
        FROM public.fnf_clearances WHERE settlement_id = ${SETTLEMENT_ID}::uuid
        ORDER BY checkpoint_name`;
@@ -62,14 +74,14 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: asset register (0091)",
   () => {
     describe("read matrix", () => {
-      const seedTwo = async (tx: any, f: Fixture) => {
+      const seedTwo = async (tx: TransactionSql, f: Fixture) => {
         const mine = await newAsset(tx, "MyLaptop", "assigned");
         const theirs = await newAsset(tx, "ColleagueLaptop", "assigned");
         await tx`INSERT INTO public.asset_assignments (asset_id, employee_id)
                VALUES (${mine}::uuid, ${f.employeeId}::uuid),
                       (${theirs}::uuid, ${f.colleagueEmployeeId}::uuid)`;
       };
-      const names = (rows: any[]) => rows.map((r) => r.name).sort();
+      const names = (rows: Row[]) => rows.map((r) => r.name).sort();
 
       test("HR reads every asset and every assignment", async () => {
         const out = await asRole(
@@ -97,7 +109,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           { persona: "employee", extraSeed: seedTwo },
         );
         expect(names(out.assets)).toEqual(["MyLaptop"]);
-        expect(out.assignments.map((a: any) => a.employee_id)).toEqual([
+        expect(out.assignments.map((a: Row) => a.employee_id)).toEqual([
           out.f.employeeId,
         ]);
       });
@@ -368,7 +380,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
                       SET recovered_on = CURRENT_DATE, recovered_value = 2500.50 WHERE id = ${a}::uuid`;
             const rows = await clearances(tx);
             const byName = Object.fromEntries(
-              rows.map((r: any) => [r.checkpoint_name, r]),
+              rows.map((r: Row) => [r.checkpoint_name, r]),
             );
             expect(byName["Return Laptop"].status).toBe("cleared");
             expect(Number(byName["Return Laptop"].recovery_amount)).toBe(
@@ -414,7 +426,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
               await tx`SELECT public.sync_asset_clearances(${f.employeeId}::uuid) AS n`;
             expect(again.n).toBe(0);
             const rows = await clearances(tx);
-            expect(rows.map((r: any) => r.checkpoint_name)).toEqual([
+            expect(rows.map((r: Row) => r.checkpoint_name)).toEqual([
               "Return Old Laptop",
             ]);
           },

@@ -11,16 +11,20 @@ import {
 import { calculateFnfDraftCore } from "@/lib/fnf.server";
 import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
 
+/** One row of an in-memory table; the tests read fields by name. */
+type Row = Record<string, unknown>;
+type TestClient = ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
+
 describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligibility", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   const CL_CODE_ID = "code-cl-id";
   const COMP_OFF_CODE_ID = "code-ccl-id";
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
 
     db.tables.attendance_codes = [
       {
@@ -129,19 +133,19 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
 
       // Token 1 marked expired
       const c1 = db.tables.comp_off_credits.find(
-        (c: any) => c.id === "credit-1",
+        (c: Row) => c.id === "credit-1",
       );
       expect(c1.status).toBe("expired");
 
       // Token 2 remains approved
       const c2 = db.tables.comp_off_credits.find(
-        (c: any) => c.id === "credit-2",
+        (c: Row) => c.id === "credit-2",
       );
       expect(c2.status).toBe("approved");
 
       // Balance decremented from 2 to 1 accrued day
       const bal = db.tables.leave_balances.find(
-        (b: any) => b.id === "bal-ccl-2026",
+        (b: Row) => b.id === "bal-ccl-2026",
       );
       expect(Number(bal.accrued_days)).toBe(1);
     });
@@ -192,7 +196,7 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
 
       // Balance untouched: accrued 2, used 1
       const bal = db.tables.leave_balances.find(
-        (b: any) => b.id === "bal-ccl-2026",
+        (b: Row) => b.id === "bal-ccl-2026",
       );
       expect(Number(bal.accrued_days)).toBe(2);
 
@@ -203,13 +207,13 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
       expect(res2.decrementedDays).toBe(1);
 
       const c2 = db.tables.comp_off_credits.find(
-        (c: any) => c.id === "credit-2",
+        (c: Row) => c.id === "credit-2",
       );
       expect(c2.status).toBe("expired");
 
       // Balance decremented: accrued 1, used 1 -> 0 remaining
       const updatedBal = db.tables.leave_balances.find(
-        (b: any) => b.id === "bal-ccl-2026",
+        (b: Row) => b.id === "bal-ccl-2026",
       );
       expect(Number(updatedBal.accrued_days)).toBe(1);
     });
@@ -231,7 +235,7 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
       expect(res.expiredCount).toBe(1);
 
       const p1 = db.tables.comp_off_credits.find(
-        (c: any) => c.id === "pending-credit-1",
+        (c: Row) => c.id === "pending-credit-1",
       );
       expect(p1.status).toBe("expired");
     });

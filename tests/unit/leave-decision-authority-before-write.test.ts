@@ -154,7 +154,7 @@ function expectUnconverted(db: InMemoryTestDatabase) {
   expect(entry.note).toBe("Sick");
   expect(
     (db.tables.audit_logs ?? []).filter(
-      (l: any) => l.action === "convert_leave_shortfall_to_lwp",
+      (l: { action: string }) => l.action === "convert_leave_shortfall_to_lwp",
     ),
   ).toHaveLength(0);
 }
@@ -236,7 +236,8 @@ describe("decide(): approval authority is checked before any write", () => {
     expect(req.code_id).toBe(LWP.id);
     expect(
       db.tables.audit_logs.filter(
-        (l: any) => l.action === "convert_leave_shortfall_to_lwp",
+        (l: { action: string }) =>
+          l.action === "convert_leave_shortfall_to_lwp",
       ),
     ).toHaveLength(1);
   });

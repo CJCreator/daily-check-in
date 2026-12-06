@@ -63,12 +63,19 @@ export const previewChainImpact = createServerFn({ method: "POST" })
     const { data: pendingRequests, error } = await query;
     if (error) throw dbError(error, "Could not load leave requests.");
 
-    const requests = (pendingRequests ?? []).map((r: any) => ({
-      id: r.id,
-      employeeId: r.employee_id,
-      date: r.date,
-      currentStage: r.current_stage ?? 1,
-    }));
+    const requests = (pendingRequests ?? []).map(
+      (r: {
+        id: string;
+        employee_id: string;
+        date: string;
+        current_stage: number | null;
+      }) => ({
+        id: r.id,
+        employeeId: r.employee_id,
+        date: r.date,
+        currentStage: r.current_stage ?? 1,
+      }),
+    );
 
     return {
       pendingCount: requests.length,

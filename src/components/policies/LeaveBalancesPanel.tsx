@@ -61,7 +61,7 @@ export function LeaveBalancesPanel() {
       setEditBalance(null);
       toast.success("Leave balance updated successfully.");
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error(`Failed to update balance: ${err.message}`);
     },
   });
