@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { parseConfirmUnconfirmedDayInput } from "@/lib/worktime.server";
 
 /*
  * Unconfirmed Day (CONTEXT.md): a day closed automatically because the employee forgot to log
@@ -19,13 +18,16 @@ export const listUnconfirmedDays = createServerFn({ method: "GET" })
 export const confirmUnconfirmedDay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (input: {
+    async (input: {
       sessionId: string;
       outcome: string;
       checkInTime?: string | null;
       checkOutTime?: string | null;
       note?: string | null;
-    }) => parseConfirmUnconfirmedDayInput(input),
+    }) =>
+      (await import("@/lib/worktime.server")).parseConfirmUnconfirmedDayInput(
+        input,
+      ),
   )
   .handler(async ({ data, context }) =>
     (await import("@/lib/worktime.server")).confirmUnconfirmedDayCore(

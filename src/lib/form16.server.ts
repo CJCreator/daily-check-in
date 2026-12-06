@@ -18,7 +18,8 @@ import {
   taxableClaimsByRunAndEmployee,
   withSeparationIncome,
 } from "@/lib/tax-payroll.server";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Database, Tables } from "@/integrations/supabase/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 type PublishedPayslip = Pick<
   Tables<"payslips">,
@@ -32,7 +33,7 @@ type PublishedPayslip = Pick<
   | "deduction_tds"
 >;
 
-type Db = any;
+type Db = Pick<SupabaseClient<Database>, "from">;
 
 /**
  * Published payslips of an employee in a financial year, oldest first. Each payslip's gross_pay

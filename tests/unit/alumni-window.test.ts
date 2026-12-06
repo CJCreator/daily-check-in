@@ -50,11 +50,19 @@ describe("D6: alumni expiry sweep", () => {
   ) {
     const bans: string[] = [];
     const statusUpdates: string[] = [];
-    const db: any = {
+    type FakeChain = {
+      nowIso?: string;
+      select: () => FakeChain;
+      eq: (column: string, value: string) => FakeChain;
+      lt: (column: string, nowIso: string) => FakeChain;
+      update: () => FakeChain;
+      then: (resolve: (result: unknown) => unknown) => unknown;
+    };
+    const db = {
       from: () => {
         let mode: "select" | "update" = "select";
         let filterId: string | null = null;
-        const chain: any = {
+        const chain: FakeChain = {
           select: () => chain,
           eq: (column: string, value: string) => {
             if (column === "id") filterId = value;
@@ -68,13 +76,13 @@ describe("D6: alumni expiry sweep", () => {
             mode = "update";
             return chain;
           },
-          then: (resolve: any) => {
+          then: (resolve: (result: unknown) => unknown) => {
             if (mode === "select") {
               return resolve({
                 data: rows.filter(
                   (r) =>
                     Date.parse(r.alumni_access_until) <
-                    Date.parse(chain.nowIso),
+                    Date.parse(chain.nowIso ?? ""),
                 ),
                 error: null,
               });

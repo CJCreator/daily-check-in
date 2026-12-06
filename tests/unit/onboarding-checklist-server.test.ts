@@ -15,7 +15,17 @@ function fakeDb(
   const db = {
     from(table: string) {
       const answer = answers[table] ?? { data: [], error: null };
-      const chain: any = {
+      type FakeChain = {
+        select: () => FakeChain;
+        eq: () => FakeChain;
+        order: () => FakeChain;
+        maybeSingle: () => Promise<{ data: unknown; error: unknown }>;
+        insert: (row: Record<string, unknown>) => Promise<{ error: null }>;
+        upsert: (rows: unknown) => FakeChain;
+        update: (patch: unknown) => FakeChain;
+        then: (resolve: (v: unknown) => unknown) => unknown;
+      };
+      const chain: FakeChain = {
         select: () => chain,
         eq: () => chain,
         order: () => chain,

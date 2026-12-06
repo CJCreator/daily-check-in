@@ -31,18 +31,26 @@ function claim(over: Partial<PayableClaim> & { id: string }): PayableClaim {
 }
 
 /** A stand-in for the supabase client: one table, the filters loadRunReimbursements applies. */
-function fakeDb(rows: any[]) {
+type FakeQuery = {
+  select: () => FakeQuery;
+  eq: (col: string, v: unknown) => FakeQuery;
+  lte: (col: string, v: string) => FakeQuery;
+  in: (col: string, v: unknown[]) => FakeQuery;
+  then: (resolve: (v: unknown) => unknown) => unknown;
+};
+
+function fakeDb(rows: Record<string, unknown>[]) {
   return {
     from(_table: string) {
       let filtered = rows;
-      const q: any = {
+      const q: FakeQuery = {
         select: () => q,
         eq: (col: string, v: unknown) => {
           filtered = filtered.filter((r) => r[col] === v);
           return q;
         },
         lte: (col: string, v: string) => {
-          filtered = filtered.filter((r) => r[col] <= v);
+          filtered = filtered.filter((r) => (r[col] as string) <= v);
           return q;
         },
         in: (col: string, v: unknown[]) => {

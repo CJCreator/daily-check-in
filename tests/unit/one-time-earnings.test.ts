@@ -159,7 +159,7 @@ function deps(
     reimbursements: 0,
   },
 ) {
-  const audits: any[] = [];
+  const audits: Parameters<OneTimeDeps["audit"]>[0][] = [];
   const d: OneTimeDeps = {
     store: async () => store,
     loadRun: async (id) => ({
@@ -321,8 +321,8 @@ describe("adding and removing lines", () => {
     expect(out.payroll_run_id).toBe("r1");
     expect(out.source_run_id).toBeNull();
     expect(rows).toHaveLength(1);
-    expect(audits[0].action).toBe("add_one_time_line");
-    expect(audits[0].metadata.reason).toBe("Diwali bonus 2026");
+    expect(audits[0]!.action).toBe("add_one_time_line");
+    expect(audits[0]!.metadata?.reason).toBe("Diwali bonus 2026");
   });
 
   it("refuses without payroll permission", async () => {
@@ -381,7 +381,7 @@ describe("adding and removing lines", () => {
     expect(out.kind).toBe("adjustment");
     expect(out.payroll_run_id).toBeNull();
     expect(out.source_run_id).toBe("r1");
-    expect(audits[0].action).toBe("raise_payroll_adjustment");
+    expect(audits[0]!.action).toBe("raise_payroll_adjustment");
   });
 
   it("removes a draft line, refuses a locked one", async () => {
@@ -526,12 +526,13 @@ describe("service-role store before migration 0122", () => {
     code: "PGRST205",
     message: "Could not find the table 'public.payroll_one_time_lines'",
   };
-  const chain: any = new Proxy(
+  const chain: object = new Proxy(
     {},
     {
       get: (_t, prop) =>
         prop === "then"
-          ? (resolve: any) => resolve({ data: null, error: missing })
+          ? (resolve: (result: unknown) => unknown) =>
+              resolve({ data: null, error: missing })
           : () => chain,
     },
   );
@@ -564,12 +565,12 @@ describe("service-role store before migration 0122", () => {
   });
 
   it("any other database error is thrown, never read as no lines", async () => {
-    const broken: any = new Proxy(
+    const broken: object = new Proxy(
       {},
       {
         get: (_t, prop) =>
           prop === "then"
-            ? (resolve: any) =>
+            ? (resolve: (result: unknown) => unknown) =>
                 resolve({
                   data: null,
                   error: { code: "57014", message: "timeout" },
@@ -603,12 +604,12 @@ describe("register, summary and year-to-date tax", () => {
   ];
 
   it("register has one-time columns before Net Pay", () => {
-    const slip: any = {
+    const slip = {
       employee_id: "e1",
       employee_name: "Asha",
       gross_pay: 50000,
       net_pay: 51800,
-    };
+    } as Parameters<typeof buildPayrollRegisterGrid>[0][number];
     const { header, dataRows } = buildPayrollRegisterGrid(
       [slip],
       oneTimeTotalsByEmployee(lines),

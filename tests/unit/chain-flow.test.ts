@@ -113,7 +113,7 @@ function messagesFor(
 function scriptTransitions(
   db: InMemoryTestDatabase,
   handler: (
-    args: Record<string, any>,
+    args: Record<string, unknown>,
     call: number,
   ) => {
     data: unknown;
@@ -121,9 +121,9 @@ function scriptTransitions(
   },
 ) {
   const client = db.createClient();
-  const calls: Record<string, any>[] = [];
+  const calls: Record<string, unknown>[] = [];
   const baseRpc = client.rpc;
-  client.rpc = async (name: string, args: Record<string, any>) => {
+  client.rpc = async (name: string, args: Record<string, unknown>) => {
     if (name !== "transition_request") return baseRpc(name, args);
     calls.push(args);
     return handler(args, calls.length);
@@ -134,9 +134,9 @@ function scriptTransitions(
 // ---------------------------------------------------------------- callTransition
 
 test("chain-flow: callTransition sends the request, action and comment to transition_request", async () => {
-  const sent: Record<string, any>[] = [];
+  const sent: Record<string, unknown>[] = [];
   const client = {
-    rpc: async (name: string, args: Record<string, any>) => {
+    rpc: async (name: string, args: Record<string, unknown>) => {
       assert.equal(name, "transition_request");
       sent.push(args);
       return { data: transition({ status: "approved" }), error: null };

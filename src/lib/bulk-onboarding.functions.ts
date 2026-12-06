@@ -7,7 +7,8 @@ import type { Role } from "@/lib/roles";
 import { sanitizeRedirectUrl } from "@/lib/security";
 import { resolveLocationByCode, type Location } from "@/lib/locations";
 import { dbError } from "@/lib/user-message";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Database, Tables } from "@/integrations/supabase/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const ROLE_VALUES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
 
@@ -47,7 +48,9 @@ type Existing = {
   locations: Location[];
 };
 
-async function loadExisting(admin: any): Promise<Existing> {
+async function loadExisting(
+  admin: SupabaseClient<Database>,
+): Promise<Existing> {
   const [
     { data: employees },
     { data: teams },
@@ -262,7 +265,7 @@ function toIsoDate(value: string): string | null {
 }
 
 async function runValidation(
-  admin: any,
+  admin: SupabaseClient<Database>,
   scope: { isHr: boolean; managedTeamIds: string[] },
   rows: Record<string, string>[],
 ) {
@@ -411,7 +414,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
     }[] = [];
     const failed: { row_number: number; error: string }[] = [];
 
-    for (const row of rows as any[]) {
+    for (const row of rows) {
       const raw = row.raw_data as Record<string, string>;
       const { errors, resolved } = checkRow(raw, existing, scope, seen);
       if (!resolved) {
