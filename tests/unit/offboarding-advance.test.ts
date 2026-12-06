@@ -60,8 +60,19 @@ function seed() {
   return db;
 }
 
+/** The stub query chain the fakes return for employee updates. */
+interface StubChain {
+  eq: () => StubChain;
+  select: () => Promise<{ data: unknown; error: { message: string } | null }>;
+}
+
+/** A query builder whose update can be replaced by the fake. */
+interface UpdatableQuery {
+  update(values: unknown): unknown;
+}
+
 const statusOf = (db: InMemoryTestDatabase, id: string) =>
-  db.tables.employees.find((e: any) => e.id === id).offboarding_status;
+  db.tables.employees.find((e) => e.id === id).offboarding_status;
 
 describe("advanceNoticePeriodEmployees", () => {
   it("moves people whose last working day has arrived, and only them", async () => {
@@ -102,39 +113,31 @@ describe("advanceNoticePeriodEmployees", () => {
     const db = seed();
     await advanceNoticePeriodEmployees(db.createClient(), TODAY);
 
-    const notes = db.tables.notifications.filter(
-      (n: any) => n.user_id === "u-hr",
-    );
+    const notes = db.tables.notifications.filter((n) => n.user_id === "u-hr");
     expect(notes.length).toBe(2);
-    expect(notes.map((n: any) => n.message).join(" ")).toContain(
-      "Left Last Week",
-    );
-    expect(notes.map((n: any) => n.message).join(" ")).toContain(
-      "Leaves Today",
-    );
-    expect(notes.map((n: any) => n.message).join(" ")).not.toContain(
+    expect(notes.map((n) => n.message).join(" ")).toContain("Left Last Week");
+    expect(notes.map((n) => n.message).join(" ")).toContain("Leaves Today");
+    expect(notes.map((n) => n.message).join(" ")).not.toContain(
       "Still Serving",
     );
-    expect(notes.every((n: any) => n.related_entity_type === "employee")).toBe(
-      true,
-    );
+    expect(notes.every((n) => n.related_entity_type === "employee")).toBe(true);
   });
 
   it("does not count or announce a person another process already moved", async () => {
     const db = seed();
-    const client: any = db.createClient();
+    const client = db.createClient();
     // The conditional update finds nobody still in notice_period.
     const raced = {
       ...client,
       from(table: string) {
-        const q = client.from(table);
+        const q = client.from(table) as UpdatableQuery;
         if (table === "employees") {
-          const chain: any = {
+          const chain: StubChain = {
             eq: () => chain,
             select: async () => ({ data: [], error: null }),
           };
           const update = q.update.bind(q);
-          q.update = (values: any) =>
+          q.update = (values: { offboarding_status?: unknown } | undefined) =>
             values?.offboarding_status === "clearance_pending"
               ? chain
               : update(values);
@@ -149,13 +152,13 @@ describe("advanceNoticePeriodEmployees", () => {
 
   it("surfaces a database error rather than reporting success", async () => {
     const db = seed();
-    const client: any = db.createClient();
+    const client = db.createClient();
     const broken = {
       ...client,
       from(table: string) {
-        const q = client.from(table);
+        const q = client.from(table) as UpdatableQuery;
         if (table === "employees") {
-          const chain: any = {
+          const chain: StubChain = {
             eq: () => chain,
             select: async () => ({
               data: null,
@@ -163,7 +166,7 @@ describe("advanceNoticePeriodEmployees", () => {
             }),
           };
           const update = q.update.bind(q);
-          q.update = (values: any) =>
+          q.update = (values: { offboarding_status?: unknown } | undefined) =>
             values?.offboarding_status === "clearance_pending"
               ? chain
               : update(values);

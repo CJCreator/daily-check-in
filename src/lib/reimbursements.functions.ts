@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -80,12 +81,38 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
+/**
+ * The generated Database types lack the reimbursement settings table and the claim-rule columns
+ * (migration 0136 may not be applied yet), so these queries use the untyped client and typed rows.
+ */
+type UntypedDb = SupabaseClient;
+type ClaimQuery = ReturnType<ReturnType<UntypedDb["from"]>["select"]>;
+
+type CategoryDbRow = {
+  id: string;
+  key?: string;
+  label: string;
+  active?: boolean;
+  sort_order?: number;
+  cap_amount?: number | string | null;
+  taxable?: boolean | null;
+};
+
+/** Row boundary for results read through the untyped client (its select types are not generated). */
+function rowsAs<T>(data: unknown): T[] {
+  return (data ?? []) as T[];
+}
+
+function rowAs<T>(data: unknown): T | null {
+  return (data ?? null) as T | null;
+}
+
 async function admin(): Promise<AdminClient> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
 
 function mapClaims(rows: unknown): ClaimRow[] {
-  return ((rows ?? []) as any[]).map((r) => ({
+  return rowsAs<Partial<ClaimRow>>(rows).map((r) => ({
     ...r,
     category_id: r.category_id ?? null,
     amount: Number(r.amount),
@@ -104,9 +131,9 @@ function mapClaims(rows: unknown): ClaimRow[] {
  * Only a missing column falls back; any other error is reported.
  */
 async function readClaims(
-  client: any,
+  client: UntypedDb,
   withEmployee: boolean,
-  refine: (query: any) => any,
+  refine: (query: ClaimQuery) => ClaimQuery,
 ): Promise<ClaimRow[]> {
   const base = withEmployee
     ? `${LEGACY_CLAIM_COLUMNS}, ${EMPLOYEE_JOIN}`
@@ -124,7 +151,7 @@ async function readClaims(
  * Compares with the employees' claims from the last 13 months. A failure here never hides the list.
  */
 async function markPossibleDuplicates(
-  client: any,
+  client: UntypedDb,
   rows: ClaimRow[],
 ): Promise<ClaimRow[]> {
   if (rows.length === 0) return rows;
@@ -146,7 +173,7 @@ async function markPossibleDuplicates(
     return rows;
   }
   const byId = new Map<string, DuplicateCandidate>();
-  for (const c of (data ?? []) as DuplicateCandidate[]) byId.set(c.id, c);
+  for (const c of rowsAs<DuplicateCandidate>(data)) byId.set(c.id, c);
   for (const r of rows) if (!byId.has(r.id)) byId.set(r.id, r);
   const dupes = possibleDuplicates([...byId.values()]);
   return rows.map((r) => ({
@@ -156,7 +183,7 @@ async function markPossibleDuplicates(
 }
 
 /** Whether migration 0136 (claim rules) has been applied. */
-async function claimRulesReady(db: any): Promise<boolean> {
+async function claimRulesReady(db: UntypedDb): Promise<boolean> {
   const { error } = await db
     .from("reimbursement_settings")
     .select("id, second_approval_above")
@@ -166,7 +193,7 @@ async function claimRulesReady(db: any): Promise<boolean> {
   throw dbError(error, "Could not load the claim rules.");
 }
 
-async function secondApprovalThreshold(db: any): Promise<number | null> {
+async function secondApprovalThreshold(db: UntypedDb): Promise<number | null> {
   const { data, error } = await db
     .from("reimbursement_settings")
     .select("second_approval_above")
@@ -175,13 +202,14 @@ async function secondApprovalThreshold(db: any): Promise<number | null> {
     if (isMissingSchemaError(error)) return null;
     throw dbError(error, "Could not load the claim rules.");
   }
-  return data?.second_approval_above == null
+  const row = rowAs<{ second_approval_above: number | string | null }>(data);
+  return row?.second_approval_above == null
     ? null
-    : Number(data.second_approval_above);
+    : Number(row.second_approval_above);
 }
 
 async function myEmployeeId(
-  supabase: { from: (t: "employees") => any },
+  supabase: UntypedDb,
   userId: string,
 ): Promise<string> {
   const { data } = await supabase
@@ -209,7 +237,7 @@ export const listReimbursementCategories = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ReimbursementCategoryRow[]> => {
     const run = (columns: string) =>
-      (context.supabase as any)
+      (context.supabase as UntypedDb)
         .from("reimbursement_categories")
         .select(columns)
         .eq("active", true)
@@ -218,7 +246,7 @@ export const listReimbursementCategories = createServerFn({ method: "GET" })
     if (error && isMissingSchemaError(error))
       ({ data, error } = await run("id, key, label"));
     if (error) throw dbError(error, "Could not load reimbursement categories.");
-    return ((data ?? []) as any[]).map((c) => ({
+    return rowsAs<CategoryDbRow & { key: string }>(data).map((c) => ({
       id: c.id,
       key: c.key,
       label: c.label,
@@ -231,7 +259,7 @@ export const listReimbursementCategories = createServerFn({ method: "GET" })
 export const listMyClaims = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ClaimRow[]> => {
-    const me = await myEmployeeId(context.supabase as any, context.userId);
+    const me = await myEmployeeId(context.supabase, context.userId);
     return readClaims(context.supabase, false, (q) =>
       q.eq("employee_id", me).order("created_at", { ascending: false }),
     );
@@ -326,10 +354,7 @@ export const submitClaim = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    const employeeId = await myEmployeeId(
-      context.supabase as any,
-      context.userId,
-    );
+    const employeeId = await myEmployeeId(context.supabase, context.userId);
     await requirePermission(
       context.supabase,
       "reimbursement.claim",
@@ -339,22 +364,23 @@ export const submitClaim = createServerFn({ method: "POST" })
 
     const db = await admin();
     const readCategory = (columns: string) =>
-      (db as any)
+      (db as UntypedDb)
         .from("reimbursement_categories")
         .select(columns)
         .eq("id", data.categoryId)
         .maybeSingle();
     let rulesReady = true;
-    let { data: category, error: categoryError } = await readCategory(
+    let { data: categoryData, error: categoryError } = await readCategory(
       "id, label, active, cap_amount, taxable",
     );
     if (categoryError && isMissingSchemaError(categoryError)) {
       rulesReady = false;
-      ({ data: category, error: categoryError } =
+      ({ data: categoryData, error: categoryError } =
         await readCategory("id, label, active"));
     }
     if (categoryError)
       throw dbError(categoryError, "Could not load the category.");
+    const category = rowAs<CategoryDbRow>(categoryData);
     const rules: CategoryRules | null = category
       ? {
           label: category.label,
@@ -394,7 +420,7 @@ export const submitClaim = createServerFn({ method: "POST" })
     let possibleDuplicate = false;
     try {
       const run = (columns: string) =>
-        (db as any)
+        (db as UntypedDb)
           .from("reimbursement_claims")
           .select(columns)
           .eq("employee_id", employeeId)
@@ -407,7 +433,8 @@ export const submitClaim = createServerFn({ method: "POST" })
       );
       if (error && isMissingSchemaError(error))
         ({ data: earlier, error } = await run(base));
-      if (error) throw error;
+      if (error)
+        throw dbError(error, "Could not check the claim for duplicates.");
       possibleDuplicate = isPossibleDuplicate(
         {
           employee_id: employeeId,
@@ -416,7 +443,7 @@ export const submitClaim = createServerFn({ method: "POST" })
           category_id: category.id,
           bill_number: data.billNumber || null,
         },
-        (earlier ?? []) as DuplicateCandidate[],
+        rowsAs<DuplicateCandidate>(earlier),
       );
     } catch (e) {
       console.error("Could not check a new claim for duplicates:", e);
@@ -454,7 +481,7 @@ export const submitClaim = createServerFn({ method: "POST" })
           }
         : {}),
     };
-    const { data: claim, error } = await (db as any)
+    const { data: claim, error } = await (db as UntypedDb)
       .from("reimbursement_claims")
       .insert(row)
       .select("id")
@@ -568,7 +595,7 @@ export const decideClaim = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    const { data: result, error } = await (context.supabase as any).rpc(
+    const { data: result, error } = await (context.supabase as UntypedDb).rpc(
       "transition_reimbursement",
       {
         _claim_id: data.claimId,
@@ -627,7 +654,7 @@ export const withdrawClaim = createServerFn({ method: "POST" })
     claimId: text(input?.claimId, "Claim", 60),
   }))
   .handler(async ({ data, context }) => {
-    const { data: result, error } = await (context.supabase as any).rpc(
+    const { data: result, error } = await (context.supabase as UntypedDb).rpc(
       "transition_reimbursement",
       { _claim_id: data.claimId, _action: "withdraw", _comment: null },
     );
@@ -679,7 +706,7 @@ export const getClaimRules = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ClaimRules> => {
     await requireOrgPermission(context.supabase, "payroll.run", RULES_DENIED);
-    const db = (await admin()) as any;
+    const db = (await admin()) as UntypedDb;
     const ready = await claimRulesReady(db);
     const { data, error } = await db
       .from("reimbursement_categories")
@@ -693,7 +720,7 @@ export const getClaimRules = createServerFn({ method: "GET" })
     return {
       ready,
       secondApprovalAbove: ready ? await secondApprovalThreshold(db) : null,
-      categories: ((data ?? []) as any[]).map((c) => ({
+      categories: rowsAs<CategoryDbRow>(data).map((c) => ({
         id: c.id,
         label: c.label,
         active: c.active !== false,
@@ -731,14 +758,17 @@ export const saveClaimRules = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     await requireOrgPermission(context.supabase, "payroll.run", RULES_DENIED);
-    const db = (await admin()) as any;
+    const db = (await admin()) as UntypedDb;
     if (!(await claimRulesReady(db))) throw new Error(CLAIM_RULES_NOT_READY);
 
     const { data: before } = await db
       .from("reimbursement_categories")
       .select("id, label, cap_amount, taxable");
-    const previous = new Map<string, any>(
-      ((before ?? []) as any[]).map((c) => [c.id, c]),
+    const previous = new Map<string, CategoryDbRow>(
+      rowsAs<CategoryDbRow>(before).map((c): [string, CategoryDbRow] => [
+        c.id,
+        c,
+      ]),
     );
     const changes: Record<string, unknown>[] = [];
     for (const c of data.categories) {
@@ -802,7 +832,7 @@ export const claimReceiptUrl = createServerFn({ method: "POST" })
     claimId: text(input?.claimId, "Claim", 60),
   }))
   .handler(async ({ data, context }) => {
-    const { data: claim } = await (context.supabase as any)
+    const { data: claim } = await (context.supabase as UntypedDb)
       .from("reimbursement_claims")
       .select("id, employee_id, receipt_document_id")
       .eq("id", data.claimId)

@@ -95,15 +95,19 @@ function fakeDb(opts: {
 
 const VALID = { startTime: "08:00", endTime: "17:00", maxDailyHours: 9 };
 
+/** The fakes stand in for the two Supabase clients; they model only the calls the code makes. */
+function coreContext(supabase: unknown, db: unknown, userId: string) {
+  return { supabase, db, userId } as Parameters<
+    typeof saveShiftStandardsCore
+  >[0];
+}
+
 describe("saveShiftStandardsCore: permission", () => {
   it("refuses a caller without policies.manage and writes nothing", async () => {
     const supabase = fakeSupabase(false);
     const db = fakeDb({});
     await expect(
-      saveShiftStandardsCore(
-        { supabase: supabase as any, db: db as any, userId: "u1" },
-        VALID,
-      ),
+      saveShiftStandardsCore(coreContext(supabase, db, "u1"), VALID),
     ).rejects.toThrow(/policies/i);
     expect(supabase.rpcCalls).toEqual([
       { name: "has_org_permission", args: { _perm: "policies.manage" } },
@@ -142,8 +146,8 @@ describe("saveShiftStandardsCore: validation runs before any write", () => {
     const db = fakeDb({});
     await expect(
       saveShiftStandardsCore(
-        { supabase: supabase as any, db: db as any, userId: "u1" },
-        input as any,
+        coreContext(supabase, db, "u1"),
+        input as Parameters<typeof saveShiftStandardsCore>[1],
       ),
     ).rejects.toThrow();
     expect(db.state.updates).toHaveLength(0);
@@ -156,7 +160,7 @@ describe("saveShiftStandardsCore: save and audit", () => {
     const supabase = fakeSupabase(true);
     const db = fakeDb({});
     const result = await saveShiftStandardsCore(
-      { supabase: supabase as any, db: db as any, userId: "actor-1" },
+      coreContext(supabase, db, "actor-1"),
       VALID,
     );
     expect(result).toEqual({ ok: true });
@@ -192,10 +196,7 @@ describe("saveShiftStandardsCore: save and audit", () => {
     const supabase = fakeSupabase(true);
     const db = fakeDb({ auditError: "rls denied" });
     await expect(
-      saveShiftStandardsCore(
-        { supabase: supabase as any, db: db as any, userId: "u1" },
-        VALID,
-      ),
+      saveShiftStandardsCore(coreContext(supabase, db, "u1"), VALID),
     ).rejects.toThrow(/audit/i);
     // The new values were written, then put back: no unaudited change is left behind.
     expect(db.state.updates).toHaveLength(2);
@@ -215,10 +216,7 @@ describe("saveShiftStandardsCore: save and audit", () => {
     const supabase = fakeSupabase(true);
     const db = fakeDb({ updateError: "boom" });
     await expect(
-      saveShiftStandardsCore(
-        { supabase: supabase as any, db: db as any, userId: "u1" },
-        VALID,
-      ),
+      saveShiftStandardsCore(coreContext(supabase, db, "u1"), VALID),
       // REM-035: raw database text is logged server-side and replaced with a fixed message.
     ).rejects.toThrow("Could not update work shift settings.");
     expect(db.state.audits).toHaveLength(0);

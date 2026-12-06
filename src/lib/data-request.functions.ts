@@ -6,6 +6,7 @@
  * Every change writes an audit row. Before 0137 is applied, reads say the feature is not switched
  * on yet and writes refuse with a plain message.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -44,8 +45,13 @@ function isMissingPayslipFilesFunction(error: unknown): boolean {
 }
 
 /** How many stored payslip PDFs each listed person has (shown before HR confirms). */
+/**
+ * Untyped client: the generated Database types lack the retention tables and columns (0137, 0142).
+ */
+type AdminClient = SupabaseClient;
+
 async function countPayslipPdfs(
-  db: any,
+  db: AdminClient,
   employeeIds: string[],
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
@@ -64,13 +70,13 @@ async function countPayslipPdfs(
   return counts;
 }
 
-async function admin(): Promise<any> {
+async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
 
 async function audit(
-  db: any,
+  db: AdminClient,
   actorUserId: string,
   action: string,
   entityType: string,

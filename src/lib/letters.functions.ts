@@ -52,11 +52,18 @@ type LetterRequest = {
   designation: string;
 };
 
-function parseRequest(input: any): LetterRequest {
+type LetterRequestInput = {
+  employeeId?: unknown;
+  type?: unknown;
+  designation?: unknown;
+};
+
+function parseRequest(input: unknown): LetterRequest {
+  const body = input as LetterRequestInput | null | undefined;
   return {
-    employeeId: uuid(input?.employeeId, "Employee"),
-    type: letterType(input?.type),
-    designation: String(input?.designation ?? "").trim(),
+    employeeId: uuid(body?.employeeId, "Employee"),
+    type: letterType(body?.type),
+    designation: String(body?.designation ?? "").trim(),
   };
 }
 
@@ -136,11 +143,12 @@ export const listIssuedLetters = createServerFn({ method: "GET" })
       .order("issued_at", { ascending: false })
       .limit(500);
     if (error) throw dbError(error, "Could not load issued letters.");
-    return (data ?? []).map((r: any) => ({
+    return (data ?? []).map((r) => ({
       id: r.id,
       employee_id: r.employee_id,
       employee_name: r.employee?.name ?? "Unknown",
-      template_key: r.template_key,
+      // The column is a plain string in the generated types; the database only stores known letter types.
+      template_key: r.template_key as LetterType,
       letter_number: r.letter_number,
       salary_included: r.salary_included,
       document_id: r.document_id,

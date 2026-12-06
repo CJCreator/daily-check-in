@@ -4,13 +4,14 @@
  * base salary is HR / Admin only, enforced here and at the database.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import { dbError } from "@/lib/user-message";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Database, Tables } from "@/integrations/supabase/types";
 
 type ValidateInput = {
   filename: string;
@@ -49,7 +50,7 @@ type Person = {
 };
 type People = { byEmail: Map<string, Person>; byCode: Map<string, Person> };
 
-async function loadPeople(admin: any): Promise<People> {
+async function loadPeople(admin: SupabaseClient<Database>): Promise<People> {
   const { data } = await admin
     .from("employees")
     .select("id, name, email, employee_code, active, team_id");
@@ -75,7 +76,10 @@ async function loadPeople(admin: any): Promise<People> {
  */
 type Scope = { all: boolean; teamIds: string[] };
 
-async function salaryScope(supabase: any, userId: string): Promise<Scope> {
+async function salaryScope(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<Scope> {
   const { data: isHr } = await supabase.rpc("has_role", {
     _user_id: userId,
     _role: "hr_admin",
@@ -85,6 +89,10 @@ async function salaryScope(supabase: any, userId: string): Promise<Scope> {
 }
 
 type Resolved = { employeeId: string; name: string; baseSalary: number };
+type BulkRow = Pick<
+  Tables<"bulk_upload_rows">,
+  "id" | "row_number" | "raw_data"
+>;
 
 function checkRow(
   row: Record<string, string>,
@@ -262,8 +270,8 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       [];
     const failed: { row_number: number; error: string }[] = [];
 
-    const validRows: { row: any; resolved: Resolved }[] = [];
-    for (const row of rows as any[]) {
+    const validRows: { row: BulkRow; resolved: Resolved }[] = [];
+    for (const row of rows) {
       const { errors, resolved } = checkRow(
         row.raw_data as Record<string, string>,
         people,
@@ -306,10 +314,11 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
               employeeId: resolved.employeeId,
               name: resolved.name,
             });
-          } catch (err: any) {
+          } catch (err) {
             failed.push({
               row_number: row.row_number,
-              error: err?.message ?? String(err),
+              error:
+                (err as { message?: string } | null)?.message ?? String(err),
             });
           }
         }),

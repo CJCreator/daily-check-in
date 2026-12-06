@@ -306,7 +306,10 @@ test("Approval: submitLeaveRequestRange validator verifies dates, range bounds, 
   const { submitLeaveRequestRange } =
     await import("../../src/lib/approvals.functions");
 
-  const validator = (submitLeaveRequestRange as any).__validator;
+  const validator: unknown = Reflect.get(
+    submitLeaveRequestRange,
+    "__validator",
+  );
   if (typeof validator === "function") {
     // Valid single day range
     const single = validator({

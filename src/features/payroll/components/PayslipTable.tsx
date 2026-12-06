@@ -18,6 +18,28 @@ import {
 } from "@/lib/payroll";
 import type { PayslipTotals } from "../helpers";
 
+/** Shape of the proration and itemised-deduction details kept in `payslips.manual_deductions`. */
+type SubPeriod = {
+  startDate: string;
+  endDate: string;
+  baseSalary: number | string | null;
+  dailyRate: number | string | null;
+  grossPay: number | string | null;
+};
+
+type ManualDeductions = {
+  sub_periods?: SubPeriod[];
+  itemized_deductions?: unknown[];
+};
+
+function manualDeductionsOf(payslip: Payslip): ManualDeductions | null {
+  return (payslip.manual_deductions ?? null) as ManualDeductions | null;
+}
+
+function subPeriodsOf(payslip: Payslip): SubPeriod[] {
+  return manualDeductionsOf(payslip)?.sub_periods ?? [];
+}
+
 /** Separation-slip earnings (0127) shown under Gross, only when non-zero. */
 function SettlementEarningsNote({ payslip }: { payslip: Payslip }) {
   const s = payslipSettlementLines(payslip);
@@ -254,20 +276,17 @@ export function PayslipTable({
                 ))}
                 <td className="px-2 py-1.5 text-right tabular-nums">
                   <div>{formatMoney(payslip.base_salary)}</div>
-                  {((payslip.manual_deductions as any)?.sub_periods?.length ??
-                    0) > 1 && (
+                  {subPeriodsOf(payslip).length > 1 && (
                     <div
                       className="text-[11px] text-muted-foreground font-normal cursor-help"
-                      title={(payslip.manual_deductions as any).sub_periods
+                      title={subPeriodsOf(payslip)
                         .map(
-                          (sp: any) =>
+                          (sp) =>
                             `${sp.startDate} to ${sp.endDate}: ${formatRupees(Number(sp.baseSalary), { decimals: 2 })} (${formatRupees(Number(sp.dailyRate), { decimals: 2 })}/day) => ${formatRupees(Number(sp.grossPay), { decimals: 2 })}`,
                         )
                         .join("\n")}
                     >
-                      Prorated (
-                      {(payslip.manual_deductions as any).sub_periods.length}{" "}
-                      rates)
+                      Prorated ({subPeriodsOf(payslip).length} rates)
                     </div>
                   )}
                 </td>
@@ -284,7 +303,7 @@ export function PayslipTable({
                       {formatMoney(payslip.hra ?? 0)}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
-                      {formatMoney((payslip as any).overtime_allowance ?? 0)}
+                      {formatMoney(payslip.overtime_allowance ?? 0)}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
                       {formatMoney(payslip.special_allowance ?? 0)}
@@ -340,7 +359,7 @@ export function PayslipTable({
                       <span className="tabular-nums">
                         {formatMoney(payslip.deductions)}
                       </span>
-                      {(((payslip.manual_deductions as any)?.itemized_deductions
+                      {((manualDeductionsOf(payslip)?.itemized_deductions
                         ?.length ?? 0) > 0 ||
                         Number(payslip.deduction_other ?? 0) > 0) && (
                         <Button
@@ -517,12 +536,9 @@ export function PayslipTable({
                     <span className="font-medium tabular-nums">
                       {formatMoney(payslip.base_salary)}
                     </span>
-                    {((payslip.manual_deductions as any)?.sub_periods?.length ??
-                      0) > 1 && (
+                    {subPeriodsOf(payslip).length > 1 && (
                       <span className="text-[11px] text-muted-foreground block font-normal">
-                        Prorated (
-                        {(payslip.manual_deductions as any).sub_periods.length}{" "}
-                        rates)
+                        Prorated ({subPeriodsOf(payslip).length} rates)
                       </span>
                     )}
                   </div>
@@ -570,8 +586,8 @@ export function PayslipTable({
                     ) : (
                       <div className="flex items-center gap-1 font-medium tabular-nums">
                         <span>{formatMoney(payslip.deductions)}</span>
-                        {(((payslip.manual_deductions as any)
-                          ?.itemized_deductions?.length ?? 0) > 0 ||
+                        {((manualDeductionsOf(payslip)?.itemized_deductions
+                          ?.length ?? 0) > 0 ||
                           Number(payslip.deduction_other ?? 0) > 0) && (
                           <Button
                             variant="ghost"
@@ -625,9 +641,7 @@ export function PayslipTable({
                       <div>
                         <span className="text-muted-foreground">Overtime:</span>{" "}
                         <span className="tabular-nums font-medium">
-                          {formatMoney(
-                            (payslip as any).overtime_allowance ?? 0,
-                          )}
+                          {formatMoney(payslip.overtime_allowance ?? 0)}
                         </span>
                       </div>
                       <div>

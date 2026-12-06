@@ -11,13 +11,17 @@
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
+import type postgres from "postgres";
+
+/** The transaction handle passed to the real-database helpers. */
+type Tx = postgres.TransactionSql;
 
 type Stage = [approverRole: string, timeoutDays: number | null];
 
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
 /** Chain on a fresh attendance code. Run while seeding (connection owner, no SET ROLE). */
-async function chainWith(tx: any, stages: Stage[]): Promise<string> {
+async function chainWith(tx: Tx, stages: Stage[]): Promise<string> {
   const [{ code_id }] = await tx`
     INSERT INTO public.attendance_codes (short_code, label)
     VALUES (${`T${suffix()}`}, 'Test code') RETURNING id AS code_id`;
@@ -34,12 +38,12 @@ async function chainWith(tx: any, stages: Stage[]): Promise<string> {
   return chain_id;
 }
 
-async function attach(tx: any, requestId: string, chainId: string) {
+async function attach(tx: Tx, requestId: string, chainId: string) {
   await tx`UPDATE public.leave_requests SET chain_id = ${chainId}, current_stage = 1 WHERE id = ${requestId}`;
 }
 
 /** The fixture request as approved: attendance entry on the date, one day used. */
-async function approvedLeave(tx: any, f: Fixture, ownerId: string) {
+async function approvedLeave(tx: Tx, f: Fixture, ownerId: string) {
   await tx`UPDATE public.leave_requests
     SET status = 'approved', visible_status = 'approved', employee_id = ${ownerId}
     WHERE id = ${f.leaveRequestId}`;
@@ -51,14 +55,14 @@ async function approvedLeave(tx: any, f: Fixture, ownerId: string) {
 }
 
 /** A cancellation the owner has already filed. */
-async function filedCancellation(tx: any, f: Fixture, ownerId: string) {
+async function filedCancellation(tx: Tx, f: Fixture, ownerId: string) {
   await tx`UPDATE public.leave_requests
     SET cancellation_requested_at = now(), cancellation_requested_by = ${ownerId}
     WHERE id = ${f.leaveRequestId}`;
 }
 
 /** A finalized payroll run covering 2026-09-01, with a payslip for the employee. */
-async function finalizedPayrollFor(tx: any, employeeId: string) {
+async function finalizedPayrollFor(tx: Tx, employeeId: string) {
   const [{ run_id }] = await tx`
     INSERT INTO public.payroll_runs (period_start, period_end, status)
     VALUES ('2026-09-01', '2026-09-30', 'finalized') RETURNING id AS run_id`;
@@ -68,20 +72,20 @@ async function finalizedPayrollFor(tx: any, employeeId: string) {
 
 /** Call the function as the current role (authenticated). */
 async function transition(
-  tx: any,
+  tx: Tx,
   requestId: string,
   action: string,
   comment: string | null = null,
-): Promise<any> {
+): Promise<Record<string, unknown>> {
   const [row] = await tx`
     SELECT public.transition_request(${requestId}::uuid, ${action}, ${comment}) AS r`;
   return typeof row.r === "string" ? JSON.parse(row.r) : row.r;
 }
 
 /** Run a call in a savepoint. Returns the error message, or null when it succeeded. */
-async function refusedBy(tx: any, run: (sp: any) => Promise<unknown>) {
+async function refusedBy(tx: Tx, run: (sp: Tx) => Promise<unknown>) {
   return tx
-    .savepoint(async (sp: any) => {
+    .savepoint(async (sp: Tx) => {
       await run(sp);
     })
     .then(
@@ -91,7 +95,7 @@ async function refusedBy(tx: any, run: (sp: any) => Promise<unknown>) {
 }
 
 /** Read as the connection owner, then go back to the role the call runs as. */
-async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
+async function asOwner<T>(tx: Tx, read: () => Promise<T>): Promise<T> {
   await tx`RESET ROLE`;
   try {
     return await read();
@@ -100,7 +104,7 @@ async function asOwner<T>(tx: any, read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function requestState(tx: any, id: string) {
+async function requestState(tx: Tx, id: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT status, visible_status, cancellation_requested_at IS NOT NULL AS cancel_open
@@ -113,7 +117,7 @@ async function requestState(tx: any, id: string) {
   });
 }
 
-async function attendanceCount(tx: any, id: string) {
+async function attendanceCount(tx: Tx, id: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT count(*)::int AS n FROM public.attendance_entries WHERE leave_request_id = ${id}`;
@@ -121,7 +125,7 @@ async function attendanceCount(tx: any, id: string) {
   });
 }
 
-async function balanceUsed(tx: any, employeeId: string, codeId: string) {
+async function balanceUsed(tx: Tx, employeeId: string, codeId: string) {
   return asOwner(tx, async () => {
     const [row] = await tx`
       SELECT used_days FROM public.leave_balances
@@ -130,11 +134,11 @@ async function balanceUsed(tx: any, employeeId: string, codeId: string) {
   });
 }
 
-async function eventActions(tx: any, id: string) {
+async function eventActions(tx: Tx, id: string) {
   return asOwner(tx, async () => {
     const rows = await tx`
       SELECT action FROM public.leave_request_events WHERE request_id = ${id} ORDER BY created_at, id`;
-    return rows.map((r: any) => r.action as string);
+    return rows.map((r) => r.action as string);
   });
 }
 

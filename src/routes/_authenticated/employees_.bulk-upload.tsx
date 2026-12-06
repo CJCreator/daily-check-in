@@ -78,8 +78,11 @@ function BulkUploadPage() {
       await createTeamServer({ data: { name } });
       await queryClient.invalidateQueries({ queryKey: ["teams"] });
       toast.success(`Team "${name}" created — re-check the rows`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to create team.");
+    } catch (err) {
+      toast.error(
+        (err as { message?: string } | null)?.message ||
+          "Failed to create team.",
+      );
     }
   }
 
