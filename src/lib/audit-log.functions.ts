@@ -17,17 +17,21 @@ import {
 } from "@/lib/audit-log";
 import { dbError } from "@/lib/user-message";
 
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
 const DENIED = "You need the audit permission to view the audit log.";
 const EXPORT_BATCH = 1000;
 
-async function admin(): Promise<any> {
+async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
 
 /** Resolves a typed actor name to user ids. null means no actor filter was typed. */
 async function resolveActorIds(
-  db: any,
+  db: AdminClient,
   actor: string,
 ): Promise<string[] | null> {
   if (!actor) return null;
@@ -42,7 +46,7 @@ async function resolveActorIds(
 }
 
 async function actorNames(
-  db: any,
+  db: AdminClient,
   userIds: string[],
 ): Promise<Map<string, string>> {
   const ids = [...new Set(userIds)];
@@ -53,7 +57,7 @@ async function actorNames(
     .select("user_id, name")
     .in("user_id", ids);
   if (error) throw dbError(error, "Could not load employee details.");
-  for (const r of data ?? []) names.set(r.user_id, r.name);
+  for (const r of data ?? []) names.set(r.user_id as string, r.name as string);
   return names;
 }
 

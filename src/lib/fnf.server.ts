@@ -18,6 +18,7 @@ import {
   resolveDivisor,
   round2,
   settlementTaxableLumpSums,
+  type EncashmentDivisor,
 } from "@/lib/fnf";
 import { calculateProjectedMonthlyTds } from "@/lib/tax";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
@@ -38,10 +39,50 @@ import {
 import { dbError } from "@/lib/server-utils.server";
 import { holdsAtLeast, ROLE_KEYS, type RoleKey } from "@/lib/permissions";
 import type { PtWorkLocation } from "@/lib/professional-tax";
+import type {
+  Tables,
+  TablesInsert,
+  TablesUpdate,
+} from "@/integrations/supabase/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
+
+type EmployeeRow = Tables<"employees">;
+type SettlementRow = Tables<"fnf_settlements">;
+/** computePayslip's figures for the exit month, when it is priced here. */
+type ExitMonthSlip = ReturnType<typeof computePayslip>;
+/** A payslip of a finalised run that already paid the exit month, plus that run's period end. */
+type LockedSlip = Pick<
+  Tables<"payslips">,
+  | "id"
+  | "payroll_run_id"
+  | "gross_pay"
+  | "basic_wage"
+  | "hra"
+  | "deduction_pt"
+  | "deduction_tds"
+> & { run_period_end: string | null };
+
+/** A row of attendance_codes as the encashment rules read it (is_encashable is a 0128 column). */
+type AttendanceCodeRow = {
+  id: string;
+  short_code: string | null;
+  label: string | null;
+  is_comp_off_credit_target: boolean | null;
+  is_encashable?: boolean | null;
+};
+
+/**
+ * Tables, columns and functions that migrations add but the generated types do not list yet
+ * (payroll_owners, finalize_fnf_settlement, attendance_codes.is_encashable). Only these calls go
+ * through the untyped client; everything else keeps the typed admin client.
+ */
+function untypedClient(db: AdminClient): SupabaseClient {
+  return db as unknown as SupabaseClient;
+}
 
 // Plain F&F settlement calculation. It takes the database client as its first
 // argument and never reads the environment (REM-007 D1/D2), so unit tests drive
@@ -88,7 +129,7 @@ export async function finalDuesDeadlineFor(
     .gt("date", exitDate)
     .lte("date", addDaysIso(exitDate, 60));
   const holidayDates = holidayDatesForEmployee(
-    ((holidays ?? []) as any[]).map((h) => ({
+    (holidays ?? []).map((h) => ({
       date: h.date as string,
       location_id: (h.location_id ?? null) as string | null,
     })),
@@ -131,7 +172,7 @@ export async function upsertOffboardingSettlementCore(
     .maybeSingle();
   const deadline = await finalDuesDeadlineFor(
     db,
-    (employee ?? {}) as any,
+    employee ?? {},
     input.last_working_day,
   );
 
@@ -154,7 +195,7 @@ export async function upsertOffboardingSettlementCore(
     .eq("employee_id", input.employee_id)
     .neq("status", "settled");
   if (openErr) throw dbError(openErr, "Could not load F&F settlements.");
-  const existing = ((open ?? []) as any[]).sort((a, b) =>
+  const existing = (open ?? []).sort((a, b) =>
     String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")),
   )[0];
 
@@ -162,13 +203,16 @@ export async function upsertOffboardingSettlementCore(
     existing
       ? db
           .from("fnf_settlements")
-          .update(values as any)
+          .update(values as TablesUpdate<"fnf_settlements">)
           .eq("id", existing.id)
           .select("id")
           .single()
       : db
           .from("fnf_settlements")
-          .insert({ id: crypto.randomUUID(), ...values } as any)
+          .insert({
+            id: crypto.randomUUID(),
+            ...values,
+          } as TablesInsert<"fnf_settlements">)
           .select("id")
           .single();
 
@@ -179,12 +223,12 @@ export async function upsertOffboardingSettlementCore(
     ({ data: settlement, error: setErr } = await write(withoutDeadline));
   }
   if (setErr) {
-    if ((setErr as any).code === "23505" && !existing) {
+    if (setErr.code === "23505" && !existing) {
       throw new Error(FNF_SECOND_EXIT_NEEDS_UPDATE);
     }
     throw dbError(setErr, "Could not save the F&F settlement.");
   }
-  return { id: String((settlement as any).id ?? existing?.id) };
+  return { id: String((settlement as { id: string }).id ?? existing?.id) };
 }
 
 /**
@@ -251,19 +295,17 @@ export async function calculateFnfDraftCore(
   // Wave 4 item 2: only Encashable Leave Types are paid (attendance_codes.is_encashable, 0128).
   // Before 0128 the column is missing and the old rule (all but Comp-Off) applies.
   const exitYear = Number(settlement.last_working_day.slice(0, 4));
-  let { data: allCodes, error: codesErr } = await db
+  let { data: allCodes, error: codesErr } = await untypedClient(db)
     .from("attendance_codes")
-    .select(
-      "id, short_code, label, is_comp_off_credit_target, is_encashable" as any,
-    );
+    .select("id, short_code, label, is_comp_off_credit_target, is_encashable");
   if (codesErr && isMissingColumnError(codesErr, "is_encashable")) {
-    ({ data: allCodes, error: codesErr } = await db
+    ({ data: allCodes, error: codesErr } = await untypedClient(db)
       .from("attendance_codes")
-      .select("id, short_code, label, is_comp_off_credit_target" as any));
+      .select("id, short_code, label, is_comp_off_credit_target"));
   }
   if (codesErr) throw dbError(codesErr, "Could not load attendance codes.");
   const codeById = new Map(
-    ((allCodes ?? []) as any[]).map((c) => [c.id as string, c]),
+    ((allCodes ?? []) as AttendanceCodeRow[]).map((c) => [c.id as string, c]),
   );
 
   const { data: leaveBal } = await db
@@ -274,7 +316,7 @@ export async function calculateFnfDraftCore(
 
   let totalLeaveBalance = 0;
   const excludedLeave: { code: string; days: number }[] = [];
-  for (const b of (leaveBal ?? []) as any[]) {
+  for (const b of leaveBal ?? []) {
     const days = round2(
       Number(b.accrued_days || 0) +
         Number(b.carried_forward_days || 0) -
@@ -326,13 +368,13 @@ export async function calculateFnfDraftCore(
         86_400_000,
     ) + 1;
   const divisor = resolveDivisor({
-    divisorType: settings.encashment_divisor as any,
+    divisorType: settings.encashment_divisor as EncashmentDivisor,
     standardDays,
     calendarDaysInMonth: calendarDaysInExitMonth,
   });
   // Wave 4 item 2: notice pay has its own divisor setting (0128), defaulting to the encashment one.
   const noticeDivisor = resolveDivisor({
-    divisorType: noticeDivisorType(settings as any),
+    divisorType: noticeDivisorType(settings),
     standardDays,
     calendarDaysInMonth: calendarDaysInExitMonth,
   });
@@ -343,7 +385,8 @@ export async function calculateFnfDraftCore(
   const exitCause = exitCauseOf(
     overrides.exitCause !== undefined
       ? overrides.exitCause
-      : (settlement as any).exit_cause,
+      : (settlement as SettlementRow & { exit_cause?: string | null })
+          .exit_cause,
   );
 
   const noticeRecovery = computeNoticeRecovery({
@@ -355,8 +398,7 @@ export async function calculateFnfDraftCore(
 
   // 2. Gratuity calculation. Tenure counts from the current period of service: after a Rehire
   // that is the new start date (owner decision), otherwise the join date.
-  const serviceStart =
-    currentServiceStartDate(employee as any) ?? employee.join_date;
+  const serviceStart = currentServiceStartDate(employee) ?? employee.join_date;
   const { completedYears, roundedYears } = computeCompletedYears(
     serviceStart,
     settlement.last_working_day,
@@ -382,7 +424,7 @@ export async function calculateFnfDraftCore(
     .gte("period_end", settlement.last_working_day)
     .in("status", ["finalized", "published"]);
 
-  let lockedSlip: any = null;
+  let lockedSlip: LockedSlip | null = null;
   if (lockedRuns && lockedRuns.length > 0) {
     const { data: slip } = await db
       .from("payslips")
@@ -393,13 +435,11 @@ export async function calculateFnfDraftCore(
       .neq("disbursement_channel", "off_cycle_settlement")
       .in(
         "payroll_run_id",
-        lockedRuns.map((r: any) => r.id),
+        lockedRuns.map((r) => r.id),
       )
       .maybeSingle();
     if (slip) {
-      const run = (lockedRuns as any[]).find(
-        (r) => r.id === (slip as any).payroll_run_id,
-      );
+      const run = lockedRuns.find((r) => r.id === slip.payroll_run_id);
       lockedSlip = { ...slip, run_period_end: run?.period_end ?? null };
     }
   }
@@ -444,16 +484,14 @@ export async function calculateFnfDraftCore(
       .from("attendance_codes")
       .select("id, short_code, payroll_treatment, day_weight");
     const codeTreatmentMap: CodeTreatmentMap = {};
-    for (const c of buildCodeTreatmentsSnapshot(
-      (exitMonthCodes ?? []) as any[],
-    )) {
+    for (const c of buildCodeTreatmentsSnapshot(exitMonthCodes ?? [])) {
       codeTreatmentMap[c.shortCode] = {
         treatment: c.treatment as PayrollTreatment,
         ...(c.weight != null ? { weight: c.weight } : {}),
       };
     }
     const shortById = new Map(
-      ((exitMonthCodes ?? []) as any[]).map((c) => [
+      (exitMonthCodes ?? []).map((c) => [
         c.id as string,
         c.short_code as string,
       ]),
@@ -466,9 +504,9 @@ export async function calculateFnfDraftCore(
       .gte("date", scopeStart)
       .lte("date", settlement.last_working_day);
     const approvedEntries = (exitMonthEntries ?? []).filter(
-      (e: any) => e.approval_state === "approved",
+      (e) => e.approval_state === "approved",
     );
-    pendingAttendance = ((exitMonthEntries ?? []) as any[])
+    pendingAttendance = (exitMonthEntries ?? [])
       .filter((e) => e.approval_state === "applied")
       .map((e) => ({
         date: String(e.date),
@@ -476,7 +514,7 @@ export async function calculateFnfDraftCore(
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
     const approvedCodes = approvedEntries
-      .map((e: any) => shortById.get(e.code_id))
+      .map((e) => shortById.get(e.code_id))
       .filter((c): c is string => Boolean(c));
 
     // SRV-03: payroll adds the implicit PH (holiday) and WO (week-off) codes for
@@ -488,7 +526,7 @@ export async function calculateFnfDraftCore(
       .eq("is_optional", false)
       .gte("date", exitMonthStart)
       .lte("date", exitMonthEndFull);
-    const holidayRows = ((exitMonthHolidays ?? []) as any[]).map((h) => ({
+    const holidayRows = (exitMonthHolidays ?? []).map((h) => ({
       date: h.date as string,
       location_id: (h.location_id ?? null) as string | null,
     }));
@@ -502,8 +540,8 @@ export async function calculateFnfDraftCore(
     }
     const markedDates = new Set<string>(
       approvedEntries
-        .filter((e: any) => shortById.has(e.code_id))
-        .map((e: any) => e.date as string),
+        .filter((e) => shortById.has(e.code_id))
+        .map((e) => e.date as string),
     );
     const holidayDates = holidayDatesForEmployee(
       holidayRows,
@@ -534,7 +572,7 @@ export async function calculateFnfDraftCore(
       datedAttendanceForEmployee,
     } = await import("@/lib/payroll-inputs.server");
     const { pools, shortCodeById } = await loadLeavePools(db, {
-      codes: (exitMonthCodes ?? []) as any[],
+      codes: exitMonthCodes ?? [],
       codeTreatmentMap,
       year: Number(exitMonthStart.slice(0, 4)),
       // Leave used up to the Last Working Day; leave after it is withdrawn at settlement.
@@ -543,7 +581,7 @@ export async function calculateFnfDraftCore(
     });
     const datedAttendance = datedAttendanceForEmployee({
       employeeId: employee.id,
-      entries: (exitMonthEntries ?? []) as any[],
+      entries: exitMonthEntries ?? [],
       shortById,
       holidayDates,
       markedDates,
@@ -565,7 +603,7 @@ export async function calculateFnfDraftCore(
     // nothing is approved, so nothing is paid. Hours still waiting are reported to HR.
     const { prepareRunOvertime } =
       await import("@/lib/overtime-approval.server");
-    const exitOvertime = await prepareRunOvertime(db as any, {
+    const exitOvertime = await prepareRunOvertime(db, {
       employees: [{ id: employee.id, team_id: employee.team_id ?? null }],
       periodStart: scopeStart,
       periodEnd: settlement.last_working_day,
@@ -586,7 +624,7 @@ export async function calculateFnfDraftCore(
         .eq("id", employee.location_id)
         .maybeSingle();
       if (locErr) throw dbError(locErr, "Could not load the work location.");
-      workLocation = { state: (loc as any)?.state ?? null };
+      workLocation = { state: loc?.state ?? null };
     }
 
     // ESI coverage is decided on the contractual wage at the start of the ESI Contribution Period
@@ -600,7 +638,7 @@ export async function calculateFnfDraftCore(
       periodEnd: exitMonthEndFull,
       joinDate: employee.join_date ?? null,
       defaultBaseSalary: baseSalary,
-      salaryHistory: ((salaryHistoryRows ?? []) as any[]).map((r) => ({
+      salaryHistory: (salaryHistoryRows ?? []).map((r) => ({
         effective_from: String(r.effective_from),
         base_salary: Number(r.base_salary),
       })),
@@ -628,7 +666,7 @@ export async function calculateFnfDraftCore(
       calendarDaysInPeriod: periodDates.length,
       workingDaysInPeriod: calendar.workingDaysInPeriod,
       periodMonth: parseInt(monthKey.slice(5, 7), 10),
-      gender: (employee as any).gender ?? null,
+      gender: employee.gender ?? null,
     });
     proratedPayableDays = exitMonthSlip.payable_days;
     proratedSalary = exitMonthSlip.gross_pay;
@@ -703,7 +741,9 @@ export async function calculateFnfDraftCore(
 
   // 10. Final Dues Deadline: stored with the settlement after 0128, computed otherwise.
   const finalDuesDeadlineDate =
-    (settlement as any)[FINAL_DUES_DEADLINE_COLUMN] ??
+    (settlement as SettlementRow & { final_dues_deadline?: string | null })[
+      FINAL_DUES_DEADLINE_COLUMN
+    ] ??
     (await finalDuesDeadlineFor(db, employee, settlement.last_working_day));
   const { getTodayInIst } = await import("@/lib/timezone");
 
@@ -802,7 +842,7 @@ async function draftRunIdsCovering(
     .gte("period_end", lastWorkingDay)
     .eq("status", "draft");
   if (error) throw dbError(error, "Could not load payroll runs.");
-  return ((data ?? []) as any[]).map((r) => String(r.id));
+  return (data ?? []).map((r) => String(r.id));
 }
 
 /**
@@ -830,7 +870,7 @@ export async function leaverOneTimeLines(
   for (const runId of runIds) {
     const { available, lines: runLines } = await store.listForRun(runId);
     if (!available) return empty;
-    for (const l of runLines as any[]) {
+    for (const l of runLines) {
       if (l.employee_id !== employeeId || l.source_run_id) continue;
       lines.push({
         id: String(l.id),
@@ -909,10 +949,10 @@ export async function removeLeaverOneTimeLines(
 async function settlementTdsFromEngine(
   db: AdminClient,
   args: {
-    employee: any;
+    employee: EmployeeRow;
     lastWorkingDay: string;
-    exitMonthSlip: any;
-    lockedSlip: any;
+    exitMonthSlip: ExitMonthSlip | null;
+    lockedSlip: LockedSlip | null;
     taxableLumpSums: number;
   },
 ): Promise<{
@@ -939,7 +979,7 @@ async function settlementTdsFromEngine(
       pt: 0,
       monthsProcessed: 0,
     }),
-  } as any;
+  };
   // The exit month paid in a finalised run is not in the year-to-date yet when its run ends on the
   // exit month's last day (the year-to-date reads runs ending before it). A run with a payroll
   // cutoff day ends earlier and is already counted there, with its credits, so it is not added again.
@@ -966,7 +1006,7 @@ async function settlementTdsFromEngine(
       const { taxableClaimsByRunAndEmployee } =
         await import("@/lib/tax-payroll.server");
       const claims = await taxableClaimsByRunAndEmployee(
-        db as any,
+        db,
         [String(lockedSlip.payroll_run_id)],
         [employee.id],
       );
@@ -1180,7 +1220,7 @@ export function buildSeparationPayslip(args: {
   draft: SeparationPayslipDraft;
 }) {
   const { draft } = args;
-  const slip: any = draft.exit_month_payslip ?? {};
+  const slip: Partial<ExitMonthSlip> = draft.exit_month_payslip ?? {};
   const monthKey = draft.last_working_day.slice(0, 7);
   const num = (v: unknown) => {
     const n = Number(v ?? 0);
@@ -1283,7 +1323,7 @@ function preMigrationSeparationPayslip(
   draft: SeparationPayslipDraft,
   settlementTds: number,
 ) {
-  const slip: any = draft.exit_month_payslip ?? {};
+  const slip: Partial<ExitMonthSlip> = draft.exit_month_payslip ?? {};
   const out: Record<string, unknown> = { ...full };
   for (const col of SEPARATION_PAYSLIP_0127_COLUMNS) delete out[col];
   out["deduction_tds"] = settlementTds;
@@ -1342,7 +1382,7 @@ export async function assertNotOwnSettlement(
     .eq("id", employeeId)
     .maybeSingle();
   if (error) throw dbError(error, "Could not load employee details.");
-  const own = (data as any)?.user_id;
+  const own = data?.user_id;
   if (own && own === actorUserId) throw new Error(FNF_OWN_SETTLEMENT_REFUSED);
 }
 
@@ -1356,7 +1396,7 @@ export async function assertCanPrepareFnf(
     .select("role")
     .eq("user_id", actorUserId);
   if (error) throw dbError(error, "Could not load user roles.");
-  const roles = ((data ?? []) as any[])
+  const roles = (data ?? [])
     .map((r) => r.role as string)
     .filter((r): r is RoleKey => (ROLE_KEYS as readonly string[]).includes(r));
   if (!holdsAtLeast(roles, "people.offboard", "org")) {
@@ -1372,14 +1412,14 @@ export async function readFnfOwnerFlag(
   db: AdminClient,
   userId: string,
 ): Promise<boolean | null> {
-  const { data, error } = await (db as any)
+  const { data, error } = await untypedClient(db)
     .from("payroll_owners")
     .select("user_id")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) {
-    const code = (error as any).code;
-    const message = String((error as any).message ?? "");
+    const code = error.code;
+    const message = String(error.message ?? "");
     if (
       code === "42P01" ||
       code === "PGRST205" ||
@@ -1411,7 +1451,7 @@ async function exitMonthPaidInLockedRun(
     .eq("employee_id", employeeId)
     .in(
       "payroll_run_id",
-      lockedRuns.map((r: any) => r.id),
+      lockedRuns.map((r) => r.id),
     );
   return (slips ?? []).length > 0;
 }
@@ -1431,7 +1471,7 @@ async function separationSlipExists(
 }
 
 /** A refusal raised inside the database function carries a plain-English message (code P0001). */
-function rpcError(error: any): Error {
+function rpcError(error: Parameters<typeof dbError>[0]): Error {
   if (error?.code === "P0001" && typeof error.message === "string") {
     return new Error(error.message);
   }
@@ -1536,12 +1576,10 @@ export async function finalizeAndSettleFnfCore(
     .eq("settlement_id", settlement.id);
 
   const pendingClearances = (clearances ?? []).filter(
-    (c: any) => c.status === "pending",
+    (c) => c.status === "pending",
   );
   if (pendingClearances.length > 0) {
-    const names = pendingClearances
-      .map((c: any) => c.checkpoint_name)
-      .join(", ");
+    const names = pendingClearances.map((c) => c.checkpoint_name).join(", ");
     throw new Error(
       `Cannot finalize settlement: clearance checkpoints are still pending (${names}). All checkpoints must be cleared or waived first.`,
     );
@@ -1556,7 +1594,7 @@ export async function finalizeAndSettleFnfCore(
     .eq("status", "pending");
 
   if (pendingPreLwd && pendingPreLwd.length > 0) {
-    const dates = pendingPreLwd.map((r: any) => r.date).join(", ");
+    const dates = pendingPreLwd.map((r) => r.date).join(", ");
     throw new Error(
       `Cannot finalize settlement: pending leave request(s) exist on or before Last Working Day (${dates}). Please resolve or withdraw them first.`,
     );
@@ -1655,13 +1693,16 @@ export async function finalizeAndSettleFnfCore(
       settlement[column] == null ? null : Number(settlement[column]);
   }
 
-  const { data: rpcData, error: rpcErr } = await (db as any).rpc(FINALIZE_RPC, {
-    _settlement_id: settlement.id,
-    _actor_user_id: actorUserId,
-    _expected: expected,
-    _payslip: payslip,
-    _owner_override: selfConfirm,
-  });
+  const { data: rpcData, error: rpcErr } = await untypedClient(db).rpc(
+    FINALIZE_RPC,
+    {
+      _settlement_id: settlement.id,
+      _actor_user_id: actorUserId,
+      _expected: expected,
+      _payslip: payslip,
+      _owner_override: selfConfirm,
+    },
+  );
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       settled_at?: string;
@@ -1712,7 +1753,7 @@ const SETTLED_COMPLETABLE_STATUSES: readonly (string | null | undefined)[] = [
  */
 async function completeSettledFnf(
   db: AdminClient,
-  settlement: any,
+  settlement: SettlementRow,
   actorUserId: string,
 ): Promise<FinalizeResult> {
   const settledAt = String(settlement.settled_at ?? new Date().toISOString());
@@ -1790,13 +1831,16 @@ async function completeSettledFnf(
     });
   }
 
-  const { data: rpcData, error: rpcErr } = await (db as any).rpc(FINALIZE_RPC, {
-    _settlement_id: settlement.id,
-    _actor_user_id: actorUserId,
-    _expected: {},
-    _payslip: payslip,
-    _owner_override: false,
-  });
+  const { data: rpcData, error: rpcErr } = await untypedClient(db).rpc(
+    FINALIZE_RPC,
+    {
+      _settlement_id: settlement.id,
+      _actor_user_id: actorUserId,
+      _expected: {},
+      _payslip: payslip,
+      _owner_override: false,
+    },
+  );
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       cancelled?: { employee_id: string; date: string }[];
@@ -1836,7 +1880,7 @@ async function completeSettledFnf(
 async function finalizeStepByStep(
   db: AdminClient,
   args: {
-    settlement: any;
+    settlement: SettlementRow;
     actorUserId: string;
     payslip: Record<string, unknown> | null;
     lockFirst: boolean;
@@ -1870,7 +1914,7 @@ async function finalizeStepByStep(
   if (runErr) throw dbError(runErr, "Could not load payroll runs.");
 
   if (draftRuns && draftRuns.length > 0) {
-    const draftRunIds = draftRuns.map((r: any) => r.id);
+    const draftRunIds = draftRuns.map((r) => r.id);
     const { error: purgeErr } = await db
       .from("payslips")
       .delete()
@@ -1901,7 +1945,7 @@ async function finalizeStepByStep(
       .eq("id", settlement.employee_id)
       .single();
     const { error: slipErr } = await db.from("payslips").insert({
-      ...(args.payslip as any),
+      ...(args.payslip as TablesInsert<"payslips">),
       payroll_run_id: draftRuns?.[0]?.id ?? null,
       pan: emp?.pan ?? null,
       uan: emp?.uan ?? null,
@@ -2056,7 +2100,8 @@ export async function listOverdueFnfSettlementsCore(
     .select("*")
     .neq("status", "settled");
   if (error) throw dbError(error, "Could not load F&F settlements.");
-  const rows = (open ?? []) as any[];
+  const rows: (SettlementRow & { final_dues_deadline?: string | null })[] =
+    open ?? [];
   if (rows.length === 0) return [];
   const { data: emps, error: empErr } = await db
     .from("employees")
@@ -2066,10 +2111,14 @@ export async function listOverdueFnfSettlementsCore(
       rows.map((r) => r.employee_id),
     );
   if (empErr) throw dbError(empErr, "Could not load employee details.");
-  const empById = new Map(((emps ?? []) as any[]).map((e) => [e.id, e]));
+  const empById = new Map((emps ?? []).map((e) => [e.id, e]));
   const out: OverdueSettlement[] = [];
   for (const s of rows) {
-    const emp = empById.get(s.employee_id) ?? {};
+    const emp: {
+      name?: string | null;
+      team_id?: string | null;
+      location_id?: string | null;
+    } = empById.get(s.employee_id) ?? {};
     const deadline: string =
       s[FINAL_DUES_DEADLINE_COLUMN] ??
       (await finalDuesDeadlineFor(db, emp, s.last_working_day));
@@ -2117,7 +2166,7 @@ export async function alertOverdueFnfSettlementsCore(
       .select("id, created_at")
       .eq("type", FNF_OVERDUE_NOTIFICATION)
       .eq("related_entity_id", s.settlementId);
-    const sentToday = ((sent ?? []) as any[]).some(
+    const sentToday = (sent ?? []).some(
       (n) => istDateOf(String(n.created_at ?? "")) === todayIst,
     );
     if (sentToday) continue;

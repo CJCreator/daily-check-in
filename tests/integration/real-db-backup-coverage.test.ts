@@ -6,6 +6,7 @@
  *
  * Runs against a real Postgres (TEST_DATABASE_URL); read-only.
  */
+import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -47,7 +48,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (tx) => tx`
         SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1`,
-      ).then((rows) => rows.map((r: any) => r.relname as string));
+      ).then((rows) => rows.map((r) => r.relname as string));
 
     test("the scan sees the schema (it is not vacuous)", async () => {
       expect((await publicTables()).length).toBeGreaterThan(30);
@@ -91,17 +92,17 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (RESTORE_TABLE_ORDER as readonly string[]).indexOf(t);
       const strip = (name: unknown) => String(name).replace(/^public\./, "");
       const violations = fks
-        .map((r: any) => ({
+        .map((r) => ({
           child: strip(r.child),
           parent: strip(r.parent),
           col: r.col as string,
         }))
         // Self-references and the deliberately deferred columns are written in a second pass.
-        .filter((r: any) => r.child !== r.parent)
-        .filter((r: any) => !DEFERRED_RESTORE_COLUMNS[r.child]?.includes(r.col))
-        .filter((r: any) => at(r.child) !== -1 && at(r.parent) !== -1)
-        .filter((r: any) => at(r.parent) > at(r.child))
-        .map((r: any) => `${r.child}.${r.col} is restored before ${r.parent}`);
+        .filter((r) => r.child !== r.parent)
+        .filter((r) => !DEFERRED_RESTORE_COLUMNS[r.child]?.includes(r.col))
+        .filter((r) => at(r.child) !== -1 && at(r.parent) !== -1)
+        .filter((r) => at(r.parent) > at(r.child))
+        .map((r) => `${r.child}.${r.col} is restored before ${r.parent}`);
       expect(violations).toEqual([]);
     });
 
@@ -115,9 +116,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`,
       );
       const actual = new Set(
-        fks.map(
-          (r: any) => `${String(r.child).replace(/^public\./, "")}.${r.col}`,
-        ),
+        fks.map((r) => `${String(r.child).replace(/^public\./, "")}.${r.col}`),
       );
       const declared = Object.entries(DEFERRED_RESTORE_COLUMNS).flatMap(
         ([t, cols]) => cols.map((c) => `${t}.${c}`),
@@ -206,8 +205,8 @@ describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
   "real Postgres: restore drill (REM-010)",
   () => {
     let report: Awaited<ReturnType<typeof runDrill>>;
-    let source: any;
-    let target: any;
+    let source: postgres.Sql;
+    let target: postgres.Sql;
 
     const tmpRoot = path.join(
       (import.meta as ImportMeta & { dir: string }).dir,
@@ -266,10 +265,10 @@ describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
     test("cron tokens are not the source tokens, and app_base_url is blank in the target", async () => {
       const sourceTokens: string[] = (
         await source`SELECT token FROM public.cron_secrets`
-      ).map((r: any) => r.token);
+      ).map((r) => r.token);
       const targetTokens: string[] = (
         await target`SELECT token FROM public.cron_secrets`
-      ).map((r: any) => r.token);
+      ).map((r) => r.token);
       expect(targetTokens.length).toBeGreaterThan(0);
       expect(targetTokens.filter((t) => sourceTokens.includes(t))).toEqual([]);
       const [{ n }] = await target`
@@ -280,7 +279,7 @@ describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
     test("negative control N2: changing one restored payslip changes its table digest", async () => {
       const before = await tableDigests(target, ["payslips"]);
       await target
-        .begin(async (tx: any) => {
+        .begin(async (tx) => {
           await tx`SET LOCAL session_replication_role = replica`;
           await tx`UPDATE public.payslips SET net_pay = net_pay + 1`;
           const after = await tableDigests(tx, ["payslips"]);
@@ -294,7 +293,7 @@ describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
 
     test("negative control N1: a plain restore of a finalized payslip is refused by the database", async () => {
       await expect(
-        target.begin(async (tx: any) => {
+        target.begin(async (tx) => {
           await tx`SET LOCAL session_replication_role = origin`;
           await tx`
             INSERT INTO public.payslips (payroll_run_id, employee_id, employee_name, period_start, period_end,

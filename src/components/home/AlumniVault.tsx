@@ -161,7 +161,7 @@ export function AlumniVault() {
 
         {/* Synthesized Separation Payslip Card (Ticket 05) */}
         {(payslips.some(
-          (p) => (p as any).disbursement_channel === "off_cycle_settlement",
+          (p) => p.disbursement_channel === "off_cycle_settlement",
         ) ||
           Number(settlement.prorated_salary_amount) > 0) && (
           <div className="mt-4 rounded-md border border-primary/20 bg-primary/5 p-4">
@@ -188,9 +188,7 @@ export function AlumniVault() {
                 </span>
                 <p className="font-semibold text-foreground">
                   {payslips.find(
-                    (p) =>
-                      (p as any).disbursement_channel ===
-                      "off_cycle_settlement",
+                    (p) => p.disbursement_channel === "off_cycle_settlement",
                   )?.payable_days ??
                     settlement.prorated_payable_days ??
                     0}{" "}
@@ -204,9 +202,7 @@ export function AlumniVault() {
                 <p className="font-semibold text-foreground">
                   {formatMoney(
                     payslips.find(
-                      (p) =>
-                        (p as any).disbursement_channel ===
-                        "off_cycle_settlement",
+                      (p) => p.disbursement_channel === "off_cycle_settlement",
                     )?.gross_pay ??
                       settlement.prorated_salary_amount ??
                       0,
@@ -222,8 +218,7 @@ export function AlumniVault() {
                     (() => {
                       const syn = payslips.find(
                         (p) =>
-                          (p as any).disbursement_channel ===
-                          "off_cycle_settlement",
+                          p.disbursement_channel === "off_cycle_settlement",
                       );
                       if (syn) {
                         return (
@@ -259,7 +254,7 @@ export function AlumniVault() {
           <ul className="mt-3 divide-y">
             {payslips.map((p) => {
               const isOffCycle =
-                (p as any).disbursement_channel === "off_cycle_settlement";
+                p.disbursement_channel === "off_cycle_settlement";
               return (
                 <li
                   key={p.id}

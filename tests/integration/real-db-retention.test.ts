@@ -4,6 +4,7 @@
  * (younger than the floor, open payroll run, employee not archived) and audit_logs, which is never
  * a retention type. Every case rolls back.
  */
+import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import {
   asRole,
@@ -25,7 +26,7 @@ type Planted = {
 };
 
 /** Plants an archived employee with records of several ages, as the connection owner. */
-async function plant(tx: any, f: Fixture): Promise<Planted> {
+async function plant(tx: postgres.ISql, f: Fixture): Promise<Planted> {
   const [{ id: archivedId }] = await tx`
     INSERT INTO public.employees (name, email, team_id, offboarding_status)
     VALUES ('Archived Person', ${`archived-${f.userId}@example.test`}, ${f.teamId}, 'settled_and_archived')
@@ -60,7 +61,7 @@ async function plant(tx: any, f: Fixture): Promise<Planted> {
   return { archivedId, oldEntry, youngEntry, openRunEntry, closedRunEntry };
 }
 
-const exists = async (tx: any, table: string, id: string) =>
+const exists = async (tx: postgres.ISql, table: string, id: string) =>
   (await tx.unsafe(`SELECT 1 FROM public.${table} WHERE id = $1`, [id]))
     .length === 1;
 
@@ -157,7 +158,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             tx`SELECT record_type, statutory_minimum_days, retention_days FROM public.retention_policies`,
         );
         const by = Object.fromEntries(
-          rows.map((r: any) => [r.record_type, r.statutory_minimum_days]),
+          rows.map((r) => [r.record_type, r.statutory_minimum_days]),
         );
         for (const t of [
           "payroll_runs",
@@ -289,9 +290,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
           { extraSeed: async (tx, f) => void (await plant(tx, f)) },
         );
-        expect(r.policies.map((p: any) => p.record_type)).not.toContain(
-          "audit_logs",
-        );
+        expect(
+          r.policies.map((p: { record_type: string }) => p.record_type),
+        ).not.toContain("audit_logs");
         expect(r.left.length).toBe(1);
       });
     });
@@ -411,7 +412,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         }
         // Archive policies copied the rows first.
         expect(
-          r.archived.some((a: any) => a.source_id === planted.oldEntry),
+          r.archived.some(
+            (a: { source_id: string }) => a.source_id === planted.oldEntry,
+          ),
         ).toBe(true);
         // The active employee's old entry is untouched.
         expect(r.activeKept.length).toBe(1);
@@ -420,7 +423,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         // notifications is a purge type: gone, and not archived.
         expect(r.notes.length).toBe(0);
         expect(
-          r.archived.some((a: any) => a.record_type === "notifications"),
+          r.archived.some(
+            (a: { record_type: string }) => a.record_type === "notifications",
+          ),
         ).toBe(false);
         // The purge is audited as critical, with the counts, by the requesting admin.
         expect(r.audit.length).toBe(1);
@@ -428,7 +433,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         expect(r.audit[0].metadata.critical).toBe(true);
         expect(r.audit[0].metadata.counts).toEqual(r.exec.counts);
         // Both runs are recorded.
-        expect(r.runs.map((x: any) => x.mode).sort()).toEqual([
+        expect(r.runs.map((x: { mode: string }) => x.mode).sort()).toEqual([
           "dry_run",
           "execute",
         ]);

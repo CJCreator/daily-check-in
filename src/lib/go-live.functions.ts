@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -18,6 +19,26 @@ export type GoLiveReadiness = {
   checks: ReadinessCheck[];
 };
 
+/**
+ * The query builder the readiness reads start from. Tables are named at run time here, so the
+ * client is the schema-free SupabaseClient rather than the generated Database type.
+ */
+const selectRows = (db: SupabaseClient, table: string, columns: string) =>
+  db.from(table).select(columns);
+
+type Query = ReturnType<typeof selectRows>;
+
+/** The company_profile columns the readiness checks read. */
+type CompanyProfile = {
+  legal_name: string | null;
+  address_line1: string | null;
+  pan: string | null;
+  tan: string | null;
+  payslip_title: string | null;
+  logo_url: string | null;
+  logo_pdf_url: string | null;
+};
+
 const DENIED =
   "You need the system health permission to view go-live readiness.";
 const PAGE = 1000;
@@ -34,22 +55,22 @@ const ELEVATED_PERMISSIONS = [
   "audit.view",
 ];
 
-async function admin(): Promise<any> {
+async function admin(): Promise<SupabaseClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
 
 /** Reads every row, a page at a time, so a large table is never silently cut at 1000 rows. */
-async function all<T = any>(
-  db: any,
+async function all<T>(
+  db: SupabaseClient,
   table: string,
   columns: string,
-  filter?: (q: any) => any,
+  filter?: (q: Query) => Query,
   orderBy: string[] = ["id"],
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
-    let q = db.from(table).select(columns);
+    let q = selectRows(db, table, columns);
     if (filter) q = filter(q);
     for (const column of orderBy) q = q.order(column, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE - 1);
@@ -60,34 +81,41 @@ async function all<T = any>(
   return rows;
 }
 
-async function one<T = any>(db: any, table: string, columns: string) {
+async function one<T>(db: SupabaseClient, table: string, columns: string) {
   const { data, error } = await db.from(table).select(columns).limit(1);
   if (error) throw new Error(`${table}: ${error.message}`);
   return ((data ?? [])[0] ?? null) as T | null;
 }
 
-async function jobRuns(db: any): Promise<JobRun[]> {
+/** One cron_job_runs read: the rows, or the database error. */
+type JobRunQueryResult = {
+  data: unknown[] | null;
+  error: { message: string } | null;
+};
+
+async function jobRuns(db: SupabaseClient): Promise<JobRun[]> {
   const columns = "job_name, status, started_at, error_message";
+  const latest = (
+    jobName: string,
+    status?: string,
+  ): PromiseLike<JobRunQueryResult> => {
+    const base = db
+      .from("cron_job_runs")
+      .select(columns)
+      .eq("job_name", jobName);
+    return (status ? base.eq("status", status) : base)
+      .order("started_at", { ascending: false })
+      .limit(1);
+  };
   const results = await Promise.all(
     GO_LIVE_JOBS.flatMap((job) => [
-      db
-        .from("cron_job_runs")
-        .select(columns)
-        .eq("job_name", job.name)
-        .order("started_at", { ascending: false })
-        .limit(1),
-      db
-        .from("cron_job_runs")
-        .select(columns)
-        .eq("job_name", job.name)
-        .eq("status", "success")
-        .order("started_at", { ascending: false })
-        .limit(1),
+      latest(job.name),
+      latest(job.name, "success"),
     ]),
   );
-  const failed = results.find((r: any) => r.error);
+  const failed = results.find((r) => r.error);
   if (failed?.error) throw new Error(`cron_job_runs: ${failed.error.message}`);
-  return results.flatMap((r: any) => (r.data ?? []) as JobRun[]);
+  return results.flatMap((r) => (r.data ?? []) as JobRun[]);
 }
 
 type Emp = {
@@ -106,7 +134,9 @@ type Emp = {
   deleted_at: string | null;
 };
 
-export async function gatherSnapshot(db: any): Promise<ReadinessSnapshot> {
+export async function gatherSnapshot(
+  db: SupabaseClient,
+): Promise<ReadinessSnapshot> {
   const today = getTodayInIst();
   const year = Number(today.slice(0, 4));
   const fy = financialYearOf(today);
@@ -160,7 +190,7 @@ export async function gatherSnapshot(db: any): Promise<ReadinessSnapshot> {
       "manager_teams",
       "id, manager_employee_id",
     ),
-    one<any>(
+    one<CompanyProfile>(
       db,
       "company_profile",
       "legal_name, address_line1, pan, tan, payslip_title, logo_url, logo_pdf_url",

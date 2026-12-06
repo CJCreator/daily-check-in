@@ -9,6 +9,7 @@
  *
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
+import type postgres from "postgres";
 import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { ROLE_PERMISSIONS } from "../../src/lib/permissions";
@@ -47,7 +48,7 @@ function newIds(): Ids {
  * user holds the HR role and prepares, and the fixture colleague has a draft settlement.
  */
 function adminOnlyWithHrPreparer(ids: Ids) {
-  return async (tx: any, f: Fixture) => {
+  return async (tx: postgres.ISql, f: Fixture) => {
     await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}::uuid, 'admin'::public.app_role)`;
     await tx`INSERT INTO auth.users (id, email) VALUES (${ids.hrUserId}::uuid, ${`hr-${ids.hrUserId}@example.test`})`;
     await tx`
@@ -66,19 +67,23 @@ function adminOnlyWithHrPreparer(ids: Ids) {
  * service role looks like to the triggers, passing the actor ids explicitly. The server first gates
  * on has_org_permission('fnf.settle'), which these tests check as the signed-in user.
  */
-async function toServerPath(tx: any) {
+async function toServerPath(tx: postgres.ISql) {
   await tx`RESET ROLE`;
   await tx`SELECT set_config('request.jwt.claims', '', true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', '', true)`;
 }
 
-async function holdsOrgFnfSettle(tx: any): Promise<boolean> {
+async function holdsOrgFnfSettle(tx: postgres.ISql): Promise<boolean> {
   const [row] = await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
   return row.ok as boolean;
 }
 
 /** The server's first call: record the preparer it was given. Returns the rows it reached. */
-async function prepare(tx: any, ids: Ids, userId: string): Promise<number> {
+async function prepare(
+  tx: postgres.ISql,
+  ids: Ids,
+  userId: string,
+): Promise<number> {
   const rows = await tx`
     UPDATE public.fnf_settlements
        SET prepared_by_user_id = ${userId}::uuid, updated_at = now()
@@ -89,7 +94,7 @@ async function prepare(tx: any, ids: Ids, userId: string): Promise<number> {
 
 /** The server's second call: confirm and lock. Returns the rows it reached. */
 async function confirm(
-  tx: any,
+  tx: postgres.ISql,
   ids: Ids,
   confirmerId: string,
 ): Promise<number> {
@@ -102,7 +107,7 @@ async function confirm(
   return rows.length;
 }
 
-async function readSettlement(tx: any, ids: Ids) {
+async function readSettlement(tx: postgres.ISql, ids: Ids) {
   const [row] = await tx`
     SELECT status, prepared_by_user_id, confirmed_by_user_id
       FROM public.fnf_settlements WHERE id = ${ids.settlementId}::uuid`;

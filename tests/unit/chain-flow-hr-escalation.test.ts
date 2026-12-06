@@ -19,7 +19,22 @@ import {
   stageApproverUserIds,
 } from "../../src/lib/notify.server";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+
+/** The chainable query builder the fake `from` returns; it is also awaitable. */
+type QueryDouble = {
+  select: () => QueryDouble;
+  eq: (column: string, value: unknown) => QueryDouble;
+  in: (column: string, values: unknown[]) => QueryDouble;
+  order: () => QueryDouble;
+  limit: (n: number) => QueryDouble;
+  maybeSingle: () => Promise<{ data: Row | null; error: null }>;
+  insert: (payload: Row | Row[]) => Promise<{ data: null; error: null }>;
+  then: (
+    resolve: (value: unknown) => unknown,
+    reject: (reason: unknown) => unknown,
+  ) => Promise<unknown>;
+};
 
 /**
  * What transition_request returns when a timeout moves nothing — e.g. an overdue HR stage nobody
@@ -72,7 +87,7 @@ function fakeDb(seed: {
     const result = () =>
       rows.filter((row) => filters.every((keep) => keep(row))).slice(0, max);
 
-    const query: any = {
+    const query: QueryDouble = {
       select: () => query,
       eq: (column: string, value: unknown) => {
         filters.push((row) => row[column] === value);
@@ -92,7 +107,10 @@ function fakeDb(seed: {
         rows.push(...(Array.isArray(payload) ? payload : [payload]));
         return { data: null, error: null };
       },
-      then: (resolve: any, reject: any) =>
+      then: (
+        resolve: (value: unknown) => unknown,
+        reject: (reason: unknown) => unknown,
+      ) =>
         Promise.resolve({ data: result(), error: null }).then(resolve, reject),
     };
     return query;
@@ -171,7 +189,8 @@ function notificationsFor(db: ReturnType<typeof fakeDb>, userId: string) {
 // reach the network: any webhook call is answered locally.
 const originalFetch = globalThis.fetch;
 beforeAll(() => {
-  globalThis.fetch = (async () => new Response("{}", { status: 200 })) as any;
+  globalThis.fetch = (async () =>
+    new Response("{}", { status: 200 })) as unknown as typeof fetch;
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;

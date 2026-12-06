@@ -8,11 +8,15 @@
 
 import { OPERATIONAL_TIMEZONE } from "@/lib/timezone";
 
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
 let simulatedNowMs: number | null = null;
 const RealDate = globalThis.Date;
 
 class MockDate extends RealDate {
-  constructor(...args: any[]) {
+  constructor(...args: unknown[]) {
     if (args.length === 0) {
       super(simulatedNowMs !== null ? simulatedNowMs : Date.now());
     } else {
@@ -96,7 +100,7 @@ export function isSimulatedFutureDateInIst(dateStr: string): boolean {
  * Fast-forward / trigger the approval-timeout sweep directly with controlled timestamp.
  */
 export async function triggerApprovalTimeoutSweep(
-  db: any,
+  db: AdminClient,
   options?: { simulatedNow?: string | number },
 ) {
   if (options?.simulatedNow) {
@@ -110,7 +114,7 @@ export async function triggerApprovalTimeoutSweep(
  * Fast-forward / trigger the annual leave accrual & rollover job directly with controlled inputs.
  */
 export async function triggerLeaveAccrualAndRollover(
-  db: any,
+  db: AdminClient,
   fromYear: number,
   toYear: number,
 ) {

@@ -40,6 +40,7 @@ import {
   type Summary,
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
+import type { Json, Tables } from "@/integrations/supabase/types";
 import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
 import {
   computeProfessionalTax,
@@ -131,7 +132,7 @@ export type SalaryRule = {
   payroll_cutoff_day?: number | null;
   pay_divisor_strategy?: PayDivisorStrategy | string | null;
   hra_percentage?: number | null;
-  pt_slabs?: PtSlab[] | any;
+  pt_slabs?: PtSlab[] | Json | null;
   pt_state_rules?: PtStateRules | null | undefined;
   ot_daily_threshold_hours?: number | null;
   ot_weekly_threshold_hours?: number | null;
@@ -293,7 +294,7 @@ export function toParams(
       rule?.hra_percentage ?? fallback.hra_percentage ?? 40,
     ),
     pt_slabs: Array.isArray(rule?.pt_slabs)
-      ? rule.pt_slabs
+      ? (rule.pt_slabs as PtSlab[])
       : (fallback.pt_slabs ?? null),
     // Only present when set, so rules without state slabs keep exactly their old shape.
     ...ptStateRulesField(
@@ -425,7 +426,7 @@ export function buildCompanyProfileSnapshot(
   row: Record<string, unknown> | null | undefined,
 ): SnapshotCompanyProfile | null {
   if (!row) return null;
-  const cp = row as any;
+  const cp = row as Partial<SnapshotCompanyProfile>;
   return {
     legal_name: cp.legal_name ?? null,
     address_line1: cp.address_line1 ?? null,
@@ -467,13 +468,15 @@ export function ruleFor(
  * overtime, night-shift and rounding settings, so a run recalculates the same way later.
  */
 export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
-  const r = row as any;
+  const r = row as Partial<
+    Tables<"salary_rules"> & { pt_state_rules: unknown }
+  >;
   const num = (v: unknown) =>
     v === null || v === undefined || v === "" ? null : Number(v);
   const str = (v: unknown) =>
     v === null || v === undefined || v === "" ? null : String(v);
   return {
-    id: r.id,
+    id: r.id as string,
     team_id: r.team_id ?? null,
     standard_days_per_period: num(r.standard_days_per_period),
     cl_monthly_allowance: num(r.cl_monthly_allowance),
@@ -493,7 +496,7 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
     payroll_cutoff_day: num(r.payroll_cutoff_day),
     pay_divisor_strategy: r.pay_divisor_strategy ?? null,
     hra_percentage: num(r.hra_percentage),
-    pt_slabs: Array.isArray(r.pt_slabs) ? r.pt_slabs : null,
+    pt_slabs: Array.isArray(r.pt_slabs) ? (r.pt_slabs as PtSlab[]) : null,
     // Absent before migration 0125: left out, so the company default applies.
     ...ptStateRulesField(parsePtStateRules(r.pt_state_rules)),
     ot_daily_threshold_hours: num(r.ot_daily_threshold_hours),
@@ -1651,7 +1654,7 @@ export type Payslip = PayslipBreakdown & {
   esi_number: string | null;
   pdf_url: string | null;
   created_at: string;
-  manual_deductions?: Record<string, any> | null;
+  manual_deductions?: Record<string, unknown> | null;
   /** WP 6.7: approved claims paid on top of gross; already included in net_pay. */
   reimbursements?: number;
   reimbursement_items?: Array<{
