@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { TablesUpdate } from "@/integrations/supabase/types";
 import { requirePermission } from "@/lib/authz.server";
 import {
   canonicalState,
@@ -66,14 +67,14 @@ export const getPtStateSettings = createServerFn({ method: "GET" })
       db.from("employees").select("id, location_id").eq("active", true),
     ]);
     const stateByLocation = new Map<string, string | null>(
-      ((locs ?? []) as any[]).map((l) => [
+      ((locs ?? []) as { id: string; state: string | null }[]).map((l) => [
         l.id as string,
         canonicalState(l.state),
       ]),
     );
     const counts = new Map<string, number>();
     let peopleWithoutState = 0;
-    for (const e of (emps ?? []) as any[]) {
+    for (const e of (emps ?? []) as { location_id: string | null }[]) {
       const state = e.location_id ? stateByLocation.get(e.location_id) : null;
       if (!state) {
         peopleWithoutState++;
@@ -109,7 +110,8 @@ export const savePtStateSettings = createServerFn({ method: "POST" })
 
     const { error } = await db
       .from("salary_rules")
-      .update({ pt_state_rules: data.rules } as any)
+      // pt_state_rules is absent from the generated types until migration 0125 is applied.
+      .update({ pt_state_rules: data.rules } as TablesUpdate<"salary_rules">)
       .eq("id", org.id);
     if (error) throw dbError(error, "Could not save PT by state.");
 

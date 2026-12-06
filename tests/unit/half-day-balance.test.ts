@@ -182,7 +182,7 @@ describe("First-time balance creation is safe under races", () => {
         const q = real.from(table);
         if (table !== "leave_balances") return q;
         const select = q.select.bind(q);
-        q.select = (...args: any[]) => {
+        q.select = (...args: Parameters<typeof select>) => {
           const chain = select(...args);
           const maybeSingle = chain.maybeSingle?.bind(chain);
           if (maybeSingle && firstRead) {
@@ -207,7 +207,7 @@ describe("First-time balance creation is safe under races", () => {
       },
     };
     const record = await getOrInitializeLeaveBalance(
-      client as any,
+      client as unknown as Parameters<typeof getOrInitializeLeaveBalance>[0],
       EMP,
       2027,
       CL,
@@ -258,7 +258,10 @@ describe("Overriding a day with two half-day rows", () => {
   it("gives back 0.5 for each half and charges the new code once", async () => {
     const { dayOverrideBalanceMoves } =
       await import("@/lib/approvals.functions");
-    const codeById = new Map<string, any>([
+    const codeById = new Map<
+      string,
+      { id: string; short_code: string; requires_approval: boolean }
+    >([
       [CL, { id: CL, short_code: "CL", requires_approval: true }],
       ["code-sl", { id: "code-sl", short_code: "SL", requires_approval: true }],
       ["code-p", { id: "code-p", short_code: "P", requires_approval: false }],
@@ -436,7 +439,11 @@ describe("Leave before the join date is refused on the server", () => {
 
 /** June 2026 with every day present, except the given days, which are half CL + half present. */
 function juneWithHalfDayLeave(halfDays: number[]) {
-  const dated: { date: string; code: string; slot?: any }[] = [];
+  const dated: {
+    date: string;
+    code: string;
+    slot?: "full_day" | "first_half" | "second_half";
+  }[] = [];
   for (let d = 1; d <= 30; d++) {
     const date = `2026-06-${String(d).padStart(2, "0")}`;
     if (halfDays.includes(d)) {
@@ -450,7 +457,11 @@ function juneWithHalfDayLeave(halfDays: number[]) {
 }
 
 function slipFor(
-  dated: { date: string; code: string; slot?: any }[],
+  dated: {
+    date: string;
+    code: string;
+    slot?: "full_day" | "first_half" | "second_half";
+  }[],
   leave: {
     leaveAvailableByCode?: Record<string, number>;
     availableLeaveBalance?: number;

@@ -64,6 +64,7 @@ import {
   getMobileBarNav,
   getPageTitle,
   getPrimaryNav,
+  type NavPath,
 } from "@/lib/nav";
 import {
   HR_ADMIN_IDLE_TIMEOUT_MS,
@@ -96,7 +97,7 @@ function NavLink({
   onClick,
   onPrefetch,
 }: {
-  to: any;
+  to: NavPath;
   label: string;
   onClick?: () => void;
   onPrefetch?: () => void;
@@ -618,7 +619,7 @@ export function AppShell({
           return (
             <Link
               key={item.to}
-              to={item.to as any}
+              to={item.to}
               onMouseEnter={() => handlePrefetch(item.to)}
               className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               activeProps={{ className: "text-primary font-semibold" }}

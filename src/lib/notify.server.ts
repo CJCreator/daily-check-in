@@ -110,8 +110,8 @@ export async function sendZohoCliqEvent(
 }
 
 async function recordCliqFailureAudit(
-  db: any,
-  metadata: Record<string, any>,
+  db: Db,
+  metadata: Record<string, unknown>,
 ): Promise<void> {
   try {
     let client = db;
@@ -364,7 +364,11 @@ export async function notifyRunsReady(
 
   const now = Date.now();
 
-  for (const run of (runs ?? []) as any[]) {
+  for (const run of (runs ?? []) as {
+    id: string;
+    team_id: string | null;
+    period_start: string;
+  }[]) {
     if (run.team_id && run.team_id !== employee?.team_id) continue;
 
     // F51: debounce scan per run

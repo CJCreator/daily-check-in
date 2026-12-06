@@ -278,13 +278,21 @@ describe("taxable claims", () => {
     expect(items.map((i) => i.taxable)).toEqual([true, false]);
   });
 
-  function fakeDb(rows: any[], missingTaxable: boolean) {
+  type FakeQuery = {
+    select: (c: string) => FakeQuery;
+    eq: () => FakeQuery;
+    lte: () => FakeQuery;
+    in: () => FakeQuery;
+    then: (resolve: (v: unknown) => unknown) => unknown;
+  };
+
+  function fakeDb(rows: Record<string, unknown>[], missingTaxable: boolean) {
     const selects: string[] = [];
     return {
       selects,
       from() {
         let columns = "";
-        const q: any = {
+        const q: FakeQuery = {
           select: (c: string) => {
             columns = c;
             selects.push(c);

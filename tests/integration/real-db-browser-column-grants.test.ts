@@ -561,6 +561,15 @@ describe("source scan of browser and caller-JWT reads (UIS-21)", () => {
 // Database
 // ---------------------------------------------------------------------------------------------
 
+type GrantRow = {
+  table_name: string;
+  column_name: string;
+  readable: boolean;
+  insertable: boolean;
+  updatable: boolean;
+  anon_readable: boolean;
+};
+
 type ColumnAccess = {
   readable: boolean;
   insertable: boolean;
@@ -572,7 +581,7 @@ let accessPromise: Promise<Map<string, ColumnAccess>> | undefined;
 
 /** Column privileges on the two tables, keyed "table.column". has_column_privilege sees every grant. */
 function columnAccess(): Promise<Map<string, ColumnAccess>> {
-  accessPromise ??= asRole(
+  accessPromise ??= asRole<GrantRow[]>(
     "service_role",
     (tx) => tx`
       SELECT c.relname AS table_name, a.attname AS column_name,
@@ -586,9 +595,9 @@ function columnAccess(): Promise<Map<string, ColumnAccess>> {
       WHERE n.nspname = 'public' AND c.relname = ANY(${[...TABLES]}::text[])
         AND a.attnum > 0 AND NOT a.attisdropped`,
   ).then(
-    (rows: any) =>
+    (rows) =>
       new Map(
-        rows.map((r: any) => [
+        rows.map((r) => [
           `${r.table_name}.${r.column_name}`,
           {
             readable: r.readable,
@@ -725,7 +734,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
         },
       );
-      const ids = rows.map((r: any) => r.id);
+      const ids = rows.map((r: { id: string }) => r.id);
       expect(ids).toEqual(
         expect.arrayContaining([
           f.employeeId,
@@ -735,9 +744,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       );
       expect(deletedId).not.toBe("");
       expect(ids).not.toContain(deletedId);
-      expect(rows.find((r: any) => r.id === f.employeeId)?.classification).toBe(
-        "full_time",
-      );
+      expect(
+        rows.find(
+          (r: { id: string; classification: string }) => r.id === f.employeeId,
+        )?.classification,
+      ).toBe("full_time");
     });
 
     test("the new columns do not widen row access: an employee reads their own row, not another team's", async () => {
@@ -746,7 +757,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         async (tx, f: Fixture) => ({
           ids: (
             await tx`SELECT id, classification, deleted_at, is_archived, alumni_access_until FROM public.employees`
-          ).map((r: any) => r.id),
+          ).map((r: { id: string }) => r.id),
           f,
         }),
       );

@@ -7,6 +7,7 @@
  * Every case runs in a transaction that is rolled back, so no audit row is ever deleted.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { testDbUrl } from "../fixtures/real-db";
 import { adjustLeaveBalance } from "@/lib/leave-balance.server";
 import {
@@ -16,7 +17,9 @@ import {
 } from "@/lib/balances-import.server";
 import {
   type BalanceRef,
+  type CodeRef,
   type CommitInputRow,
+  type EmployeeRef,
   type RawImportRow,
   type ValidationContext,
 } from "@/lib/balances-import";
@@ -29,6 +32,28 @@ const ACTOR = "00000000-0000-0000-0000-0000000000a1";
 class Rollback extends Error {}
 
 type Filter = [string, unknown];
+
+/** A balance row as Postgres returns it: numeric columns may come back as strings. */
+type RawBalance = Omit<
+  BalanceRef,
+  "carried_forward_days" | "accrued_days" | "used_days"
+> & {
+  carried_forward_days: string | number;
+  accrued_days: string | number;
+  used_days: string | number;
+};
+
+/** The service-role client shape the code under test takes. */
+type AdminLike = Parameters<typeof adjustLeaveBalance>[0];
+
+type AdapterBuilder = {
+  select: (c?: string) => AdapterBuilder;
+  update: (v: Record<string, unknown>) => AdapterBuilder;
+  insert: (v: Record<string, unknown>) => AdapterBuilder;
+  eq: (col: string, val: unknown) => AdapterBuilder;
+  maybeSingle: () => AdapterBuilder;
+  then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => void;
+};
 
 // Statements are sent with values inlined (simple protocol): parameterised unsafe() calls stalled
 // under bun inside this single-connection transaction.
@@ -43,7 +68,10 @@ function lit(v: unknown): string {
 }
 
 /** The few supabase-js calls adjustLeaveBalance and recordAuditLog use, run as SQL on one tx. */
-function adapter(tx: any, opts: { refuseAudit?: boolean } = {}) {
+function adapter(
+  tx: postgres.TransactionSql,
+  opts: { refuseAudit?: boolean } = {},
+) {
   function from(table: string) {
     let op: "select" | "update" | "insert" = "select";
     let cols = "*";
@@ -51,7 +79,7 @@ function adapter(tx: any, opts: { refuseAudit?: boolean } = {}) {
     const filters: Filter[] = [];
     let single = false;
     let returning = false;
-    const builder: any = {
+    const builder: AdapterBuilder = {
       select(c = "*") {
         cols = c;
         if (op !== "select") returning = true;
@@ -123,7 +151,8 @@ function adapter(tx: any, opts: { refuseAudit?: boolean } = {}) {
       return { data: null, error: { message: (err as Error).message } };
     }
   }
-  return { from, rpc } as any;
+  // The fake covers only the calls the code under test makes; it is not a full client.
+  return { from, rpc } as unknown as AdminLike;
 }
 
 type Seeded = {
@@ -135,7 +164,7 @@ type Seeded = {
 
 async function inTx(
   opts: { seedAccrued?: number },
-  fn: (tx: any, db: any, s: Seeded) => Promise<void>,
+  fn: (tx: postgres.TransactionSql, db: AdminLike, s: Seeded) => Promise<void>,
 ) {
   const { default: postgres } = await import("postgres");
   const sql = postgres(testDbUrl!, {
@@ -145,7 +174,7 @@ async function inTx(
   });
   try {
     await sql
-      .begin(async (tx: any) => {
+      .begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         const email = `imp-${suffix()}@example.test`;
         const [{ id: employeeId }] = await tx`
@@ -173,7 +202,7 @@ async function inTx(
   }
 }
 
-const auditRows = async (tx: any, entityId: string) =>
+const auditRows = async (tx: postgres.TransactionSql, entityId: string) =>
   tx`SELECT action, metadata, entity_id FROM public.audit_logs
      WHERE entity_type = 'leave_balance' AND entity_id = ${entityId}
      ORDER BY created_at, id`;
@@ -262,26 +291,27 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: opening balance import",
   () => {
-    function deps(tx: any): ImportDeps {
+    function deps(tx: postgres.TransactionSql): ImportDeps {
       return {
         loadContext: async (_db, rows) => {
-          const employees = await tx`
+          const employees = await tx<EmployeeRef[]>`
           SELECT id, name, employee_code, email, active, is_archived, deleted_at
           FROM public.employees`;
-          const codes =
-            await tx`SELECT id, short_code, label, archived FROM public.attendance_codes`;
-          const balances = await tx`
+          const codes = await tx<
+            Omit<CodeRef, "hasBalance">[]
+          >`SELECT id, short_code, label, archived FROM public.attendance_codes`;
+          const balances = await tx<RawBalance[]>`
           SELECT id, employee_id, code_id, year, carried_forward_days, accrued_days, used_days
           FROM public.leave_balances`;
           void rows;
           const ctx: ValidationContext = {
             currentYear: YEAR,
             employees: Array.from(employees),
-            codes: Array.from(codes).map((c: any) => ({
+            codes: Array.from(codes).map((c) => ({
               ...c,
               hasBalance: true,
             })),
-            balances: Array.from(balances).map((b: any): BalanceRef => ({
+            balances: Array.from(balances).map((b): BalanceRef => ({
               ...b,
               carried_forward_days: Number(b.carried_forward_days),
               accrued_days: Number(b.accrued_days),
@@ -293,7 +323,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       };
     }
 
-    async function runImport(tx: any, db: any, rows: RawImportRow[]) {
+    async function runImport(
+      tx: postgres.TransactionSql,
+      db: AdminLike,
+      rows: RawImportRow[],
+    ) {
       const d = deps(tx);
       const preview = await previewBalancesImport(db, rows, YEAR, d);
       const input: CommitInputRow[] = preview

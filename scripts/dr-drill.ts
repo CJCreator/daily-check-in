@@ -275,7 +275,7 @@ export async function tableDigests(
           WHERE table_schema = $2 AND table_name = $1 ORDER BY ordinal_position`,
         [table, schema],
       )
-    ).map((r: any) => ({ name: String(r.name), dataType: String(r.dataType) }));
+    ).map((r) => ({ name: String(r.name), dataType: String(r.dataType) }));
     const pk = await primaryKeyColumns(db, table, schema);
     const { sql } = buildDigestSql(table, columns, pk, {
       ...(schema === "public" ? DIGEST_OPTIONS[table] : {}),
@@ -351,7 +351,7 @@ export async function runDrill(options: {
         const authDigests = await tableDigests(tx, Object.keys(auth), "auth");
         const sourceTokens: string[] = (
           await tx`SELECT token FROM public.cron_secrets`
-        ).map((r: any) => String(r.token));
+        ).map((r) => String(r.token));
         return { manifest, auth, listing, digests, authDigests, sourceTokens };
       },
     )) as unknown as {
@@ -431,7 +431,7 @@ export async function runDrill(options: {
     const failedChecks: string[] = [];
     const targetTokens: string[] = (
       await target`SELECT token FROM public.cron_secrets`
-    ).map((r: any) => String(r.token));
+    ).map((r) => String(r.token));
     if (targetTokens.some((t) => snapshot.sourceTokens.includes(t))) {
       failedChecks.push("a source cron token reached the target");
     }
@@ -496,8 +496,8 @@ async function main() {
         ),
       };
     }
-  } catch (err: any) {
-    console.error(`[drill] ${err.message}`);
+  } catch (err) {
+    console.error(`[drill] ${(err as { message?: string }).message}`);
     process.exit(2);
   }
   if (sourceUrl === targetUrl) {
@@ -546,9 +546,11 @@ async function main() {
         `[drill] PASSED: all ${report.tablesCompared} tables match by content digest; post-restore checks passed.`,
       );
     }
-  } catch (err: any) {
+  } catch (err) {
     failed = true;
-    console.error(`[drill] FAILED: ${err?.message ?? err}`);
+    console.error(
+      `[drill] FAILED: ${(err as { message?: string } | null)?.message ?? err}`,
+    );
   } finally {
     await source.end();
     await target.end();

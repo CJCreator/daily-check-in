@@ -412,7 +412,7 @@ function knownRows(data: Phase6SeedData): Record<string, Set<string>> {
     assets: idsOf(data.assets),
     asset_assignments: idsOf(data.assetAssignments),
     reimbursement_categories: idsOf(data.reimbursementCategories),
-    reimbursement_claims: idsOf(data.reimbursementClaims as any[]),
+    reimbursement_claims: idsOf(data.reimbursementClaims),
     work_sessions: idsOf(data.workSessions),
   };
 }
@@ -598,8 +598,9 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
     }
     const openPerAsset = new Map<string, number>();
     for (const a of data.assetAssignments) {
-      expect((a as any).returned_on ?? null).toBeNull(); // a new assignment starts open
-      expect((a as any).recovered_on ?? null).toBeNull();
+      const probe = a as Record<string, unknown>;
+      expect(probe.returned_on ?? null).toBeNull(); // a new assignment starts open
+      expect(probe.recovered_on ?? null).toBeNull();
       openPerAsset.set(a.asset_id, (openPerAsset.get(a.asset_id) ?? 0) + 1);
     }
     expect([...openPerAsset.values()].every((n) => n === 1)).toBe(true);
@@ -644,7 +645,7 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
     );
     expect(pending.length).toBe(1);
     expect(approved.length).toBe(1);
-    for (const c of data.reimbursementClaims as any[]) {
+    for (const c of data.reimbursementClaims) {
       expect(
         claimInputError(
           {
@@ -658,9 +659,10 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
       ).toBeNull();
       expect(c.amount).toBeGreaterThan(0);
       expect(c.amount).toBeLessThanOrEqual(10000000);
-      expect((c as any).payroll_run_id ?? null).toBeNull();
-      expect((c as any).payslip_id ?? null).toBeNull();
-      expect((c as any).paid_on ?? null).toBeNull();
+      const unpaid = c as Record<string, unknown>;
+      expect(unpaid.payroll_run_id ?? null).toBeNull();
+      expect(unpaid.payslip_id ?? null).toBeNull();
+      expect(unpaid.paid_on ?? null).toBeNull();
       const receipt = data.documents.find(
         (d) => d.id === c.receipt_document_id,
       )!;
@@ -676,7 +678,7 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
       if (c.status === "approved") expect(history).toContain("approved");
     }
     // older than five minutes, so the 0096 filing trigger adds no second 'submitted' event
-    for (const c of pending as any[])
+    for (const c of pending)
       expect(Date.parse(c.created_at) < Date.parse(`${TODAY}T00:00:00Z`)).toBe(
         true,
       );
@@ -684,16 +686,16 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
 
   it("tax declarations: at least two employees, caps of 0050, PAN and financial-year formats of 0089", () => {
     const people = new Set(
-      (data.taxDeclarations as any[]).map((t) => t.employee_id),
+      data.taxDeclarations.map((t) => (t as Row).employee_id),
     );
     expect(people.size).toBeGreaterThanOrEqual(2);
     expect(
       new Set(
-        (data.taxDeclarations as any[]).map(
-          (t) => `${t.employee_id}|${t.financial_year}`,
+        data.taxDeclarations.map(
+          (t) => `${(t as Row).employee_id}|${t.financial_year}`,
         ),
       ).size,
-    ).toBe((data.taxDeclarations as any[]).length);
+    ).toBe(data.taxDeclarations.length);
     for (const t of data.taxDeclarations) {
       expect(isFinancialYear(t.financial_year)).toBe(true);
       expect(t.financial_year).toMatch(/^[0-9]{4}-[0-9]{2}$/);
@@ -704,7 +706,7 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
       expect(t.section_24b).toBeLessThanOrEqual(200000);
       if (t.landlord_pan)
         expect(t.landlord_pan).toMatch(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/);
-      if ((t as any).status === "verified")
+      if ((t as Record<string, unknown>).status === "verified")
         expect(t.verified_by && t.verified_at).toBeTruthy();
     }
   });
@@ -788,7 +790,7 @@ describe("BE-007 Phase 6 rows meet the migration schema (0090-0096 and the table
         )
         .matchAll(/^\s{2}(\w+): "\//gm),
     ].map((m) => m[1]);
-    for (const n of data.notifications as any[]) {
+    for (const n of data.notifications as Row[]) {
       expect(users.has(n.user_id as string)).toBe(true);
       expect(bellTypes).toContain(n.type);
       expect(linkable.has(n.related_entity_id as string)).toBe(true);
@@ -898,7 +900,7 @@ describe("BE-007 dates that flows read as 'today' are relative to the seed day",
       expiryStatus(contract.expires_on, TODAY).daysLeft,
     ).toBeLessThanOrEqual(30);
     const overdue = data.onboardingTasks.filter((t) =>
-      isTaskOverdue(t as any, TODAY),
+      isTaskOverdue(t as Parameters<typeof isTaskOverdue>[0], TODAY),
     );
     const upcoming = data.onboardingTasks.filter(
       (t) => t.status === "pending" && t.due_on >= TODAY,
@@ -910,11 +912,11 @@ describe("BE-007 dates that flows read as 'today' are relative to the seed day",
   it("claims, notifications and the tax year follow the seed day", () => {
     for (const today of [TODAY, "2027-02-10", "2027-04-02"]) {
       const data = getPhase6SeedData(today);
-      for (const c of data.reimbursementClaims as any[]) {
+      for (const c of data.reimbursementClaims) {
         expect(c.expense_date < today).toBe(true);
         expect(c.expense_date >= addDays(today, -31)).toBe(true);
       }
-      for (const n of data.notifications as any[]) {
+      for (const n of data.notifications as Row[]) {
         const created = Date.parse(n.created_at as string);
         expect(created).toBeLessThan(Date.parse(`${today}T18:30:00Z`));
         expect(created).toBeGreaterThan(
@@ -975,21 +977,39 @@ function addDays(iso: string, n: number): string {
 // 3. Client mode (recording client, no network)
 // =============================================================================
 
+type Row = Record<string, unknown>;
+type WriteOptions = Record<string, unknown>;
+type Filter = { op: "eq" | "in"; field: string; val: unknown };
+type Result = { data: unknown; error: null };
+
 type Call = {
   table: string;
   action: string;
-  rows: any[];
-  options?: any;
-  filters: any[];
+  rows: Row[];
+  options?: WriteOptions | undefined;
+  filters: Filter[];
 };
 
-function makeRecordingClient(seedSelects: Record<string, any[]> = {}) {
+type RecordingBuilder = {
+  select: () => RecordingBuilder;
+  insert: (rows: Row | Row[]) => RecordingBuilder;
+  update: (rows: Row | Row[]) => RecordingBuilder;
+  delete: () => RecordingBuilder;
+  upsert: (rows: Row | Row[], options?: WriteOptions) => RecordingBuilder;
+  eq: (field: string, val: unknown) => RecordingBuilder;
+  is: () => RecordingBuilder;
+  in: (field: string, val: unknown) => RecordingBuilder;
+  maybeSingle: () => Promise<Result>;
+  then: (resolve: (v: Result) => void) => void;
+};
+
+function makeRecordingClient(seedSelects: Record<string, Row[]> = {}) {
   const calls: Call[] = [];
   const uploads: {
     bucket: string;
     path: string;
     bytes: Uint8Array;
-    options: any;
+    options: WriteOptions;
   }[] = [];
   const builder = (table: string) => {
     const state: Call = { table, action: "select", rows: [], filters: [] };
@@ -999,33 +1019,31 @@ function makeRecordingClient(seedSelects: Record<string, any[]> = {}) {
       if (!state.options?.single) return { data: rows, error: null };
       return { data: rows[0] ?? null, error: null };
     };
-    const record = (action: string, rows: any, options?: any) => {
+    const record = (
+      action: string,
+      rows: Row | Row[],
+      options?: WriteOptions,
+    ) => {
       state.action = action;
       state.rows = Array.isArray(rows) ? rows : [rows];
       state.options = options;
       calls.push(state);
       return b;
     };
-    const b: any = {
+    const b: RecordingBuilder = {
       select: () => b,
-      insert: (rows: any) => record("insert", rows),
-      update: (rows: any) => record("update", rows),
+      insert: (rows) => record("insert", rows),
+      update: (rows) => record("update", rows),
       delete: () => record("delete", []),
-      upsert: (rows: any, options?: any) => record("upsert", rows, options),
-      eq: (field: string, val: any) => (
-        state.filters.push({ op: "eq", field, val }),
-        b
-      ),
+      upsert: (rows, options) => record("upsert", rows, options),
+      eq: (field, val) => (state.filters.push({ op: "eq", field, val }), b),
       is: () => b,
-      in: (field: string, val: any) => (
-        state.filters.push({ op: "in", field, val }),
-        b
-      ),
+      in: (field, val) => (state.filters.push({ op: "in", field, val }), b),
       maybeSingle: async () => {
         state.options = { ...(state.options ?? {}), single: true };
         return result();
       },
-      then: (resolve: (v: any) => void) => resolve(result()),
+      then: (resolve) => resolve(result()),
     };
     return b;
   };
@@ -1033,7 +1051,7 @@ function makeRecordingClient(seedSelects: Record<string, any[]> = {}) {
     from: builder,
     storage: {
       from: (bucket: string) => ({
-        upload: async (p: string, bytes: Uint8Array, options: any) => {
+        upload: async (p: string, bytes: Uint8Array, options: WriteOptions) => {
           uploads.push({ bucket, path: p, bytes, options });
           return { data: { path: p }, error: null };
         },
@@ -1151,13 +1169,16 @@ describe("BE-007 client mode writes the Phase 6 data idempotently", () => {
     const docs = rec.calls.find(
       (c) => c.table === "employee_documents" && c.action === "upsert",
     )!.rows;
-    const receipts = docs.filter((d) => d.title.startsWith("Receipt:"));
+    const receipts = docs.filter((d) =>
+      (d.title as string).startsWith("Receipt:"),
+    );
     expect(receipts.every((d) => d.type_id === liveReceipt)).toBe(true);
     const claims = rec.calls.find(
       (c) => c.table === "reimbursement_claims",
     )!.rows;
     expect(
-      claims.find((c) => c.id === SEED_IDS.phase6.claims.submitted).category_id,
+      claims.find((c) => c.id === SEED_IDS.phase6.claims.submitted)!
+        .category_id,
     ).toBe(liveTravel);
   });
 
@@ -1226,7 +1247,7 @@ describe("BE-007 client mode writes the Phase 6 data idempotently", () => {
     expect(settlements).toBeGreaterThanOrEqual(0);
     expect(assignments).toBeGreaterThan(settlements);
     const teams = upserts.find((c) => c.table === "teams")!;
-    expect(teams.rows.map((t: any) => t.department)).toEqual(
+    expect(teams.rows.map((t) => t.department)).toEqual(
       getTeamsData().map((t) => t.department),
     );
   });
@@ -1354,7 +1375,7 @@ describe("BE-007 seed:verify checks the Phase 6 counts", () => {
 
     // Tanya Kapoor's laptop is out, so her open settlement has a pending "Return ..." checkpoint
     const assetCheckpoints = db.tables.fnf_clearances!.filter(
-      (c: any) => c.asset_assignment_id,
+      (c) => c.asset_assignment_id,
     );
     expect(assetCheckpoints.length).toBe(1);
     expect(assetCheckpoints[0].settlement_id).toBe(
@@ -1364,10 +1385,10 @@ describe("BE-007 seed:verify checks the Phase 6 counts", () => {
       "Return Dell Latitude 7440",
     );
     expect(
-      db.tables.assets!.filter((a: any) => a.status === "assigned").length,
+      db.tables.assets!.filter((a) => a.status === "assigned").length,
     ).toBe(2);
     const meenakshi = db.tables.employees.find(
-      (e: any) => e.id === SEED_IDS.employees.tlProduct,
+      (e) => e.id === SEED_IDS.employees.tlProduct,
     );
     expect(meenakshi.probation_end_date).toBe("2026-11-07");
 
@@ -1409,19 +1430,17 @@ describe("BE-007 seed:verify checks the Phase 6 counts", () => {
       expect(db.tables[t]!.length).toBe(0);
     }
     expect(db.tables.assets!.length).toBe(0);
-    expect(db.tables.company_holidays!.some((h: any) => h.location_id)).toBe(
-      false,
-    );
+    expect(db.tables.company_holidays!.some((h) => h.location_id)).toBe(false);
   });
 
   it("verify fails, naming the dataset, when Phase 6 data is missing", async () => {
     const db = new InMemoryTestDatabase();
     await runSeed({ dbInstance: db, today: TODAY });
     db.tables.asset_assignments = db.tables.asset_assignments!.filter(
-      (a: any) => a.id !== SEED_IDS.phase6.assetAssignments.tanyaLaptop,
+      (a) => a.id !== SEED_IDS.phase6.assetAssignments.tanyaLaptop,
     );
     db.tables.fnf_clearances = db.tables.fnf_clearances!.filter(
-      (c: any) => !c.asset_assignment_id,
+      (c) => !c.asset_assignment_id,
     );
     db.tables.notifications = [];
     const result = await verifyPhase6Data(db);
@@ -1446,7 +1465,7 @@ describe("BE-007 seed:verify checks the Phase 6 counts", () => {
     ];
     applyPhase6InMemory(db, data);
     const entries = db.tables.attendance_entries.filter(
-      (a: any) => a.employee_id === day.employee_id && a.date === day.date,
+      (a) => a.employee_id === day.employee_id && a.date === day.date,
     );
     expect(entries.length).toBe(1);
     expect(entries[0].code_id).toBe(SEED_IDS.codes.wfh);

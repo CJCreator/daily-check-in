@@ -16,24 +16,31 @@ import {
   normalizeFilters,
   redactMetadata,
   summarizeMetadata,
+  type AuditQueryBuilder,
   type AuditRow,
 } from "@/lib/audit-log";
 import { canReachPath, getNavForRole } from "@/lib/nav";
 import { getAllowedRoutesForRoles } from "@/lib/command-palette";
 
+type RecordingQuery = AuditQueryBuilder<RecordingQuery>;
+
 /** Records every builder call so a test can read the query that would be sent. */
 function recorder() {
   const calls: [string, ...string[]][] = [];
-  const q: any = {};
-  for (const m of ["eq", "ilike", "gte", "lt", "or"]) {
-    q[m] = (...args: any[]) => {
-      calls.push([m, ...args.map(String)] as [string, ...string[]]);
-      return q;
-    };
-  }
-  q.in = (col: string, values: string[]) => {
-    calls.push(["in", col, values.join("|")]);
+  const record = (method: string, ...args: string[]): RecordingQuery => {
+    calls.push([method, ...args]);
     return q;
+  };
+  const q: RecordingQuery = {
+    eq: (column, value) => record("eq", column, value),
+    ilike: (column, pattern) => record("ilike", column, pattern),
+    gte: (column, value) => record("gte", column, value),
+    lt: (column, value) => record("lt", column, value),
+    or: (filters) => record("or", filters),
+    in: (col, values) => {
+      calls.push(["in", col, values.join("|")]);
+      return q;
+    },
   };
   return { q, calls };
 }
@@ -157,7 +164,9 @@ describe("audit metadata redaction", () => {
       apiKey: "k",
       nested: { deep: [{ token: "x", keep: 1 }] },
     };
-    const out = redactMetadata(input) as any;
+    const out = redactMetadata(input) as Record<string, unknown> & {
+      nested: { deep: unknown[] };
+    };
     for (const key of Object.keys(input).filter((k) => k !== "nested")) {
       expect(out[key]).toBe(REDACTED);
     }
@@ -174,7 +183,7 @@ describe("audit metadata redaction", () => {
       count: 4,
       amount: 100,
     };
-    const out = redactMetadata(input) as any;
+    const out = redactMetadata(input) as Record<string, unknown>;
     expect(out.reason).toBe("late");
     expect(out.panel).toBe("y");
     expect(out.spanDays).toBe(3);

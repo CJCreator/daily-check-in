@@ -12,7 +12,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { decideTwoStep } from "@/lib/mfa";
-import { LEGACY_REDIRECTS, resolveGuardRedirect } from "@/lib/nav";
+import {
+  LEGACY_REDIRECTS,
+  resolveGuardRedirect,
+  type NavPath,
+} from "@/lib/nav";
 import {
   ACCESS_DENIED_NOTICE,
   flagAccessDenied,
@@ -23,9 +27,9 @@ import {
 } from "@/lib/session-return";
 
 /** A blocked page sends the person Home and leaves a one-time notice for the layout to show. */
-function redirectBlocked(to: string, pathname: string) {
+function redirectBlocked(to: NavPath, pathname: string) {
   if (to === "/home" && pathname !== "/home") flagAccessDenied();
-  return redirect({ to: to as any });
+  return redirect({ to });
 }
 
 // Note on ssr: false:
@@ -45,8 +49,9 @@ export const Route = createFileRoute("/_authenticated")({
   // employees + the skip-level count — four network round trips before the
   // destination screen could render.
   beforeLoad: async ({ location, context }) => {
-    if (LEGACY_REDIRECTS[location.pathname]) {
-      throw redirect({ to: LEGACY_REDIRECTS[location.pathname] as any });
+    const legacy = LEGACY_REDIRECTS[location.pathname];
+    if (legacy) {
+      throw redirect({ to: legacy });
     }
     const me = await context.queryClient.ensureQueryData(meQuery);
     if (!me) {
@@ -78,8 +83,9 @@ export const Route = createFileRoute("/_authenticated")({
     if (twoStep !== "allow") rememberReturnPath(location.href);
     if (twoStep !== "allow") throw redirect({ to: "/mfa" });
     if (location.pathname === "/home") {
-      const back = takeReturnPath();
-      if (back && back !== "/home") throw redirect({ to: back as any });
+      // The stored path was checked by safeReturnPath (same-origin only) when it was saved.
+      const back = takeReturnPath() as NavPath | null;
+      if (back && back !== "/home") throw redirect({ to: back });
     }
 
     const isSettledAlumni = isArchivedStatus(employee?.offboarding_status);
