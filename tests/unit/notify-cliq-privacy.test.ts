@@ -24,12 +24,12 @@ describe("S10: Zoho Cliq payloads never contain employee names, dates or free te
   beforeEach(() => {
     sentPayloads = [];
     process.env["ZOHO_CLIQ_WEBHOOK_URL"] = WEBHOOK;
-    globalThis.fetch = (async (_url: any, init: any) => {
-      sentPayloads.push(JSON.parse(init.body));
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sentPayloads.push(JSON.parse(init!.body as string));
       return new Response(JSON.stringify({ status: "success" }), {
         status: 200,
       });
-    }) as any;
+    }) as typeof fetch;
   });
 
   afterEach(() => {
@@ -116,13 +116,16 @@ describe("S10: Zoho Cliq payloads never contain employee names, dates or free te
  * for the abort. The ref'd keep-alive timer (cleared on abort) keeps the loop running
  * until the real 3 s timeout fires.
  */
-function hangingFetch(_url: any, init: any): Promise<Response> {
+function hangingFetch(_url: unknown, init?: RequestInit): Promise<Response> {
   return new Promise((_resolve, reject) => {
     const keepAlive = setTimeout(() => {}, 60_000);
-    init?.signal?.addEventListener("abort", () => {
-      clearTimeout(keepAlive);
-      reject(init.signal.reason ?? new Error("aborted"));
-    });
+    const signal = init?.signal;
+    if (signal) {
+      signal.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(signal.reason ?? new Error("aborted"));
+      });
+    }
   });
 }
 
@@ -165,10 +168,10 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
     }) as typeof AbortSignal.timeout;
 
     const seenSignals: unknown[] = [];
-    globalThis.fetch = (async (_url: any, init: any) => {
-      seenSignals.push(init.signal);
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      seenSignals.push(init!.signal);
       return new Response("{}", { status: 200 });
-    }) as any;
+    }) as typeof fetch;
 
     const delivered = await sendZohoCliqEvent("generic", "Some title");
 
@@ -236,7 +239,7 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
   it("a non-ok webhook response is logged with its HTTP status only", async () => {
     const secretBody = "SECRET-BODY-TEXT";
     globalThis.fetch = (async () =>
-      new Response(secretBody, { status: 503 })) as any;
+      new Response(secretBody, { status: 503 })) as typeof fetch;
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => {
       logged.push(args);
@@ -259,7 +262,7 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
   it("a thrown delivery error is logged as name and message only, never the error object or URL", async () => {
     globalThis.fetch = (async () => {
       throw new TypeError(`Failed to parse URL from ${WEBHOOK}`);
-    }) as any;
+    }) as typeof fetch;
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => {
       logged.push(args);

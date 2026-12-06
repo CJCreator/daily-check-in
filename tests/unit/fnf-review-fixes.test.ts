@@ -13,6 +13,9 @@ import {
 } from "@/lib/fnf.server";
 import { buildSnapshot, computePayslip, ruleFor } from "@/lib/payroll";
 
+/** What the settlement functions take as their database client. */
+type FnfClient = Parameters<typeof calculateFnfDraftCore>[0];
+
 /**
  * Fixes from the independent review of the final-settlement code: the exit cause on a first save,
  * the exit-month payslip inputs, credits of a locked exit-month run, self-settlement and the
@@ -119,10 +122,10 @@ function seed(
 
 describe("Death or disability gratuity on the first save (finding 4)", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: FnfClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as FnfClient;
     // Two and a half years of service, high pay so the gratuity is taxed if not under the Act.
     seed(db, { join_date: "2024-01-01", base_salary: 300000 });
     // Earlier income this year (Form 12B), so the settlement sits in a taxed slab.
@@ -167,10 +170,10 @@ describe("Death or disability gratuity on the first save (finding 4)", () => {
 describe("Nobody settles their own exit (finding 3)", () => {
   const LEAVER = TEST_IDS.users.employee;
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: FnfClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as FnfClient;
     seed(db);
     // The leaver is an HR user themselves, and the designated payroll owner.
     db.tables.user_roles.push({
@@ -185,7 +188,7 @@ describe("Nobody settles their own exit (finding 3)", () => {
     const draft = await calculateFnfDraftCore(client, SET);
     const row = db.tables.fnf_settlements[0];
     for (const { column, computed } of DRAFT_FIGURES)
-      row[column] = (draft as any)[computed];
+      row[column] = Reflect.get(draft, computed);
   }
 
   it("the leaver cannot prepare their own settlement", async () => {
@@ -199,11 +202,16 @@ describe("Nobody settles their own exit (finding 3)", () => {
   it("the leaver cannot confirm it, not even as the payroll owner", async () => {
     await storeDraft();
     await finalizeAndSettleFnfCore(client, SET, HR);
-    const calls: any[] = [];
-    client.rpc = async (name: string, args: any) => {
-      calls.push({ name, args });
-      return { data: { settled_at: "2026-06-20T10:00:00.000Z" }, error: null };
-    };
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    Object.assign(client, {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push({ name, args });
+        return {
+          data: { settled_at: "2026-06-20T10:00:00.000Z" },
+          error: null,
+        };
+      },
+    });
     await expect(finalizeAndSettleFnfCore(client, SET, LEAVER)).rejects.toThrow(
       FNF_OWN_SETTLEMENT_REFUSED,
     );
@@ -321,7 +329,7 @@ describe("computePayslip: a configured leave code with dated attendance", () => 
           basic_percentage: 50,
           standard_days_per_period: 26,
         },
-      ] as any),
+      ] as Parameters<typeof buildSnapshot>[0]),
       null,
     );
     const codes = ["P", "P", "PL", "SL", "P"];
@@ -330,13 +338,13 @@ describe("computePayslip: a configured leave code with dated attendance", () => 
       code,
       slot: "full_day" as const,
     }));
-    const map: any = {
+    const map: Parameters<typeof computePayslip>[0]["codeTreatmentMap"] = {
       P: { treatment: "paid_working" },
       PL: { treatment: "leave_deduction" },
       SL: { treatment: "leave_deduction" },
       LWP: { treatment: "unpaid_loss_of_pay" },
     };
-    const input: any = {
+    const input: Parameters<typeof computePayslip>[0] = {
       approvedCodes: codes,
       scopedDays: 5,
       baseSalary: 30000,
@@ -366,10 +374,10 @@ describe("computePayslip: a configured leave code with dated attendance", () => 
 
 describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: FnfClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as FnfClient;
     seed(db);
     // Approved Paid Leave on 10 and 11 June instead of Present.
     for (const e of db.tables.attendance_entries) {
@@ -419,7 +427,7 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
   it("a half day counts as half, not a full day", async () => {
     const full = await calculateFnfDraftCore(client, SET);
     const day = db.tables.attendance_entries.find(
-      (e: any) => e.date === "2026-06-03",
+      (e) => e.date === "2026-06-03",
     );
     day.slot = "first_half";
     const half = await calculateFnfDraftCore(client, SET);
@@ -479,7 +487,7 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
       employeeId: EMP,
       employeeName: "Leaving Person",
       baseSalary: 40000,
-      draft: approved as any,
+      draft: approved,
     });
     expect(slip.overtime_hours).toBe(2);
     expect(slip.overtime_allowance).toBe(
@@ -499,10 +507,10 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
 
 describe("Exit month already paid by a locked run: its one-time credits (finding 11)", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: FnfClient;
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as FnfClient;
     seed(db, { base_salary: 200000 });
     db.tables.employee_previous_employer_income = [
       {
@@ -566,8 +574,8 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
       },
     ];
     const withCredit = await calculateFnfDraftCore(client, SET);
-    expect((withCredit.tds_basis as any).ytdGross).toBe(
-      (without.tds_basis as any).ytdGross + 500000,
+    expect(Reflect.get(withCredit.tds_basis, "ytdGross") as number).toBe(
+      (Reflect.get(without.tds_basis, "ytdGross") as number) + 500000,
     );
     expect(withCredit.computed_tds).toBeGreaterThan(without.computed_tds);
   });
@@ -594,8 +602,8 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
       },
     ];
     const withClaim = await calculateFnfDraftCore(client, SET);
-    expect((withClaim.tds_basis as any).ytdGross).toBe(
-      (without.tds_basis as any).ytdGross + 30000,
+    expect(Reflect.get(withClaim.tds_basis, "ytdGross") as number).toBe(
+      (Reflect.get(without.tds_basis, "ytdGross") as number) + 30000,
     );
   });
 
@@ -607,14 +615,14 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
     const draft = await calculateFnfDraftCore(client, SET);
     expect(draft.exit_month_already_paid).toBe(true);
     // Previous employer 18,00,000 + the locked slip 2,00,000, once.
-    expect((draft.tds_basis as any).ytdGross).toBe(2000000);
+    expect(Reflect.get(draft.tds_basis, "ytdGross") as number).toBe(2000000);
   });
 
   async function storeAndPrepare() {
     const draft = await calculateFnfDraftCore(client, SET);
     const row = db.tables.fnf_settlements[0];
     for (const { column, computed } of DRAFT_FIGURES)
-      row[column] = (draft as any)[computed];
+      row[column] = Reflect.get(draft, computed);
     await finalizeAndSettleFnfCore(client, SET, HR);
     return draft;
   }
@@ -623,14 +631,19 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
     const draft = await storeAndPrepare();
     expect(draft.leave_encashment_amount).toBeGreaterThan(0);
     expect(draft.settlement_tds).toBeGreaterThan(0);
-    const calls: any[] = [];
-    client.rpc = async (name: string, args: any) => {
-      calls.push({ name, args });
-      return { data: { settled_at: "2026-06-20T10:00:00.000Z" }, error: null };
-    };
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    Object.assign(client, {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push({ name, args });
+        return {
+          data: { settled_at: "2026-06-20T10:00:00.000Z" },
+          error: null,
+        };
+      },
+    });
     const result = await finalizeAndSettleFnfCore(client, SET, HR2);
     expect(result.stage).toBe("settled");
-    const slip = calls[0].args._payslip;
+    const slip = calls[0].args._payslip as Record<string, unknown>;
     expect(slip).not.toBeNull();
     expect(slip.disbursement_channel).toBe("off_cycle_settlement");
     expect(slip.fnf_settlement_id).toBe(SET);

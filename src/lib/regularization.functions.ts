@@ -37,7 +37,7 @@ export const requestRegularization = createServerFn({ method: "POST" })
     }
 
     // Signed-in client, so auth.uid() is the employee. The function checks the rest.
-    const { data: requestId, error } = await (supabase as any).rpc(
+    const { data: requestId, error } = await supabase.rpc(
       "request_regularization",
       {
         _employee: employee.id,
@@ -69,7 +69,7 @@ async function notifyApprovers(args: {
   employeeName: string;
 }): Promise<void> {
   const mod = await import("@/integrations/supabase/client.server");
-  const db: any = mod.supabaseAdmin;
+  const db = mod.supabaseAdmin;
   const { loadStages, activeApproverUserIds } =
     await import("@/lib/chain-flow.server");
   const { notify, usersWithRole } = await import("@/lib/notify.server");

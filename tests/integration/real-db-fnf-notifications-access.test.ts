@@ -11,6 +11,7 @@
  * Runs against a real Postgres (TEST_DATABASE_URL); every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type { TransactionSql } from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -27,7 +28,7 @@ const MARK_DATE = "2031-02-01"; // tags the rows this file plants
 
 /** A settlement for each of: the signed-in employee, their teammate, and a colleague on another team. */
 function plantSettlements(ownStatus: "draft" | "settled") {
-  return async (tx: any, f: Fixture) => {
+  return async (tx: TransactionSql, f: Fixture) => {
     const rows: [string, string][] = [
       [f.employeeId, ownStatus],
       [f.teammateEmployeeId, "settled"],
@@ -106,7 +107,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
                 results.push(
                   r.count > 0 ? `${label}: applied` : `${label}: no-op`,
                 );
-              } catch (e: any) {
+              } catch {
                 results.push(`${label}: refused`);
               }
               await tx.unsafe("ROLLBACK TO SAVEPOINT s");
@@ -144,7 +145,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: notifications are private to their recipient",
   () => {
-    const plantNotifications = async (tx: any, f: Fixture) => {
+    const plantNotifications = async (tx: TransactionSql, f: Fixture) => {
       const [{ id: otherUser }] = await tx`INSERT INTO auth.users (id, email)
       VALUES (gen_random_uuid(), 'other-recipient@example.test') RETURNING id`;
       await tx`INSERT INTO public.notifications (user_id, type, message) VALUES (${f.userId}, 'note', 'mine')`;
@@ -159,7 +160,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             tx`SELECT message FROM public.notifications WHERE type = 'note'`,
           { persona, extraSeed: plantNotifications },
         );
-        expect(rows.map((r: any) => r.message)).toEqual(["mine"]);
+        expect(rows.map((r) => r.message)).toEqual(["mine"]);
       });
     }
 

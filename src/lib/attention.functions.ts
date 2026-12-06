@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { dbError } from "@/lib/user-message";
 
 /*
  * Attention Strip (CONTEXT.md): the HR and Admin Home summary of items needing action. Four
@@ -29,6 +30,17 @@ export type AttentionGroup = {
 };
 
 export type AttentionData = { groups: AttentionGroup[] };
+
+/** Row shapes read from Supabase for the attention queries (only the selected columns). */
+type SettlementDbRow = {
+  id: string;
+  employee_id: string;
+  status: string | null;
+  final_dues_deadline?: string | null;
+};
+type NameDbRow = { id: string; name: string | null };
+type PendingRequestDbRow = { id: string; employee_id: string };
+type OpenSessionDbRow = { id: string; date: string };
 
 export const ATTENTION_GROUP_META: Record<
   AttentionGroupKey,
@@ -200,13 +212,13 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<AttentionData | null> => {
     const { hasOrgPermission } = await import("@/lib/authz.server");
     const allowed =
-      (await hasOrgPermission(context.supabase as any, "people.edit")) ||
-      (await hasOrgPermission(context.supabase as any, "payroll.publish"));
+      (await hasOrgPermission(context.supabase, "people.edit")) ||
+      (await hasOrgPermission(context.supabase, "payroll.publish"));
     if (!allowed) return null;
 
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
+    const db = supabaseAdmin;
     const { getTodayInIst } = await import("@/lib/timezone");
     const today = getTodayInIst();
     const data = emptyAttention();
@@ -221,7 +233,7 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
         .in("status", ["draft", "finalized"])
         .order("period_start", { ascending: false })
         .limit(12);
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load payroll runs.");
       group("payroll").items = payrollAttention((runs ?? []) as RunRow[]);
     } catch {
       group("payroll").available = false;
@@ -233,16 +245,16 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
         .from("fnf_settlements")
         .select("*")
         .neq("status", "settled");
-      if (error) throw error;
-      const list = (rows ?? []) as any[];
+      if (error) throw dbError(error, "Could not load settlements.");
+      const list = (rows ?? []) as SettlementDbRow[];
       const ids = list.map((r) => r.employee_id).filter(Boolean);
-      const names = new Map<string, string>();
+      const names = new Map<string, string | null>();
       if (ids.length > 0) {
         const { data: emps } = await db
           .from("employees")
           .select("id, name")
           .in("id", ids);
-        for (const e of (emps ?? []) as any[]) names.set(e.id, e.name);
+        for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
       }
       let items = settlementAttention(
         list.map((r) => ({
@@ -276,9 +288,11 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
         .from("leave_request_events")
         .select("request_id")
         .eq("action", "escalated_to_admin");
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load approvals.");
       const reqIds = [
-        ...new Set(((events ?? []) as any[]).map((e) => e.request_id)),
+        ...new Set(
+          ((events ?? []) as { request_id: string }[]).map((e) => e.request_id),
+        ),
       ];
       if (reqIds.length > 0) {
         const { data: reqs } = await db
@@ -286,15 +300,15 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
           .select("id, employee_id, status")
           .in("id", reqIds)
           .eq("status", "pending");
-        const pending = (reqs ?? []) as any[];
+        const pending = (reqs ?? []) as PendingRequestDbRow[];
         const empIds = [...new Set(pending.map((r) => r.employee_id))];
-        const names = new Map<string, string>();
+        const names = new Map<string, string | null>();
         if (empIds.length > 0) {
           const { data: emps } = await db
             .from("employees")
             .select("id, name")
             .in("id", empIds);
-          for (const e of (emps ?? []) as any[]) names.set(e.id, e.name);
+          for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
         }
         for (const r of pending)
           items.push({
@@ -310,8 +324,8 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
           .eq("is_missing_punch", true)
           .is("missing_punch_outcome", null)
           .limit(200);
-        if (openErr) throw openErr;
-        for (const s of (open ?? []) as any[])
+        if (openErr) throw dbError(openErr, "Could not load Unconfirmed Days.");
+        for (const s of (open ?? []) as OpenSessionDbRow[])
           items.push({
             id: `ud-${s.id}`,
             label: `Unconfirmed Day ${s.date}`,
@@ -331,7 +345,7 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
         .from("employees")
         .select("*")
         .limit(2000);
-      if (error) throw error;
+      if (error) throw dbError(error, "Could not load employees.");
       group("joiners").items = joinerAttention(
         (emps ?? []) as JoinerRow[],
         today,

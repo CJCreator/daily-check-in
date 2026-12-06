@@ -10,7 +10,12 @@ import {
   type PaymentBatchStore,
 } from "../../src/lib/payment-batch.server";
 
-const tables: Record<string, any[]> = {
+type Row = Record<string, unknown>;
+type AuditEntry = Parameters<
+  Parameters<typeof exportBankPayoutBatchCore>[2]["audit"]
+>[0];
+
+const tables: Record<string, Row[]> = {
   payroll_runs: [
     { id: "run-1", period_start: "2026-10-01", status: "finalized" },
   ],
@@ -47,19 +52,19 @@ function fakeDb(): BankFileDb {
       select: () => ({
         eq: (col: string, v: string) => {
           const rows = tables[t].filter((r) => r[col] === v);
-          const p: any = Promise.resolve({ data: rows, error: null });
-          p.maybeSingle = () =>
-            Promise.resolve({ data: rows[0] ?? null, error: null });
-          return p;
+          return Object.assign(Promise.resolve({ data: rows, error: null }), {
+            maybeSingle: () =>
+              Promise.resolve({ data: rows[0] ?? null, error: null }),
+          });
         },
-        in: (col: string, vs: string[]) =>
+        in: (col: string, vs: unknown[]) =>
           Promise.resolve({
             data: tables[t].filter((r) => vs.includes(r[col])),
             error: null,
           }),
       }),
     }),
-  } as BankFileDb;
+  } as unknown as BankFileDb;
 }
 
 /** A fresh in-memory batch store that allows one active batch per run. */
@@ -110,14 +115,14 @@ const supabase = (allowed: boolean) => ({
 
 function deps(auditFails = false) {
   const calls: { header: string[]; rows: (string | number)[][] }[] = [];
-  const audits: any[] = [];
+  const audits: AuditEntry[] = [];
   return {
     calls,
     audits,
     d: {
       db: async () => fakeDb(),
       batches: async () => memoryBatchStore(),
-      audit: async (entry: any) => {
+      audit: async (entry: AuditEntry) => {
         if (auditFails) throw new Error("audit down");
         audits.push(entry);
       },

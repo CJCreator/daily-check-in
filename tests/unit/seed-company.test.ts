@@ -102,8 +102,8 @@ describe("Seed safety guards", () => {
     let message = "";
     try {
       assertSeedTargetAllowed({ DATABASE_URL: "not a url s3cret-token" });
-    } catch (err: any) {
-      message = err.message;
+    } catch (err) {
+      message = (err as Error).message;
     }
     expect(message).toMatch(/ALLOW_SEED/);
     expect(message).not.toContain("s3cret-token");
@@ -174,31 +174,66 @@ describe("Seed safety guards", () => {
 // Recording Supabase client: captures every upsert/rpc/auth call the seed makes.
 // -----------------------------------------------------------------------------
 
+type Row = Record<string, unknown>;
+
 type Call = {
   table: string;
   action: string;
-  rows: any[];
-  options?: { onConflict?: string; ignoreDuplicates?: boolean };
+  rows: Row[];
+  options?: { onConflict?: string; ignoreDuplicates?: boolean } | undefined;
 };
+
+type Filter = { field: string; val: unknown };
+
+type QueryResult = { data: unknown; error: unknown };
+
+/** The chainable query surface the seed uses; every method returns the same builder. */
+interface QueryBuilder {
+  select(): QueryBuilder;
+  insert(rows: unknown): QueryBuilder;
+  update(rows: unknown): QueryBuilder;
+  delete(): QueryBuilder;
+  upsert(rows: unknown, options?: Call["options"]): QueryBuilder;
+  eq(field: string, val: unknown): QueryBuilder;
+  is(): QueryBuilder;
+  in(): QueryBuilder;
+  maybeSingle(): Promise<QueryResult>;
+  then(resolve: (v: QueryResult) => void, reject?: (e: unknown) => void): void;
+}
+
+function rowsOf(rows: unknown): Row[] {
+  return (Array.isArray(rows) ? rows : [rows]) as Row[];
+}
 
 function makeRecordingClient(opts: { gotrueMessage?: string } = {}) {
   const calls: Call[] = [];
-  const rpcCalls: { fn: string; args: any; asEmail: string }[] = [];
+  const rpcCalls: { fn: string; args: Row; asEmail: string }[] = [];
   const createUserEmails: string[] = [];
   const runStatus = new Map<string, string>();
 
-  const builder = (table: string) => {
-    const state: any = { action: "select", rows: [], filters: [] as any[] };
-    const result = () => {
+  const builder = (table: string): QueryBuilder => {
+    const state: {
+      action: string;
+      rows: Row[];
+      filters: Filter[];
+      single?: boolean;
+    } = {
+      action: "select",
+      rows: [],
+      filters: [],
+    };
+    const result = (): QueryResult => {
       if (state.action === "upsert") {
         if (table === "payroll_runs") {
-          for (const r of state.rows) runStatus.set(r.id, r.status);
+          for (const r of state.rows)
+            runStatus.set(r.id as string, r.status as string);
         }
         return { data: state.rows, error: null };
       }
       if (state.action === "select") {
         if (table === "payroll_runs") {
-          const id = state.filters.find((f: any) => f.field === "id")?.val;
+          const id = state.filters.find((f) => f.field === "id")?.val as
+            string | undefined;
           const status = id ? runStatus.get(id) : undefined;
           return {
             data: status ? { id, status } : null,
@@ -209,33 +244,33 @@ function makeRecordingClient(opts: { gotrueMessage?: string } = {}) {
       }
       return { data: null, error: null };
     };
-    const b: any = {
+    const b: QueryBuilder = {
       select() {
         state.action = "select";
         return b;
       },
-      insert(rows: any) {
+      insert(rows: unknown) {
         state.action = "insert";
-        state.rows = Array.isArray(rows) ? rows : [rows];
+        state.rows = rowsOf(rows);
         calls.push({ table, action: "insert", rows: state.rows });
         return b;
       },
-      update(rows: any) {
+      update(rows: unknown) {
         state.action = "update";
-        state.rows = [rows];
+        state.rows = [rows as Row];
         return b;
       },
       delete() {
         state.action = "delete";
         return b;
       },
-      upsert(rows: any, options?: any) {
+      upsert(rows: unknown, options?: Call["options"]) {
         state.action = "upsert";
-        state.rows = Array.isArray(rows) ? rows : [rows];
+        state.rows = rowsOf(rows);
         calls.push({ table, action: "upsert", rows: state.rows, options });
         return b;
       },
-      eq(field: string, val: any) {
+      eq(field: string, val: unknown) {
         state.filters.push({ field, val });
         return b;
       },
@@ -249,7 +284,7 @@ function makeRecordingClient(opts: { gotrueMessage?: string } = {}) {
         state.single = true;
         return result();
       },
-      then(resolve: (v: any) => void, reject?: (e: any) => void) {
+      then(resolve, reject) {
         try {
           resolve(result());
         } catch (e) {
@@ -276,12 +311,12 @@ function makeRecordingClient(opts: { gotrueMessage?: string } = {}) {
 
   const signIn = async (email: string) => ({
     client: {
-      async rpc(fn: string, args: any) {
+      async rpc(fn: string, args: Row) {
         rpcCalls.push({ fn, args, asEmail: email });
         if (fn === "finalize_payroll_run")
-          runStatus.set(args._run_id, "finalized");
+          runStatus.set(args._run_id as string, "finalized");
         if (fn === "publish_payroll_run")
-          runStatus.set(args._run_id, "published");
+          runStatus.set(args._run_id as string, "published");
         return { data: null, error: null };
       },
     },
@@ -571,7 +606,7 @@ describe("BE-001 payroll lifecycle (ISS-02)", () => {
     expect(payrollRuns.length).toBeGreaterThan(0);
     for (const run of payrollRuns) {
       expect(run.status).toBe("draft");
-      expect((run as any).published_at).toBeUndefined();
+      expect(Reflect.get(run, "published_at")).toBeUndefined();
     }
     expect(payslips.length).toBeGreaterThan(0);
     for (const p of payslips) {
@@ -715,7 +750,7 @@ describe("BE-001 local target guard (ISS-09)", () => {
   it("prints the target host and refuses a remote host unless --allow-remote is passed", () => {
     const logs: string[] = [];
     const original = console.log;
-    console.log = (...args: any[]) => {
+    console.log = (...args: unknown[]) => {
       logs.push(args.join(" "));
     };
     try {

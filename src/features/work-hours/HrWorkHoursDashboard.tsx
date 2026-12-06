@@ -102,7 +102,7 @@ export function HrWorkHoursDashboard() {
       settings,
       companyHolidays: holidays,
       salaryRules,
-      leaveRequests: (leaveRequests as any[]).map((r) => ({
+      leaveRequests: leaveRequests.map((r) => ({
         employee_id: r.employee_id,
         date: r.date,
         status: r.status,

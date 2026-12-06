@@ -70,26 +70,10 @@ test("Ticket 22: Memoized totals calculation across 500 payslips completes under
   // Single-pass memoized aggregation
   let gross = 0;
   let net = 0;
-  let basic = 0;
-  let hra = 0;
-  let special = 0;
-  let pf = 0;
-  let esi = 0;
-  let pt = 0;
-  let tds = 0;
-  let other = 0;
   for (let i = 0; i < samplePayslips.length; i++) {
     const p = samplePayslips[i]!;
     gross += p.gross_pay;
     net += p.net_pay;
-    basic += p.basic_wage;
-    hra += p.hra;
-    special += p.special_allowance;
-    pf += p.deduction_pf;
-    esi += p.deduction_esi;
-    pt += p.deduction_pt;
-    tds += p.deduction_tds;
-    other += p.deduction_other;
   }
 
   const durationMs = performance.now() - start;

@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Link } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -148,7 +148,7 @@ export function NotificationBell() {
               </div>
               <div className="border-b px-3 py-1">
                 <Link
-                  to={"/notifications" as any}
+                  to="/notifications"
                   onClick={() => setOpen(false)}
                   className="flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                 >
@@ -161,8 +161,8 @@ export function NotificationBell() {
                   return (
                     <li key={item.id}>
                       <Link
-                        to={dest.to as any}
-                        search={dest.search as any}
+                        to={dest.to as NonNullable<LinkProps["to"]>}
+                        search={dest.search as NonNullable<LinkProps["search"]>}
                         onClick={() => handleNotificationClick(item)}
                         className={cn(
                           "block px-3 py-2 text-sm hover:bg-accent transition-colors",

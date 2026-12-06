@@ -80,7 +80,7 @@ export async function loadLeavePools(
   );
 
   const pools: LeavePools = new Map();
-  for (const b of (balanceRows ?? []) as any[]) {
+  for (const b of balanceRows ?? []) {
     if (!b.code_id || !leaveCodeSet.has(b.code_id)) continue;
     let perCode = pools.get(b.employee_id);
     if (!perCode) {

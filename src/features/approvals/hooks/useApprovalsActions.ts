@@ -9,7 +9,7 @@ import {
   decideLeaveRequest,
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
-import { scopedRequestsQuery } from "@/lib/data";
+import { scopedRequestsQuery, type RequestWithEvents } from "@/lib/data";
 import { queryKeys } from "@/lib/queryKeys";
 import { approveCompOffCredit } from "@/lib/leave-balance.functions";
 
@@ -29,6 +29,15 @@ interface UseApprovalsActionsInput {
   setSelectedIds?: Setter<Set<string>>;
   setBatchModalOpen?: Setter<boolean>;
   setBatchApproveComment?: Setter<string>;
+}
+
+/** Reads `visible_status` from a mutation result whose shape the server does not type. */
+function visibleStatusOf(result: unknown): unknown {
+  return typeof result === "object" &&
+    result !== null &&
+    "visible_status" in result
+    ? result.visible_status
+    : undefined;
 }
 
 export function useApprovalsActions({
@@ -68,7 +77,7 @@ export function useApprovalsActions({
       await queryClient.cancelQueries({
         queryKey: scopedRequestsQuery.queryKey,
       });
-      const previous = queryClient.getQueryData<any[]>(
+      const previous = queryClient.getQueryData<RequestWithEvents[]>(
         scopedRequestsQuery.queryKey,
       );
       if (previous) {
@@ -90,7 +99,7 @@ export function useApprovalsActions({
       }
       toast.error(e.message);
     },
-    onSuccess: (result: any) => {
+    onSuccess: (result) => {
       toast.success(
         result?.visible_status === "approved"
           ? "Approved — the day now shows in its code colour."
@@ -121,7 +130,7 @@ export function useApprovalsActions({
       await queryClient.cancelQueries({
         queryKey: scopedRequestsQuery.queryKey,
       });
-      const previous = queryClient.getQueryData<any[]>(
+      const previous = queryClient.getQueryData<RequestWithEvents[]>(
         scopedRequestsQuery.queryKey,
       );
       if (previous) {
@@ -143,9 +152,9 @@ export function useApprovalsActions({
       }
       toast.error(e.message);
     },
-    onSuccess: (result: any) => {
+    onSuccess: (result: unknown) => {
       toast.success(
-        result?.visible_status === "approved"
+        visibleStatusOf(result) === "approved"
           ? "Signed off as skip-level manager — the day now shows in its code colour."
           : "Rejected as skip-level manager.",
       );
@@ -176,7 +185,7 @@ export function useApprovalsActions({
       await queryClient.cancelQueries({
         queryKey: scopedRequestsQuery.queryKey,
       });
-      const previous = queryClient.getQueryData<any[]>(
+      const previous = queryClient.getQueryData<RequestWithEvents[]>(
         scopedRequestsQuery.queryKey,
       );
       if (previous) {
@@ -266,23 +275,24 @@ export function useApprovalsActions({
   const handleApproveWithDeferredUndo = useCallback(
     async (
       requestId: string,
-      _requestData: any,
+      _requestData: unknown,
       isOverride = false,
       approveComment?: string | null,
       convertToLwp = false,
-    ) => {
+    ): Promise<void> => {
       setFocusedIndex?.((prev) =>
         Math.min(prev, Math.max(0, (visibleWaiting?.length ?? 1) - 2)),
       );
 
       if (isOverride) {
-        return actOverride.mutateAsync({
+        await actOverride.mutateAsync({
           requestId,
           action: "approve",
           comment: approveComment ?? null,
         });
+        return;
       }
-      return act.mutateAsync({
+      await act.mutateAsync({
         requestId,
         action: "approve",
         comment: approveComment ?? null,
