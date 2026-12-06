@@ -275,121 +275,121 @@ function MyPayslipsPage() {
                     </ListCard>
                   ))}
                   table={
-                <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
-                  <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                      Published Salary Vouchers &amp; Statements
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {payslips.length} Document
-                      {payslips.length === 1 ? "" : "s"}
-                    </span>
-                  </div>
+                    <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
+                      <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                          Published Salary Vouchers &amp; Statements
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {payslips.length} Document
+                          {payslips.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
 
-                  <table className="w-full text-xs">
-                    <thead className="bg-muted/50">
-                      <tr>
-                        <th className="px-4 py-2.5 text-left font-medium text-foreground">
-                          Month
-                        </th>
-                        <th className="px-4 py-2.5 text-left font-medium text-foreground">
-                          Period
-                        </th>
-                        <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                          Payable
-                        </th>
-                        <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                          Gross
-                        </th>
-                        <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                          Deductions
-                        </th>
-                        <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                          Net Pay
-                        </th>
-                        <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                          Action
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {payslips.map((payslip) => (
-                        <tr
-                          key={payslip.id}
-                          className="hover:bg-muted/30 transition-colors"
-                        >
-                          <td className="px-4 py-3 font-semibold text-foreground">
-                            {monthLabel(payslip.period_start.slice(0, 7))}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
-                            {payslip.period_start} to {payslip.period_end}
-                          </td>
-                          <td className="px-4 py-3 text-right text-xs tabular-nums text-foreground">
-                            {formatDays(Number(payslip.payable_days))}
-                          </td>
-                          <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                            {formatMoney(payslip.gross_pay)}
-                            {(() => {
-                              const s = payslipSettlementLines(payslip);
-                              return (
-                                <>
-                                  {s.leaveEncashment > 0 && (
-                                    <div className="text-[11px]">
-                                      + Leave encashment{" "}
-                                      {formatMoney(s.leaveEncashment)}
-                                    </div>
-                                  )}
-                                  {s.gratuity > 0 && (
-                                    <div className="text-[11px]">
-                                      + Gratuity {formatMoney(s.gratuity)}
-                                    </div>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </td>
-                          <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                            {formatMoney(payslip.deductions)}
-                            {(() => {
-                              const s = payslipSettlementLines(payslip);
-                              return (
-                                <>
-                                  {s.noticeRecovery > 0 && (
-                                    <div className="text-[11px]">
-                                      incl. Notice recovery{" "}
-                                      {formatMoney(s.noticeRecovery)}
-                                    </div>
-                                  )}
-                                  {s.assetRecovery > 0 && (
-                                    <div className="text-[11px]">
-                                      incl. Asset recovery{" "}
-                                      {formatMoney(s.assetRecovery)}
-                                    </div>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </td>
-                          <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-foreground">
-                            {formatMoney(payslip.net_pay)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy === payslip.id}
-                              onClick={() => download(payslip)}
-                              className="h-7 text-xs gap-1 cursor-pointer"
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50">
+                          <tr>
+                            <th className="px-4 py-2.5 text-left font-medium text-foreground">
+                              Month
+                            </th>
+                            <th className="px-4 py-2.5 text-left font-medium text-foreground">
+                              Period
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                              Payable
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                              Gross
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                              Deductions
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                              Net Pay
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-medium text-foreground">
+                              Action
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {payslips.map((payslip) => (
+                            <tr
+                              key={payslip.id}
+                              className="hover:bg-muted/30 transition-colors"
                             >
-                              <Download className="size-3" />
-                              {busy === payslip.id ? "Opening…" : "PDF"}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </DataTableFrame>
+                              <td className="px-4 py-3 font-semibold text-foreground">
+                                {monthLabel(payslip.period_start.slice(0, 7))}
+                              </td>
+                              <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
+                                {payslip.period_start} to {payslip.period_end}
+                              </td>
+                              <td className="px-4 py-3 text-right text-xs tabular-nums text-foreground">
+                                {formatDays(Number(payslip.payable_days))}
+                              </td>
+                              <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
+                                {formatMoney(payslip.gross_pay)}
+                                {(() => {
+                                  const s = payslipSettlementLines(payslip);
+                                  return (
+                                    <>
+                                      {s.leaveEncashment > 0 && (
+                                        <div className="text-[11px]">
+                                          + Leave encashment{" "}
+                                          {formatMoney(s.leaveEncashment)}
+                                        </div>
+                                      )}
+                                      {s.gratuity > 0 && (
+                                        <div className="text-[11px]">
+                                          + Gratuity {formatMoney(s.gratuity)}
+                                        </div>
+                                      )}
+                                    </>
+                                  );
+                                })()}
+                              </td>
+                              <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
+                                {formatMoney(payslip.deductions)}
+                                {(() => {
+                                  const s = payslipSettlementLines(payslip);
+                                  return (
+                                    <>
+                                      {s.noticeRecovery > 0 && (
+                                        <div className="text-[11px]">
+                                          incl. Notice recovery{" "}
+                                          {formatMoney(s.noticeRecovery)}
+                                        </div>
+                                      )}
+                                      {s.assetRecovery > 0 && (
+                                        <div className="text-[11px]">
+                                          incl. Asset recovery{" "}
+                                          {formatMoney(s.assetRecovery)}
+                                        </div>
+                                      )}
+                                    </>
+                                  );
+                                })()}
+                              </td>
+                              <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-foreground">
+                                {formatMoney(payslip.net_pay)}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy === payslip.id}
+                                  onClick={() => download(payslip)}
+                                  className="h-7 text-xs gap-1 cursor-pointer"
+                                >
+                                  <Download className="size-3" />
+                                  {busy === payslip.id ? "Opening…" : "PDF"}
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </DataTableFrame>
                   }
                 />
               )}

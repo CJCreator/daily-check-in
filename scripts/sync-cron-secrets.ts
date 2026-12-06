@@ -46,16 +46,22 @@ async function main() {
     const [{ id: before }] = await sql<{ id: number }[]>`
       SELECT coalesce(max(id), 0)::bigint AS id FROM net._http_response`;
     await sql`SELECT public.trigger_scheduled_route('work_sessions', '/api/public/cron/work-sessions')`;
-    console.log("Sent a test call for work_sessions; waiting for the app's answer...");
+    console.log(
+      "Sent a test call for work_sessions; waiting for the app's answer...",
+    );
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 1500));
-      const reply = await sql<{ status_code: number | null; error_msg: string | null }[]>`
+      const reply = await sql<
+        { status_code: number | null; error_msg: string | null }[]
+      >`
         SELECT status_code, error_msg FROM net._http_response
         WHERE id > ${before} ORDER BY id DESC LIMIT 1`;
       if (reply[0]) {
         const { status_code, error_msg } = reply[0];
         if (status_code && status_code >= 200 && status_code < 300) {
-          console.log(`App accepted the call (HTTP ${status_code}). Scheduled jobs will run.`);
+          console.log(
+            `App accepted the call (HTTP ${status_code}). Scheduled jobs will run.`,
+          );
         } else if (status_code === 401) {
           console.log(
             "App refused the call (HTTP 401): CRON_SECRET here differs from the one in Vercel. " +
@@ -63,13 +69,17 @@ async function main() {
           );
           process.exitCode = 1;
         } else {
-          console.log(`App answered HTTP ${status_code ?? "none"} ${error_msg ?? ""}`.trim());
+          console.log(
+            `App answered HTTP ${status_code ?? "none"} ${error_msg ?? ""}`.trim(),
+          );
           process.exitCode = 1;
         }
         return;
       }
     }
-    console.log("No answer within 30 seconds; run db:migrate:prod:check later to see it.");
+    console.log(
+      "No answer within 30 seconds; run db:migrate:prod:check later to see it.",
+    );
   } finally {
     await sql.end();
   }

@@ -454,7 +454,8 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
   },
   me: {
     label: "Me",
-    description: "Tax declaration, reimbursements, holidays, your profile and two-step sign-in.",
+    description:
+      "Tax declaration, reimbursements, holidays, your profile and two-step sign-in.",
   },
 };
 

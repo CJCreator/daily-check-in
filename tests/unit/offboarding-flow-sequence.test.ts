@@ -25,7 +25,10 @@ describe("Ticket 25: Offboarding Flow Sequence, Clearance Ordering, Impact Previ
   beforeEach(() => {
     db = new InMemoryTestDatabase();
     client = db.createClient();
-    db.tables.user_roles = [{ id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" }, { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" }];
+    db.tables.user_roles = [
+      { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
+      { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
+    ];
 
     db.tables.employees = [
       {

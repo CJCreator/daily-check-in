@@ -41,8 +41,8 @@ function MyClaims() {
         <p className="text-xs text-muted-foreground">
           Attach the receipt. An approver decides the claim, and approved claims
           are paid with the next payroll run. Claims in a taxable category are
-          added to your taxable pay and TDS applies; other claims are not
-          taxed. Large claims need a second approval.
+          added to your taxable pay and TDS applies; other claims are not taxed.
+          Large claims need a second approval.
         </p>
         <NewClaimForm />
       </section>

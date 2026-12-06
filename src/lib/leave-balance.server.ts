@@ -101,7 +101,9 @@ export function carryAllowedIntoYear(
   const recorded = rehiredAt ? new Date(rehiredAt) : null;
   if (recorded && !Number.isNaN(recorded.getTime())) {
     // IST is UTC+05:30.
-    const recordedYear = new Date(recorded.getTime() + 330 * 60_000).getUTCFullYear();
+    const recordedYear = new Date(
+      recorded.getTime() + 330 * 60_000,
+    ).getUTCFullYear();
     if (recordedYear > startYear) floorYear = startYear + 1;
   }
   return year - 1 >= floorYear;
@@ -832,7 +834,8 @@ export async function resetLeaveBalancesForRehire(
   const year = today.year;
   const startYear = Number(serviceStartDate.slice(0, 4));
   if (startYear > year) return { year, codes: 0 };
-  const startMonth = startYear < year ? 1 : Number(serviceStartDate.slice(5, 7));
+  const startMonth =
+    startYear < year ? 1 : Number(serviceStartDate.slice(5, 7));
   const lastMonth = Math.max(today.month, startMonth);
 
   const { data: rules } = await db.from("leave_rules").select("*");

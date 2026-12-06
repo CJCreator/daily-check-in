@@ -53,7 +53,9 @@ describe("Optional holiday claims use only the code HR designates", () => {
   it("refuses the claim, with a plain message, until HR picks a code", async () => {
     await expect(
       claimOptionalHolidayCore({ holidayId: HOLIDAY_ID, context }),
-    ).rejects.toThrow(/HR hasn't chosen which leave type optional holidays use/);
+    ).rejects.toThrow(
+      /HR hasn't chosen which leave type optional holidays use/,
+    );
     // Nothing was created, and nothing fell back to CL.
     expect(
       db.tables.leave_requests.filter((r: any) =>
@@ -76,7 +78,11 @@ describe("Optional holiday claims use only the code HR designates", () => {
       (c: any) => c.code_id === CL,
     )) {
       const newId = `${chain.id}-oh`;
-      db.tables.approval_chains.push({ ...chain, id: newId, code_id: "code-oh" });
+      db.tables.approval_chains.push({
+        ...chain,
+        id: newId,
+        code_id: "code-oh",
+      });
       for (const st of db.tables.approval_chain_stages.filter(
         (s: any) => s.chain_id === chain.id,
       )) {
@@ -109,17 +115,15 @@ describe("Optional holiday claims use only the code HR designates", () => {
       archived: false,
       requires_approval: false,
     });
-    await expect(setOptionalHolidayCodeCore(client, "code-free")).rejects.toThrow(
-      /need approval/,
-    );
+    await expect(
+      setOptionalHolidayCodeCore(client, "code-free"),
+    ).rejects.toThrow(/need approval/);
     await expect(setOptionalHolidayCodeCore(client, "nope")).rejects.toThrow(
       /not found/,
     );
 
     // HR chose a code that was archived afterwards.
-    db.tables.app_config = [
-      { key: OPTIONAL_HOLIDAY_CODE_KEY, value: CL },
-    ];
+    db.tables.app_config = [{ key: OPTIONAL_HOLIDAY_CODE_KEY, value: CL }];
     const cl = db.tables.attendance_codes.find((c: any) => c.id === CL);
     cl.archived = true;
     await expect(
@@ -204,17 +208,36 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
     ];
   });
   const carry = () =>
-    db.tables.leave_balances.find((b: any) => b.id === "b27").carried_forward_days;
+    db.tables.leave_balances.find((b: any) => b.id === "b27")
+      .carried_forward_days;
 
   it("shrinks the carry when more December leave is approved", async () => {
     // closing 6 -> capped 5. Using 3 more gives closing 3.
-    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
+    await recordLeaveConsumption(
+      db.createSupabaseClient(),
+      "e1",
+      2026,
+      3,
+      "c1",
+    );
     expect(carry()).toBe(3);
   });
 
   it("grows it back (up to the cap) when December leave is cancelled", async () => {
-    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
-    await restoreLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 3, "c1");
+    await recordLeaveConsumption(
+      db.createSupabaseClient(),
+      "e1",
+      2026,
+      3,
+      "c1",
+    );
+    await restoreLeaveConsumption(
+      db.createSupabaseClient(),
+      "e1",
+      2026,
+      3,
+      "c1",
+    );
     expect(carry()).toBe(5);
   });
 
@@ -222,7 +245,13 @@ describe("Carry-forward recalculates when last year's leave changes", () => {
     db.tables.leave_balances = db.tables.leave_balances.filter(
       (b: any) => b.year === 2026,
     );
-    await recordLeaveConsumption(db.createSupabaseClient(), "e1", 2026, 1, "c1");
+    await recordLeaveConsumption(
+      db.createSupabaseClient(),
+      "e1",
+      2026,
+      1,
+      "c1",
+    );
     expect(db.tables.leave_balances).toHaveLength(1);
   });
 });
@@ -264,17 +293,23 @@ describe("Comp-off expiry handles half-day usage", () => {
 
   it("a half-used credit loses only its unused half", async () => {
     const db = setup(0.5);
-    const r = await expireStaleCompOffCredits(db.createSupabaseClient(), "2026-06-01");
+    const r = await expireStaleCompOffCredits(
+      db.createSupabaseClient(),
+      "2026-06-01",
+    );
     expect(r.decrementedDays).toBe(1.5);
     expect(db.tables.leave_balances[0].accrued_days).toBe(0.5);
   });
 
   it("whole-day usage still works as before", async () => {
     const db = setup(1);
-    const r = await expireStaleCompOffCredits(db.createSupabaseClient(), "2026-06-01");
-    expect(r.decrementedDays).toBe(1);
-    expect(db.tables.comp_off_credits.find((c: any) => c.id === "k1").status).toBe(
-      "approved",
+    const r = await expireStaleCompOffCredits(
+      db.createSupabaseClient(),
+      "2026-06-01",
     );
+    expect(r.decrementedDays).toBe(1);
+    expect(
+      db.tables.comp_off_credits.find((c: any) => c.id === "k1").status,
+    ).toBe("approved");
   });
 });

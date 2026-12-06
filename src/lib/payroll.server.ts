@@ -105,8 +105,7 @@ async function loadTaxableClaimTotals(
       .select("id, taxable")
       .in("id", claimIds);
     if (error) {
-      if (isMissingColumnError(error))
-        return { thisRun, taxableIds };
+      if (isMissingColumnError(error)) return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
     }
     for (const row of (data ?? []) as any[])
@@ -822,7 +821,10 @@ async function calculatePayrollRunBody(
     .from("locations")
     .select("id, state");
   if (locationsError) {
-    console.warn("Could not load location states for PT:", locationsError.message);
+    console.warn(
+      "Could not load location states for PT:",
+      locationsError.message,
+    );
   }
   const stateByLocation = new Map<string, string | null>(
     ((locationRows ?? []) as any[]).map((l) => [
@@ -931,15 +933,12 @@ async function calculatePayrollRunBody(
     leaveAvailableForEmployee,
     datedAttendanceForEmployee,
   } = await import("@/lib/payroll-inputs.server");
-  const { pools: balanceByEmployee, shortCodeById } = await loadLeavePools(
-    db,
-    {
-      codes: (codes ?? []) as any[],
-      codeTreatmentMap,
-      year: runYear,
-      asOf: run.period_end,
-    },
-  );
+  const { pools: balanceByEmployee, shortCodeById } = await loadLeavePools(db, {
+    codes: (codes ?? []) as any[],
+    codeTreatmentMap,
+    year: runYear,
+    asOf: run.period_end,
+  });
 
   // Precompute all ISO date strings in this period once
   const periodDates: string[] = [];

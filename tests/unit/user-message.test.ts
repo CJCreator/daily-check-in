@@ -290,33 +290,45 @@ describe("eslint REM-035 rule (SRV-33)", () => {
       "src/lib/rem035-probe.ts",
     );
 
-  it("errors on throw new Error(error.message) in src/lib", () => {
-    const messages = lint(
-      "export function f(error: any) {\n  throw new Error(error.message);\n}\n",
-    );
-    const hit = messages.find((m) => m.ruleId === "no-restricted-syntax");
-    expect(hit).toBeDefined();
-    expect(hit?.severity).toBe(2);
-    expect(hit?.message).toContain("dbError");
-  }, LINT_TIMEOUT_MS);
+  it(
+    "errors on throw new Error(error.message) in src/lib",
+    () => {
+      const messages = lint(
+        "export function f(error: any) {\n  throw new Error(error.message);\n}\n",
+      );
+      const hit = messages.find((m) => m.ruleId === "no-restricted-syntax");
+      expect(hit).toBeDefined();
+      expect(hit?.severity).toBe(2);
+      expect(hit?.message).toContain("dbError");
+    },
+    LINT_TIMEOUT_MS,
+  );
 
-  it("errors on rethrowing a PostgREST error object in src/lib", () => {
-    const messages = lint(
-      "export function f(error: any) {\n  if (error) throw error;\n}\n",
-    );
-    expect(
-      messages.some(
-        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
-      ),
-    ).toBe(true);
-  }, LINT_TIMEOUT_MS);
+  it(
+    "errors on rethrowing a PostgREST error object in src/lib",
+    () => {
+      const messages = lint(
+        "export function f(error: any) {\n  if (error) throw error;\n}\n",
+      );
+      expect(
+        messages.some(
+          (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+        ),
+      ).toBe(true);
+    },
+    LINT_TIMEOUT_MS,
+  );
 
-  it("does not warn on throw dbError(...)", () => {
-    const messages = lint(
-      'import { dbError } from "@/lib/server-utils.server";\nexport function f(error: any) {\n  throw dbError(error, "Could not save.");\n}\n',
-    );
-    expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toEqual(
-      [],
-    );
-  }, LINT_TIMEOUT_MS);
+  it(
+    "does not warn on throw dbError(...)",
+    () => {
+      const messages = lint(
+        'import { dbError } from "@/lib/server-utils.server";\nexport function f(error: any) {\n  throw dbError(error, "Could not save.");\n}\n',
+      );
+      expect(
+        messages.filter((m) => m.ruleId === "no-restricted-syntax"),
+      ).toEqual([]);
+    },
+    LINT_TIMEOUT_MS,
+  );
 });

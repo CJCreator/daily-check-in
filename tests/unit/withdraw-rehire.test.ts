@@ -629,7 +629,9 @@ function makeLeaveDb(seed: Record<string, Row[]>) {
         tables[table].push(...inserted);
         return { data: null, error: null };
       }
-      const hit = tables[table].filter((r) => eqs.every(([f, v]) => r[f] === v));
+      const hit = tables[table].filter((r) =>
+        eqs.every(([f, v]) => r[f] === v),
+      );
       if (action === "delete") {
         tables[table] = tables[table].filter((r) => !hit.includes(r));
         return { data: null, error: null };
@@ -693,19 +695,38 @@ describe("Rehire leave balances", () => {
       ],
       leave_balances: [
         // Old stint, current year: must be replaced, not added to.
-        { employee_id: "e2", code_id: "cl", year: 2026, carried_forward_days: 3, accrued_days: 9, used_days: 4 },
+        {
+          employee_id: "e2",
+          code_id: "cl",
+          year: 2026,
+          carried_forward_days: 3,
+          accrued_days: 9,
+          used_days: 4,
+        },
         // Another person's row stays.
-        { employee_id: "e9", code_id: "cl", year: 2026, carried_forward_days: 0, accrued_days: 5, used_days: 1 },
+        {
+          employee_id: "e9",
+          code_id: "cl",
+          year: 2026,
+          carried_forward_days: 0,
+          accrued_days: 5,
+          used_days: 1,
+        },
       ],
       leave_accrual_log: [
         { employee_id: "e2", code_id: "cl", year: 2026, month: 3, amount: 2 },
       ],
     });
     // Starts 16 Dec 2026: 16 of 31 days employed, 2 x 16/31 = 1.03 -> 1 (half-day rounding).
-    const res = await resetLeaveBalancesForRehire(db as any, "e2", "2026-12-16", {
-      year: 2026,
-      month: 12,
-    });
+    const res = await resetLeaveBalancesForRehire(
+      db as any,
+      "e2",
+      "2026-12-16",
+      {
+        year: 2026,
+        month: 12,
+      },
+    );
     expect(res).toEqual({ year: 2026, codes: 1 });
     const mine = tables.leave_balances.filter((r) => r.employee_id === "e2");
     expect(mine).toHaveLength(1);
@@ -714,7 +735,9 @@ describe("Rehire leave balances", () => {
       accrued_days: 1,
       used_days: 0,
     });
-    expect(tables.leave_balances.filter((r) => r.employee_id === "e9")).toHaveLength(1);
+    expect(
+      tables.leave_balances.filter((r) => r.employee_id === "e9"),
+    ).toHaveLength(1);
     // The monthly job will skip December and the stale March log is gone.
     expect(tables.leave_accrual_log).toEqual([
       { employee_id: "e2", code_id: "cl", year: 2026, month: 12, amount: 1 },

@@ -102,7 +102,8 @@ export function claimFieldErrors(
   const amount = Number(input.amount);
   if (!Number.isFinite(amount) || amount <= 0)
     errors.amount = "Enter an amount above zero.";
-  else if (amount > MAX_CLAIM_AMOUNT) errors.amount = "The amount is too large.";
+  else if (amount > MAX_CLAIM_AMOUNT)
+    errors.amount = "The amount is too large.";
   else if (round2(amount) !== amount)
     errors.amount = "The amount can have at most two decimal places.";
   else {
@@ -288,7 +289,11 @@ type PgLike = { code?: string | null; message?: string | null } | null;
 export function isMissingSchemaError(error: PgLike | undefined): boolean {
   if (!error) return false;
   const code = String(error.code ?? "");
-  if (["42703", "42P01", "42883", "PGRST204", "PGRST202", "PGRST205"].includes(code))
+  if (
+    ["42703", "42P01", "42883", "PGRST204", "PGRST202", "PGRST205"].includes(
+      code,
+    )
+  )
     return true;
   const message = String(error.message ?? "");
   return (

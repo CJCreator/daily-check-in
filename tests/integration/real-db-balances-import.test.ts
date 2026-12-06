@@ -259,145 +259,148 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   },
 );
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: opening balance import", () => {
-  function deps(tx: any): ImportDeps {
-    return {
-      loadContext: async (_db, rows) => {
-        const employees = await tx`
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: opening balance import",
+  () => {
+    function deps(tx: any): ImportDeps {
+      return {
+        loadContext: async (_db, rows) => {
+          const employees = await tx`
           SELECT id, name, employee_code, email, active, is_archived, deleted_at
           FROM public.employees`;
-        const codes =
-          await tx`SELECT id, short_code, label, archived FROM public.attendance_codes`;
-        const balances = await tx`
+          const codes =
+            await tx`SELECT id, short_code, label, archived FROM public.attendance_codes`;
+          const balances = await tx`
           SELECT id, employee_id, code_id, year, carried_forward_days, accrued_days, used_days
           FROM public.leave_balances`;
-        void rows;
-        const ctx: ValidationContext = {
-          currentYear: YEAR,
-          employees: Array.from(employees),
-          codes: Array.from(codes).map((c: any) => ({
-            ...c,
-            hasBalance: true,
-          })),
-          balances: Array.from(balances).map((b: any): BalanceRef => ({
-            ...b,
-            carried_forward_days: Number(b.carried_forward_days),
-            accrued_days: Number(b.accrued_days),
-            used_days: Number(b.used_days),
-          })),
-        };
-        return ctx;
-      },
-    };
-  }
-
-  async function runImport(tx: any, db: any, rows: RawImportRow[]) {
-    const d = deps(tx);
-    const preview = await previewBalancesImport(db, rows, YEAR, d);
-    const input: CommitInputRow[] = preview
-      .filter((p) => p.status === "change")
-      .map((p) => ({
-        ...rows.find((r) => r.line === p.line)!,
-        expected: {
-          exists: p.current!.exists,
-          accrued: p.current!.accrued,
-          carriedForward: p.current!.carriedForward,
+          void rows;
+          const ctx: ValidationContext = {
+            currentYear: YEAR,
+            employees: Array.from(employees),
+            codes: Array.from(codes).map((c: any) => ({
+              ...c,
+              hasBalance: true,
+            })),
+            balances: Array.from(balances).map((b: any): BalanceRef => ({
+              ...b,
+              carried_forward_days: Number(b.carried_forward_days),
+              accrued_days: Number(b.accrued_days),
+              used_days: Number(b.used_days),
+            })),
+          };
+          return ctx;
         },
-      }));
-    const results = input.length
-      ? await commitBalancesChunk(
-          db,
-          { rows: input, actorUserId: ACTOR, batchId: "batch-1" },
-          YEAR,
-          d,
-        )
-      : [];
-    return { preview, results };
-  }
+      };
+    }
 
-  test("writes balances with audit rows, and a second identical import is a no-op", async () => {
-    await inTx({}, async (tx, db, s) => {
-      const rows: RawImportRow[] = [
-        {
-          line: 2,
-          employeeCode: "",
-          email: s.email,
-          leaveCode: s.shortCode,
-          year: String(YEAR),
-          openingDays: "8.5",
-          carriedForwardDays: "2",
-          reason: "",
-        },
-      ];
-      const first = await runImport(tx, db, rows);
-      expect(first.results.map((r) => r.outcome)).toEqual(["written"]);
-
-      const [bal] = await tx`
-        SELECT id, accrued_days, carried_forward_days FROM public.leave_balances
-        WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId} AND year = ${YEAR}`;
-      expect(Number(bal.accrued_days)).toBe(8.5);
-      expect(Number(bal.carried_forward_days)).toBe(2);
-      const audit = await auditRows(tx, bal.id);
-      expect(audit).toHaveLength(1);
-      expect(audit[0].metadata).toMatchObject({
-        reason: "Opening balance, migration to CheckInDaily",
-        source: "opening_balance_import",
-        import_batch_id: "batch-1",
-        file_line: 2,
-      });
-
-      const second = await runImport(tx, db, rows);
-      expect(second.preview[0]!.status).toBe("no_change");
-      expect(second.results).toEqual([]);
-      expect(await auditRows(tx, bal.id)).toHaveLength(1);
-      const [again] = await tx`
-        SELECT accrued_days FROM public.leave_balances WHERE id = ${bal.id}`;
-      expect(Number(again.accrued_days)).toBe(8.5);
-    });
-  });
-
-  test("a changed balance after the preview is refused as changed", async () => {
-    await inTx({ seedAccrued: 3 }, async (tx, db, s) => {
-      const rows: RawImportRow[] = [
-        {
-          line: 2,
-          employeeCode: "",
-          email: s.email,
-          leaveCode: s.shortCode,
-          year: String(YEAR),
-          openingDays: "10",
-          carriedForwardDays: "",
-          reason: "",
-        },
-      ];
+    async function runImport(tx: any, db: any, rows: RawImportRow[]) {
       const d = deps(tx);
       const preview = await previewBalancesImport(db, rows, YEAR, d);
-      await tx`UPDATE public.leave_balances SET accrued_days = 4
+      const input: CommitInputRow[] = preview
+        .filter((p) => p.status === "change")
+        .map((p) => ({
+          ...rows.find((r) => r.line === p.line)!,
+          expected: {
+            exists: p.current!.exists,
+            accrued: p.current!.accrued,
+            carriedForward: p.current!.carriedForward,
+          },
+        }));
+      const results = input.length
+        ? await commitBalancesChunk(
+            db,
+            { rows: input, actorUserId: ACTOR, batchId: "batch-1" },
+            YEAR,
+            d,
+          )
+        : [];
+      return { preview, results };
+    }
+
+    test("writes balances with audit rows, and a second identical import is a no-op", async () => {
+      await inTx({}, async (tx, db, s) => {
+        const rows: RawImportRow[] = [
+          {
+            line: 2,
+            employeeCode: "",
+            email: s.email,
+            leaveCode: s.shortCode,
+            year: String(YEAR),
+            openingDays: "8.5",
+            carriedForwardDays: "2",
+            reason: "",
+          },
+        ];
+        const first = await runImport(tx, db, rows);
+        expect(first.results.map((r) => r.outcome)).toEqual(["written"]);
+
+        const [bal] = await tx`
+        SELECT id, accrued_days, carried_forward_days FROM public.leave_balances
+        WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId} AND year = ${YEAR}`;
+        expect(Number(bal.accrued_days)).toBe(8.5);
+        expect(Number(bal.carried_forward_days)).toBe(2);
+        const audit = await auditRows(tx, bal.id);
+        expect(audit).toHaveLength(1);
+        expect(audit[0].metadata).toMatchObject({
+          reason: "Opening balance, migration to CheckInDaily",
+          source: "opening_balance_import",
+          import_batch_id: "batch-1",
+          file_line: 2,
+        });
+
+        const second = await runImport(tx, db, rows);
+        expect(second.preview[0]!.status).toBe("no_change");
+        expect(second.results).toEqual([]);
+        expect(await auditRows(tx, bal.id)).toHaveLength(1);
+        const [again] = await tx`
+        SELECT accrued_days FROM public.leave_balances WHERE id = ${bal.id}`;
+        expect(Number(again.accrued_days)).toBe(8.5);
+      });
+    });
+
+    test("a changed balance after the preview is refused as changed", async () => {
+      await inTx({ seedAccrued: 3 }, async (tx, db, s) => {
+        const rows: RawImportRow[] = [
+          {
+            line: 2,
+            employeeCode: "",
+            email: s.email,
+            leaveCode: s.shortCode,
+            year: String(YEAR),
+            openingDays: "10",
+            carriedForwardDays: "",
+            reason: "",
+          },
+        ];
+        const d = deps(tx);
+        const preview = await previewBalancesImport(db, rows, YEAR, d);
+        await tx`UPDATE public.leave_balances SET accrued_days = 4
                WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId}`;
-      const results = await commitBalancesChunk(
-        db,
-        {
-          rows: [
-            {
-              ...rows[0]!,
-              expected: {
-                exists: true,
-                accrued: preview[0]!.current!.accrued,
-                carriedForward: preview[0]!.current!.carriedForward,
+        const results = await commitBalancesChunk(
+          db,
+          {
+            rows: [
+              {
+                ...rows[0]!,
+                expected: {
+                  exists: true,
+                  accrued: preview[0]!.current!.accrued,
+                  carriedForward: preview[0]!.current!.carriedForward,
+                },
               },
-            },
-          ],
-          actorUserId: ACTOR,
-          batchId: "b",
-        },
-        YEAR,
-        d,
-      );
-      expect(results[0]!.outcome).toBe("changed");
-      const [bal] = await tx`
+            ],
+            actorUserId: ACTOR,
+            batchId: "b",
+          },
+          YEAR,
+          d,
+        );
+        expect(results[0]!.outcome).toBe("changed");
+        const [bal] = await tx`
         SELECT accrued_days FROM public.leave_balances
         WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId}`;
-      expect(Number(bal.accrued_days)).toBe(4);
+        expect(Number(bal.accrued_days)).toBe(4);
+      });
     });
-  });
-});
+  },
+);

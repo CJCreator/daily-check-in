@@ -34,7 +34,8 @@ const drillTargetUrl = process.env["DRILL_TARGET_DB_URL"];
 
 /** Tables deliberately left out of backups. Add here only with a reason. */
 const NOT_BACKED_UP: Record<string, string> = {
-  cron_secrets: "scheduler tokens are re-created from environment settings after a restore",
+  cron_secrets:
+    "scheduler tokens are re-created from environment settings after a restore",
 };
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(

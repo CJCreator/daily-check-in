@@ -16,7 +16,11 @@ import { join } from "node:path";
 
 import { bunArgs, loadLocalEnv } from "./local-env";
 
-export const SEED_SCRIPT = join((import.meta as ImportMeta & { dir: string }).dir, "..", "seed-company.ts");
+export const SEED_SCRIPT = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "seed-company.ts",
+);
 export const SEED_FLAGS = ["--with-test-personas"] as const;
 
 /** The argv for the child seed process (exported for the unit test). */

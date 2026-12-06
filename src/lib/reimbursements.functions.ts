@@ -137,7 +137,8 @@ async function markPossibleDuplicates(
       .in("employee_id", ids)
       .gte("created_at", since)
       .limit(5000);
-  const base = "id, employee_id, amount, expense_date, category_id, status, created_at";
+  const base =
+    "id, employee_id, amount, expense_date, category_id, status, created_at";
   let { data, error } = await run(`${base}, bill_number`);
   if (error && isMissingSchemaError(error)) ({ data, error } = await run(base));
   if (error) {
@@ -201,7 +202,8 @@ function text(value: unknown, label: string, max = 500): string {
 }
 
 const HR_VIEW_DENIED = "Only HR / Admin can see all reimbursement claims.";
-const RULES_DENIED = "Only HR / Admin with payroll access can change claim rules.";
+const RULES_DENIED =
+  "Only HR / Admin with payroll access can change claim rules.";
 
 export const listReimbursementCategories = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -252,8 +254,7 @@ export const listClaimsToApprove = createServerFn({ method: "GET" })
     );
     const rows = all.filter(
       (r) =>
-        r.employee_id !== me?.id &&
-        (!me?.id || r.first_approved_by !== me.id),
+        r.employee_id !== me?.id && (!me?.id || r.first_approved_by !== me.id),
     );
     // Row-level security also lets payroll and HR-report readers see claims, so confirm the approval right.
     const ids = [...new Set(rows.map((r) => r.employee_id))];
@@ -481,7 +482,8 @@ export const submitClaim = createServerFn({ method: "POST" })
           entityId: receipt.id,
           metadata: {
             employeeId,
-            reason: "Claim could not be filed and the receipt could not be archived.",
+            reason:
+              "Claim could not be filed and the receipt could not be archived.",
             error:
               cleanupError instanceof Error
                 ? cleanupError.message
@@ -713,9 +715,7 @@ type SaveRulesInput = {
 export const saveClaimRules = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: SaveRulesInput) => {
-    const categories = Array.isArray(input?.categories)
-      ? input.categories
-      : [];
+    const categories = Array.isArray(input?.categories) ? input.categories : [];
     if (categories.length > 200) throw new Error("Too many categories.");
     return {
       secondApprovalAbove: optionalAmount(
@@ -743,7 +743,8 @@ export const saveClaimRules = createServerFn({ method: "POST" })
     const changes: Record<string, unknown>[] = [];
     for (const c of data.categories) {
       const old = previous.get(c.id);
-      if (!old) throw new Error("A category no longer exists. Reload the page.");
+      if (!old)
+        throw new Error("A category no longer exists. Reload the page.");
       const oldCap = old.cap_amount == null ? null : Number(old.cap_amount);
       if (oldCap === c.capAmount && (old.taxable === true) === c.taxable)
         continue;

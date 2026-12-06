@@ -142,172 +142,176 @@ function claimsSeed(out: {
 
 const personas: Persona[] = ["employee", "team_lead", "manager", "hr_admin"];
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: reimbursement claims", () => {
-  // ---------------------------------------------------------------- read matrix
-  test("an employee reads only their own claims and history", async () => {
-    const ids: any = {};
-    const rows = await asRole(
-      "authenticated",
-      async (tx) => ({
-        claims: await tx`SELECT id FROM public.reimbursement_claims`,
-        events: await tx`SELECT claim_id FROM public.reimbursement_events`,
-      }),
-      { persona: "employee", extraSeed: claimsSeed(ids) },
-    );
-    expect(rows.claims.map((r: any) => r.id)).toEqual([ids.own.claimId]);
-    expect(rows.events.map((r: any) => r.claim_id)).toEqual([ids.own.claimId]);
-  });
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: reimbursement claims",
+  () => {
+    // ---------------------------------------------------------------- read matrix
+    test("an employee reads only their own claims and history", async () => {
+      const ids: any = {};
+      const rows = await asRole(
+        "authenticated",
+        async (tx) => ({
+          claims: await tx`SELECT id FROM public.reimbursement_claims`,
+          events: await tx`SELECT claim_id FROM public.reimbursement_events`,
+        }),
+        { persona: "employee", extraSeed: claimsSeed(ids) },
+      );
+      expect(rows.claims.map((r: any) => r.id)).toEqual([ids.own.claimId]);
+      expect(rows.events.map((r: any) => r.claim_id)).toEqual([
+        ids.own.claimId,
+      ]);
+    });
 
-  test("a manager reads claims of the team they manage, not of other teams", async () => {
-    const ids: any = {};
-    const rows = await asRole<Row[]>(
-      "authenticated",
-      (tx) => tx`SELECT id FROM public.reimbursement_claims`,
-      { persona: "manager", extraSeed: claimsSeed(ids) },
-    );
-    const seen = rows.map((r: any) => r.id);
-    expect(seen).toContain(ids.own.claimId);
-    expect(seen).toContain(ids.teammate.claimId);
-    expect(seen).not.toContain(ids.colleague.claimId);
-  });
+    test("a manager reads claims of the team they manage, not of other teams", async () => {
+      const ids: any = {};
+      const rows = await asRole<Row[]>(
+        "authenticated",
+        (tx) => tx`SELECT id FROM public.reimbursement_claims`,
+        { persona: "manager", extraSeed: claimsSeed(ids) },
+      );
+      const seen = rows.map((r: any) => r.id);
+      expect(seen).toContain(ids.own.claimId);
+      expect(seen).toContain(ids.teammate.claimId);
+      expect(seen).not.toContain(ids.colleague.claimId);
+    });
 
-  test("a team lead reads claims of the team they lead, not of other teams", async () => {
-    const ids: any = {};
-    const rows = await asRole<Row[]>(
-      "authenticated",
-      (tx) => tx`SELECT id FROM public.reimbursement_claims`,
-      { persona: "team_lead", extraSeed: claimsSeed(ids) },
-    );
-    const seen = rows.map((r: any) => r.id);
-    expect(seen).toContain(ids.teammate.claimId);
-    expect(seen).not.toContain(ids.colleague.claimId);
-  });
+    test("a team lead reads claims of the team they lead, not of other teams", async () => {
+      const ids: any = {};
+      const rows = await asRole<Row[]>(
+        "authenticated",
+        (tx) => tx`SELECT id FROM public.reimbursement_claims`,
+        { persona: "team_lead", extraSeed: claimsSeed(ids) },
+      );
+      const seen = rows.map((r: any) => r.id);
+      expect(seen).toContain(ids.teammate.claimId);
+      expect(seen).not.toContain(ids.colleague.claimId);
+    });
 
-  test("HR reads every claim", async () => {
-    const ids: any = {};
-    const rows = await asRole<Row[]>(
-      "authenticated",
-      (tx) => tx`SELECT id FROM public.reimbursement_claims`,
-      { persona: "hr_admin", extraSeed: claimsSeed(ids) },
-    );
-    const seen = rows.map((r: any) => r.id);
-    for (const c of [ids.own, ids.teammate, ids.colleague])
-      expect(seen).toContain(c.claimId);
-  });
+    test("HR reads every claim", async () => {
+      const ids: any = {};
+      const rows = await asRole<Row[]>(
+        "authenticated",
+        (tx) => tx`SELECT id FROM public.reimbursement_claims`,
+        { persona: "hr_admin", extraSeed: claimsSeed(ids) },
+      );
+      const seen = rows.map((r: any) => r.id);
+      for (const c of [ids.own, ids.teammate, ids.colleague])
+        expect(seen).toContain(c.claimId);
+    });
 
-  test("anon can read nothing and cannot call the decision function", async () => {
-    const ids: any = {};
-    await asRole(
-      "anon",
-      async (tx) => {
-        expect(
-          await refused(
-            tx,
-            () => tx`SELECT id FROM public.reimbursement_claims`,
-          ),
-        ).toMatch(/permission denied/i);
-        expect(
-          await refused(
-            tx,
-            () => tx`SELECT id FROM public.reimbursement_events`,
-          ),
-        ).toMatch(/permission denied/i);
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.transition_reimbursement(${ids.own.claimId}::uuid, 'approve', null)`,
-          ),
-        ).toMatch(/permission denied/i);
-      },
-      { extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("everyone can read the category list", async () => {
-    const rows = await asRole<Row[]>(
-      "authenticated",
-      (tx) =>
-        tx`SELECT key FROM public.reimbursement_categories ORDER BY sort_order`,
-    );
-    expect(rows.map((r: any) => r.key)).toEqual([
-      "travel",
-      "meals",
-      "internet_phone",
-      "medical",
-      "office_supplies",
-      "other",
-    ]);
-  });
-
-  // ---------------------------------------------------------------- no browser writes
-  for (const persona of personas) {
-    test(`${persona}: direct inserts, updates and deletes are denied`, async () => {
+    test("anon can read nothing and cannot call the decision function", async () => {
       const ids: any = {};
       await asRole(
-        "authenticated",
-        async (tx, f) => {
-          const denied = /permission denied/i;
+        "anon",
+        async (tx) => {
           expect(
             await refused(
               tx,
-              () => tx`INSERT INTO public.reimbursement_claims
+              () => tx`SELECT id FROM public.reimbursement_claims`,
+            ),
+          ).toMatch(/permission denied/i);
+          expect(
+            await refused(
+              tx,
+              () => tx`SELECT id FROM public.reimbursement_events`,
+            ),
+          ).toMatch(/permission denied/i);
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.transition_reimbursement(${ids.own.claimId}::uuid, 'approve', null)`,
+            ),
+          ).toMatch(/permission denied/i);
+        },
+        { extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("everyone can read the category list", async () => {
+      const rows = await asRole<Row[]>(
+        "authenticated",
+        (tx) =>
+          tx`SELECT key FROM public.reimbursement_categories ORDER BY sort_order`,
+      );
+      expect(rows.map((r: any) => r.key)).toEqual([
+        "travel",
+        "meals",
+        "internet_phone",
+        "medical",
+        "office_supplies",
+        "other",
+      ]);
+    });
+
+    // ---------------------------------------------------------------- no browser writes
+    for (const persona of personas) {
+      test(`${persona}: direct inserts, updates and deletes are denied`, async () => {
+        const ids: any = {};
+        await asRole(
+          "authenticated",
+          async (tx, f) => {
+            const denied = /permission denied/i;
+            expect(
+              await refused(
+                tx,
+                () => tx`INSERT INTO public.reimbursement_claims
                 (employee_id, category_id, amount, expense_date, description, receipt_document_id)
                 SELECT ${f.employeeId}, c.id, 10, '2030-12-01', 'x', ${ids.own.documentId}
                 FROM public.reimbursement_categories c LIMIT 1`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () =>
-                tx`UPDATE public.reimbursement_claims SET status = 'approved' WHERE id = ${ids.own.claimId}`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () =>
-                tx`UPDATE public.reimbursement_claims SET amount = 99999 WHERE id = ${ids.own.claimId}`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () =>
-                tx`DELETE FROM public.reimbursement_claims WHERE id = ${ids.own.claimId}`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () =>
-                tx`INSERT INTO public.reimbursement_events (claim_id, action) VALUES (${ids.own.claimId}, 'approved')`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () => tx`DELETE FROM public.reimbursement_events`,
-            ),
-          ).toMatch(denied);
-          expect(
-            await refused(
-              tx,
-              () =>
-                tx`INSERT INTO public.reimbursement_categories (key, label) VALUES ('x', 'X')`,
-            ),
-          ).toMatch(denied);
-        },
-        { persona, extraSeed: claimsSeed(ids) },
-      );
-    });
-  }
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () =>
+                  tx`UPDATE public.reimbursement_claims SET status = 'approved' WHERE id = ${ids.own.claimId}`,
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () =>
+                  tx`UPDATE public.reimbursement_claims SET amount = 99999 WHERE id = ${ids.own.claimId}`,
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () =>
+                  tx`DELETE FROM public.reimbursement_claims WHERE id = ${ids.own.claimId}`,
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () =>
+                  tx`INSERT INTO public.reimbursement_events (claim_id, action) VALUES (${ids.own.claimId}, 'approved')`,
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () => tx`DELETE FROM public.reimbursement_events`,
+              ),
+            ).toMatch(denied);
+            expect(
+              await refused(
+                tx,
+                () =>
+                  tx`INSERT INTO public.reimbursement_categories (key, label) VALUES ('x', 'X')`,
+              ),
+            ).toMatch(denied);
+          },
+          { persona, extraSeed: claimsSeed(ids) },
+        );
+      });
+    }
 
-  test("the decision functions are executable by signed-in users and the service role only", async () => {
-    const rows = await asRole<Row[]>(
-      "service_role",
-      (tx) => tx`
+    test("the decision functions are executable by signed-in users and the service role only", async () => {
+      const rows = await asRole<Row[]>(
+        "service_role",
+        (tx) => tx`
         SELECT p.proname,
                has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
                has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec
@@ -315,98 +319,322 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: reimbursement claims
         WHERE p.pronamespace = 'public'::regnamespace
           AND p.proname IN ('transition_reimbursement', 'guard_reimbursement_claim',
                             'log_reimbursement_submitted', 'guard_reimbursement_event')`,
-    );
-    const byName = Object.fromEntries(rows.map((r: any) => [r.proname, r]));
-    expect(byName["transition_reimbursement"].anon_exec).toBe(false);
-    expect(byName["transition_reimbursement"].auth_exec).toBe(true);
-    for (const trigger of [
-      "guard_reimbursement_claim",
-      "log_reimbursement_submitted",
-      "guard_reimbursement_event",
-    ]) {
-      expect(byName[trigger].anon_exec).toBe(false);
-      expect(byName[trigger].auth_exec).toBe(false);
-    }
-  });
+      );
+      const byName = Object.fromEntries(rows.map((r: any) => [r.proname, r]));
+      expect(byName["transition_reimbursement"].anon_exec).toBe(false);
+      expect(byName["transition_reimbursement"].auth_exec).toBe(true);
+      for (const trigger of [
+        "guard_reimbursement_claim",
+        "log_reimbursement_submitted",
+        "guard_reimbursement_event",
+      ]) {
+        expect(byName[trigger].anon_exec).toBe(false);
+        expect(byName[trigger].auth_exec).toBe(false);
+      }
+    });
 
-  // ---------------------------------------------------------------- decisions
-  test("a manager approves a claim of their team: status, decider and history are written", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        const result = await transition(
-          tx,
-          ids.teammate.claimId,
-          "approve",
-          "Looks right",
-        );
-        expect(result).toMatchObject({ status: "approved", forced: false });
-        const row = await claimRow(tx, ids.teammate.claimId);
-        expect(row.status).toBe("approved");
-        expect(row.decided_by).toBe(f.employeeId);
-        expect(row.decision_comment).toBe("Looks right");
-        expect(await eventActions(tx, ids.teammate.claimId)).toEqual([
-          "submitted",
-          "approved",
-        ]);
-      },
-      { persona: "manager", extraSeed: claimsSeed(ids) },
-    );
-  });
+    // ---------------------------------------------------------------- decisions
+    test("a manager approves a claim of their team: status, decider and history are written", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          const result = await transition(
+            tx,
+            ids.teammate.claimId,
+            "approve",
+            "Looks right",
+          );
+          expect(result).toMatchObject({ status: "approved", forced: false });
+          const row = await claimRow(tx, ids.teammate.claimId);
+          expect(row.status).toBe("approved");
+          expect(row.decided_by).toBe(f.employeeId);
+          expect(row.decision_comment).toBe("Looks right");
+          expect(await eventActions(tx, ids.teammate.claimId)).toEqual([
+            "submitted",
+            "approved",
+          ]);
+        },
+        { persona: "manager", extraSeed: claimsSeed(ids) },
+      );
+    });
 
-  test("a team lead approves a claim of their team", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        const result = await transition(tx, ids.teammate.claimId, "approve");
-        expect(result.status).toBe("approved");
-      },
-      { persona: "team_lead", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("an approver cannot decide a claim outside their scope", async () => {
-    for (const persona of ["manager", "team_lead"] as Persona[]) {
+    test("a team lead approves a claim of their team", async () => {
       const ids: any = {};
       await asRole(
         "authenticated",
         async (tx) => {
+          const result = await transition(tx, ids.teammate.claimId, "approve");
+          expect(result.status).toBe("approved");
+        },
+        { persona: "team_lead", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("an approver cannot decide a claim outside their scope", async () => {
+      for (const persona of ["manager", "team_lead"] as Persona[]) {
+        const ids: any = {};
+        await asRole(
+          "authenticated",
+          async (tx) => {
+            for (const action of ["approve", "reject"]) {
+              expect(
+                await refused(tx, () =>
+                  transition(tx, ids.colleague.claimId, action, "no"),
+                ),
+              ).toMatch(/can't act on this claim/i);
+            }
+            expect((await claimRow(tx, ids.colleague.claimId)).status).toBe(
+              "pending",
+            );
+          },
+          { persona, extraSeed: claimsSeed(ids) },
+        );
+      }
+    });
+
+    test("a plain employee cannot approve or reject anyone's claim", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          for (const claim of [ids.teammate, ids.colleague]) {
+            expect(
+              await refused(tx, () => transition(tx, claim.claimId, "approve")),
+            ).toMatch(/can't act on this claim/i);
+          }
+        },
+        { persona: "employee", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("nobody decides their own claim, whatever their role", async () => {
+      for (const persona of ["team_lead", "manager", "hr_admin"] as Persona[]) {
+        const ids: any = {};
+        await asRole(
+          "authenticated",
+          async (tx) => {
+            for (const action of [
+              "approve",
+              "reject",
+              "force_approve",
+              "force_reject",
+            ]) {
+              expect(
+                await refused(tx, () =>
+                  transition(tx, ids.own.claimId, action, "x"),
+                ),
+              ).toMatch(/cannot approve or reject your own claim/i);
+            }
+            expect((await claimRow(tx, ids.own.claimId)).status).toBe(
+              "pending",
+            );
+          },
+          { persona, extraSeed: claimsSeed(ids) },
+        );
+      }
+    });
+
+    test("a rejection needs a reason and records it", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          expect(
+            await refused(tx, () =>
+              transition(tx, ids.teammate.claimId, "reject", "  "),
+            ),
+          ).toMatch(/reason is required/i);
+          const result = await transition(
+            tx,
+            ids.teammate.claimId,
+            "reject",
+            "Receipt unreadable",
+          );
+          expect(result.status).toBe("rejected");
+          const row = await claimRow(tx, ids.teammate.claimId);
+          expect(row.decision_comment).toBe("Receipt unreadable");
+          expect(await eventActions(tx, ids.teammate.claimId)).toEqual([
+            "submitted",
+            "rejected",
+          ]);
+        },
+        { persona: "manager", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("a decided claim cannot be decided again", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          await transition(tx, ids.teammate.claimId, "approve");
           for (const action of ["approve", "reject"]) {
             expect(
               await refused(tx, () =>
-                transition(tx, ids.colleague.claimId, action, "no"),
+                transition(tx, ids.teammate.claimId, action, "late"),
               ),
-            ).toMatch(/can't act on this claim/i);
+            ).toMatch(/already resolved/i);
           }
-          expect((await claimRow(tx, ids.colleague.claimId)).status).toBe(
-            "pending",
+          expect((await claimRow(tx, ids.teammate.claimId)).status).toBe(
+            "approved",
           );
         },
-        { persona, extraSeed: claimsSeed(ids) },
+        { persona: "manager", extraSeed: claimsSeed(ids) },
       );
-    }
-  });
+    });
 
-  test("a plain employee cannot approve or reject anyone's claim", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        for (const claim of [ids.teammate, ids.colleague]) {
-          expect(
-            await refused(tx, () => transition(tx, claim.claimId, "approve")),
-          ).toMatch(/can't act on this claim/i);
-        }
-      },
-      { persona: "employee", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("nobody decides their own claim, whatever their role", async () => {
-    for (const persona of ["team_lead", "manager", "hr_admin"] as Persona[]) {
+    test("HR steps in on any claim with force_approve and force_reject", async () => {
       const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          const approved = await transition(
+            tx,
+            ids.colleague.claimId,
+            "force_approve",
+          );
+          expect(approved).toMatchObject({ status: "approved", forced: true });
+          expect((await claimRow(tx, ids.colleague.claimId)).forced).toBe(true);
+          const rejected = await transition(
+            tx,
+            ids.teammate.claimId,
+            "force_reject",
+            "Not allowed",
+          );
+          expect(rejected).toMatchObject({ status: "rejected", forced: true });
+        },
+        { persona: "hr_admin", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("only HR can force-resolve", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          expect(
+            await refused(tx, () =>
+              transition(tx, ids.teammate.claimId, "force_approve"),
+            ),
+          ).toMatch(/Only HR Admins can force-resolve/i);
+        },
+        { persona: "manager", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("the claimant withdraws their own pending claim, and only that", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          expect(
+            await refused(tx, () =>
+              transition(tx, ids.teammate.claimId, "withdraw"),
+            ),
+          ).toMatch(/Claim not found/i);
+          const result = await transition(tx, ids.own.claimId, "withdraw");
+          expect(result.status).toBe("withdrawn");
+          expect(await eventActions(tx, ids.own.claimId)).toEqual([
+            "submitted",
+            "withdrawn",
+          ]);
+          expect(
+            await refused(tx, () =>
+              transition(tx, ids.own.claimId, "withdraw"),
+            ),
+          ).toMatch(/Only a pending claim/i);
+        },
+        { persona: "employee", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    test("an approved claim cannot be withdrawn", async () => {
+      const own: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          expect(
+            await refused(tx, () =>
+              transition(tx, own.claim.claimId, "withdraw"),
+            ),
+          ).toMatch(/Only a pending claim/i);
+        },
+        {
+          persona: "employee",
+          extraSeed: async (tx, f) => {
+            own.claim = await seedClaim(tx, f.employeeId, {
+              status: "approved",
+            });
+          },
+        },
+      );
+    });
+
+    test("an unknown action is refused", async () => {
+      const ids: any = {};
+      await asRole(
+        "authenticated",
+        async (tx) => {
+          expect(
+            await refused(tx, () => transition(tx, ids.own.claimId, "pay")),
+          ).toMatch(/Unknown action/i);
+        },
+        { persona: "hr_admin", extraSeed: claimsSeed(ids) },
+      );
+    });
+
+    // ---------------------------------------------------------------- paid claims are final
+    test("a paid claim cannot change, even for the table owner", async () => {
+      const paid: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          await tx`RESET ROLE`;
+          const denied = (sql: string) =>
+            refused(tx, () => tx.unsafe(sql, [paid.claim.claimId]));
+          expect(
+            await denied(
+              `UPDATE public.reimbursement_claims SET status = 'rejected' WHERE id = $1`,
+            ),
+          ).toMatch(/paid reimbursement claim cannot change/i);
+          expect(
+            await denied(
+              `UPDATE public.reimbursement_claims SET decision_comment = 'x' WHERE id = $1`,
+            ),
+          ).toMatch(/paid reimbursement claim cannot change/i);
+          expect(
+            await denied(
+              `UPDATE public.reimbursement_claims SET amount = 1 WHERE id = $1`,
+            ),
+          ).toMatch(/cannot be edited/i);
+          expect(
+            await denied(
+              `DELETE FROM public.reimbursement_claims WHERE id = $1`,
+            ),
+          ).toMatch(/cannot be deleted/i);
+          expect(
+            await refused(tx, () =>
+              tx.unsafe(`UPDATE public.reimbursement_events SET comment = 'x'`),
+            ),
+          ).toMatch(/append-only/i);
+          void f;
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            paid.claim = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "paid",
+              runId: f.payrollRunId,
+              payslipId: f.payslipId,
+            });
+          },
+        },
+      );
+    });
+
+    test("the paid decision and the pay-out cannot go through the decision function", async () => {
+      const paid: any = {};
       await asRole(
         "authenticated",
         async (tx) => {
@@ -418,565 +646,350 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: reimbursement claims
           ]) {
             expect(
               await refused(tx, () =>
-                transition(tx, ids.own.claimId, action, "x"),
+                transition(tx, paid.claim.claimId, action, "x"),
               ),
-            ).toMatch(/cannot approve or reject your own claim/i);
+            ).toMatch(/already resolved/i);
           }
-          expect((await claimRow(tx, ids.own.claimId)).status).toBe("pending");
         },
-        { persona, extraSeed: claimsSeed(ids) },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            paid.claim = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "paid",
+              runId: f.payrollRunId,
+              payslipId: f.payslipId,
+            });
+          },
+        },
       );
-    }
-  });
+    });
 
-  test("a rejection needs a reason and records it", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        expect(
-          await refused(tx, () =>
-            transition(tx, ids.teammate.claimId, "reject", "  "),
-          ),
-        ).toMatch(/reason is required/i);
-        const result = await transition(
-          tx,
-          ids.teammate.claimId,
-          "reject",
-          "Receipt unreadable",
-        );
-        expect(result.status).toBe("rejected");
-        const row = await claimRow(tx, ids.teammate.claimId);
-        expect(row.decision_comment).toBe("Receipt unreadable");
-        expect(await eventActions(tx, ids.teammate.claimId)).toEqual([
-          "submitted",
-          "rejected",
-        ]);
-      },
-      { persona: "manager", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("a decided claim cannot be decided again", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        await transition(tx, ids.teammate.claimId, "approve");
-        for (const action of ["approve", "reject"]) {
+    test("a pending claim cannot jump to paid, and a paid claim needs its run and payslip", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          await tx`RESET ROLE`;
           expect(
-            await refused(tx, () =>
-              transition(tx, ids.teammate.claimId, action, "late"),
-            ),
-          ).toMatch(/already resolved/i);
-        }
-        expect((await claimRow(tx, ids.teammate.claimId)).status).toBe(
-          "approved",
-        );
-      },
-      { persona: "manager", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("HR steps in on any claim with force_approve and force_reject", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        const approved = await transition(
-          tx,
-          ids.colleague.claimId,
-          "force_approve",
-        );
-        expect(approved).toMatchObject({ status: "approved", forced: true });
-        expect((await claimRow(tx, ids.colleague.claimId)).forced).toBe(true);
-        const rejected = await transition(
-          tx,
-          ids.teammate.claimId,
-          "force_reject",
-          "Not allowed",
-        );
-        expect(rejected).toMatchObject({ status: "rejected", forced: true });
-      },
-      { persona: "hr_admin", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("only HR can force-resolve", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        expect(
-          await refused(tx, () =>
-            transition(tx, ids.teammate.claimId, "force_approve"),
-          ),
-        ).toMatch(/Only HR Admins can force-resolve/i);
-      },
-      { persona: "manager", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("the claimant withdraws their own pending claim, and only that", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        expect(
-          await refused(tx, () =>
-            transition(tx, ids.teammate.claimId, "withdraw"),
-          ),
-        ).toMatch(/Claim not found/i);
-        const result = await transition(tx, ids.own.claimId, "withdraw");
-        expect(result.status).toBe("withdrawn");
-        expect(await eventActions(tx, ids.own.claimId)).toEqual([
-          "submitted",
-          "withdrawn",
-        ]);
-        expect(
-          await refused(tx, () => transition(tx, ids.own.claimId, "withdraw")),
-        ).toMatch(/Only a pending claim/i);
-      },
-      { persona: "employee", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  test("an approved claim cannot be withdrawn", async () => {
-    const own: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        expect(
-          await refused(tx, () =>
-            transition(tx, own.claim.claimId, "withdraw"),
-          ),
-        ).toMatch(/Only a pending claim/i);
-      },
-      {
-        persona: "employee",
-        extraSeed: async (tx, f) => {
-          own.claim = await seedClaim(tx, f.employeeId, { status: "approved" });
-        },
-      },
-    );
-  });
-
-  test("an unknown action is refused", async () => {
-    const ids: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        expect(
-          await refused(tx, () => transition(tx, ids.own.claimId, "pay")),
-        ).toMatch(/Unknown action/i);
-      },
-      { persona: "hr_admin", extraSeed: claimsSeed(ids) },
-    );
-  });
-
-  // ---------------------------------------------------------------- paid claims are final
-  test("a paid claim cannot change, even for the table owner", async () => {
-    const paid: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        await tx`RESET ROLE`;
-        const denied = (sql: string) =>
-          refused(tx, () => tx.unsafe(sql, [paid.claim.claimId]));
-        expect(
-          await denied(
-            `UPDATE public.reimbursement_claims SET status = 'rejected' WHERE id = $1`,
-          ),
-        ).toMatch(/paid reimbursement claim cannot change/i);
-        expect(
-          await denied(
-            `UPDATE public.reimbursement_claims SET decision_comment = 'x' WHERE id = $1`,
-          ),
-        ).toMatch(/paid reimbursement claim cannot change/i);
-        expect(
-          await denied(
-            `UPDATE public.reimbursement_claims SET amount = 1 WHERE id = $1`,
-          ),
-        ).toMatch(/cannot be edited/i);
-        expect(
-          await denied(`DELETE FROM public.reimbursement_claims WHERE id = $1`),
-        ).toMatch(/cannot be deleted/i);
-        expect(
-          await refused(tx, () =>
-            tx.unsafe(`UPDATE public.reimbursement_events SET comment = 'x'`),
-          ),
-        ).toMatch(/append-only/i);
-        void f;
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          paid.claim = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "paid",
-            runId: f.payrollRunId,
-            payslipId: f.payslipId,
-          });
-        },
-      },
-    );
-  });
-
-  test("the paid decision and the pay-out cannot go through the decision function", async () => {
-    const paid: any = {};
-    await asRole(
-      "authenticated",
-      async (tx) => {
-        for (const action of [
-          "approve",
-          "reject",
-          "force_approve",
-          "force_reject",
-        ]) {
-          expect(
-            await refused(tx, () =>
-              transition(tx, paid.claim.claimId, action, "x"),
-            ),
-          ).toMatch(/already resolved/i);
-        }
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          paid.claim = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "paid",
-            runId: f.payrollRunId,
-            payslipId: f.payslipId,
-          });
-        },
-      },
-    );
-  });
-
-  test("a pending claim cannot jump to paid, and a paid claim needs its run and payslip", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        await tx`RESET ROLE`;
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`UPDATE public.reimbursement_claims
+            await refused(
+              tx,
+              () =>
+                tx`UPDATE public.reimbursement_claims
                  SET status = 'paid', payroll_run_id = ${f.payrollRunId}, payslip_id = ${f.payslipId},
                      paid_on = '2031-02-01'
                  WHERE id = ${seeded.pending.claimId}`,
-          ),
-        ).toMatch(/must be approved before it is paid/i);
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`UPDATE public.reimbursement_claims SET status = 'paid'
+            ),
+          ).toMatch(/must be approved before it is paid/i);
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`UPDATE public.reimbursement_claims SET status = 'paid'
                  WHERE id = ${seeded.approved.claimId}`,
-          ),
-        ).toMatch(/reimbursement_claims_paid_fields/i);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.pending = await seedClaim(tx, f.teammateEmployeeId);
-          seeded.approved = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-          });
+            ),
+          ).toMatch(/reimbursement_claims_paid_fields/i);
         },
-      },
-    );
-  });
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.pending = await seedClaim(tx, f.teammateEmployeeId);
+            seeded.approved = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+            });
+          },
+        },
+      );
+    });
 
-  // ---------------------------------------------------------------- finalize pays claims
-  /** Plants a draft-run payslip for the teammate that lists the given claims. */
-  async function listOnPayslip(
-    tx: any,
-    payslipId: string,
-    items: { id: string; amount: number }[],
-    total?: number,
-  ) {
-    const json = items.map((i) => ({
-      claim_id: i.id,
-      amount: i.amount,
-      expense_date: "2030-12-10",
-      category: "Travel",
-      description: "Taxi to client",
-    }));
-    const sum = total ?? items.reduce((s, i) => s + i.amount, 0);
-    await tx`UPDATE public.payslips
+    // ---------------------------------------------------------------- finalize pays claims
+    /** Plants a draft-run payslip for the teammate that lists the given claims. */
+    async function listOnPayslip(
+      tx: any,
+      payslipId: string,
+      items: { id: string; amount: number }[],
+      total?: number,
+    ) {
+      const json = items.map((i) => ({
+        claim_id: i.id,
+        amount: i.amount,
+        expense_date: "2030-12-10",
+        category: "Travel",
+        description: "Taxi to client",
+      }));
+      const sum = total ?? items.reduce((s, i) => s + i.amount, 0);
+      await tx`UPDATE public.payslips
              SET reimbursements = ${sum}, reimbursement_items = ${tx.json(json)}
              WHERE id = ${payslipId}`;
-  }
+    }
 
-  test("finalize marks the run's claims paid with the run and payslip, history and audit rows", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
-        for (const c of [seeded.a, seeded.b]) {
-          const row = await claimRow(tx, c.claimId);
-          expect(row.status).toBe("paid");
-          expect(row.payroll_run_id).toBe(f.payrollRunId);
-          expect(row.payslip_id).toBe(f.payslipId);
-          expect(row.paid_on).not.toBeNull();
-          expect(await eventActions(tx, c.claimId)).toEqual([
-            "submitted",
-            "paid",
-          ]);
-        }
-        // The claim approved but not on the payslip waits for the next run.
-        expect((await claimRow(tx, seeded.waiting.claimId)).status).toBe(
-          "approved",
-        );
-        const run = await asOwner(tx, async () => {
-          const [r] =
-            await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
-          return r;
-        });
-        expect(run.status).toBe("finalized");
-        const audit = await asOwner<Row[]>(
-          tx,
-          () => tx`SELECT entity_id, action FROM public.audit_logs
+    test("finalize marks the run's claims paid with the run and payslip, history and audit rows", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
+          for (const c of [seeded.a, seeded.b]) {
+            const row = await claimRow(tx, c.claimId);
+            expect(row.status).toBe("paid");
+            expect(row.payroll_run_id).toBe(f.payrollRunId);
+            expect(row.payslip_id).toBe(f.payslipId);
+            expect(row.paid_on).not.toBeNull();
+            expect(await eventActions(tx, c.claimId)).toEqual([
+              "submitted",
+              "paid",
+            ]);
+          }
+          // The claim approved but not on the payslip waits for the next run.
+          expect((await claimRow(tx, seeded.waiting.claimId)).status).toBe(
+            "approved",
+          );
+          const run = await asOwner(tx, async () => {
+            const [r] =
+              await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
+            return r;
+          });
+          expect(run.status).toBe("finalized");
+          const audit = await asOwner<Row[]>(
+            tx,
+            () => tx`SELECT entity_id, action FROM public.audit_logs
                    WHERE action = 'reimbursement_paid'
                      AND entity_id IN (${seeded.a.claimId}, ${seeded.b.claimId})`,
-        );
-        expect(audit.length).toBe(2);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-            amount: 500.5,
-          });
-          seeded.b = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-            amount: 99.5,
-          });
-          seeded.waiting = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-          });
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.a.claimId, amount: 500.5 },
-            { id: seeded.b.claimId, amount: 99.5 },
-          ]);
+          );
+          expect(audit.length).toBe(2);
         },
-      },
-    );
-  });
-
-  test("a claim that is not payable aborts the finalize and leaves everything as it was", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
-          ),
-        ).toMatch(/no longer payable/i);
-        const run = await asOwner(tx, async () => {
-          const [r] =
-            await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
-          return r;
-        });
-        expect(run.status).toBe("draft");
-        // The good claim listed before the bad one was not left half paid.
-        expect((await claimRow(tx, seeded.good.claimId)).status).toBe(
-          "approved",
-        );
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.good = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-          });
-          // A claim that is still pending (or was paid by another run) must not be paid here.
-          seeded.pending = await seedClaim(tx, f.teammateEmployeeId);
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.good.claimId, amount: 500 },
-            { id: seeded.pending.claimId, amount: 500 },
-          ]);
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+              amount: 500.5,
+            });
+            seeded.b = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+              amount: 99.5,
+            });
+            seeded.waiting = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+            });
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.a.claimId, amount: 500.5 },
+              { id: seeded.b.claimId, amount: 99.5 },
+            ]);
+          },
         },
-      },
-    );
-  });
+      );
+    });
 
-  test("a claim already paid by another run cannot be paid again", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
-          ),
-        ).toMatch(/no longer payable/i);
-        const row = await claimRow(tx, seeded.paid.claimId);
-        expect(row.status).toBe("paid");
-        expect(row.payroll_run_id).toBe(seeded.otherRunId);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          const [{ id: otherRunId }] = await tx`
-            INSERT INTO public.payroll_runs (period_start, period_end, status)
-            VALUES ('2031-02-01', '2031-02-28', 'finalized') RETURNING id`;
-          const [{ id: otherSlip }] = await tx`
-            INSERT INTO public.payslips (payroll_run_id, employee_id, period_start, period_end)
-            VALUES (${otherRunId}, ${f.teammateEmployeeId}, '2031-02-01', '2031-02-28') RETURNING id`;
-          seeded.otherRunId = otherRunId;
-          seeded.paid = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "paid",
-            runId: otherRunId,
-            payslipId: otherSlip,
+    test("a claim that is not payable aborts the finalize and leaves everything as it was", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
+            ),
+          ).toMatch(/no longer payable/i);
+          const run = await asOwner(tx, async () => {
+            const [r] =
+              await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
+            return r;
           });
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.paid.claimId, amount: 500 },
-          ]);
-        },
-      },
-    );
-  });
-
-  test("a payslip whose reimbursements do not match its claims cannot be finalized", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
-          ),
-        ).toMatch(/do not match its claims/i);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-          });
-          await listOnPayslip(
-            tx,
-            f.payslipId,
-            [{ id: seeded.a.claimId, amount: 500 }],
-            700,
+          expect(run.status).toBe("draft");
+          // The good claim listed before the bad one was not left half paid.
+          expect((await claimRow(tx, seeded.good.claimId)).status).toBe(
+            "approved",
           );
         },
-      },
-    );
-  });
-
-  test("a claim listed for another employee's payslip cannot be paid on it", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
-          ),
-        ).toMatch(/no longer payable/i);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.other = await seedClaim(tx, f.colleagueEmployeeId, {
-            status: "approved",
-          });
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.other.claimId, amount: 500 },
-          ]);
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.good = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+            });
+            // A claim that is still pending (or was paid by another run) must not be paid here.
+            seeded.pending = await seedClaim(tx, f.teammateEmployeeId);
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.good.claimId, amount: 500 },
+              { id: seeded.pending.claimId, amount: 500 },
+            ]);
+          },
         },
-      },
-    );
-  });
+      );
+    });
 
-  test("a claim dated after the period end cannot be paid by that run", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
-          ),
-        ).toMatch(/no longer payable/i);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.late = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-            expenseDate: "2031-03-01",
-          });
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.late.claimId, amount: 500 },
-          ]);
+    test("a claim already paid by another run cannot be paid again", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
+            ),
+          ).toMatch(/no longer payable/i);
+          const row = await claimRow(tx, seeded.paid.claimId);
+          expect(row.status).toBe("paid");
+          expect(row.payroll_run_id).toBe(seeded.otherRunId);
         },
-      },
-    );
-  });
-
-  test("a run with no claims still finalizes", async () => {
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
-        const run = await asOwner(tx, async () => {
-          const [r] =
-            await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
-          return r;
-        });
-        expect(run.status).toBe("finalized");
-      },
-      { persona: "hr_admin" },
-    );
-  });
-
-  test("a finalized run's payslip, with its reimbursements, is immutable", async () => {
-    const seeded: any = {};
-    await asRole(
-      "authenticated",
-      async (tx, f) => {
-        await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
-        await tx`RESET ROLE`;
-        expect(
-          await refused(
-            tx,
-            () =>
-              tx`UPDATE public.payslips SET reimbursements = 0, net_pay = 1 WHERE id = ${f.payslipId}`,
-          ),
-        ).toMatch(/Cannot modify payslips of a finalized payroll run/i);
-      },
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
-            status: "approved",
-          });
-          await listOnPayslip(tx, f.payslipId, [
-            { id: seeded.a.claimId, amount: 500 },
-          ]);
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            const [{ id: otherRunId }] = await tx`
+            INSERT INTO public.payroll_runs (period_start, period_end, status)
+            VALUES ('2031-02-01', '2031-02-28', 'finalized') RETURNING id`;
+            const [{ id: otherSlip }] = await tx`
+            INSERT INTO public.payslips (payroll_run_id, employee_id, period_start, period_end)
+            VALUES (${otherRunId}, ${f.teammateEmployeeId}, '2031-02-01', '2031-02-28') RETURNING id`;
+            seeded.otherRunId = otherRunId;
+            seeded.paid = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "paid",
+              runId: otherRunId,
+              payslipId: otherSlip,
+            });
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.paid.claimId, amount: 500 },
+            ]);
+          },
         },
-      },
-    );
-  });
-});
+      );
+    });
+
+    test("a payslip whose reimbursements do not match its claims cannot be finalized", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
+            ),
+          ).toMatch(/do not match its claims/i);
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+            });
+            await listOnPayslip(
+              tx,
+              f.payslipId,
+              [{ id: seeded.a.claimId, amount: 500 }],
+              700,
+            );
+          },
+        },
+      );
+    });
+
+    test("a claim listed for another employee's payslip cannot be paid on it", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
+            ),
+          ).toMatch(/no longer payable/i);
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.other = await seedClaim(tx, f.colleagueEmployeeId, {
+              status: "approved",
+            });
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.other.claimId, amount: 500 },
+            ]);
+          },
+        },
+      );
+    });
+
+    test("a claim dated after the period end cannot be paid by that run", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`,
+            ),
+          ).toMatch(/no longer payable/i);
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.late = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+              expenseDate: "2031-03-01",
+            });
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.late.claimId, amount: 500 },
+            ]);
+          },
+        },
+      );
+    });
+
+    test("a run with no claims still finalizes", async () => {
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
+          const run = await asOwner(tx, async () => {
+            const [r] =
+              await tx`SELECT status FROM public.payroll_runs WHERE id = ${f.payrollRunId}`;
+            return r;
+          });
+          expect(run.status).toBe("finalized");
+        },
+        { persona: "hr_admin" },
+      );
+    });
+
+    test("a finalized run's payslip, with its reimbursements, is immutable", async () => {
+      const seeded: any = {};
+      await asRole(
+        "authenticated",
+        async (tx, f) => {
+          await tx`SELECT public.finalize_payroll_run(${f.payrollRunId}::uuid)`;
+          await tx`RESET ROLE`;
+          expect(
+            await refused(
+              tx,
+              () =>
+                tx`UPDATE public.payslips SET reimbursements = 0, net_pay = 1 WHERE id = ${f.payslipId}`,
+            ),
+          ).toMatch(/Cannot modify payslips of a finalized payroll run/i);
+        },
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            seeded.a = await seedClaim(tx, f.teammateEmployeeId, {
+              status: "approved",
+            });
+            await listOnPayslip(tx, f.payslipId, [
+              { id: seeded.a.claimId, amount: 500 },
+            ]);
+          },
+        },
+      );
+    });
+  },
+);
 
 // ------------------------------------------------------------------ the race (committed rows)
 describe.skipIf(skipWithoutDb(!!testDbUrl))(

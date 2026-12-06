@@ -370,10 +370,12 @@ export async function checkOutWorkSessionCore(
 /** Check-in / Start Shift from work clock or mark screen */
 export const checkInWorkSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input?: { mode?: "office" | "wfh"; confirmCancelLeave?: boolean }) => {
-    const mode: "office" | "wfh" = input?.mode === "wfh" ? "wfh" : "office";
-    return { mode, confirmCancelLeave: Boolean(input?.confirmCancelLeave) };
-  })
+  .validator(
+    (input?: { mode?: "office" | "wfh"; confirmCancelLeave?: boolean }) => {
+      const mode: "office" | "wfh" = input?.mode === "wfh" ? "wfh" : "office";
+      return { mode, confirmCancelLeave: Boolean(input?.confirmCancelLeave) };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { employee } = await myContext(supabase, userId);

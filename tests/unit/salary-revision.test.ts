@@ -125,9 +125,9 @@ describe("planSalaryRevision: starting salary", () => {
   });
 
   it("needs a joining date to record the starting salary", () => {
-    expect(
-      refused(plan({ employee: { ...EMP, joinDate: null } })),
-    ).toBe(SALARY_NEEDS_JOIN_DATE_MESSAGE);
+    expect(refused(plan({ employee: { ...EMP, joinDate: null } }))).toBe(
+      SALARY_NEEDS_JOIN_DATE_MESSAGE,
+    );
   });
 
   it("closes the ESI first-raise gap: the period's contractual wage is the starting wage", () => {
@@ -174,12 +174,12 @@ describe("planSalaryRevision: arrears for paid months", () => {
       }),
     );
     expect(p.inForceNow).toBe(true);
-    expect(p.arrears.map((a) => [a.sourceRunId, a.direction, a.amount])).toEqual(
-      [
-        ["run-sep", "credit", 3000], // 6,000 x 15/30
-        ["run-oct", "credit", 6000],
-      ],
-    );
+    expect(
+      p.arrears.map((a) => [a.sourceRunId, a.direction, a.amount]),
+    ).toEqual([
+      ["run-sep", "credit", 3000], // 6,000 x 15/30
+      ["run-oct", "credit", 6000],
+    ]);
     expect(p.arrears[0]!.reason).toContain(
       "Salary arrears for September 2026 (15 of 30 days)",
     );
@@ -190,12 +190,18 @@ describe("planSalaryRevision: arrears for paid months", () => {
 
   it("a back-dated reduction becomes a recovery", () => {
     const p = ok(
-      plan({ effectiveFrom: "2026-10-01", newBaseSalary: 27000, paidRuns: [OCT] }),
+      plan({
+        effectiveFrom: "2026-10-01",
+        newBaseSalary: 27000,
+        paidRuns: [OCT],
+      }),
     );
     expect(p.arrears).toHaveLength(1);
     expect(p.arrears[0]!.direction).toBe("deduction");
     expect(p.arrears[0]!.amount).toBe(3000);
-    expect(p.arrears[0]!.reason).toStartWith("Salary recovery for October 2026");
+    expect(p.arrears[0]!.reason).toStartWith(
+      "Salary recovery for October 2026",
+    );
   });
 
   it("refuses back-dating before migration 0122, with a plain message", () => {
@@ -271,7 +277,9 @@ describe("recordSalaryRevisionCore", () => {
   it("checks salary permission from the session before reading anything", async () => {
     const { deps, calls } = fakeDeps({
       requireSalaryEdit: async () => {
-        throw new Error("Only someone with salary permission can revise a salary.");
+        throw new Error(
+          "Only someone with salary permission can revise a salary.",
+        );
       },
       loadEmployee: async () => {
         throw new Error("must not read");
@@ -339,7 +347,9 @@ describe("wiring", () => {
     expect(text).toContain("recordSalaryRevisionCore(");
     expect(text).toContain("supabaseOneTimeLineStore(db)");
     expect(text).toMatch(/kind: "adjustment",[\s\S]*?payrollRunId: null,/);
-    expect(text).toContain('"salary.edit",\n        "Only someone with salary permission can revise a salary."');
+    expect(text).toContain(
+      '"salary.edit",\n        "Only someone with salary permission can revise a salary."',
+    );
   });
 
   it("the dialog asks for an effective date and a reason and lists past revisions", () => {

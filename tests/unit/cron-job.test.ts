@@ -519,7 +519,8 @@ test("Cron Job: each job pings its own heartbeat address", () => {
   } finally {
     if (keep.base === undefined) delete process.env["CRON_HEARTBEAT_URL"];
     else process.env["CRON_HEARTBEAT_URL"] = keep.base;
-    if (keep.own === undefined) delete process.env["CRON_HEARTBEAT_URL_RETENTION"];
+    if (keep.own === undefined)
+      delete process.env["CRON_HEARTBEAT_URL_RETENTION"];
     else process.env["CRON_HEARTBEAT_URL_RETENTION"] = keep.own;
   }
 });

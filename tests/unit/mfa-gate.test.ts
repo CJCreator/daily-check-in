@@ -15,7 +15,11 @@ import {
   TWO_STEP_REQUIRED_MESSAGE,
 } from "@/lib/mfa";
 
-const root = join((import.meta as ImportMeta & { dir: string }).dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const read = (...p: string[]) => readFileSync(join(root, ...p), "utf8");
 
 describe("requiresTwoStep", () => {
@@ -34,34 +38,56 @@ describe("decideTwoStep", () => {
   const emp = ["employee"];
 
   it("sends HR/Admin with no authenticator to set one up", () => {
-    expect(decideTwoStep({ roles: hr, currentLevel: "aal1", nextLevel: "aal1" })).toBe("enrol");
-    expect(decideTwoStep({ roles: ["admin"], currentLevel: "aal1", nextLevel: "aal1" })).toBe(
-      "enrol",
-    );
+    expect(
+      decideTwoStep({ roles: hr, currentLevel: "aal1", nextLevel: "aal1" }),
+    ).toBe("enrol");
+    expect(
+      decideTwoStep({
+        roles: ["admin"],
+        currentLevel: "aal1",
+        nextLevel: "aal1",
+      }),
+    ).toBe("enrol");
   });
 
   it("asks HR/Admin with an authenticator for the code until aal2", () => {
-    expect(decideTwoStep({ roles: hr, currentLevel: "aal1", nextLevel: "aal2" })).toBe("challenge");
-    expect(decideTwoStep({ roles: hr, currentLevel: "aal2", nextLevel: "aal2" })).toBe("allow");
+    expect(
+      decideTwoStep({ roles: hr, currentLevel: "aal1", nextLevel: "aal2" }),
+    ).toBe("challenge");
+    expect(
+      decideTwoStep({ roles: hr, currentLevel: "aal2", nextLevel: "aal2" }),
+    ).toBe("allow");
   });
 
   it("fails closed for HR/Admin when the level is unknown", () => {
-    expect(decideTwoStep({ roles: hr, currentLevel: null, nextLevel: null })).toBe("enrol");
-    expect(decideTwoStep({ roles: hr, currentLevel: undefined, nextLevel: undefined })).toBe(
-      "enrol",
-    );
+    expect(
+      decideTwoStep({ roles: hr, currentLevel: null, nextLevel: null }),
+    ).toBe("enrol");
+    expect(
+      decideTwoStep({
+        roles: hr,
+        currentLevel: undefined,
+        nextLevel: undefined,
+      }),
+    ).toBe("enrol");
   });
 
   it("lets other roles in without an authenticator (optional)", () => {
-    expect(decideTwoStep({ roles: emp, currentLevel: "aal1", nextLevel: "aal1" })).toBe("allow");
-    expect(decideTwoStep({ roles: [], currentLevel: null, nextLevel: null })).toBe("allow");
+    expect(
+      decideTwoStep({ roles: emp, currentLevel: "aal1", nextLevel: "aal1" }),
+    ).toBe("allow");
+    expect(
+      decideTwoStep({ roles: [], currentLevel: null, nextLevel: null }),
+    ).toBe("allow");
   });
 
   it("still asks for the code once another role has turned it on", () => {
-    expect(decideTwoStep({ roles: emp, currentLevel: "aal1", nextLevel: "aal2" })).toBe(
-      "challenge",
-    );
-    expect(decideTwoStep({ roles: emp, currentLevel: "aal2", nextLevel: "aal2" })).toBe("allow");
+    expect(
+      decideTwoStep({ roles: emp, currentLevel: "aal1", nextLevel: "aal2" }),
+    ).toBe("challenge");
+    expect(
+      decideTwoStep({ roles: emp, currentLevel: "aal2", nextLevel: "aal2" }),
+    ).toBe("allow");
   });
 });
 
@@ -75,8 +101,12 @@ describe("assertTwoStepSession (server-side check on verified claims)", () => {
   });
 
   it("accepts an aal2 session, and any session for other roles", () => {
-    expect(() => assertTwoStepSession({ aal: "aal2" }, ["hr_admin"])).not.toThrow();
-    expect(() => assertTwoStepSession({ aal: "aal1" }, ["employee"])).not.toThrow();
+    expect(() =>
+      assertTwoStepSession({ aal: "aal2" }, ["hr_admin"]),
+    ).not.toThrow();
+    expect(() =>
+      assertTwoStepSession({ aal: "aal1" }, ["employee"]),
+    ).not.toThrow();
   });
 });
 
@@ -86,18 +116,24 @@ describe("the /_authenticated gate", () => {
   it("reads the session's real level from Supabase and uses the shared rule", () => {
     expect(src).toContain("supabase.auth.mfa.getAuthenticatorAssuranceLevel()");
     expect(src).toContain("decideTwoStep(");
-    expect(src).toMatch(/if \(twoStep !== "allow"\) throw redirect\(\{ to: "\/mfa" \}\)/);
+    expect(src).toMatch(
+      /if \(twoStep !== "allow"\) throw redirect\(\{ to: "\/mfa" \}\)/,
+    );
   });
 
   it("runs before the alumni branch and the role redirects", () => {
     const gate = src.indexOf("getAuthenticatorAssuranceLevel()");
-    expect(gate).toBeGreaterThan(src.indexOf('throw redirect({ to: "/auth" })'));
+    expect(gate).toBeGreaterThan(
+      src.indexOf('throw redirect({ to: "/auth" })'),
+    );
     expect(gate).toBeLessThan(src.indexOf("if (isSettledAlumni)"));
     expect(gate).toBeLessThan(src.indexOf("resolveGuardRedirect("));
   });
 
   it("has no bypass switch", () => {
-    expect(src).not.toMatch(/MFA_DISABLED|SKIP_MFA|DISABLE_TWO_STEP|import\.meta\.env\.VITE_[A-Z_]*MFA/);
+    expect(src).not.toMatch(
+      /MFA_DISABLED|SKIP_MFA|DISABLE_TWO_STEP|import\.meta\.env\.VITE_[A-Z_]*MFA/,
+    );
   });
 });
 

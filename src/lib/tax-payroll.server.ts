@@ -130,7 +130,10 @@ export async function separationTaxableBySlip<T extends SeparationSlipFields>(
     ]);
   for (const res of [settlementsRes, settingsRes, employeesRes, rulesRes])
     if (res?.error)
-      throw dbError(res.error, "Could not load the settlement details for tax.");
+      throw dbError(
+        res.error,
+        "Could not load the settlement details for tax.",
+      );
 
   const settlementById = new Map<string, any>(
     ((settlementsRes.data ?? []) as any[]).map((r) => [String(r.id), r]),
@@ -211,7 +214,12 @@ export async function loadSeparationSlips(
  */
 export async function withSeparationIncome<
   R extends { employee_id?: string | null; period_end?: string | null },
->(db: Db, rows: R[], separationSlips: any[], runIds: readonly string[]): Promise<R[]> {
+>(
+  db: Db,
+  rows: R[],
+  separationSlips: any[],
+  runIds: readonly string[],
+): Promise<R[]> {
   const counted = new Set(runIds);
   const relevant = separationSlips.filter(
     (s) => !s.payroll_run_id || counted.has(String(s.payroll_run_id)),
@@ -457,17 +465,20 @@ async function priorPayslips(
     .filter((id) => id !== excludeRunId);
 
   const { fetchAll } = await import("@/lib/fetch-all.server");
-  const runRows = runIds.length === 0 ? [] : await fetchAll<any>((from, to) =>
-    db
-      .from("payslips")
-      .select(
-        "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
-      )
-      .in("payroll_run_id", runIds)
-      .in("employee_id", employeeIds)
-      .order("id")
-      .range(from, to),
-  );
+  const runRows =
+    runIds.length === 0
+      ? []
+      : await fetchAll<any>((from, to) =>
+          db
+            .from("payslips")
+            .select(
+              "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+            )
+            .in("payroll_run_id", runIds)
+            .in("employee_id", employeeIds)
+            .order("id")
+            .range(from, to),
+        );
 
   // One-Time Earnings (migration 0122) are taxable salary paid outside gross_pay. Add each prior
   // run's credits to that run's payslip in memory, so the year's income counts them once and the
@@ -486,7 +497,9 @@ async function priorPayslips(
   const rows = await withSeparationIncome(
     db,
     runRows,
-    await loadSeparationSlips(db, employeeIds, start, { before: beforePeriodEnd }),
+    await loadSeparationSlips(db, employeeIds, start, {
+      before: beforePeriodEnd,
+    }),
     runIds,
   );
   for (const row of rows) {

@@ -90,7 +90,6 @@ export class InMemoryTestDatabase {
   /** F57/F94: user ids banned via auth.admin.updateUserById's ban_duration. */
   public bannedUserIds?: Set<string>;
 
-
   constructor() {
     this.reset();
   }

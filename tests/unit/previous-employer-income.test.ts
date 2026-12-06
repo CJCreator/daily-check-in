@@ -20,7 +20,11 @@ const EMP = "11111111-1111-4111-8111-111111111111";
 const FY = "2026-27";
 
 function deps(over: Partial<PreviousEmployerDeps> = {}) {
-  const calls = { saved: [] as unknown[], audits: [] as any[], perms: [] as string[] };
+  const calls = {
+    saved: [] as unknown[],
+    audits: [] as any[],
+    perms: [] as string[],
+  };
   const d: PreviousEmployerDeps = {
     requirePermission: async (perm, message) => {
       calls.perms.push(perm);
@@ -101,10 +105,7 @@ describe("savePreviousEmployerCore", () => {
         },
       }),
     });
-    await savePreviousEmployerCore(
-      { ...good, actorUserId: "someone-else" },
-      d,
-    );
+    await savePreviousEmployerCore({ ...good, actorUserId: "someone-else" }, d);
     expect(calls.perms).toEqual(["salary.edit"]);
     expect((calls.saved[0] as any).actor).toBe("user-hr");
     expect(calls.audits[0].actorUserId).toBe("user-hr");
@@ -207,9 +208,9 @@ describe("loadPreviousEmployerIncome", () => {
     );
     expect(map.size).toBe(0);
     expect(isPreviousEmployerTableMissing({ code: "PGRST205" })).toBe(true);
-    expect(isPreviousEmployerTableMissing({ code: "XX000", message: "boom" })).toBe(
-      false,
-    );
+    expect(
+      isPreviousEmployerTableMissing({ code: "XX000", message: "boom" }),
+    ).toBe(false);
   });
   it("throws on any other database error", async () => {
     const db: any = {
@@ -262,7 +263,12 @@ describe("loadRunTaxInputs with previous employer income", () => {
     const withPrev = await loadRunTaxInputs(
       fakeDb({
         previous: [
-          { employee_id: EMP, financial_year: FY, previous_gross: 1, previous_tds: 0 },
+          {
+            employee_id: EMP,
+            financial_year: FY,
+            previous_gross: 1,
+            previous_tds: 0,
+          },
         ],
       }),
       run,

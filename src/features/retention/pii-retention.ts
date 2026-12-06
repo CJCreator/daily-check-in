@@ -20,7 +20,8 @@ export const DATA_REQUEST_DEFAULT_DUE_DAYS = 30;
 export const ANONYMISE_CONFIRMATION_WORD = "ANONYMISE";
 
 export type DataRequestType = "see" | "correct" | "erase";
-export type DataRequestStatus = "open" | "in_progress" | "completed" | "refused";
+export type DataRequestStatus =
+  "open" | "in_progress" | "completed" | "refused";
 
 export const DATA_REQUEST_TYPES: readonly DataRequestType[] = [
   "see",
@@ -146,8 +147,7 @@ export function isDueForAnonymisation(
     if (Number.isNaN(until) || until >= now.getTime()) return false;
   }
   return (
-    todayIst(now) >=
-    anonymisationEligibleFrom(person.exitDate, retentionYears)
+    todayIst(now) >= anonymisationEligibleFrom(person.exitDate, retentionYears)
   );
 }
 

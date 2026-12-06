@@ -70,9 +70,7 @@ function BulkSalariesPage() {
     <AppShell
       wide
       title="Bulk salary update"
-      actions={
-        <BackLink to="/employees" label="Employees" />
-      }
+      actions={<BackLink to="/employees" label="Employees" />}
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
         Download the template, fill in each person's Employee ID or email and

@@ -40,7 +40,12 @@ describe("HR cannot verify their own tax declaration", () => {
   it("refuses with a plain message and writes nothing", async () => {
     const { db, writes } = makeDb();
     await expect(
-      handleVerifyTaxDeclaration(db, "emp-hr-1", "user-hr-1", input("emp-hr-1")),
+      handleVerifyTaxDeclaration(
+        db,
+        "emp-hr-1",
+        "user-hr-1",
+        input("emp-hr-1"),
+      ),
     ).rejects.toThrow(
       "You can't verify your own tax declaration. Ask another HR person.",
     );

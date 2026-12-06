@@ -26,10 +26,7 @@ import {
 } from "@/components/ui/select";
 import { HolidayDialogs } from "@/features/holidays/HolidayDialogs";
 import { OptionalHolidayCodeSetting } from "@/features/holidays/OptionalHolidayCodeSetting";
-import {
-  describeLeaveOnHoliday,
-  type Draft,
-} from "@/features/holidays/types";
+import { describeLeaveOnHoliday, type Draft } from "@/features/holidays/types";
 import { LocationSelect } from "@/features/locations/LocationSelect";
 import { meQuery } from "@/lib/data";
 import { holidaysForEmployee } from "@/lib/holidays";
@@ -128,8 +125,11 @@ function HolidaysPage() {
       });
       setDraft(null);
       const leaveWarning = describeLeaveOnHoliday(
-        (res as { leaveOnThatDate?: Parameters<typeof describeLeaveOnHoliday>[0] } | undefined)
-          ?.leaveOnThatDate,
+        (
+          res as
+            | { leaveOnThatDate?: Parameters<typeof describeLeaveOnHoliday>[0] }
+            | undefined
+        )?.leaveOnThatDate,
       );
       if (leaveWarning) toast.warning(leaveWarning, { duration: 15_000 });
       else toast.success("Holiday saved");

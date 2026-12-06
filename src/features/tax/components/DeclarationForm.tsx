@@ -498,14 +498,18 @@ export function DeclarationForm({
                 <span>Standard Deduction:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {formatNumberIn(newRegimeSim.annualTaxResult.standardDeduction)}
+                  {formatNumberIn(
+                    newRegimeSim.annualTaxResult.standardDeduction,
+                  )}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {formatNumberIn(newRegimeSim.annualTaxResult.netTaxableIncome)}
+                  {formatNumberIn(
+                    newRegimeSim.annualTaxResult.netTaxableIncome,
+                  )}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
@@ -566,7 +570,9 @@ export function DeclarationForm({
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {formatNumberIn(oldRegimeSim.annualTaxResult.netTaxableIncome)}
+                  {formatNumberIn(
+                    oldRegimeSim.annualTaxResult.netTaxableIncome,
+                  )}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
@@ -677,8 +683,7 @@ export function DeclarationForm({
                     <Label htmlFor={key}>{label}</Label>
                     {verifiedAmount > 0 && (
                       <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                        Verified by HR: ₹
-                        {formatNumberIn(verifiedAmount)}
+                        Verified by HR: ₹{formatNumberIn(verifiedAmount)}
                       </span>
                     )}
                   </div>
@@ -780,8 +785,7 @@ export function DeclarationForm({
                       <span>{doc.fileName}</span>
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      Uploaded:{" "}
-                      {formatDateIst(doc.uploadedAt)}
+                      Uploaded: {formatDateIst(doc.uploadedAt)}
                       {doc.amount !== undefined && doc.amount > 0 && (
                         <span className="ml-2 font-medium text-foreground">
                           • Claimed: ₹{formatNumberIn(doc.amount)}
@@ -948,8 +952,7 @@ export function DeclarationForm({
               <Label htmlFor="hr-rent" className="text-xs flex justify-between">
                 <span>Rent Verified:</span>
                 <span className="text-muted-foreground font-normal">
-                  Decl: ₹
-                  {formatNumberIn(Number(form["annual_rent_paid"] || 0))}
+                  Decl: ₹{formatNumberIn(Number(form["annual_rent_paid"] || 0))}
                 </span>
               </Label>
               <Input
@@ -1027,8 +1030,8 @@ export function DeclarationForm({
         >
           <Clock className="h-4 w-4 shrink-0" />
           This declaration is locked. Changes closed on{" "}
-          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something needs to
-          change.
+          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something
+          needs to change.
         </p>
       )}
       {!frozen && (

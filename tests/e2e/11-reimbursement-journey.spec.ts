@@ -36,7 +36,10 @@ test.describe("Reimbursement journey: file a claim through to approval", () => {
 
     // With no claims waiting the section hides itself instead of showing an empty heading.
     await expect(
-      page.getByRole("heading", { level: 2, name: "Waiting for your decision" }),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Waiting for your decision",
+      }),
     ).toBeVisible();
     screen.assertNoPageErrors();
   });
@@ -71,7 +74,10 @@ test.describe("Reimbursement journey: file a claim through to approval", () => {
     await openScreen(page, "/approvals", "Approvals");
     const claim = page.getByText(note).first();
     await expect(claim).toBeVisible();
-    await page.getByRole("button", { name: /approve/i }).first().click();
+    await page
+      .getByRole("button", { name: /approve/i })
+      .first()
+      .click();
 
     await authenticateAs(page, "hrAdmin");
     await openScreen(page, "/reimbursements", "Reimbursements");

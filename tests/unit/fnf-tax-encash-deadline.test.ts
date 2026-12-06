@@ -40,7 +40,10 @@ function juneDays(until: number) {
   );
 }
 
-function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) {
+function seed(
+  db: InMemoryTestDatabase,
+  employee: Record<string, unknown> = {},
+) {
   db.tables.user_roles = [
     { id: "ur-hr", user_id: HR, role: "hr_admin" },
     { id: "ur-hr2", user_id: HR2, role: "hr_admin" },
@@ -64,9 +67,24 @@ function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) 
     },
   ];
   db.tables.attendance_codes = [
-    { id: "code-p", short_code: "P", payroll_treatment: "paid_working", is_encashable: false },
-    { id: "code-pl", short_code: "PL", payroll_treatment: "paid_leave", is_encashable: true },
-    { id: "code-cl", short_code: "CL", payroll_treatment: "paid_leave", is_encashable: false },
+    {
+      id: "code-p",
+      short_code: "P",
+      payroll_treatment: "paid_working",
+      is_encashable: false,
+    },
+    {
+      id: "code-pl",
+      short_code: "PL",
+      payroll_treatment: "paid_leave",
+      is_encashable: true,
+    },
+    {
+      id: "code-cl",
+      short_code: "CL",
+      payroll_treatment: "paid_leave",
+      is_encashable: false,
+    },
   ];
   db.tables.attendance_entries = juneDays(15).map((date, i) => ({
     id: `att-${i}`,
@@ -88,8 +106,24 @@ function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) 
     },
   ];
   db.tables.leave_balances = [
-    { id: "lb-pl", employee_id: EMP, code_id: "code-pl", year: 2026, accrued_days: 10, used_days: 0, carried_forward_days: 0 },
-    { id: "lb-cl", employee_id: EMP, code_id: "code-cl", year: 2026, accrued_days: 6, used_days: 1, carried_forward_days: 0 },
+    {
+      id: "lb-pl",
+      employee_id: EMP,
+      code_id: "code-pl",
+      year: 2026,
+      accrued_days: 10,
+      used_days: 0,
+      carried_forward_days: 0,
+    },
+    {
+      id: "lb-cl",
+      employee_id: EMP,
+      code_id: "code-cl",
+      year: 2026,
+      accrued_days: 6,
+      used_days: 1,
+      carried_forward_days: 0,
+    },
   ];
   db.tables.fnf_settings = [];
   db.tables.fnf_clearances = [];
@@ -118,7 +152,8 @@ function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) 
 async function storeDraft(client: any, db: InMemoryTestDatabase) {
   const draft = await calculateFnfDraftCore(client, SET);
   const row = db.tables.fnf_settlements.find((s: any) => s.id === SET);
-  for (const { column, computed } of DRAFT_FIGURES) row[column] = (draft as any)[computed];
+  for (const { column, computed } of DRAFT_FIGURES)
+    row[column] = (draft as any)[computed];
   return draft;
 }
 
@@ -142,7 +177,9 @@ describe("Final Dues Deadline", () => {
   it("is overdue only after the deadline and only while not finalised", () => {
     expect(isFinalDuesOverdue("2026-06-17", "2026-06-17", "draft")).toBe(false);
     expect(isFinalDuesOverdue("2026-06-17", "2026-06-18", "draft")).toBe(true);
-    expect(isFinalDuesOverdue("2026-06-17", "2026-06-18", "settled")).toBe(false);
+    expect(isFinalDuesOverdue("2026-06-17", "2026-06-18", "settled")).toBe(
+      false,
+    );
     expect(isFinalDuesOverdue(null, "2026-06-18", "draft")).toBe(false);
   });
 
@@ -174,7 +211,9 @@ describe("Final Dues Deadline", () => {
     // Sat 13 -> Mon 15, Tue 16 (Sunday is the week-off).
     expect(row.final_dues_deadline).toBe("2026-06-16");
 
-    expect(await listOverdueFnfSettlementsCore(client, "2026-06-16")).toHaveLength(0);
+    expect(
+      await listOverdueFnfSettlementsCore(client, "2026-06-16"),
+    ).toHaveLength(0);
     const overdue = await listOverdueFnfSettlementsCore(client, "2026-06-17");
     expect(overdue.map((o) => o.settlementId)).toEqual([id]);
 
@@ -210,13 +249,31 @@ describe("Encashable Leave Types and the notice-pay divisor", () => {
     const draft = await calculateFnfDraftCore(client, SET);
     expect(draft.total_leave_balance).toBe(15);
     expect(isEncashableCode({ short_code: "CCL" })).toBe(false);
-    expect(isEncashableCode({ short_code: "PL", is_encashable: true, is_comp_off_credit_target: true })).toBe(false);
+    expect(
+      isEncashableCode({
+        short_code: "PL",
+        is_encashable: true,
+        is_comp_off_credit_target: true,
+      }),
+    ).toBe(false);
   });
 
   it("uses its own divisor for notice pay, falling back to the encashment divisor", async () => {
-    expect(noticeDivisorType({ encashment_divisor: "standard_days" })).toBe("standard_days");
-    expect(noticeDivisorType({ encashment_divisor: "standard_days", notice_divisor: null })).toBe("standard_days");
-    expect(noticeDivisorType({ encashment_divisor: "standard_days", notice_divisor: "fixed_30_days" })).toBe("fixed_30_days");
+    expect(noticeDivisorType({ encashment_divisor: "standard_days" })).toBe(
+      "standard_days",
+    );
+    expect(
+      noticeDivisorType({
+        encashment_divisor: "standard_days",
+        notice_divisor: null,
+      }),
+    ).toBe("standard_days");
+    expect(
+      noticeDivisorType({
+        encashment_divisor: "standard_days",
+        notice_divisor: "fixed_30_days",
+      }),
+    ).toBe("fixed_30_days");
 
     db.tables.fnf_settings = [
       {
@@ -254,7 +311,9 @@ describe("Exit-month attendance awaiting approval", () => {
     db.tables.attendance_entries[9].approval_state = "applied";
     db.tables.attendance_entries[9].code_id = "code-cl";
     const draft = await storeDraft(client, db);
-    expect(draft.pending_attendance).toEqual([{ date: "2026-06-10", code: "CL" }]);
+    expect(draft.pending_attendance).toEqual([
+      { date: "2026-06-10", code: "CL" },
+    ]);
     await expect(finalizeAndSettleFnfCore(client, SET, HR)).rejects.toThrow(
       /awaiting approval: 10 Jun 2026 \(CL\)/,
     );
@@ -293,7 +352,12 @@ describe("Statutory withholding: settlement net, separation payslip and ECR agre
     expect(slip.deduction_pf).toBe(draft.deduction_pf);
     expect(slip.deduction_pt).toBe(draft.deduction_pt);
     expect(
-      round2(slip.gross_pay + slip.leave_encashment + slip.gratuity - slip.total_deductions),
+      round2(
+        slip.gross_pay +
+          slip.leave_encashment +
+          slip.gratuity -
+          slip.total_deductions,
+      ),
     ).toBe(slip.net_pay);
   });
 
@@ -411,28 +475,78 @@ describe("One-time lines of a leaver", () => {
     const client: any = db.createClient();
     seed(db);
     db.tables.payroll_runs = [
-      { id: "run-jun", period_start: "2026-06-01", period_end: "2026-06-30", status: "draft", team_id: null },
+      {
+        id: "run-jun",
+        period_start: "2026-06-01",
+        period_end: "2026-06-30",
+        status: "draft",
+        team_id: null,
+      },
     ];
     db.tables.payroll_one_time_lines = [
-      { id: "otl-1", employee_id: EMP, kind: "bonus", direction: "credit", amount: 5000, reason: "Joining bonus", payroll_run_id: "run-jun", source_run_id: null, created_at: "2026-06-01T00:00:00Z" },
-      { id: "otl-2", employee_id: EMP, kind: "adjustment", direction: "deduction", amount: 700, reason: "Canteen dues", payroll_run_id: "run-jun", source_run_id: null, created_at: "2026-06-01T00:00:00Z" },
-      { id: "otl-3", employee_id: "someone-else", kind: "bonus", direction: "credit", amount: 900, reason: "Someone else", payroll_run_id: "run-jun", source_run_id: null, created_at: "2026-06-01T00:00:00Z" },
+      {
+        id: "otl-1",
+        employee_id: EMP,
+        kind: "bonus",
+        direction: "credit",
+        amount: 5000,
+        reason: "Joining bonus",
+        payroll_run_id: "run-jun",
+        source_run_id: null,
+        created_at: "2026-06-01T00:00:00Z",
+      },
+      {
+        id: "otl-2",
+        employee_id: EMP,
+        kind: "adjustment",
+        direction: "deduction",
+        amount: 700,
+        reason: "Canteen dues",
+        payroll_run_id: "run-jun",
+        source_run_id: null,
+        created_at: "2026-06-01T00:00:00Z",
+      },
+      {
+        id: "otl-3",
+        employee_id: "someone-else",
+        kind: "bonus",
+        direction: "credit",
+        amount: 900,
+        reason: "Someone else",
+        payroll_run_id: "run-jun",
+        source_run_id: null,
+        created_at: "2026-06-01T00:00:00Z",
+      },
     ];
     const draft = await storeDraft(client, db);
     expect(draft.one_time_credits).toBe(5000);
     expect(draft.one_time_deductions).toBe(700);
     expect(draft.total_earnings).toBe(
-      round2(draft.prorated_salary_amount + draft.leave_encashment_amount + draft.gratuity_amount + 5000),
+      round2(
+        draft.prorated_salary_amount +
+          draft.leave_encashment_amount +
+          draft.gratuity_amount +
+          5000,
+      ),
     );
 
     // Before migration 0127: the step-by-step path.
     client.rpc = async () => ({
       data: null,
-      error: { code: "PGRST202", message: "Could not find the function public.finalize_fnf_settlement" },
+      error: {
+        code: "PGRST202",
+        message: "Could not find the function public.finalize_fnf_settlement",
+      },
     });
-    expect(await finalizeAndSettleFnfCore(client, SET, HR)).toMatchObject({ stage: "prepared" });
-    expect(await finalizeAndSettleFnfCore(client, SET, HR2)).toMatchObject({ stage: "settled" });
-    expect(db.tables.payroll_one_time_lines.map((l: any) => l.id)).toEqual(["otl-3"]);
+    expect(await finalizeAndSettleFnfCore(client, SET, HR)).toMatchObject({
+      stage: "prepared",
+    });
+    expect(await finalizeAndSettleFnfCore(client, SET, HR2)).toMatchObject({
+      stage: "settled",
+    });
+    expect(db.tables.payroll_one_time_lines.map((l: any) => l.id)).toEqual([
+      "otl-3",
+    ]);
     const slip = db.tables.payslips.find(
       (p: any) => p.disbursement_channel === "off_cycle_settlement",
     );
@@ -457,7 +571,9 @@ describe("Re-offboarding after a Rehire", () => {
     });
     expect(id).not.toBe(SET);
     expect(db.tables.fnf_settlements).toHaveLength(2);
-    expect(db.tables.fnf_settlements.find((s: any) => s.id === SET).status).toBe("settled");
+    expect(
+      db.tables.fnf_settlements.find((s: any) => s.id === SET).status,
+    ).toBe("settled");
 
     // Running it again updates the same open settlement.
     const again = await upsertOffboardingSettlementCore(client, {

@@ -36,12 +36,27 @@ const migrationFiles = readdirSync(migrationsDir)
  */
 const ALLOWED_DUPLICATE_NUMBERS: ReadonlyMap<number, readonly string[]> =
   new Map([
-    [77, ["0077_scope_reference_table_reads.sql", "0077_transition_request.sql"]],
-    [78, ["0078_catch_up_0104_0112_schema.sql", "0078_drop_payouts_and_gl.sql"]],
+    [
+      77,
+      ["0077_scope_reference_table_reads.sql", "0077_transition_request.sql"],
+    ],
+    [
+      78,
+      ["0078_catch_up_0104_0112_schema.sql", "0078_drop_payouts_and_gl.sql"],
+    ],
     [79, ["0079_one_work_session_per_day.sql", "0079_reimbursements.sql"]],
     [80, ["0080_accrual_atomic.sql", "0080_audit_logs_append_only.sql"]],
-    [81, ["0081_alumni_state.sql", "0081_revoke_role_guarded_and_shift_write.sql"]],
-    [82, ["0082_last_admin_guard_unified.sql", "0082_payroll_finalized_immutable.sql"]],
+    [
+      81,
+      ["0081_alumni_state.sql", "0081_revoke_role_guarded_and_shift_write.sql"],
+    ],
+    [
+      82,
+      [
+        "0082_last_admin_guard_unified.sql",
+        "0082_payroll_finalized_immutable.sql",
+      ],
+    ],
   ]);
 
 /**

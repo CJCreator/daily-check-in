@@ -104,8 +104,8 @@ export function RetentionScreen() {
               <p>
                 Former employees' personal data (PAN, bank details, addresses,
                 documents and letters) is not purged here. HR anonymises it on
-                the Data Requests page once the retention period after exit
-                has ended.
+                the Data Requests page once the retention period after exit has
+                ended.
               </p>
             </section>
 

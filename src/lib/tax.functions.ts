@@ -84,7 +84,20 @@ async function myEmployee(
 /** Default cutoff (MM-DD) when Company Profile has no tax verification cutoff date. */
 export const DEFAULT_TAX_CUTOFF = "02-15";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 /** A valid MM-DD cutoff, else the 15 Feb default. Same setting Form 16 uses. */
 export function normalizeCutoff(cutoff: string | null | undefined): string {
@@ -101,7 +114,10 @@ export function normalizeCutoff(cutoff: string | null | undefined): string {
  * Last day (IST) to change a year's regime, declarations or proofs: the company's tax verification
  * cutoff (MM-DD, default 15 Feb) inside that financial year (Jan-Mar fall in its closing year).
  */
-export function proofCutoffDate(financialYear: string, cutoff?: string | null): string {
+export function proofCutoffDate(
+  financialYear: string,
+  cutoff?: string | null,
+): string {
   const mmdd = normalizeCutoff(cutoff);
   const startYear = Number(financialYear.slice(0, 4));
   const year = Number(mmdd.slice(0, 2)) >= 4 ? startYear : startYear + 1;
@@ -117,7 +133,10 @@ export function isDeclarationLocked(
   return todayIst > proofCutoffDate(financialYear, cutoff);
 }
 
-export function cutoffLabel(financialYear: string, cutoff?: string | null): string {
+export function cutoffLabel(
+  financialYear: string,
+  cutoff?: string | null,
+): string {
   const date = proofCutoffDate(financialYear, cutoff);
   return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 }
@@ -167,10 +186,7 @@ const UUID_RE =
  * A proof must point at a document we store: a document id, or a storage path inside the
  * employee's own folder. Web links, data: URLs and path tricks are refused.
  */
-export function assertStoredDocumentRef(
-  ref: string,
-  employeeId: string,
-): void {
+export function assertStoredDocumentRef(ref: string, employeeId: string): void {
   const value = ref.trim();
   const bad = () =>
     new Error(

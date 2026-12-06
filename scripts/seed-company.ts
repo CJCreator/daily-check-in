@@ -2384,16 +2384,61 @@ export function phase6RowId(family: string, tail: string): string {
  */
 export function getDocumentTypesData() {
   return [
-    { key: "id_proof", label: "ID proof", requires_expiry: false, sort_order: 10 },
-    { key: "address_proof", label: "Address proof", requires_expiry: false, sort_order: 20 },
-    { key: "education_certificate", label: "Education certificate", requires_expiry: false, sort_order: 30 },
-    { key: "experience_certificate", label: "Experience certificate", requires_expiry: false, sort_order: 40 },
-    { key: "offer_letter", label: "Offer letter", requires_expiry: false, sort_order: 50 },
-    { key: "appointment_letter", label: "Appointment letter", requires_expiry: false, sort_order: 60 },
-    { key: "relieving_letter", label: "Relieving letter", requires_expiry: false, sort_order: 70 },
-    { key: "contract", label: "Contract", requires_expiry: true, sort_order: 80 },
+    {
+      key: "id_proof",
+      label: "ID proof",
+      requires_expiry: false,
+      sort_order: 10,
+    },
+    {
+      key: "address_proof",
+      label: "Address proof",
+      requires_expiry: false,
+      sort_order: 20,
+    },
+    {
+      key: "education_certificate",
+      label: "Education certificate",
+      requires_expiry: false,
+      sort_order: 30,
+    },
+    {
+      key: "experience_certificate",
+      label: "Experience certificate",
+      requires_expiry: false,
+      sort_order: 40,
+    },
+    {
+      key: "offer_letter",
+      label: "Offer letter",
+      requires_expiry: false,
+      sort_order: 50,
+    },
+    {
+      key: "appointment_letter",
+      label: "Appointment letter",
+      requires_expiry: false,
+      sort_order: 60,
+    },
+    {
+      key: "relieving_letter",
+      label: "Relieving letter",
+      requires_expiry: false,
+      sort_order: 70,
+    },
+    {
+      key: "contract",
+      label: "Contract",
+      requires_expiry: true,
+      sort_order: 80,
+    },
     { key: "other", label: "Other", requires_expiry: false, sort_order: 90 },
-    { key: "receipt", label: "Receipt", requires_expiry: false, sort_order: 95 },
+    {
+      key: "receipt",
+      label: "Receipt",
+      requires_expiry: false,
+      sort_order: 95,
+    },
   ].map((t, i) => ({
     id: phase6RowId("e2000000", String(i + 1).padStart(12, "0")),
     ...t,
@@ -2453,13 +2498,48 @@ export const SECOND_LOCATION_EMPLOYEE_IDS = [
 
 /** Onboarding templates of migration 0094, in their sort order. */
 const ONBOARDING_TEMPLATES = [
-  { key: "email_and_system_accounts", title: "Create email and system accounts", category: "accounts", owner: "hr" },
-  { key: "laptop_and_access_card", title: "Issue laptop and access card", category: "equipment", owner: "hr" },
-  { key: "id_proof_upload", title: "Upload your ID proof", category: "documents", owner: "employee" },
-  { key: "bank_details", title: "Share your bank details", category: "documents", owner: "employee" },
-  { key: "induction_meeting", title: "Hold the induction meeting", category: "induction", owner: "manager" },
-  { key: "policy_acknowledgement", title: "Read and acknowledge company policies", category: "induction", owner: "employee" },
-  { key: "thirty_day_check_in", title: "30-day check-in", category: "induction", owner: "manager" },
+  {
+    key: "email_and_system_accounts",
+    title: "Create email and system accounts",
+    category: "accounts",
+    owner: "hr",
+  },
+  {
+    key: "laptop_and_access_card",
+    title: "Issue laptop and access card",
+    category: "equipment",
+    owner: "hr",
+  },
+  {
+    key: "id_proof_upload",
+    title: "Upload your ID proof",
+    category: "documents",
+    owner: "employee",
+  },
+  {
+    key: "bank_details",
+    title: "Share your bank details",
+    category: "documents",
+    owner: "employee",
+  },
+  {
+    key: "induction_meeting",
+    title: "Hold the induction meeting",
+    category: "induction",
+    owner: "manager",
+  },
+  {
+    key: "policy_acknowledgement",
+    title: "Read and acknowledge company policies",
+    category: "induction",
+    owner: "employee",
+  },
+  {
+    key: "thirty_day_check_in",
+    title: "30-day check-in",
+    category: "induction",
+    owner: "manager",
+  },
 ] as const;
 
 /**
@@ -2490,7 +2570,9 @@ export function buildPlaceholderPdf(lines: string[]): Uint8Array {
   });
   const xrefAt = out.length;
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += offsets
+    .map((o) => `${String(o).padStart(10, "0")} 00000 n \n`)
+    .join("");
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   return new TextEncoder().encode(out);
 }
@@ -2564,18 +2646,128 @@ export function getPhase6SeedData(todayStr?: string) {
     createdAt: string;
   };
   const docSpecs: DocSpec[] = [
-    { id: D.rohanIdProof, employeeId: rohan.id, typeKey: "id_proof", title: "Aadhaar card", fileName: "aadhaar-card.pdf", issuedOn: "2016-03-14", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:00") },
-    { id: D.rohanAddressProof, employeeId: rohan.id, typeKey: "address_proof", title: "Rental agreement (Indiranagar)", fileName: "rental-agreement.pdf", issuedOn: "2025-06-01", expiresOn: null, uploadedBy: U.feMembers[0], createdAt: istTimestamp("2025-06-03", "18:20") },
-    { id: D.rohanDegree, employeeId: rohan.id, typeKey: "education_certificate", title: "B.E. Computer Science degree certificate", fileName: "be-degree-certificate.pdf", issuedOn: "2019-07-15", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:05") },
-    { id: D.ananyaExperience, employeeId: E.feMembers[1], typeKey: "experience_certificate", title: "Experience certificate (previous employer)", fileName: "experience-certificate.pdf", issuedOn: "2024-02-09", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2024-02-15", "11:00") },
-    { id: D.ananyaOffer, employeeId: E.feMembers[1], typeKey: "offer_letter", title: "Offer letter", fileName: "offer-letter.pdf", issuedOn: "2024-01-22", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2024-01-22", "16:00") },
-    { id: D.rohanAppointmentLetter, employeeId: rohan.id, typeKey: letterInfo.documentTypeKey, title: `${letterInfo.label} ${letterNumber}`, fileName: `${letterNumber.replace(/\//g, "-")}.pdf`, issuedOn: rohan.joinDate, expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp(rohan.joinDate, "11:00") },
-    { id: D.harishRelieving, employeeId: E.pdMembers[3], typeKey: "relieving_letter", title: "Relieving letter", fileName: "relieving-letter.pdf", issuedOn: "2026-06-30", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2026-06-30", "17:30") },
+    {
+      id: D.rohanIdProof,
+      employeeId: rohan.id,
+      typeKey: "id_proof",
+      title: "Aadhaar card",
+      fileName: "aadhaar-card.pdf",
+      issuedOn: "2016-03-14",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp(rohan.joinDate, "11:00"),
+    },
+    {
+      id: D.rohanAddressProof,
+      employeeId: rohan.id,
+      typeKey: "address_proof",
+      title: "Rental agreement (Indiranagar)",
+      fileName: "rental-agreement.pdf",
+      issuedOn: "2025-06-01",
+      expiresOn: null,
+      uploadedBy: U.feMembers[0],
+      createdAt: istTimestamp("2025-06-03", "18:20"),
+    },
+    {
+      id: D.rohanDegree,
+      employeeId: rohan.id,
+      typeKey: "education_certificate",
+      title: "B.E. Computer Science degree certificate",
+      fileName: "be-degree-certificate.pdf",
+      issuedOn: "2019-07-15",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp(rohan.joinDate, "11:05"),
+    },
+    {
+      id: D.ananyaExperience,
+      employeeId: E.feMembers[1],
+      typeKey: "experience_certificate",
+      title: "Experience certificate (previous employer)",
+      fileName: "experience-certificate.pdf",
+      issuedOn: "2024-02-09",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp("2024-02-15", "11:00"),
+    },
+    {
+      id: D.ananyaOffer,
+      employeeId: E.feMembers[1],
+      typeKey: "offer_letter",
+      title: "Offer letter",
+      fileName: "offer-letter.pdf",
+      issuedOn: "2024-01-22",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp("2024-01-22", "16:00"),
+    },
+    {
+      id: D.rohanAppointmentLetter,
+      employeeId: rohan.id,
+      typeKey: letterInfo.documentTypeKey,
+      title: `${letterInfo.label} ${letterNumber}`,
+      fileName: `${letterNumber.replace(/\//g, "-")}.pdf`,
+      issuedOn: rohan.joinDate,
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp(rohan.joinDate, "11:00"),
+    },
+    {
+      id: D.harishRelieving,
+      employeeId: E.pdMembers[3],
+      typeKey: "relieving_letter",
+      title: "Relieving letter",
+      fileName: "relieving-letter.pdf",
+      issuedOn: "2026-06-30",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp("2026-06-30", "17:30"),
+    },
     // A contract inside the 30-day reminder window, so /documents shows it as expiring soon.
-    { id: D.tusharContract, employeeId: E.feMembers[4], typeKey: "contract", title: "Graduate internship contract", fileName: "internship-contract.pdf", issuedOn: "2024-06-01", expiresOn: day(21), uploadedBy: hrUser, createdAt: istTimestamp("2024-06-01", "10:30") },
-    { id: D.tanyaNoDues, employeeId: E.pdMembers[2], typeKey: "other", title: "No-dues declaration", fileName: "no-dues-declaration.pdf", issuedOn: "2026-09-10", expiresOn: null, uploadedBy: hrUser, createdAt: istTimestamp("2026-09-10", "15:00") },
-    { id: D.receiptSubmittedClaim, employeeId: E.feMembers[1], typeKey: "receipt", title: `Receipt: Travel ${submittedExpense}`, fileName: "cab-receipt.pdf", issuedOn: submittedExpense, expiresOn: null, uploadedBy: U.feMembers[1], createdAt: submittedClaimCreated },
-    { id: D.receiptApprovedClaim, employeeId: E.feMembers[2], typeKey: "receipt", title: `Receipt: Internet and phone ${approvedExpense}`, fileName: "broadband-bill.pdf", issuedOn: approvedExpense, expiresOn: null, uploadedBy: U.feMembers[2], createdAt: approvedClaimCreated },
+    {
+      id: D.tusharContract,
+      employeeId: E.feMembers[4],
+      typeKey: "contract",
+      title: "Graduate internship contract",
+      fileName: "internship-contract.pdf",
+      issuedOn: "2024-06-01",
+      expiresOn: day(21),
+      uploadedBy: hrUser,
+      createdAt: istTimestamp("2024-06-01", "10:30"),
+    },
+    {
+      id: D.tanyaNoDues,
+      employeeId: E.pdMembers[2],
+      typeKey: "other",
+      title: "No-dues declaration",
+      fileName: "no-dues-declaration.pdf",
+      issuedOn: "2026-09-10",
+      expiresOn: null,
+      uploadedBy: hrUser,
+      createdAt: istTimestamp("2026-09-10", "15:00"),
+    },
+    {
+      id: D.receiptSubmittedClaim,
+      employeeId: E.feMembers[1],
+      typeKey: "receipt",
+      title: `Receipt: Travel ${submittedExpense}`,
+      fileName: "cab-receipt.pdf",
+      issuedOn: submittedExpense,
+      expiresOn: null,
+      uploadedBy: U.feMembers[1],
+      createdAt: submittedClaimCreated,
+    },
+    {
+      id: D.receiptApprovedClaim,
+      employeeId: E.feMembers[2],
+      typeKey: "receipt",
+      title: `Receipt: Internet and phone ${approvedExpense}`,
+      fileName: "broadband-bill.pdf",
+      issuedOn: approvedExpense,
+      expiresOn: null,
+      uploadedBy: U.feMembers[2],
+      createdAt: approvedClaimCreated,
+    },
   ];
   const documentFiles = docSpecs.map((d) => {
     const owner = spec(d.employeeId);
@@ -2637,25 +2829,118 @@ export function getPhase6SeedData(todayStr?: string) {
   // Rows go in as 'available'; the assignment trigger (0091) marks them assigned and gives
   // Tanya's open F&F settlement a "Return <asset>" clearance checkpoint.
   const assets = [
-    { id: P.assets.rohanLaptop, tag: "KIRO-LT-0101", name: "MacBook Pro 14 (M3 Pro)", category: "laptop", serial_number: "C02ZK1ABMD6T", purchase_date: "2024-01-05", status: "available", notes: "Engineering laptop, 18 GB / 512 GB." },
-    { id: P.assets.tanyaLaptop, tag: "KIRO-LT-0403", name: "Dell Latitude 7440", category: "laptop", serial_number: "5CG3420K7Q", purchase_date: "2024-03-01", status: "available", notes: "Design laptop with calibrated display." },
-    { id: P.assets.spareMonitor, tag: "KIRO-MN-0017", name: "LG 27UP850 27-inch monitor", category: "monitor", serial_number: "LG27UP850-0017", purchase_date: "2025-02-12", status: "available", notes: "Spare monitor in the Bengaluru IT store." },
+    {
+      id: P.assets.rohanLaptop,
+      tag: "KIRO-LT-0101",
+      name: "MacBook Pro 14 (M3 Pro)",
+      category: "laptop",
+      serial_number: "C02ZK1ABMD6T",
+      purchase_date: "2024-01-05",
+      status: "available",
+      notes: "Engineering laptop, 18 GB / 512 GB.",
+    },
+    {
+      id: P.assets.tanyaLaptop,
+      tag: "KIRO-LT-0403",
+      name: "Dell Latitude 7440",
+      category: "laptop",
+      serial_number: "5CG3420K7Q",
+      purchase_date: "2024-03-01",
+      status: "available",
+      notes: "Design laptop with calibrated display.",
+    },
+    {
+      id: P.assets.spareMonitor,
+      tag: "KIRO-MN-0017",
+      name: "LG 27UP850 27-inch monitor",
+      category: "monitor",
+      serial_number: "LG27UP850-0017",
+      purchase_date: "2025-02-12",
+      status: "available",
+      notes: "Spare monitor in the Bengaluru IT store.",
+    },
   ];
   const assetAssignments = [
-    { id: P.assetAssignments.rohanLaptop, asset_id: P.assets.rohanLaptop, employee_id: rohan.id, assigned_on: rohan.joinDate, assigned_by: hrUser, notes: "Issued on joining." },
-    { id: P.assetAssignments.tanyaLaptop, asset_id: P.assets.tanyaLaptop, employee_id: E.pdMembers[2], assigned_on: spec(E.pdMembers[2]).joinDate, assigned_by: hrUser, notes: "Issued on joining. Must come back before the F&F settles." },
+    {
+      id: P.assetAssignments.rohanLaptop,
+      asset_id: P.assets.rohanLaptop,
+      employee_id: rohan.id,
+      assigned_on: rohan.joinDate,
+      assigned_by: hrUser,
+      notes: "Issued on joining.",
+    },
+    {
+      id: P.assetAssignments.tanyaLaptop,
+      asset_id: P.assets.tanyaLaptop,
+      employee_id: E.pdMembers[2],
+      assigned_on: spec(E.pdMembers[2]).joinDate,
+      assigned_by: hrUser,
+      notes: "Issued on joining. Must come back before the F&F settles.",
+    },
   ];
 
   const reimbursementClaims = [
-    { id: P.claims.submitted, employee_id: E.feMembers[1], category_id: categoryId("travel"), amount: 1850, expense_date: submittedExpense, description: "Cab fare to the client design workshop at Whitefield", receipt_document_id: D.receiptSubmittedClaim, status: "pending", decided_by: null, decided_at: null, decision_comment: null, forced: false, created_at: submittedClaimCreated },
-    { id: P.claims.approved, employee_id: E.feMembers[2], category_id: categoryId("internet_phone"), amount: 999, expense_date: approvedExpense, description: "Home broadband for the on-call week", receipt_document_id: D.receiptApprovedClaim, status: "approved", decided_by: E.tlFrontend, decided_at: approvedDecidedAt, decision_comment: approvalComment, forced: false, created_at: approvedClaimCreated },
+    {
+      id: P.claims.submitted,
+      employee_id: E.feMembers[1],
+      category_id: categoryId("travel"),
+      amount: 1850,
+      expense_date: submittedExpense,
+      description: "Cab fare to the client design workshop at Whitefield",
+      receipt_document_id: D.receiptSubmittedClaim,
+      status: "pending",
+      decided_by: null,
+      decided_at: null,
+      decision_comment: null,
+      forced: false,
+      created_at: submittedClaimCreated,
+    },
+    {
+      id: P.claims.approved,
+      employee_id: E.feMembers[2],
+      category_id: categoryId("internet_phone"),
+      amount: 999,
+      expense_date: approvedExpense,
+      description: "Home broadband for the on-call week",
+      receipt_document_id: D.receiptApprovedClaim,
+      status: "approved",
+      decided_by: E.tlFrontend,
+      decided_at: approvedDecidedAt,
+      decision_comment: approvalComment,
+      forced: false,
+      created_at: approvedClaimCreated,
+    },
   ];
   // The filing trigger (0096) only writes the 'submitted' event for a claim filed in the last
   // five minutes, so the seeded (older) claims carry their history explicitly.
   const reimbursementEvents = [
-    { id: phase6RowId("e6200000", "000000000001"), claim_id: P.claims.submitted, action: "submitted", actor_employee_id: E.feMembers[1], actor_role: null, comment: null, created_at: submittedClaimCreated },
-    { id: phase6RowId("e6200000", "000000000002"), claim_id: P.claims.approved, action: "submitted", actor_employee_id: E.feMembers[2], actor_role: null, comment: null, created_at: approvedClaimCreated },
-    { id: phase6RowId("e6200000", "000000000003"), claim_id: P.claims.approved, action: "approved", actor_employee_id: E.tlFrontend, actor_role: "team_lead", comment: approvalComment, created_at: approvedDecidedAt },
+    {
+      id: phase6RowId("e6200000", "000000000001"),
+      claim_id: P.claims.submitted,
+      action: "submitted",
+      actor_employee_id: E.feMembers[1],
+      actor_role: null,
+      comment: null,
+      created_at: submittedClaimCreated,
+    },
+    {
+      id: phase6RowId("e6200000", "000000000002"),
+      claim_id: P.claims.approved,
+      action: "submitted",
+      actor_employee_id: E.feMembers[2],
+      actor_role: null,
+      comment: null,
+      created_at: approvedClaimCreated,
+    },
+    {
+      id: phase6RowId("e6200000", "000000000003"),
+      claim_id: P.claims.approved,
+      action: "approved",
+      actor_employee_id: E.tlFrontend,
+      actor_role: "team_lead",
+      comment: approvalComment,
+      created_at: approvedDecidedAt,
+    },
   ];
 
   // --- tax declarations for the financial year that contains `today` (id carries the year)
@@ -2680,18 +2965,51 @@ export function getPhase6SeedData(todayStr?: string) {
     ...row,
   });
   const taxDeclarations = [
-    taxRow(1, { employee_id: E.manager, regime: "old", section_80c: 150000, section_80d: 25000, section_80ccd_1b: 50000, section_24b: 200000, status: "verified", verified_by: E.hrAdmin, verified_at: istTimestamp(day(-5), "15:00") }),
-    taxRow(2, { employee_id: E.tlBackend, regime: "old", section_80c: 120000, section_80d: 15000, annual_rent_paid: 300000, landlord_pan: "AQKPR4821L", status: "submitted" }),
+    taxRow(1, {
+      employee_id: E.manager,
+      regime: "old",
+      section_80c: 150000,
+      section_80d: 25000,
+      section_80ccd_1b: 50000,
+      section_24b: 200000,
+      status: "verified",
+      verified_by: E.hrAdmin,
+      verified_at: istTimestamp(day(-5), "15:00"),
+    }),
+    taxRow(2, {
+      employee_id: E.tlBackend,
+      regime: "old",
+      section_80c: 120000,
+      section_80d: 15000,
+      annual_rent_paid: 300000,
+      landlord_pan: "AQKPR4821L",
+      status: "submitted",
+    }),
     taxRow(3, { employee_id: rohan.id, regime: "new", status: "submitted" }),
   ];
 
   // --- onboarding checklist and probation for Meenakshi Sundaram (relative due dates)
   const meenakshi = E.tlProduct;
-  const taskPlan: Record<string, { due: number; status: "pending" | "done" | "waived"; by?: string; at?: number; note?: string }> = {
+  const taskPlan: Record<
+    string,
+    {
+      due: number;
+      status: "pending" | "done" | "waived";
+      by?: string;
+      at?: number;
+      note?: string;
+    }
+  > = {
     email_and_system_accounts: { due: -6, status: "done", by: hrUser, at: -6 },
     laptop_and_access_card: { due: -6, status: "done", by: hrUser, at: -5 },
     id_proof_upload: { due: -3, status: "pending" },
-    bank_details: { due: -3, status: "waived", by: hrUser, at: -2, note: "Bank details already on file from the payroll migration." },
+    bank_details: {
+      due: -3,
+      status: "waived",
+      by: hrUser,
+      at: -2,
+      note: "Bank details already on file from the payroll migration.",
+    },
     induction_meeting: { due: -5, status: "done", by: U.manager, at: -5 },
     policy_acknowledgement: { due: 1, status: "pending" },
     thirty_day_check_in: { due: 24, status: "pending" },
@@ -2710,7 +3028,9 @@ export function getPhase6SeedData(todayStr?: string) {
       status: plan.status,
       completed_by: plan.status === "pending" ? null : (plan.by ?? null),
       completed_at:
-        plan.status === "pending" ? null : istTimestamp(day(plan.at ?? 0), "12:00"),
+        plan.status === "pending"
+          ? null
+          : istTimestamp(day(plan.at ?? 0), "12:00"),
       note: plan.note ?? null,
     };
   });
@@ -2789,12 +3109,56 @@ export function getPhase6SeedData(todayStr?: string) {
     ...row,
   });
   const notifications = [
-    notification(1, { user_id: U.tlFrontend, type: "approval_waiting", related_entity_type: "leave_request", related_entity_id: R.pendingLead, message: `A leave request for ${day(5)} is waiting for your decision.`, created_at: istTimestamp(day(-1), "14:31") }),
-    notification(2, { user_id: U.manager, type: "approval_waiting", related_entity_type: "leave_request", related_entity_id: R.pendingMgr, message: `A leave request for ${day(5)} is waiting for your decision.`, created_at: istTimestamp(day(-1), "16:31") }),
-    notification(3, { user_id: U.feMembers[2], type: "request_rejected", related_entity_type: "leave_request", related_entity_id: R.rejected, message: `Your leave request for ${day(7)} was rejected: ${rejectionComment}`, read_at: istTimestamp(day(-2), "18:00"), created_at: istTimestamp(day(-2), "15:35") }),
-    notification(4, { user_id: U.feMembers[0], type: "request_approved", related_entity_type: "leave_request", related_entity_id: R.approvedRohan, message: `Your leave request for ${day(-1)} was approved.`, read_at: istTimestamp(day(-1), "19:00"), created_at: istTimestamp(day(-1), "17:31") }),
-    notification(5, { user_id: U.tlFrontend, type: "reimbursement_submitted", related_entity_type: "reimbursement_claim", related_entity_id: P.claims.submitted, message: `${spec(E.feMembers[1]).name} submitted a reimbursement claim of ${formatClaimAmount(1850)}. Review it in Approvals.`, created_at: submittedClaimCreated }),
-    notification(6, { user_id: U.feMembers[2], type: "reimbursement_approved", related_entity_type: "reimbursement_claim", related_entity_id: P.claims.approved, message: `Your reimbursement claim of ${formatClaimAmount(999)} was approved. It will be paid in the next payroll run.`, created_at: approvedDecidedAt }),
+    notification(1, {
+      user_id: U.tlFrontend,
+      type: "approval_waiting",
+      related_entity_type: "leave_request",
+      related_entity_id: R.pendingLead,
+      message: `A leave request for ${day(5)} is waiting for your decision.`,
+      created_at: istTimestamp(day(-1), "14:31"),
+    }),
+    notification(2, {
+      user_id: U.manager,
+      type: "approval_waiting",
+      related_entity_type: "leave_request",
+      related_entity_id: R.pendingMgr,
+      message: `A leave request for ${day(5)} is waiting for your decision.`,
+      created_at: istTimestamp(day(-1), "16:31"),
+    }),
+    notification(3, {
+      user_id: U.feMembers[2],
+      type: "request_rejected",
+      related_entity_type: "leave_request",
+      related_entity_id: R.rejected,
+      message: `Your leave request for ${day(7)} was rejected: ${rejectionComment}`,
+      read_at: istTimestamp(day(-2), "18:00"),
+      created_at: istTimestamp(day(-2), "15:35"),
+    }),
+    notification(4, {
+      user_id: U.feMembers[0],
+      type: "request_approved",
+      related_entity_type: "leave_request",
+      related_entity_id: R.approvedRohan,
+      message: `Your leave request for ${day(-1)} was approved.`,
+      read_at: istTimestamp(day(-1), "19:00"),
+      created_at: istTimestamp(day(-1), "17:31"),
+    }),
+    notification(5, {
+      user_id: U.tlFrontend,
+      type: "reimbursement_submitted",
+      related_entity_type: "reimbursement_claim",
+      related_entity_id: P.claims.submitted,
+      message: `${spec(E.feMembers[1]).name} submitted a reimbursement claim of ${formatClaimAmount(1850)}. Review it in Approvals.`,
+      created_at: submittedClaimCreated,
+    }),
+    notification(6, {
+      user_id: U.feMembers[2],
+      type: "reimbursement_approved",
+      related_entity_type: "reimbursement_claim",
+      related_entity_id: P.claims.approved,
+      message: `Your reimbursement claim of ${formatClaimAmount(999)} was approved. It will be paid in the next payroll run.`,
+      created_at: approvedDecidedAt,
+    }),
   ];
 
   // --- salary history: joining salary, then the April 2026 annual revision to today's salary
@@ -3331,7 +3695,9 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
     );
   }
   for (const h of data.locationHolidays) {
-    out.push(sqlInsertRow("company_holidays", h, `ON CONFLICT (id) DO NOTHING`));
+    out.push(
+      sqlInsertRow("company_holidays", h, `ON CONFLICT (id) DO NOTHING`),
+    );
   }
   out.push(
     `UPDATE public.employees SET location_id = ${sqlLiteral(data.locations[0]!.id)} WHERE id IN (${data.locationEmployeeIds.map(sqlLiteral).join(", ")});`,
@@ -3352,7 +3718,10 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
       }),
     );
   }
-  out.push(``, `-- 17c. Issued HR letter; its number is reserved in letter_counters`);
+  out.push(
+    ``,
+    `-- 17c. Issued HR letter; its number is reserved in letter_counters`,
+  );
   for (const c of data.letterCounters) {
     out.push(
       sqlInsertRow(
@@ -3386,7 +3755,11 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
   );
   for (const c of data.reimbursementCategories) {
     out.push(
-      sqlInsertRow("reimbursement_categories", c, `ON CONFLICT (key) DO NOTHING`),
+      sqlInsertRow(
+        "reimbursement_categories",
+        c,
+        `ON CONFLICT (key) DO NOTHING`,
+      ),
     );
   }
   for (const c of data.reimbursementClaims) {
@@ -3429,7 +3802,11 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
   );
   for (const s of data.workSessions) {
     out.push(
-      sqlInsertRow("work_sessions", s, `ON CONFLICT (employee_id, date) DO NOTHING`),
+      sqlInsertRow(
+        "work_sessions",
+        s,
+        `ON CONFLICT (employee_id, date) DO NOTHING`,
+      ),
     );
   }
   const sessionExists = (id: string) =>
@@ -3500,11 +3877,20 @@ export interface SeedOptions {
  * assignment trigger (0091) marks assets assigned and gives Tanya Kapoor's open settlement its
  * "Return <asset>" checkpoint, and the employee columns (location, probation) are set.
  */
-export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedData {
+export function applyPhase6InMemory(
+  db: any,
+  data: Phase6SeedData,
+): Phase6SeedData {
   const t = db.tables;
-  const byId = <T extends { id: string }>(existing: T[] | undefined, rows: T[]) => {
+  const byId = <T extends { id: string }>(
+    existing: T[] | undefined,
+    rows: T[],
+  ) => {
     const ids = new Set(rows.map((r) => r.id));
-    return [...(existing ?? []).filter((r) => !ids.has(r.id)), ...rows.map((r) => ({ ...r }))];
+    return [
+      ...(existing ?? []).filter((r) => !ids.has(r.id)),
+      ...rows.map((r) => ({ ...r })),
+    ];
   };
 
   t.locations = byId(t.locations, data.locations);
@@ -3534,7 +3920,9 @@ export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedDa
     const open = settlements.find(
       (s) => s.employee_id === a.employee_id && s.status !== "settled",
     );
-    const linked = t.fnf_clearances.some((c: any) => c.asset_assignment_id === a.id);
+    const linked = t.fnf_clearances.some(
+      (c: any) => c.asset_assignment_id === a.id,
+    );
     if (open && asset && !linked) {
       t.fnf_clearances.push({
         id: phase6RowId("e4200000", String(i + 1).padStart(12, "0")),
@@ -3549,26 +3937,46 @@ export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedDa
     }
   });
 
-  t.reimbursement_categories = byId(t.reimbursement_categories, data.reimbursementCategories);
-  t.reimbursement_claims = byId(t.reimbursement_claims, data.reimbursementClaims);
-  t.reimbursement_events = byId(t.reimbursement_events, data.reimbursementEvents);
-  t.employee_tax_declarations = byId(t.employee_tax_declarations, data.taxDeclarations);
+  t.reimbursement_categories = byId(
+    t.reimbursement_categories,
+    data.reimbursementCategories,
+  );
+  t.reimbursement_claims = byId(
+    t.reimbursement_claims,
+    data.reimbursementClaims,
+  );
+  t.reimbursement_events = byId(
+    t.reimbursement_events,
+    data.reimbursementEvents,
+  );
+  t.employee_tax_declarations = byId(
+    t.employee_tax_declarations,
+    data.taxDeclarations,
+  );
   t.onboarding_tasks = byId(t.onboarding_tasks, data.onboardingTasks);
   t.work_sessions = byId(t.work_sessions, data.workSessions);
   t.work_breaks = byId(t.work_breaks, data.workBreaks);
   // attendance_entries is unique per (employee_id, date, slot); seeded rows are all "full_day"
   // (the default), so in effect one per day, and the seed inserts with DO NOTHING:
   // an entry that already exists for the day wins.
-  const dayKey = (a: { employee_id: string; date: string }) => `${a.employee_id}|${a.date}`;
+  const dayKey = (a: { employee_id: string; date: string }) =>
+    `${a.employee_id}|${a.date}`;
   const seededIds = new Set(data.sessionAttendance.map((a) => a.id));
-  const existing = (t.attendance_entries ?? []).filter((a: any) => !seededIds.has(a.id));
+  const existing = (t.attendance_entries ?? []).filter(
+    (a: any) => !seededIds.has(a.id),
+  );
   const taken = new Set(existing.map(dayKey));
   t.attendance_entries = [
     ...existing,
-    ...data.sessionAttendance.filter((a) => !taken.has(dayKey(a))).map((a) => ({ ...a })),
+    ...data.sessionAttendance
+      .filter((a) => !taken.has(dayKey(a)))
+      .map((a) => ({ ...a })),
   ];
   t.notifications = byId(t.notifications, data.notifications);
-  t.employee_salary_history = byId(t.employee_salary_history, data.salaryHistory);
+  t.employee_salary_history = byId(
+    t.employee_salary_history,
+    data.salaryHistory,
+  );
   return data;
 }
 
@@ -4004,9 +4412,15 @@ export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
 }
 
 /** RFC 6238 TOTP code (SHA-1, 6 digits, 30 s) for a base32 secret. */
-export function totpCode(base32Secret: string, now: number = Date.now()): string {
+export function totpCode(
+  base32Secret: string,
+  now: number = Date.now(),
+): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const clean = base32Secret.replace(/=+$/g, "").replace(/\s+/g, "").toUpperCase();
+  const clean = base32Secret
+    .replace(/=+$/g, "")
+    .replace(/\s+/g, "")
+    .toUpperCase();
   let bits = "";
   for (const ch of clean) {
     const v = alphabet.indexOf(ch);
@@ -4014,7 +4428,8 @@ export function totpCode(base32Secret: string, now: number = Date.now()): string
     bits += v.toString(2).padStart(5, "0");
   }
   const bytes: number[] = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  for (let i = 0; i + 8 <= bits.length; i += 8)
+    bytes.push(parseInt(bits.slice(i, i + 8), 2));
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(Math.floor(now / 1000 / 30)));
   const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
@@ -4050,7 +4465,9 @@ async function stepUpToTwoStep(
   });
   if (enrolErr || !enrolled) return fail("enrol", enrolErr);
   const factorId: string = enrolled.id;
-  const { data: challenge, error: chErr } = await authClient.auth.mfa.challenge({ factorId });
+  const { data: challenge, error: chErr } = await authClient.auth.mfa.challenge(
+    { factorId },
+  );
   if (chErr || !challenge) return fail("challenge", chErr);
   const { data: verified, error: vErr } = await authClient.auth.mfa.verify({
     factorId,
@@ -4738,9 +5155,14 @@ export async function seedPhase6WithSupabaseClient(
   });
 
   // 7. Tax declarations and the onboarding checklist.
-  await upsertRows(supabase, "employee_tax_declarations", data.taxDeclarations, {
-    ignoreDuplicates: true,
-  });
+  await upsertRows(
+    supabase,
+    "employee_tax_declarations",
+    data.taxDeclarations,
+    {
+      ignoreDuplicates: true,
+    },
+  );
   await upsertRows(supabase, "onboarding_tasks", data.onboardingTasks, {
     ignoreDuplicates: true,
   });
@@ -4752,7 +5174,9 @@ export async function seedPhase6WithSupabaseClient(
   const { data: liveSessions, error: sessErr } = await supabase
     .from("work_sessions")
     .select("id, employee_id, date")
-    .in("employee_id", [...new Set(data.workSessions.map((s) => s.employee_id))])
+    .in("employee_id", [
+      ...new Set(data.workSessions.map((s) => s.employee_id)),
+    ])
     .in("date", [...new Set(data.workSessions.map((s) => s.date))]);
   assertOkResult("select work_sessions", { error: sessErr });
   const liveByKey = new Map<string, string>(
@@ -4777,7 +5201,9 @@ export async function seedPhase6WithSupabaseClient(
     await upsertRows(
       supabase,
       "attendance_entries",
-      remapCode(data.sessionAttendance.filter((a) => sessionKeys.has(sessionKey(a)))),
+      remapCode(
+        data.sessionAttendance.filter((a) => sessionKeys.has(sessionKey(a))),
+      ),
       { ignoreDuplicates: true },
     );
   }
@@ -5590,10 +6016,13 @@ export function generateRollbackSql(): string {
   const catalogIds = Object.values(SEED_IDS.fnf)
     .map((id) => `'${id}'::uuid`)
     .join(", ");
-  const uuidList = (ids: string[]) => ids.map((id) => `'${id}'::uuid`).join(", ");
+  const uuidList = (ids: string[]) =>
+    ids.map((id) => `'${id}'::uuid`).join(", ");
   const assetIds = uuidList(Object.values(SEED_IDS.phase6.assets));
   const locationIds = uuidList([SEED_IDS.phase6.locationChennai]);
-  const locationHolidayIds = uuidList(getLocationHolidaysData().map((h) => h.id));
+  const locationHolidayIds = uuidList(
+    getLocationHolidaysData().map((h) => h.id),
+  );
   const empFolders = personas.map((e) => `'${e.id}'`).join(", ");
   // Replica mode suppresses triggers, including ON DELETE CASCADE, so every child table of a
   // seeded employee is cleared explicitly (Phase 6 tables first, ISS-07).
@@ -5756,7 +6185,10 @@ export async function rollbackCompanyData(
     const demoUserIds = allPersonas.map((e) => e.userId);
     const demoTeamIds = Object.values(SEED_IDS.teams);
     const problems: string[] = [];
-    const step = async (label: string, promise: PromiseLike<{ error: any }>) => {
+    const step = async (
+      label: string,
+      promise: PromiseLike<{ error: any }>,
+    ) => {
       const { error } = await promise;
       if (error) problems.push(`${label}: ${error.message ?? String(error)}`);
     };
@@ -5781,11 +6213,17 @@ export async function rollbackCompanyData(
     }
     await step(
       "assets",
-      supabase.from("assets").delete().in("id", Object.values(phase6Ids.assets)),
+      supabase
+        .from("assets")
+        .delete()
+        .in("id", Object.values(phase6Ids.assets)),
     );
     await step(
       "employee_documents",
-      supabase.from("employee_documents").delete().in("employee_id", demoEmpIds),
+      supabase
+        .from("employee_documents")
+        .delete()
+        .in("employee_id", demoEmpIds),
     );
     const seededPaths = getPhase6SeedData().documentFiles.map(
       (f) => f.storage_path,

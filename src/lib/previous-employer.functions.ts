@@ -60,7 +60,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function validatePreviousEmployerInput(
   input: unknown,
 ): SavePreviousEmployerInput {
-  const raw = (input ?? {}) as Partial<Record<keyof SavePreviousEmployerInput, unknown>>;
+  const raw = (input ?? {}) as Partial<
+    Record<keyof SavePreviousEmployerInput, unknown>
+  >;
   const employeeId = typeof raw.employeeId === "string" ? raw.employeeId : "";
   if (!employeeId) throw new Error("Choose an employee.");
   if (!isFinancialYear(raw.financialYear))
@@ -68,7 +70,12 @@ export function validatePreviousEmployerInput(
 
   const amount = (value: unknown, label: string): number => {
     const n = typeof value === "string" ? Number(value.trim()) : Number(value);
-    if (value === null || value === undefined || value === "" || !Number.isFinite(n))
+    if (
+      value === null ||
+      value === undefined ||
+      value === "" ||
+      !Number.isFinite(n)
+    )
       throw new Error(`Enter ${label} as a number in rupees.`);
     if (n < 0) throw new Error(`${label} cannot be negative.`);
     if (n > MAX_AMOUNT)
@@ -82,11 +89,10 @@ export function validatePreviousEmployerInput(
       "Previous TDS cannot be more than the previous gross salary.",
     );
 
-  const nameRaw = typeof raw.employerName === "string" ? raw.employerName.trim() : "";
+  const nameRaw =
+    typeof raw.employerName === "string" ? raw.employerName.trim() : "";
   if (nameRaw.length > MAX_NAME)
-    throw new Error(
-      `Employer name can be at most ${MAX_NAME} characters.`,
-    );
+    throw new Error(`Employer name can be at most ${MAX_NAME} characters.`);
   return {
     employeeId,
     financialYear: raw.financialYear as string,
@@ -109,7 +115,10 @@ export type PreviousEmployerDeps = {
     financialYear: string,
   ) => Promise<{ record: PreviousEmployerRecord | null; available: boolean }>;
   /** Throws PREVIOUS_EMPLOYER_UNAVAILABLE when the table is missing. */
-  save: (input: SavePreviousEmployerInput, actorUserId: string) => Promise<void>;
+  save: (
+    input: SavePreviousEmployerInput,
+    actorUserId: string,
+  ) => Promise<void>;
   audit: (entry: {
     actorUserId: string;
     action: string;

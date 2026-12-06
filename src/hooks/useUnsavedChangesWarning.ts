@@ -15,8 +15,7 @@ export function useUnsavedChangesWarning(
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const router = useRouter({ warn: false }) as
-    | ReturnType<typeof useRouter>
-    | undefined;
+    ReturnType<typeof useRouter> | undefined;
 
   useEffect(() => {
     if (!dirty) return;

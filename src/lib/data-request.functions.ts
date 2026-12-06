@@ -101,10 +101,7 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
     await requireOrgPermission(context.supabase, "people.edit", DENIED);
     const db = await admin();
     const [settings, requests, candidates, employees] = await Promise.all([
-      db
-        .from("pii_retention_settings")
-        .select("retention_years")
-        .maybeSingle(),
+      db.from("pii_retention_settings").select("retention_years").maybeSingle(),
       db
         .from("data_requests")
         .select("*")
@@ -180,12 +177,19 @@ export const createDataRequest = createServerFn({ method: "POST" })
       throw dbError(error, "Could not log the data request.");
     }
     // Ids, type and dates only: the request text itself stays in its own row.
-    await audit(db, context.userId, "data_request_logged", "data_requests", row.id, {
-      requestType: data.requestType,
-      employeeId: data.employeeId,
-      receivedOn: data.receivedOn,
-      dueOn: data.dueOn,
-    });
+    await audit(
+      db,
+      context.userId,
+      "data_request_logged",
+      "data_requests",
+      row.id,
+      {
+        requestType: data.requestType,
+        employeeId: data.employeeId,
+        receivedOn: data.receivedOn,
+        dueOn: data.dueOn,
+      },
+    );
     return { id: row.id as string };
   });
 
@@ -210,7 +214,9 @@ export const updateDataRequest = createServerFn({ method: "POST" })
         (input.status === "completed" || input.status === "refused") &&
         !outcome
       ) {
-        throw new Error("Say what was done (or why it was refused) before closing.");
+        throw new Error(
+          "Say what was done (or why it was refused) before closing.",
+        );
       }
       if (outcome && outcome.length > 4000) {
         throw new Error("The outcome is too long.");
@@ -237,7 +243,9 @@ export const updateDataRequest = createServerFn({ method: "POST" })
     }
     if (!before) throw new Error("Data request not found.");
     if (before.status === "completed" || before.status === "refused") {
-      throw new Error("This request is already closed. Log a new request instead.");
+      throw new Error(
+        "This request is already closed. Log a new request instead.",
+      );
     }
     const closing = data.status === "completed" || data.status === "refused";
     const { error } = await db
@@ -253,14 +261,23 @@ export const updateDataRequest = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) {
       if (error.message?.includes("data_requests_due_after_received")) {
-        throw new Error("The due date can't be before the date it was received.");
+        throw new Error(
+          "The due date can't be before the date it was received.",
+        );
       }
       throw dbError(error, "Could not update the data request.");
     }
-    await audit(db, context.userId, "data_request_updated", "data_requests", data.id, {
-      before,
-      after: { status: data.status, due_on: data.dueOn },
-    });
+    await audit(
+      db,
+      context.userId,
+      "data_request_updated",
+      "data_requests",
+      data.id,
+      {
+        before,
+        after: { status: data.status, due_on: data.dueOn },
+      },
+    );
     return { ok: true as const };
   });
 
@@ -320,7 +337,8 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
       ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
       : [];
     if (ids.length === 0) throw new Error("Choose at least one person.");
-    if (ids.length > 200) throw new Error("Anonymise at most 200 people at a time.");
+    if (ids.length > 200)
+      throw new Error("Anonymise at most 200 people at a time.");
     if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
       throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
     }
@@ -329,13 +347,17 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<AnonymiseResult> => {
     await requireOrgPermission(context.supabase, "people.edit", DENIED);
     const db = await admin();
-    const { data: candidates, error } = await db.rpc("pii_retention_candidates");
+    const { data: candidates, error } = await db.rpc(
+      "pii_retention_candidates",
+    );
     if (error) {
       if (isNotSwitchedOnError(error)) throw new Error(NOT_SWITCHED_ON);
       throw dbError(error, "Could not load who is due for anonymisation.");
     }
     const due = new Set(
-      ((candidates ?? []) as AnonymisationCandidate[]).map((c) => c.employee_id),
+      ((candidates ?? []) as AnonymisationCandidate[]).map(
+        (c) => c.employee_id,
+      ),
     );
     const result: AnonymiseResult = { done: [], failed: [] };
     for (const employeeId of data.employeeIds) {
@@ -351,8 +373,15 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
         { _employee_id: employeeId },
       );
       if (filesError) {
-        console.error("[pii-retention] list files failed", employeeId, filesError.message);
-        result.failed.push({ employeeId, reason: "Could not list their stored files." });
+        console.error(
+          "[pii-retention] list files failed",
+          employeeId,
+          filesError.message,
+        );
+        result.failed.push({
+          employeeId,
+          reason: "Could not list their stored files.",
+        });
         continue;
       }
       const paths = ((files ?? []) as { storage_path: string }[])
@@ -369,8 +398,15 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           result.failed.push({ employeeId, reason: PAYSLIP_UPDATE_NEEDED });
           continue;
         }
-        console.error("[pii-retention] list payslip files failed", employeeId, slipFilesError.message);
-        result.failed.push({ employeeId, reason: "Could not list their stored payslips." });
+        console.error(
+          "[pii-retention] list payslip files failed",
+          employeeId,
+          slipFilesError.message,
+        );
+        result.failed.push({
+          employeeId,
+          reason: "Could not list their stored payslips.",
+        });
         continue;
       }
       const slipPaths = [
@@ -385,10 +421,15 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           .from(DOCUMENTS_BUCKET)
           .remove(paths);
         if (removeError) {
-          console.error("[pii-retention] remove files failed", employeeId, removeError.message);
+          console.error(
+            "[pii-retention] remove files failed",
+            employeeId,
+            removeError.message,
+          );
           result.failed.push({
             employeeId,
-            reason: "Could not remove their stored files. Nothing was changed; try again.",
+            reason:
+              "Could not remove their stored files. Nothing was changed; try again.",
           });
           continue;
         }
@@ -398,10 +439,15 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           .from(PAYSLIPS_BUCKET)
           .remove(slipPaths);
         if (removeSlipsError) {
-          console.error("[pii-retention] remove payslip files failed", employeeId, removeSlipsError.message);
+          console.error(
+            "[pii-retention] remove payslip files failed",
+            employeeId,
+            removeSlipsError.message,
+          );
           result.failed.push({
             employeeId,
-            reason: "Could not remove their stored payslips. Their record was not changed; try again.",
+            reason:
+              "Could not remove their stored payslips. Their record was not changed; try again.",
           });
           continue;
         }
@@ -411,10 +457,15 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
         _actor: context.userId,
       });
       if (anonError) {
-        console.error("[pii-retention] anonymise failed", employeeId, anonError.message);
+        console.error(
+          "[pii-retention] anonymise failed",
+          employeeId,
+          anonError.message,
+        );
         result.failed.push({
           employeeId,
-          reason: "Their files were removed but the record could not be anonymised. Try again.",
+          reason:
+            "Their files were removed but the record could not be anonymised. Try again.",
         });
         continue;
       }

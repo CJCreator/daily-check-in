@@ -26,9 +26,9 @@ function PilotReconciliationPage() {
   if (me && !canReachPath(me.roles, "/pilot-reconciliation")) {
     return (
       <AppShell
-      title="Pilot Reconciliation"
-      actions={<BackLink to="/payroll-runs" label="Payroll" />}
-    >
+        title="Pilot Reconciliation"
+        actions={<BackLink to="/payroll-runs" label="Payroll" />}
+      >
         <p className="text-sm text-muted-foreground">
           You do not have access to pilot reconciliation.
         </p>

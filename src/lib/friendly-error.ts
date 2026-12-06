@@ -37,10 +37,7 @@ const RULES: Array<[RegExp, string]> = [
     /forbidden|permission denied|row-level security|\b403\b|violates row/i,
     "You don't have permission to do that.",
   ],
-  [
-    /duplicate key|unique constraint|\b23505\b/i,
-    "That already exists.",
-  ],
+  [/duplicate key|unique constraint|\b23505\b/i, "That already exists."],
   [
     /internal server error|bad gateway|service unavailable|\b50[0-4]\b/i,
     "Our server had a problem. Please try again in a moment.",

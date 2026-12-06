@@ -178,14 +178,20 @@ export function validatePtStateRules(input: unknown): PtStateRules {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("PT by state settings are not in the expected format.");
   const out: PtStateRules = {};
-  for (const [rawName, raw] of Object.entries(input as Record<string, unknown>)) {
+  for (const [rawName, raw] of Object.entries(
+    input as Record<string, unknown>,
+  )) {
     const state = canonicalState(rawName);
     if (!state) throw new Error("Every PT entry needs a state.");
     if (!INDIAN_STATES.some((s) => s.name === state))
-      throw new Error(`"${rawName}" is not an Indian state or union territory.`);
+      throw new Error(
+        `"${rawName}" is not an Indian state or union territory.`,
+      );
     if (out[state]) throw new Error(`${state} is listed twice.`);
     if (!raw || typeof raw !== "object")
-      throw new Error(`PT settings for ${state} are not in the expected format.`);
+      throw new Error(
+        `PT settings for ${state} are not in the expected format.`,
+      );
     const r = raw as { no_pt?: unknown; slabs?: unknown };
     const noPt = r.no_pt === true;
     const slabsRaw = r.slabs ?? [];
@@ -207,12 +213,16 @@ export function validatePtStateRules(input: unknown): PtStateRules {
     for (const s of noPt ? [] : (slabsRaw as RawSlab[])) {
       const min = Number(s?.min_gross);
       const max =
-        s?.max_gross === null || s?.max_gross === undefined || s?.max_gross === ""
+        s?.max_gross === null ||
+        s?.max_gross === undefined ||
+        s?.max_gross === ""
           ? null
           : Number(s.max_gross);
       const amount = Number(s?.amount);
       if (!Number.isFinite(min) || min < 0)
-        throw new Error(`A PT slab for ${state} has a gross "from" amount that is not valid.`);
+        throw new Error(
+          `A PT slab for ${state} has a gross "from" amount that is not valid.`,
+        );
       if (max !== null && (!Number.isFinite(max) || max < min))
         throw new Error(`A PT slab for ${state} ends below where it starts.`);
       if (!Number.isFinite(amount) || amount < 0 || amount > 2500)
@@ -222,22 +232,34 @@ export function validatePtStateRules(input: unknown): PtStateRules {
         throw new Error(`Two PT slabs for ${state} start at the same gross.`);
       mins.add(min);
       const slab: PtSlab = { min_gross: min, max_gross: max, amount };
-      const mo = s?.month_override as { month?: unknown; amount?: unknown } | null | undefined;
-      if (mo && mo.month !== undefined && mo.month !== null && mo.month !== "") {
+      const mo = s?.month_override as
+        { month?: unknown; amount?: unknown } | null | undefined;
+      if (
+        mo &&
+        mo.month !== undefined &&
+        mo.month !== null &&
+        mo.month !== ""
+      ) {
         const month = Number(mo.month);
         const moAmount = Number(mo.amount);
         if (!Number.isInteger(month) || month < 1 || month > 12)
           throw new Error(`The special month for ${state} must be 1 to 12.`);
         if (!Number.isFinite(moAmount) || moAmount < 0 || moAmount > 2500)
-          throw new Error(`The special month PT for ${state} must be between ₹0 and ₹2,500.`);
+          throw new Error(
+            `The special month PT for ${state} must be between ₹0 and ₹2,500.`,
+          );
         slab.month_override = { month, amount: moAmount };
       }
-      const ge = s?.gender_exemption as { gender?: unknown; max_gross?: unknown } | null | undefined;
+      const ge = s?.gender_exemption as
+        { gender?: unknown; max_gross?: unknown } | null | undefined;
       if (ge && typeof ge.gender === "string" && ge.gender.trim()) {
         const geMax = Number(ge.max_gross);
         if (!Number.isFinite(geMax) || geMax < 0)
           throw new Error(`The exemption limit for ${state} is not valid.`);
-        slab.gender_exemption = { gender: ge.gender.trim().toLowerCase(), max_gross: geMax };
+        slab.gender_exemption = {
+          gender: ge.gender.trim().toLowerCase(),
+          max_gross: geMax,
+        };
       }
       slabs.push(slab);
     }
@@ -256,7 +278,10 @@ function round2(value: number): number {
  * slab covers gross >= its min and < the next slab's min. The top slab's max_gross (if any) is
  * read up to the next whole rupee, so ₹10,000.50 still falls in a top slab that ends at ₹10,000.
  */
-export function matchPtSlab(slabs: PtSlab[], gross: number): PtSlab | undefined {
+export function matchPtSlab(
+  slabs: PtSlab[],
+  gross: number,
+): PtSlab | undefined {
   const sorted = [...slabs]
     .filter((s) => s && Number.isFinite(Number(s.min_gross)))
     .sort((a, b) => Number(a.min_gross) - Number(b.min_gross));
@@ -266,7 +291,9 @@ export function matchPtSlab(slabs: PtSlab[], gross: number): PtSlab | undefined 
     if (i === sorted.length - 1) {
       const max = slab.max_gross;
       if (max === null || max === undefined) return slab;
-      const upper = Number.isInteger(Number(max)) ? Number(max) + 1 : Number(max);
+      const upper = Number.isInteger(Number(max))
+        ? Number(max) + 1
+        : Number(max);
       return gross < upper || gross <= Number(max) ? slab : undefined;
     }
     return slab;
@@ -286,11 +313,11 @@ export function ptFromSlabs(args: {
   const ex = slab.gender_exemption;
   const isGenderExempt = Boolean(
     ex &&
-      args.gender &&
-      ex.gender.trim().toLowerCase() === args.gender.trim().toLowerCase() &&
-      (ex.max_gross === null ||
-        ex.max_gross === undefined ||
-        args.gross <= ex.max_gross),
+    args.gender &&
+    ex.gender.trim().toLowerCase() === args.gender.trim().toLowerCase() &&
+    (ex.max_gross === null ||
+      ex.max_gross === undefined ||
+      args.gross <= ex.max_gross),
   );
   if (isGenderExempt) return 0;
   if (
@@ -400,7 +427,13 @@ export function computeProfessionalTax(args: {
   }
   const rule = findStateRule(args.ptStateRules, state);
   if (rule?.no_pt) {
-    return { amount: 0, basis: "state_no_pt", state, needsFixing: false, reason: null };
+    return {
+      amount: 0,
+      basis: "state_no_pt",
+      state,
+      needsFixing: false,
+      reason: null,
+    };
   }
   if (rule && Array.isArray(rule.slabs) && rule.slabs.length > 0) {
     return {
@@ -428,7 +461,10 @@ export function computeProfessionalTax(args: {
 /* ------------------------------------------------------------ PT return export */
 
 const inr = (n: number) =>
-  n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  n.toLocaleString("en-IN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 
 /** Plain-English slab label for a PT rate, read from that state's own slabs. */
 export function slabLabelFor(
@@ -550,7 +586,10 @@ export function buildPtReturnByState(args: {
   employees: Map<string, PtReturnEmployee>;
   ptStateRules: PtStateRules | null | undefined;
 }): PtReturnByState {
-  const byState = new Map<string, Map<number, { count: number; total: number }>>();
+  const byState = new Map<
+    string,
+    Map<number, { count: number; total: number }>
+  >();
   const needsFixing: PtNeedsFixingRow[] = [];
   const noPt = new Set<string>();
 
@@ -622,7 +661,13 @@ export function buildPtReturnByState(args: {
       : {
           filename: `pt_needs_work_state_${args.monthStr}.csv`,
           content: [
-            ["Employee", "Month", "Gross Pay (INR)", "PT Deducted (INR)", "What to fix"].join(","),
+            [
+              "Employee",
+              "Month",
+              "Gross Pay (INR)",
+              "PT Deducted (INR)",
+              "What to fix",
+            ].join(","),
             ...needsFixing.map((r) =>
               [
                 sanitizeCsvField(r.name),

@@ -55,7 +55,8 @@ export async function loadLeavePools(
       "employee_id, carried_forward_days, accrued_days, used_days, code_id",
     )
     .eq("year", year);
-  if (employeeIds) balanceQuery = balanceQuery.in("employee_id", [...employeeIds]);
+  if (employeeIds)
+    balanceQuery = balanceQuery.in("employee_id", [...employeeIds]);
   // As a payroll run has always read it: no rows on an error (every leave code then falls back to
   // the rule's monthly allowance inside computePayslip).
   const { data: balanceRows } = await balanceQuery;

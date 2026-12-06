@@ -91,7 +91,11 @@ export const Route = createFileRoute("/_authenticated")({
         isSettledAlumni,
       });
       if (to) throw redirectBlocked(to, location.pathname);
-      return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
+      return {
+        user: { id: me.userId, email: me.email },
+        roles,
+        isSettledAlumni,
+      };
     }
 
     // Check if user is a skip-level manager for anyone (which unblocks /approvals)

@@ -5,10 +5,7 @@ import {
   shiftEndFor,
   sweepWorkSessions,
 } from "@/lib/worktime.server";
-import {
-  cappedWorkedMinutes,
-  totalBreakMinutes,
-} from "@/lib/worktime";
+import { cappedWorkedMinutes, totalBreakMinutes } from "@/lib/worktime";
 
 describe("WP6 / F47 & F61: Work Sessions, Breaks, and Sweep Hardening", () => {
   it("overnight shift (end < start) is not auto-closed before the shift completes on the next day", async () => {

@@ -152,18 +152,21 @@ async function attempt(persona: Persona, attack: Attack): Promise<Outcome> {
 
 const PERSONAS: Persona[] = ["employee", "team_lead", "manager"];
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: hostile writes are refused", () => {
-  for (const attack of ATTACKS) {
-    for (const persona of PERSONAS) {
-      const expected: Outcome = attack.allowed?.includes(persona)
-        ? "applied"
-        : "blocked";
-      test(`${persona} — ${attack.name}: ${expected}`, async () => {
-        expect(await attempt(persona, attack)).toBe(expected);
-      });
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: hostile writes are refused",
+  () => {
+    for (const attack of ATTACKS) {
+      for (const persona of PERSONAS) {
+        const expected: Outcome = attack.allowed?.includes(persona)
+          ? "applied"
+          : "blocked";
+        test(`${persona} — ${attack.name}: ${expected}`, async () => {
+          expect(await attempt(persona, attack)).toBe(expected);
+        });
+      }
     }
-  }
-});
+  },
+);
 
 /**
  * REM-041 (DB-08, DB-22): the grant matrix is pinned as code. The browser writes one column of one table

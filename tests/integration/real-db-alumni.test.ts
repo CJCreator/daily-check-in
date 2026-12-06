@@ -53,18 +53,21 @@ const payslipsSeen = (daysSinceSettlement: number) =>
     { persona: "employee", extraSeed: alumniWithPayslip(daysSinceSettlement) },
   );
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: alumni payslip window (D6)", () => {
-  test("the alumni window is 90 days from settlement", () => {
-    const settled = "2031-01-01T10:00:00.000Z";
-    const until = Date.parse(alumniAccessUntil(settled));
-    expect(until - Date.parse(settled)).toBe(90 * DAY_MS);
-  });
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: alumni payslip window (D6)",
+  () => {
+    test("the alumni window is 90 days from settlement", () => {
+      const settled = "2031-01-01T10:00:00.000Z";
+      const until = Date.parse(alumniAccessUntil(settled));
+      expect(until - Date.parse(settled)).toBe(90 * DAY_MS);
+    });
 
-  test("day 89: an alumni user can still read their published payslip", async () => {
-    expect(await payslipsSeen(89)).toBe(1);
-  });
+    test("day 89: an alumni user can still read their published payslip", async () => {
+      expect(await payslipsSeen(89)).toBe(1);
+    });
 
-  test("day 91: the window has closed and the payslip is no longer readable", async () => {
-    expect(await payslipsSeen(91)).toBe(0);
-  });
-});
+    test("day 91: the window has closed and the payslip is no longer readable", async () => {
+      expect(await payslipsSeen(91)).toBe(0);
+    });
+  },
+);

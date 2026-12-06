@@ -30,13 +30,43 @@ function setup(serviceStartDate: string | null) {
     service_start_date: serviceStartDate,
   });
   db.tables.leave_rules.push(
-    { code_id: CL, team_id: null, monthly_allowance: 1, annual_quota: 12, max_carry_forward: 10, requires_balance_check: true },
-    { code_id: EL, team_id: null, monthly_allowance: 0, annual_quota: null, max_carry_forward: 30, requires_balance_check: true },
+    {
+      code_id: CL,
+      team_id: null,
+      monthly_allowance: 1,
+      annual_quota: 12,
+      max_carry_forward: 10,
+      requires_balance_check: true,
+    },
+    {
+      code_id: EL,
+      team_id: null,
+      monthly_allowance: 0,
+      annual_quota: null,
+      max_carry_forward: 30,
+      requires_balance_check: true,
+    },
   );
   // Earlier period of service: 2025 closing balances (already encashed at that exit).
   db.tables.leave_balances.push(
-    { id: "cl-2025", employee_id: EMP, code_id: CL, year: 2025, carried_forward_days: 2, accrued_days: 8, used_days: 4 },
-    { id: "el-2025", employee_id: EMP, code_id: EL, year: 2025, carried_forward_days: 0, accrued_days: 15, used_days: 0 },
+    {
+      id: "cl-2025",
+      employee_id: EMP,
+      code_id: CL,
+      year: 2025,
+      carried_forward_days: 2,
+      accrued_days: 8,
+      used_days: 4,
+    },
+    {
+      id: "el-2025",
+      employee_id: EMP,
+      code_id: EL,
+      year: 2025,
+      carried_forward_days: 0,
+      accrued_days: 15,
+      used_days: 0,
+    },
   );
   return { db, client: db.createSupabaseClient() };
 }
@@ -74,20 +104,34 @@ describe("rehire carry-forward", () => {
 
   it("after the rehire reset, an allowance-less code created later still starts at 0", async () => {
     const { db, client } = setup("2026-03-01");
-    await resetLeaveBalancesForRehire(client, EMP, "2026-03-01", { year: 2026, month: 3 });
-    const cl = db.tables.leave_balances.find((r: any) => r.code_id === CL && r.year === 2026);
+    await resetLeaveBalancesForRehire(client, EMP, "2026-03-01", {
+      year: 2026,
+      month: 3,
+    });
+    const cl = db.tables.leave_balances.find(
+      (r: any) => r.code_id === CL && r.year === 2026,
+    );
     expect(Number(cl.carried_forward_days)).toBe(0);
-    expect(db.tables.leave_balances.some((r: any) => r.code_id === EL && r.year === 2026)).toBe(false);
+    expect(
+      db.tables.leave_balances.some(
+        (r: any) => r.code_id === EL && r.year === 2026,
+      ),
+    ).toBe(false);
     const el = await getOrInitializeLeaveBalance(client, EMP, 2026, EL);
     expect(el.carried_forward_days).toBe(0);
   });
 
   it("a restore on the old year's row does not overwrite the rehire year's carry of 0", async () => {
     const { db, client } = setup("2026-03-01");
-    await resetLeaveBalancesForRehire(client, EMP, "2026-03-01", { year: 2026, month: 3 });
+    await resetLeaveBalancesForRehire(client, EMP, "2026-03-01", {
+      year: 2026,
+      month: 3,
+    });
     await restoreLeaveConsumption(client, EMP, 2025, 2, CL);
     await recalculateCarryForward(client, EMP, EL, 2025);
-    const cl = db.tables.leave_balances.find((r: any) => r.code_id === CL && r.year === 2026);
+    const cl = db.tables.leave_balances.find(
+      (r: any) => r.code_id === CL && r.year === 2026,
+    );
     expect(Number(cl.carried_forward_days)).toBe(0);
     // The old year's own row did change (the restore itself is not blocked).
     const old = db.tables.leave_balances.find((r: any) => r.id === "cl-2025");
@@ -97,8 +141,24 @@ describe("rehire carry-forward", () => {
   it("a change inside the current period of service still flows into the next year", async () => {
     const { db, client } = setup("2026-03-01");
     db.tables.leave_balances.push(
-      { id: "cl-2026", employee_id: EMP, code_id: CL, year: 2026, carried_forward_days: 0, accrued_days: 5, used_days: 3 },
-      { id: "cl-2027", employee_id: EMP, code_id: CL, year: 2027, carried_forward_days: 2, accrued_days: 0, used_days: 0 },
+      {
+        id: "cl-2026",
+        employee_id: EMP,
+        code_id: CL,
+        year: 2026,
+        carried_forward_days: 0,
+        accrued_days: 5,
+        used_days: 3,
+      },
+      {
+        id: "cl-2027",
+        employee_id: EMP,
+        code_id: CL,
+        year: 2027,
+        carried_forward_days: 2,
+        accrued_days: 0,
+        used_days: 0,
+      },
     );
     await restoreLeaveConsumption(client, EMP, 2026, 1, CL);
     const next = db.tables.leave_balances.find((r: any) => r.id === "cl-2027");
@@ -119,31 +179,48 @@ describe("rehire carry-forward", () => {
     // both stints; the rehire reset only touched 2026.
     const { db, client } = setup("2025-11-15");
     db.tables.employees[0].rehired_at = "2026-01-10T04:00:00.000Z";
-    await resetLeaveBalancesForRehire(client, EMP, "2025-11-15", { year: 2026, month: 1 });
-    const cl = db.tables.leave_balances.find((r: any) => r.code_id === CL && r.year === 2026);
+    await resetLeaveBalancesForRehire(client, EMP, "2025-11-15", {
+      year: 2026,
+      month: 1,
+    });
+    const cl = db.tables.leave_balances.find(
+      (r: any) => r.code_id === CL && r.year === 2026,
+    );
     expect(Number(cl.carried_forward_days)).toBe(0);
     // A restore in 2025 does not push the mixed balance into 2026.
     await restoreLeaveConsumption(client, EMP, 2025, 2, CL);
-    const after = db.tables.leave_balances.find((r: any) => r.code_id === CL && r.year === 2026);
+    const after = db.tables.leave_balances.find(
+      (r: any) => r.code_id === CL && r.year === 2026,
+    );
     expect(Number(after.carried_forward_days)).toBe(0);
     // A code without a monthly allowance created later in 2026 starts at 0 too.
     const el = await getOrInitializeLeaveBalance(client, EMP, 2026, EL);
     expect(el.carried_forward_days).toBe(0);
     // Carry from 2026 (fully inside the new stint) into 2027 still works.
-    expect(carryAllowedIntoYear(2027, "2025-11-15", "2026-01-10T04:00:00.000Z")).toBe(true);
+    expect(
+      carryAllowedIntoYear(2027, "2025-11-15", "2026-01-10T04:00:00.000Z"),
+    ).toBe(true);
   });
 
   it("rehire recorded in the start year is not treated as backdated", () => {
-    expect(carryAllowedIntoYear(2027, "2026-03-01", "2026-02-20T10:00:00.000Z")).toBe(true);
+    expect(
+      carryAllowedIntoYear(2027, "2026-03-01", "2026-02-20T10:00:00.000Z"),
+    ).toBe(true);
     // 31 Dec 2025 20:00 UTC is 1 Jan 2026 in IST: recorded in a later year than a 2025 start.
-    expect(carryAllowedIntoYear(2026, "2025-12-20", "2025-12-31T20:00:00.000Z")).toBe(false);
-    expect(carryAllowedIntoYear(2026, "2025-12-20", "2025-12-31T10:00:00.000Z")).toBe(true);
+    expect(
+      carryAllowedIntoYear(2026, "2025-12-20", "2025-12-31T20:00:00.000Z"),
+    ).toBe(false);
+    expect(
+      carryAllowedIntoYear(2026, "2025-12-20", "2025-12-31T10:00:00.000Z"),
+    ).toBe(true);
   });
 
   it("the year-end rollover is unchanged for someone never rehired", async () => {
     const { db, client } = setup(null);
     await rolloverAnnualBalances(client, 2025, 2026);
-    const cl = db.tables.leave_balances.find((r: any) => r.code_id === CL && r.year === 2026);
+    const cl = db.tables.leave_balances.find(
+      (r: any) => r.code_id === CL && r.year === 2026,
+    );
     expect(Number(cl.carried_forward_days)).toBe(6);
   });
 });

@@ -87,7 +87,10 @@ const FY_RE = /^(\d{4})-(\d{2})$/;
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 /** 32 random bytes from the platform's secure generator, as 43 base64url characters. */
@@ -142,7 +145,10 @@ export function normaliseLinkDocuments(input: unknown): LinkDocument[] {
     } else {
       throw new Error("Only payslips, Form 16 and letters can be shared.");
     }
-    const key = doc.kind === "form16" ? `form16:${doc.financialYear}` : `${doc.kind}:${doc.id}`;
+    const key =
+      doc.kind === "form16"
+        ? `form16:${doc.financialYear}`
+        : `${doc.kind}:${doc.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(doc);
@@ -194,7 +200,8 @@ export async function anonymisedState(
     const missing =
       e.code === "42P01" ||
       e.code === "PGRST205" ||
-      (message.includes(ANONYMISED_TABLE) && /does not exist|could not find/i.test(message));
+      (message.includes(ANONYMISED_TABLE) &&
+        /does not exist|could not find/i.test(message));
     return missing ? "not_anonymised" : "unknown";
   }
   return data ? "anonymised" : "not_anonymised";
@@ -203,8 +210,22 @@ export async function anonymisedState(
 /* ---------------------------------------------------- document ownership */
 
 type Resolved =
-  | { kind: "payslip"; id: string; bucket: string; path: string; fileName: string; label: string }
-  | { kind: "letter"; id: string; bucket: string; path: string; fileName: string; label: string }
+  | {
+      kind: "payslip";
+      id: string;
+      bucket: string;
+      path: string;
+      fileName: string;
+      label: string;
+    }
+  | {
+      kind: "letter";
+      id: string;
+      bucket: string;
+      path: string;
+      fileName: string;
+      label: string;
+    }
   | { kind: "form16"; financialYear: string; fileName: string; label: string };
 
 const MONTHS = [
@@ -236,8 +257,12 @@ async function resolveDocuments(
   employeeId: string,
   documents: LinkDocument[],
 ): Promise<{ resolved: Resolved[]; missing: number }> {
-  const payslipIds = documents.flatMap((d) => (d.kind === "payslip" ? [d.id] : []));
-  const letterIds = documents.flatMap((d) => (d.kind === "letter" ? [d.id] : []));
+  const payslipIds = documents.flatMap((d) =>
+    d.kind === "payslip" ? [d.id] : [],
+  );
+  const letterIds = documents.flatMap((d) =>
+    d.kind === "letter" ? [d.id] : [],
+  );
 
   const payslips = new Map<string, any>();
   if (payslipIds.length > 0) {
@@ -247,7 +272,8 @@ async function resolveDocuments(
       .in("id", payslipIds);
     if (error) throw dbError(error, "Could not load payslips.");
     for (const p of (data ?? []) as any[])
-      if (p.employee_id === employeeId && p.pdf_url) payslips.set(String(p.id), p);
+      if (p.employee_id === employeeId && p.pdf_url)
+        payslips.set(String(p.id), p);
   }
 
   const letters = new Map<string, any>();
@@ -294,8 +320,12 @@ async function resolveDocuments(
         missing += 1;
         continue;
       }
-      const safeNumber = String(l.letter_number ?? "").replace(/[^A-Za-z0-9_-]+/g, "-");
-      const ext = /\.[A-Za-z0-9]{2,5}$/.exec(String(l.storage_path))?.[0] ?? ".pdf";
+      const safeNumber = String(l.letter_number ?? "").replace(
+        /[^A-Za-z0-9_-]+/g,
+        "-",
+      );
+      const ext =
+        /\.[A-Za-z0-9]{2,5}$/.exec(String(l.storage_path))?.[0] ?? ".pdf";
       resolved.push({
         kind: "letter",
         id: d.id,
@@ -369,7 +399,11 @@ export async function issueSecureDocumentLink(
   if (!isArchivedStatus(employee.offboarding_status))
     throw new Error(LINK_NOT_FORMER);
 
-  const { resolved, missing } = await resolveDocuments(db, employee.id, documents);
+  const { resolved, missing } = await resolveDocuments(
+    db,
+    employee.id,
+    documents,
+  );
   if (missing > 0)
     throw new Error(
       missing === 1
@@ -446,7 +480,9 @@ export async function revokeSecureDocumentLink(
   if (!input.actorUserId) throw new Error("Sign in to revoke a document link.");
   if (!UUID_RE.test(String(input.linkId ?? "")))
     throw new Error("Document link not found.");
-  const reason = input.reason ? String(input.reason).trim().slice(0, 500) || null : null;
+  const reason = input.reason
+    ? String(input.reason).trim().slice(0, 500) || null
+    : null;
 
   const { data: link, error: getErr } = await db
     .from(LINK_TABLE)
@@ -461,7 +497,11 @@ export async function revokeSecureDocumentLink(
 
   const { data: rows, error: updErr } = await db
     .from(LINK_TABLE)
-    .update({ revoked_at: nowIso, revoked_by: input.actorUserId, revoke_reason: reason })
+    .update({
+      revoked_at: nowIso,
+      revoked_by: input.actorUserId,
+      revoke_reason: reason,
+    })
     .eq("id", input.linkId)
     .is("revoked_at", null)
     .is("consumed_at", null)
@@ -510,7 +550,9 @@ export async function listSecureDocumentLinks(
 ): Promise<{ available: boolean; links: LinkSummary[] }> {
   const { data, error } = await db
     .from(LINK_TABLE)
-    .select("id, issued_at, issued_by, expires_at, documents, consumed_at, revoked_at")
+    .select(
+      "id, issued_at, issued_by, expires_at, documents, consumed_at, revoked_at",
+    )
     .eq("employee_id", employeeId)
     .order("issued_at", { ascending: false });
   if (error) {
@@ -546,7 +588,12 @@ export type RedeemedFile =
   | { label: string; fileName: string; base64: string; contentType: string };
 
 export type RedeemResult =
-  | { ok: true; files: RedeemedFile[]; unavailable: number; expiresInMinutes: number }
+  | {
+      ok: true;
+      files: RedeemedFile[];
+      unavailable: number;
+      expiresInMinutes: number;
+    }
   | { ok: false; message: string };
 
 const REFUSED: RedeemResult = { ok: false, message: LINK_UNAVAILABLE };
@@ -585,7 +632,9 @@ export async function redeemSecureDocumentLink(
 
   const { data: link, error } = await db
     .from(LINK_TABLE)
-    .select("id, employee_id, documents, issued_by, expires_at, consumed_at, revoked_at")
+    .select(
+      "id, employee_id, documents, issued_by, expires_at, consumed_at, revoked_at",
+    )
     .eq("token_hash", tokenHash)
     .maybeSingle();
   if (error || !link) return REFUSED;
@@ -611,7 +660,11 @@ export async function redeemSecureDocumentLink(
   let files: RedeemedFile[] = [];
   let unavailable = 0;
   try {
-    const { resolved, missing } = await resolveDocuments(db, employee.id, documents);
+    const { resolved, missing } = await resolveDocuments(
+      db,
+      employee.id,
+      documents,
+    );
     unavailable = missing;
     for (const d of resolved) {
       if (d.kind === "form16") {
@@ -638,7 +691,11 @@ export async function redeemSecureDocumentLink(
         unavailable += 1;
         continue;
       }
-      files.push({ label: d.label, fileName: d.fileName, url: signed.signedUrl });
+      files.push({
+        label: d.label,
+        fileName: d.fileName,
+        url: signed.signedUrl,
+      });
     }
   } catch {
     return REFUSED;
@@ -751,7 +808,11 @@ export async function listSecureDocumentLinksAsHr(
   deps: SessionDeps = {},
 ): Promise<{ available: boolean; links: LinkSummary[] }> {
   const db = await hrDb(session, deps);
-  return listSecureDocumentLinks(db, employeeId, (deps.now ?? (() => new Date()))());
+  return listSecureDocumentLinks(
+    db,
+    employeeId,
+    (deps.now ?? (() => new Date()))(),
+  );
 }
 
 /* ------------------------------------------------------------------- page */
@@ -807,7 +868,9 @@ export function renderRefusedPage(message: string = LINK_UNAVAILABLE): string {
 <p class="note">Ask your former employer's HR team for a new link if you still need your documents.</p>`);
 }
 
-export function renderFilesPage(result: Extract<RedeemResult, { ok: true }>): string {
+export function renderFilesPage(
+  result: Extract<RedeemResult, { ok: true }>,
+): string {
   const items = result.files
     .map((f) =>
       "url" in f

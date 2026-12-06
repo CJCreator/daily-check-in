@@ -31,7 +31,8 @@ const BREAKS_ONLY: Array<{ key: string; password: string; error: string }> = [
   {
     key: "special",
     password: "Abcdefgh1",
-    error: "Password must contain at least one special character (!@#$%^&*...).",
+    error:
+      "Password must contain at least one special character (!@#$%^&*...).",
   },
 ];
 

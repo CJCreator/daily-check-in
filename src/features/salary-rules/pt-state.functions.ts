@@ -66,7 +66,10 @@ export const getPtStateSettings = createServerFn({ method: "GET" })
       db.from("employees").select("id, location_id").eq("active", true),
     ]);
     const stateByLocation = new Map<string, string | null>(
-      ((locs ?? []) as any[]).map((l) => [l.id as string, canonicalState(l.state)]),
+      ((locs ?? []) as any[]).map((l) => [
+        l.id as string,
+        canonicalState(l.state),
+      ]),
     );
     const counts = new Map<string, number>();
     let peopleWithoutState = 0;

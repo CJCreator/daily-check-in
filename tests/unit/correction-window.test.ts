@@ -32,7 +32,11 @@ function fakeDb(opts: { runs?: any[]; request?: any; updateFails?: boolean }) {
   return { db, updates };
 }
 
-const novRun = { id: "r", period_start: "2026-11-01", period_end: "2026-11-30" };
+const novRun = {
+  id: "r",
+  period_start: "2026-11-01",
+  period_end: "2026-11-30",
+};
 
 describe("correction window", () => {
   it("draft periods are not locked", async () => {

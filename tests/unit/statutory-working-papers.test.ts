@@ -57,7 +57,13 @@ describe("working paper names and file names", () => {
   });
 
   it("uses working-paper wording on screen", () => {
-    const hook = read("src", "features", "payroll", "hooks", "usePayrollExports.ts");
+    const hook = read(
+      "src",
+      "features",
+      "payroll",
+      "hooks",
+      "usePayrollExports.ts",
+    );
     expect(hook).toContain("ECR working paper");
     expect(hook).toContain("ESIC working paper");
     expect(hook).toContain("PT working paper");
@@ -114,11 +120,23 @@ describe("off-cycle F&F payslips", () => {
   it("does not count an F&F slip twice when rows come back without ids", () => {
     const run = [
       { employee_id: "e1", payroll_run_id: "r1" },
-      { employee_id: "e2", payroll_run_id: "r1", disbursement_channel: "off_cycle_settlement" },
+      {
+        employee_id: "e2",
+        payroll_run_id: "r1",
+        disbursement_channel: "off_cycle_settlement",
+      },
     ];
     const offCycle = [
-      { employee_id: "e2", payroll_run_id: "r1", disbursement_channel: "off_cycle_settlement" },
-      { employee_id: "e3", payroll_run_id: null, disbursement_channel: "off_cycle_settlement" },
+      {
+        employee_id: "e2",
+        payroll_run_id: "r1",
+        disbursement_channel: "off_cycle_settlement",
+      },
+      {
+        employee_id: "e3",
+        payroll_run_id: null,
+        disbursement_channel: "off_cycle_settlement",
+      },
     ];
     const merged = mergeStatutorySlips(run, offCycle, "r1");
     expect(merged.map((s) => s.employee_id)).toEqual(["e1", "e2", "e3"]);
@@ -171,16 +189,46 @@ describe("ECR working paper", () => {
   const employees = emps([
     { id: "e1", name: "Asha", uan: "100200300400", is_pf_eligible: true },
     { id: "e2", name: "Ravi", uan: "100200300401", is_pf_eligible: false },
-    { id: "e3", name: "Meena", uan: "100200300402", is_pf_eligible: true, pf_capped: false },
+    {
+      id: "e3",
+      name: "Meena",
+      uan: "100200300402",
+      is_pf_eligible: true,
+      pf_capped: false,
+    },
     { id: "e4", name: "Kiran", uan: null, is_pf_eligible: true },
   ]);
 
   it("leaves out non-PF members and uses the configured PF ceiling", () => {
     const { records, missingUan } = buildEcrWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 40000, basic_wage: 20000, deduction_pf: 2160, loss_of_pay_days: 1.5 },
-        { id: "b", employee_id: "e2", employee_name: "Ravi", gross_pay: 30000, basic_wage: 15000, deduction_pf: 0, loss_of_pay_days: 0 },
-        { id: "c", employee_id: "e3", employee_name: "Meena", gross_pay: 60000, basic_wage: 30000, deduction_pf: 3600, loss_of_pay_days: 0.4 },
+        {
+          id: "a",
+          employee_id: "e1",
+          employee_name: "Asha",
+          gross_pay: 40000,
+          basic_wage: 20000,
+          deduction_pf: 2160,
+          loss_of_pay_days: 1.5,
+        },
+        {
+          id: "b",
+          employee_id: "e2",
+          employee_name: "Ravi",
+          gross_pay: 30000,
+          basic_wage: 15000,
+          deduction_pf: 0,
+          loss_of_pay_days: 0,
+        },
+        {
+          id: "c",
+          employee_id: "e3",
+          employee_name: "Meena",
+          gross_pay: 60000,
+          basic_wage: 30000,
+          deduction_pf: 3600,
+          loss_of_pay_days: 0.4,
+        },
       ],
       employees,
       pfWageCeilingFor: () => 18000,
@@ -207,7 +255,14 @@ describe("ECR working paper", () => {
   it("treats a 0 ceiling as no ceiling", () => {
     const { records } = buildEcrWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", gross_pay: 50000, basic_wage: 25000, deduction_pf: 3000, loss_of_pay_days: 0 },
+        {
+          id: "a",
+          employee_id: "e1",
+          gross_pay: 50000,
+          basic_wage: 25000,
+          deduction_pf: 3000,
+          loss_of_pay_days: 0,
+        },
       ],
       employees,
       pfWageCeilingFor: () => 0,
@@ -219,7 +274,16 @@ describe("ECR working paper", () => {
   it("refuses rather than writing a placeholder UAN", () => {
     const { records, missingUan } = buildEcrWorkingPaper({
       payslips: [
-        { id: "d", employee_id: "e4", employee_name: "Kiran", gross_pay: 20000, basic_wage: 10000, deduction_pf: 1200, loss_of_pay_days: 0, uan: "000000000000" },
+        {
+          id: "d",
+          employee_id: "e4",
+          employee_name: "Kiran",
+          gross_pay: 20000,
+          basic_wage: 10000,
+          deduction_pf: 1200,
+          loss_of_pay_days: 0,
+          uan: "000000000000",
+        },
       ],
       employees,
       pfWageCeilingFor: () => 15_000,
@@ -232,8 +296,23 @@ describe("ECR working paper", () => {
   it("puts a regular and an F&F slip on one line, with NCP days within the month", () => {
     const { records } = buildEcrWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", gross_pay: 20000, basic_wage: 10000, deduction_pf: 1200, loss_of_pay_days: 20 },
-        { id: "f", employee_id: "e1", gross_pay: 5000, basic_wage: 2500, deduction_pf: 300, loss_of_pay_days: 15, disbursement_channel: "off_cycle_settlement" },
+        {
+          id: "a",
+          employee_id: "e1",
+          gross_pay: 20000,
+          basic_wage: 10000,
+          deduction_pf: 1200,
+          loss_of_pay_days: 20,
+        },
+        {
+          id: "f",
+          employee_id: "e1",
+          gross_pay: 5000,
+          basic_wage: 2500,
+          deduction_pf: 300,
+          loss_of_pay_days: 15,
+          disbursement_channel: "off_cycle_settlement",
+        },
       ],
       employees,
       pfWageCeilingFor: () => 15_000,
@@ -249,29 +328,95 @@ describe("ECR working paper", () => {
 
 describe("ESIC working paper", () => {
   const employees = emps([
-    { id: "e1", name: "Asha", esi_number: "3100123456", is_esi_eligible: true, join_date: "2020-01-01", base_salary: 18000 },
-    { id: "e2", name: "Ravi", esi_number: "3100123457", is_esi_eligible: true, join_date: "2020-01-01", base_salary: 30000 },
-    { id: "e3", name: "Meena", esi_number: "3100123458", is_esi_eligible: true, join_date: "2020-01-01", base_salary: 25000 },
-    { id: "e4", name: "Kiran", esi_number: null, is_esi_eligible: true, join_date: "2020-01-01", base_salary: 15000 },
-    { id: "e5", name: "Dev", esi_number: "3100123459", is_esi_eligible: false, join_date: "2020-01-01", base_salary: 12000 },
+    {
+      id: "e1",
+      name: "Asha",
+      esi_number: "3100123456",
+      is_esi_eligible: true,
+      join_date: "2020-01-01",
+      base_salary: 18000,
+    },
+    {
+      id: "e2",
+      name: "Ravi",
+      esi_number: "3100123457",
+      is_esi_eligible: true,
+      join_date: "2020-01-01",
+      base_salary: 30000,
+    },
+    {
+      id: "e3",
+      name: "Meena",
+      esi_number: "3100123458",
+      is_esi_eligible: true,
+      join_date: "2020-01-01",
+      base_salary: 25000,
+    },
+    {
+      id: "e4",
+      name: "Kiran",
+      esi_number: null,
+      is_esi_eligible: true,
+      join_date: "2020-01-01",
+      base_salary: 15000,
+    },
+    {
+      id: "e5",
+      name: "Dev",
+      esi_number: "3100123459",
+      is_esi_eligible: false,
+      join_date: "2020-01-01",
+      base_salary: 12000,
+    },
   ]);
   // Meena earned 20,000 at the start of the period, then got a raise in November.
   const history = new Map([
-    ["e3", [
-      { effective_from: "2020-01-01", base_salary: 20000 },
-      { effective_from: "2026-11-01", base_salary: 25000 },
-    ]],
+    [
+      "e3",
+      [
+        { effective_from: "2020-01-01", base_salary: 20000 },
+        { effective_from: "2026-11-01", base_salary: 25000 },
+      ],
+    ],
   ]);
 
   it("decides coverage by the contractual wage at the start of the contribution period", () => {
     const { records, missingIp } = buildEsicWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 18000, deduction_esi: 135, payable_days: 30 },
+        {
+          id: "a",
+          employee_id: "e1",
+          employee_name: "Asha",
+          gross_pay: 18000,
+          deduction_esi: 135,
+          payable_days: 30,
+        },
         // Ravi's gross dipped below the ceiling this month, but his contractual wage is above it.
-        { id: "b", employee_id: "e2", employee_name: "Ravi", gross_pay: 20000, deduction_esi: 0, payable_days: 20 },
+        {
+          id: "b",
+          employee_id: "e2",
+          employee_name: "Ravi",
+          gross_pay: 20000,
+          deduction_esi: 0,
+          payable_days: 20,
+        },
         // Meena is still covered for the period after her raise.
-        { id: "c", employee_id: "e3", employee_name: "Meena", gross_pay: 25000, deduction_esi: 187.5, payable_days: 30 },
-        { id: "e", employee_id: "e5", employee_name: "Dev", gross_pay: 12000, deduction_esi: 0, payable_days: 30 },
+        {
+          id: "c",
+          employee_id: "e3",
+          employee_name: "Meena",
+          gross_pay: 25000,
+          deduction_esi: 187.5,
+          payable_days: 30,
+        },
+        {
+          id: "e",
+          employee_id: "e5",
+          employee_name: "Dev",
+          gross_pay: 12000,
+          deduction_esi: 0,
+          payable_days: 30,
+        },
       ],
       employees,
       periodEnd: "2026-12-31",
@@ -288,7 +433,14 @@ describe("ESIC working paper", () => {
     // override). The employer share is still due on the wages paid, rounded up to the rupee.
     const { records } = buildEsicWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 4321, deduction_esi: 0, payable_days: 10 },
+        {
+          id: "a",
+          employee_id: "e1",
+          employee_name: "Asha",
+          gross_pay: 4321,
+          deduction_esi: 0,
+          payable_days: 10,
+        },
       ],
       employees,
       periodEnd: "2026-12-31",
@@ -313,7 +465,14 @@ describe("ESIC working paper", () => {
   it("has no employer share on a month with no wages", () => {
     const { records } = buildEsicWorkingPaper({
       payslips: [
-        { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 0, deduction_esi: 0, payable_days: 0 },
+        {
+          id: "a",
+          employee_id: "e1",
+          employee_name: "Asha",
+          gross_pay: 0,
+          deduction_esi: 0,
+          payable_days: 0,
+        },
       ],
       employees,
       periodEnd: "2026-12-31",
@@ -329,7 +488,15 @@ describe("ESIC working paper", () => {
   it("refuses rather than writing a placeholder IP number", () => {
     const { records, missingIp } = buildEsicWorkingPaper({
       payslips: [
-        { id: "d", employee_id: "e4", employee_name: "Kiran", gross_pay: 15000, deduction_esi: 112.5, payable_days: 30, esi_number: "00000000000000000" },
+        {
+          id: "d",
+          employee_id: "e4",
+          employee_name: "Kiran",
+          gross_pay: 15000,
+          deduction_esi: 112.5,
+          payable_days: 30,
+          esi_number: "00000000000000000",
+        },
       ],
       employees,
       periodEnd: "2026-12-31",
@@ -354,17 +521,55 @@ describe("24Q working paper", () => {
     { id: "e3", name: "Meena", pan: null },
   ]);
   const payslips = [
-    { id: "a", employee_id: "e1", employee_name: "Asha", gross_pay: 50000, deduction_pf: 1800, deduction_pt: 200, deduction_tds: 3000 },
-    { id: "b", employee_id: "e2", employee_name: "Ravi", gross_pay: 50000, deduction_pf: 1800, deduction_pt: 200, deduction_tds: 2500 },
-    { id: "c", employee_id: "e3", employee_name: "Meena", gross_pay: 30000, deduction_pf: 1800, deduction_pt: 200, deduction_tds: 0 },
-    { id: "f", employee_id: "e3", employee_name: "Meena", gross_pay: 10000, deduction_pf: 600, deduction_pt: 0, deduction_tds: 500, disbursement_channel: "off_cycle_settlement" },
+    {
+      id: "a",
+      employee_id: "e1",
+      employee_name: "Asha",
+      gross_pay: 50000,
+      deduction_pf: 1800,
+      deduction_pt: 200,
+      deduction_tds: 3000,
+    },
+    {
+      id: "b",
+      employee_id: "e2",
+      employee_name: "Ravi",
+      gross_pay: 50000,
+      deduction_pf: 1800,
+      deduction_pt: 200,
+      deduction_tds: 2500,
+    },
+    {
+      id: "c",
+      employee_id: "e3",
+      employee_name: "Meena",
+      gross_pay: 30000,
+      deduction_pf: 1800,
+      deduction_pt: 200,
+      deduction_tds: 0,
+    },
+    {
+      id: "f",
+      employee_id: "e3",
+      employee_name: "Meena",
+      gross_pay: 10000,
+      deduction_pf: 600,
+      deduction_pt: 0,
+      deduction_tds: 500,
+      disbursement_channel: "off_cycle_settlement",
+    },
   ];
   const rows = buildForm24QWorkingPaper({
     payslips,
     employees,
-    regimeByEmployee: new Map([["e1", "old"], ["e2", "new"]]),
+    regimeByEmployee: new Map([
+      ["e1", "old"],
+      ["e2", "new"],
+    ]),
     oneTimeCreditsByEmployee: new Map([["e2", 10000]]),
-    previousByEmployee: new Map([["e1", { previousGross: 300000, previousTds: 12000 }]]),
+    previousByEmployee: new Map([
+      ["e1", { previousGross: 300000, previousTds: 12000 }],
+    ]),
   });
 
   it("has no standard deduction and counts PF and PT only under the old regime", () => {

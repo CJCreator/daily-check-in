@@ -72,7 +72,9 @@ async function applyMigrations(databaseUrl: string) {
              to_regclass('public.employees') IS NOT NULL AS populated
     `;
     const existing = tracked
-      ? await sql<{ hash: string }[]>`SELECT hash FROM drizzle.__drizzle_migrations`
+      ? await sql<
+          { hash: string }[]
+        >`SELECT hash FROM drizzle.__drizzle_migrations`
       : [];
     const appliedHashes = new Set(existing.map((r) => r.hash));
 
@@ -208,12 +210,19 @@ async function reportScheduleHealth(databaseUrl: string) {
     await sql.begin("read only", async (tx) => {
       const base = await tx<{ value: string }[]>`
         SELECT value FROM public.app_config WHERE key = 'app_base_url'`;
-      console.log(`\nScheduler calls: ${base[0]?.value ?? "(app_base_url not set)"}`);
+      console.log(
+        `\nScheduler calls: ${base[0]?.value ?? "(app_base_url not set)"}`,
+      );
       const [{ n }] = await tx<{ n: number }[]>`
         SELECT count(*)::int AS n FROM public.cron_secrets`;
       console.log(`Per-job tokens in cron_secrets: ${n}`);
       const runs = await tx<
-        { job_name: string; status: string; started_at: Date; error_message: string | null }[]
+        {
+          job_name: string;
+          status: string;
+          started_at: Date;
+          error_message: string | null;
+        }[]
       >`
         SELECT DISTINCT ON (job_name) job_name, status, started_at, error_message
         FROM public.cron_job_runs ORDER BY job_name, started_at DESC`;
@@ -223,13 +232,21 @@ async function reportScheduleHealth(databaseUrl: string) {
         WHERE created > now() - interval '2 days' GROUP BY status_code ORDER BY n DESC`;
       console.log(
         `App replies to scheduled calls (last 2 days): ${
-          replies.map((r) => `${r.status_code ?? "no reply"} x${r.n}`).join(", ") || "none"
+          replies
+            .map((r) => `${r.status_code ?? "no reply"} x${r.n}`)
+            .join(", ") || "none"
         }`,
       );
-      if (runs.length === 0) console.log("No scheduled job has recorded a run.");
+      if (runs.length === 0)
+        console.log("No scheduled job has recorded a run.");
       for (const r of runs) {
-        const when = new Date(r.started_at).toISOString().slice(0, 16).replace("T", " ");
-        const why = r.error_message ? ` - ${r.error_message.slice(0, 120)}` : "";
+        const when = new Date(r.started_at)
+          .toISOString()
+          .slice(0, 16)
+          .replace("T", " ");
+        const why = r.error_message
+          ? ` - ${r.error_message.slice(0, 120)}`
+          : "";
         console.log(`  ${r.job_name}: ${r.status} at ${when} UTC${why}`);
       }
     });

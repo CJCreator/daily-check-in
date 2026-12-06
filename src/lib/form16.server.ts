@@ -122,21 +122,21 @@ export async function renderForm16(
     { data: declaration },
     previousByEmployee,
   ] = await Promise.all([
-      db
-        .from("employees")
-        .select("name, pan, employee_code")
-        .eq("id", employeeId)
-        .maybeSingle(),
-      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
-      db
-        .from("employee_tax_declarations")
-        .select("*")
-        .eq("employee_id", employeeId)
-        .eq("financial_year", financialYear)
-        .maybeSingle(),
-      // Missing table (before migration 0126) means no previous employer income.
-      loadPreviousEmployerIncome(db, [employeeId], financialYear),
-    ]);
+    db
+      .from("employees")
+      .select("name, pan, employee_code")
+      .eq("id", employeeId)
+      .maybeSingle(),
+    db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+    db
+      .from("employee_tax_declarations")
+      .select("*")
+      .eq("employee_id", employeeId)
+      .eq("financial_year", financialYear)
+      .maybeSingle(),
+    // Missing table (before migration 0126) means no previous employer income.
+    loadPreviousEmployerIncome(db, [employeeId], financialYear),
+  ]);
   if (!employee) throw new Error("Employee not found.");
 
   const declared = Boolean(declaration);

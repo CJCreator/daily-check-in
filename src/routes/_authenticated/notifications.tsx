@@ -30,9 +30,11 @@ export const Route = createFileRoute("/_authenticated/notifications")({
 function NotificationsPage() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const queryClient = useQueryClient();
-  const { data: items = [], isPending, isError } = useQuery(
-    notificationsHistoryQuery,
-  );
+  const {
+    data: items = [],
+    isPending,
+    isError,
+  } = useQuery(notificationsHistoryQuery);
   const shown = filterNotifications(items, unreadOnly);
   const unread = items.filter((n) => !n.read_at);
 

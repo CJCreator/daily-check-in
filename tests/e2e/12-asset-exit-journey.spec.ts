@@ -22,7 +22,9 @@ test.describe("Asset journey: issue an asset, return it at exit", () => {
     await authenticateAs(page, "hrAdmin");
     const screen = await openScreen(page, "/assets", "Assets");
 
-    await expect(page.getByRole("button", { name: /add asset/i })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /add asset/i }),
+    ).toBeVisible();
     screen.assertNoPageErrors();
   });
 
@@ -45,10 +47,19 @@ test.describe("Asset journey: issue an asset, return it at exit", () => {
 
     await authenticateAs(page, "hrAdmin");
     await openScreen(page, "/assets", "Assets");
-    await page.getByRole("button", { name: /assign/i }).first().click();
-    await page.getByRole("button", { name: /^assign/i }).last().click();
+    await page
+      .getByRole("button", { name: /assign/i })
+      .first()
+      .click();
+    await page
+      .getByRole("button", { name: /^assign/i })
+      .last()
+      .click();
     await page.goto("/employees/offboarding");
-    await page.getByRole("button", { name: /clearance/i }).first().click();
+    await page
+      .getByRole("button", { name: /clearance/i })
+      .first()
+      .click();
     await expect(
       page.getByRole("heading", { name: "Departmental Clearance Checklist" }),
     ).toBeVisible();

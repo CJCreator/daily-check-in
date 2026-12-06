@@ -77,8 +77,12 @@ function slip(args: {
     baseSalary: args.base,
     rule: args.rule ?? RULE,
     fullPeriod: true,
-    ...(args.workLocation !== undefined ? { workLocation: args.workLocation } : {}),
-    ...(args.periodMonth !== undefined ? { periodMonth: args.periodMonth } : {}),
+    ...(args.workLocation !== undefined
+      ? { workLocation: args.workLocation }
+      : {}),
+    ...(args.periodMonth !== undefined
+      ? { periodMonth: args.periodMonth }
+      : {}),
     ...(args.gender !== undefined ? { gender: args.gender } : {}),
   });
 }
@@ -103,7 +107,9 @@ describe("state names", () => {
 
   it("finds a state's rule whatever the spelling", () => {
     expect(findStateRule(STATE_RULES, "MH")?.slabs).toBe(MH);
-    expect(findStateRule({ karnataka: { slabs: KA } }, "Karnataka")?.slabs).toBe(KA);
+    expect(
+      findStateRule({ karnataka: { slabs: KA } }, "Karnataka")?.slabs,
+    ).toBe(KA);
     expect(findStateRule(STATE_RULES, "Kerala")).toBeUndefined();
   });
 });
@@ -111,9 +117,16 @@ describe("state names", () => {
 describe("each employee's PT follows the state of their work location", () => {
   it("uses the work state's slabs", () => {
     // ₹20,000: Karnataka charges nothing below ₹25,000; Maharashtra charges ₹200.
-    expect(slip({ base: 20000, workLocation: { state: "Karnataka" } }).deduction_pt).toBe(0);
-    expect(slip({ base: 20000, workLocation: { state: "Maharashtra" } }).deduction_pt).toBe(200);
-    expect(slip({ base: 9000, workLocation: { state: "MH" } }).deduction_pt).toBe(175);
+    expect(
+      slip({ base: 20000, workLocation: { state: "Karnataka" } }).deduction_pt,
+    ).toBe(0);
+    expect(
+      slip({ base: 20000, workLocation: { state: "Maharashtra" } })
+        .deduction_pt,
+    ).toBe(200);
+    expect(
+      slip({ base: 9000, workLocation: { state: "MH" } }).deduction_pt,
+    ).toBe(175);
     const ka = slip({ base: 30000, workLocation: { state: "karnataka" } });
     expect(ka.deduction_pt).toBe(200);
     expect(ka.pt_basis).toBe("state_slabs");
@@ -150,7 +163,10 @@ describe("each employee's PT follows the state of their work location", () => {
     // A state entry with no slabs and not marked "no PT" is not set up either.
     const empty = slip({
       base: 20000,
-      rule: { ...DEFAULT_RULE, pt_state_rules: { Kerala: { no_pt: false, slabs: [] } } },
+      rule: {
+        ...DEFAULT_RULE,
+        pt_state_rules: { Kerala: { no_pt: false, slabs: [] } },
+      },
       workLocation: { state: "Kerala" },
     });
     expect(empty.deduction_pt).toBe(200);
@@ -163,7 +179,9 @@ describe("each employee's PT follows the state of their work location", () => {
       pt_slabs: [{ min_gross: 10000, max_gross: null, amount: 150 }],
       pt_state_rules: STATE_RULES,
     };
-    expect(slip({ base: 20000, rule, workLocation: null }).deduction_pt).toBe(150);
+    expect(slip({ base: 20000, rule, workLocation: null }).deduction_pt).toBe(
+      150,
+    );
   });
 
   it("keeps today's behaviour for callers that do not pass a work location", () => {
@@ -174,10 +192,18 @@ describe("each employee's PT follows the state of their work location", () => {
   });
 
   it("keeps today's behaviour before migration 0125 (no state rules at all)", () => {
-    const pre = slip({ base: 20000, rule: DEFAULT_RULE, workLocation: { state: "Karnataka" } });
+    const pre = slip({
+      base: 20000,
+      rule: DEFAULT_RULE,
+      workLocation: { state: "Karnataka" },
+    });
     expect(pre.deduction_pt).toBe(200);
     expect(pre.pt_basis).toBe("default_state_not_set_up");
-    const preRow = salaryRuleFromRow({ id: "r1", team_id: null, pt_amount: 200 });
+    const preRow = salaryRuleFromRow({
+      id: "r1",
+      team_id: null,
+      pt_amount: 200,
+    });
     // Rules without state slabs keep exactly their old shape (no new key).
     expect("pt_state_rules" in preRow).toBe(false);
     expect("pt_state_rules" in buildSnapshot([preRow]).org).toBe(false);
@@ -186,16 +212,32 @@ describe("each employee's PT follows the state of their work location", () => {
 
   it("applies the state's February rate and gender exemption", () => {
     expect(
-      slip({ base: 30000, workLocation: { state: "Karnataka" }, periodMonth: 2 }).deduction_pt,
+      slip({
+        base: 30000,
+        workLocation: { state: "Karnataka" },
+        periodMonth: 2,
+      }).deduction_pt,
     ).toBe(300);
     expect(
-      slip({ base: 30000, workLocation: { state: "Karnataka" }, periodMonth: 3 }).deduction_pt,
+      slip({
+        base: 30000,
+        workLocation: { state: "Karnataka" },
+        periodMonth: 3,
+      }).deduction_pt,
     ).toBe(200);
     expect(
-      slip({ base: 20000, workLocation: { state: "Maharashtra" }, gender: "Female" }).deduction_pt,
+      slip({
+        base: 20000,
+        workLocation: { state: "Maharashtra" },
+        gender: "Female",
+      }).deduction_pt,
     ).toBe(0);
     expect(
-      slip({ base: 30000, workLocation: { state: "Maharashtra" }, gender: "female" }).deduction_pt,
+      slip({
+        base: 30000,
+        workLocation: { state: "Maharashtra" },
+        gender: "female",
+      }).deduction_pt,
     ).toBe(200);
   });
 
@@ -218,16 +260,27 @@ describe("state slabs live in salary rules and reach the run snapshot", () => {
     const org = salaryRuleFromRow({
       id: "org",
       team_id: null,
-      pt_state_rules: { Delhi: { no_pt: true, slabs: [] }, Karnataka: { slabs: KA } },
+      pt_state_rules: {
+        Delhi: { no_pt: true, slabs: [] },
+        Karnataka: { slabs: KA },
+      },
     });
-    const team = salaryRuleFromRow({ id: "t", team_id: "team-1", pt_state_rules: null });
+    const team = salaryRuleFromRow({
+      id: "t",
+      team_id: "team-1",
+      pt_state_rules: null,
+    });
     const snap = buildSnapshot([org, team]);
     expect(findStateRule(snap.org.pt_state_rules, "Delhi")?.no_pt).toBe(true);
     const teamRule = ruleFor(snap, "team-1");
-    expect(findStateRule(teamRule.pt_state_rules, "Karnataka")?.slabs).toEqual(KA);
+    expect(findStateRule(teamRule.pt_state_rules, "Karnataka")?.slabs).toEqual(
+      KA,
+    );
     // A run snapshot stored as JSON reads back the same way.
     const stored = JSON.parse(JSON.stringify(snap));
-    expect(toParams(stored.org).pt_state_rules?.["Karnataka"]?.slabs).toEqual(KA);
+    expect(toParams(stored.org).pt_state_rules?.["Karnataka"]?.slabs).toEqual(
+      KA,
+    );
   });
 
   it("ignores malformed values", () => {
@@ -241,7 +294,16 @@ describe("state slabs live in salary rules and reach the run snapshot", () => {
 describe("saving PT by state", () => {
   it("accepts slabs, no-PT states and standardises names", () => {
     const out = validatePtStateRules({
-      ka: { slabs: [{ min_gross: 25000, max_gross: "", amount: 200, month_override: { month: 2, amount: 300 } }] },
+      ka: {
+        slabs: [
+          {
+            min_gross: 25000,
+            max_gross: "",
+            amount: 200,
+            month_override: { month: 2, amount: 300 },
+          },
+        ],
+      },
       "New Delhi": { no_pt: true },
     });
     expect(Object.keys(out).sort()).toEqual(["Delhi", "Karnataka"]);
@@ -262,14 +324,25 @@ describe("saving PT by state", () => {
       "Add at least one PT slab for Goa",
     );
     expect(() =>
-      validatePtStateRules({ Goa: { slabs: [{ min_gross: 0, max_gross: null, amount: 3000 }] } }),
+      validatePtStateRules({
+        Goa: { slabs: [{ min_gross: 0, max_gross: null, amount: 3000 }] },
+      }),
     ).toThrow("between ₹0 and ₹2,500");
     expect(() =>
       validatePtStateRules({ KA: { no_pt: true }, Karnataka: { no_pt: true } }),
     ).toThrow("listed twice");
     expect(() =>
       validatePtStateRules({
-        Goa: { slabs: [{ min_gross: 0, max_gross: null, amount: 200, month_override: { month: 13, amount: 1 } }] },
+        Goa: {
+          slabs: [
+            {
+              min_gross: 0,
+              max_gross: null,
+              amount: 200,
+              month_override: { month: 13, amount: 1 },
+            },
+          ],
+        },
       }),
     ).toThrow("1 to 12");
   });
@@ -304,12 +377,17 @@ describe("PT return is produced per state", () => {
   });
 
   it("makes one file per state that charges PT", () => {
-    expect(result.files.map((f) => f.state)).toEqual(["Karnataka", "Maharashtra"]);
+    expect(result.files.map((f) => f.state)).toEqual([
+      "Karnataka",
+      "Maharashtra",
+    ]);
     const ka = result.files[0]!;
     expect(ka.filename).toBe("pt_return_karnataka_2026-02.csv");
     expect(ka.employeeCount).toBe(3);
     expect(ka.totalPt).toBe(600);
-    expect(ka.content).toContain("Karnataka,2026-02,Below PT threshold or exempt,1,0.00,0.00");
+    expect(ka.content).toContain(
+      "Karnataka,2026-02,Below PT threshold or exempt,1,0.00,0.00",
+    );
     expect(ka.content).toContain("(special month rate)");
     expect(ka.content.split("\r\n").at(-1)).toBe("TOTAL,,,3,,600.00");
     const mh = result.files[1]!;
@@ -324,16 +402,28 @@ describe("PT return is produced per state", () => {
       expect(f.content).not.toContain("15,000");
     }
     const exportFn = read("src", "lib", "payroll-reports.functions.ts");
-    const hook = read("src", "features", "payroll", "hooks", "usePayrollExports.ts");
+    const hook = read(
+      "src",
+      "features",
+      "payroll",
+      "hooks",
+      "usePayrollExports.ts",
+    );
     expect(exportFn.toLowerCase()).not.toContain("karnataka");
     expect(hook.toLowerCase()).not.toContain("karnataka");
   });
 
   it("lists people whose state is missing or not set up, and makes no return for no-PT states", () => {
     expect(result.noPtStates).toEqual(["Delhi"]);
-    expect(result.needsFixing.map((r) => r.name)).toEqual(["Esha", "Farid", "Gita"]);
+    expect(result.needsFixing.map((r) => r.name)).toEqual([
+      "Esha",
+      "Farid",
+      "Gita",
+    ]);
     expect(result.needsFixing.map((r) => r.ptCharged)).toEqual([200, 200, 200]);
-    expect(result.needsFixingFile?.filename).toBe("pt_needs_work_state_2026-02.csv");
+    expect(result.needsFixingFile?.filename).toBe(
+      "pt_needs_work_state_2026-02.csv",
+    );
     expect(result.needsFixingFile?.content).toContain(
       "Gita,2026-02,20000.00,200.00,No PT slabs set up for Kerala. Company default PT was used.",
     );
@@ -364,7 +454,9 @@ describe("PT return is produced per state", () => {
 
   it("labels slabs from the state's own table", () => {
     expect(slabLabelFor(KA, 200)).toBe("Gross ₹25,000 and above");
-    expect(slabLabelFor(KA, 300)).toBe("Gross ₹25,000 and above (special month rate)");
+    expect(slabLabelFor(KA, 300)).toBe(
+      "Gross ₹25,000 and above (special month rate)",
+    );
     expect(slabLabelFor(KA, 0)).toBe("Below PT threshold or exempt");
     expect(slabLabelFor(null, 250)).toBe("PT charged ₹250");
   });
@@ -372,7 +464,14 @@ describe("PT return is produced per state", () => {
   it("guards CSV cells against formulas", () => {
     const evil = buildPtReturnByState({
       monthStr: "2026-03",
-      payslips: [{ employee_id: "x", employee_name: "=HYPERLINK(1)", gross_pay: 1, deduction_pt: 0 }],
+      payslips: [
+        {
+          employee_id: "x",
+          employee_name: "=HYPERLINK(1)",
+          gross_pay: 1,
+          deduction_pt: 0,
+        },
+      ],
       employees: new Map(),
       ptStateRules: STATE_RULES,
     });
@@ -392,12 +491,24 @@ describe("migration 0125", () => {
 
 describe("item 4 (statutory-calc-fixes) still holds", () => {
   it("PT reduces taxable income under the old regime only (section 16(iii))", () => {
-    const base = { grossSalary: 1500000, annualBasicWage: 750000, annualHra: 0 };
+    const base = {
+      grossSalary: 1500000,
+      annualBasicWage: 750000,
+      annualHra: 0,
+    };
     const oldNo = calculateAnnualIncomeTax({ ...base, regime: "old" });
-    const oldPt = calculateAnnualIncomeTax({ ...base, regime: "old", professionalTax: 2400 });
+    const oldPt = calculateAnnualIncomeTax({
+      ...base,
+      regime: "old",
+      professionalTax: 2400,
+    });
     expect(oldNo.netTaxableIncome - oldPt.netTaxableIncome).toBe(2400);
     const newNo = calculateAnnualIncomeTax({ ...base, regime: "new" });
-    const newPt = calculateAnnualIncomeTax({ ...base, regime: "new", professionalTax: 2400 });
+    const newPt = calculateAnnualIncomeTax({
+      ...base,
+      regime: "new",
+      professionalTax: 2400,
+    });
     expect(newPt.netTaxableIncome).toBe(newNo.netTaxableIncome);
   });
 
@@ -416,8 +527,14 @@ describe("item 4 (statutory-calc-fixes) still holds", () => {
         ytdPt: 0,
       },
     };
-    const delhi = computePayslip({ ...common, workLocation: { state: "Delhi" } });
-    const ka = computePayslip({ ...common, workLocation: { state: "Karnataka" } });
+    const delhi = computePayslip({
+      ...common,
+      workLocation: { state: "Delhi" },
+    });
+    const ka = computePayslip({
+      ...common,
+      workLocation: { state: "Karnataka" },
+    });
     expect(delhi.deduction_pt).toBe(0);
     expect(ka.deduction_pt).toBe(200);
     // Less taxable income in Karnataka (₹200 x 12 PT), so less TDS.
@@ -441,7 +558,9 @@ describe("item 4 (statutory-calc-fixes) still holds", () => {
 
   it("the February rate follows the run's period-end month", () => {
     const server = read("src", "lib", "payroll.server.ts");
-    expect(server).toContain("const periodMonth = parseInt(run.period_end.slice(5, 7), 10);");
+    expect(server).toContain(
+      "const periodMonth = parseInt(run.period_end.slice(5, 7), 10);",
+    );
     // A period 26 Jan to 25 Feb is the February wage month.
     const s = computePayslip({
       approvedCodes: FULL_MONTH,

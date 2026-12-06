@@ -60,7 +60,9 @@ describe("tenure counts service inclusively, on calendar anniversaries", () => {
     const t = computeCompletedYears("2020-01-01", "2024-12-31");
     expect(t.completedYears).toBe(5);
     expect(t.roundedYears).toBe(5);
-    expect(computeGratuity({ basicWage: 26000, ...t, minYears: 5 })).toBe(75000);
+    expect(computeGratuity({ basicWage: 26000, ...t, minYears: 5 })).toBe(
+      75000,
+    );
   });
 
   test("5 years less a day (LWD 2024-12-30) is not eligible", () => {
@@ -71,7 +73,9 @@ describe("tenure counts service inclusively, on calendar anniversaries", () => {
   });
 
   test("a mid-month start completes on the day before its anniversary", () => {
-    expect(computeCompletedYears("2019-07-15", "2024-07-14").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2019-07-15", "2024-07-14").completedYears,
+    ).toBe(5);
     expect(
       computeCompletedYears("2019-07-15", "2024-07-13").completedYears,
     ).toBeLessThan(5);
@@ -79,7 +83,9 @@ describe("tenure counts service inclusively, on calendar anniversaries", () => {
 
   test("leap years: the calendar decides, not a 365.25-day average", () => {
     // Spans two 29 Februaries (2020, 2024).
-    expect(computeCompletedYears("2019-03-01", "2024-02-29").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2019-03-01", "2024-02-29").completedYears,
+    ).toBe(5);
     expect(
       computeCompletedYears("2019-03-01", "2024-02-28").completedYears,
     ).toBeLessThan(5);
@@ -87,12 +93,16 @@ describe("tenure counts service inclusively, on calendar anniversaries", () => {
 
   test("a 29 February start has its anniversary on 1 March in other years", () => {
     // 2020-02-29 + 5 years falls on 1 March 2025, so service through 28 February 2025 completes it.
-    expect(computeCompletedYears("2020-02-29", "2025-02-28").completedYears).toBe(5);
+    expect(
+      computeCompletedYears("2020-02-29", "2025-02-28").completedYears,
+    ).toBe(5);
     expect(
       computeCompletedYears("2020-02-29", "2025-02-27").completedYears,
     ).toBeLessThan(5);
     // In a leap year the anniversary is 29 February itself.
-    expect(computeCompletedYears("2020-02-29", "2024-02-28").completedYears).toBe(4);
+    expect(
+      computeCompletedYears("2020-02-29", "2024-02-28").completedYears,
+    ).toBe(4);
   });
 
   test("eligibility and amount use the same count", () => {

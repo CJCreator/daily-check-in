@@ -87,85 +87,88 @@ async function accrue(
   return row.credited === true;
 }
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: accrue_leave_slot (L9)", () => {
-  test("credits a month once, and a repeat call for the same month is a no-op", async () => {
-    await inTx(
-      "service_role",
-      (tx) => seedBalance(tx, 0),
-      async (tx, s) => {
-        expect(await accrue(tx, s, 6, 1, null)).toBe(true);
-        expect(await accrue(tx, s, 6, 1, null)).toBe(false);
-        expect(await balanceOf(tx, s)).toBe(1);
-        expect(await accrue(tx, s, 7, 1, null)).toBe(true);
-        expect(await balanceOf(tx, s)).toBe(2);
-      },
-    );
-  });
-
-  test("caps accrued days at the annual quota", async () => {
-    await inTx(
-      "service_role",
-      (tx) => seedBalance(tx, 7),
-      async (tx, s) => {
-        expect(await accrue(tx, s, 6, 5, 8)).toBe(true);
-        expect(await balanceOf(tx, s)).toBe(8);
-      },
-    );
-  });
-
-  test("a failed balance update rolls back the claim, so the month can be retried", async () => {
-    // No balance row for this employee and code: the balance update finds nothing and
-    // the function raises. The claim must roll back with it.
-    await inTx(
-      "service_role",
-      async (tx) => {
-        const s = await seedBalance(tx, 0);
-        await tx`DELETE FROM public.leave_balances WHERE employee_id = ${s.employeeId}`;
-        return s;
-      },
-      async (tx, s) => {
-        // Explicit savepoint: the wrapper form never settled here (the client waited on
-        // a reply that never came), so the failing call is run between SAVEPOINT and
-        // ROLLBACK TO SAVEPOINT by hand.
-        await tx.unsafe("SAVEPOINT claim_attempt");
-        let failure = "";
-        try {
-          await accrue(tx, s, 6, 1, null);
-        } catch (err: any) {
-          failure = String(err.message);
-        }
-        await tx.unsafe("ROLLBACK TO SAVEPOINT claim_attempt");
-        expect(failure).toMatch(/leave balance row missing/);
-
-        const [{ n }] = await tx`
-          SELECT count(*)::int AS n FROM public.leave_accrual_log
-          WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId}
-            AND year = ${YEAR} AND month = 6`;
-        expect(n).toBe(0);
-      },
-    );
-  });
-
-  test("browser roles cannot execute accrue_leave_slot", async () => {
-    for (const role of ["anon", "authenticated"] as const) {
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: accrue_leave_slot (L9)",
+  () => {
+    test("credits a month once, and a repeat call for the same month is a no-op", async () => {
       await inTx(
-        role,
+        "service_role",
         (tx) => seedBalance(tx, 0),
         async (tx, s) => {
-          await tx.unsafe("SAVEPOINT role_attempt");
+          expect(await accrue(tx, s, 6, 1, null)).toBe(true);
+          expect(await accrue(tx, s, 6, 1, null)).toBe(false);
+          expect(await balanceOf(tx, s)).toBe(1);
+          expect(await accrue(tx, s, 7, 1, null)).toBe(true);
+          expect(await balanceOf(tx, s)).toBe(2);
+        },
+      );
+    });
+
+    test("caps accrued days at the annual quota", async () => {
+      await inTx(
+        "service_role",
+        (tx) => seedBalance(tx, 7),
+        async (tx, s) => {
+          expect(await accrue(tx, s, 6, 5, 8)).toBe(true);
+          expect(await balanceOf(tx, s)).toBe(8);
+        },
+      );
+    });
+
+    test("a failed balance update rolls back the claim, so the month can be retried", async () => {
+      // No balance row for this employee and code: the balance update finds nothing and
+      // the function raises. The claim must roll back with it.
+      await inTx(
+        "service_role",
+        async (tx) => {
+          const s = await seedBalance(tx, 0);
+          await tx`DELETE FROM public.leave_balances WHERE employee_id = ${s.employeeId}`;
+          return s;
+        },
+        async (tx, s) => {
+          // Explicit savepoint: the wrapper form never settled here (the client waited on
+          // a reply that never came), so the failing call is run between SAVEPOINT and
+          // ROLLBACK TO SAVEPOINT by hand.
+          await tx.unsafe("SAVEPOINT claim_attempt");
           let failure = "";
           try {
             await accrue(tx, s, 6, 1, null);
           } catch (err: any) {
             failure = String(err.message);
           }
-          await tx.unsafe("ROLLBACK TO SAVEPOINT role_attempt");
-          expect(failure).toMatch(/permission denied/);
+          await tx.unsafe("ROLLBACK TO SAVEPOINT claim_attempt");
+          expect(failure).toMatch(/leave balance row missing/);
+
+          const [{ n }] = await tx`
+          SELECT count(*)::int AS n FROM public.leave_accrual_log
+          WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId}
+            AND year = ${YEAR} AND month = 6`;
+          expect(n).toBe(0);
         },
       );
-    }
-  });
-});
+    });
+
+    test("browser roles cannot execute accrue_leave_slot", async () => {
+      for (const role of ["anon", "authenticated"] as const) {
+        await inTx(
+          role,
+          (tx) => seedBalance(tx, 0),
+          async (tx, s) => {
+            await tx.unsafe("SAVEPOINT role_attempt");
+            let failure = "";
+            try {
+              await accrue(tx, s, 6, 1, null);
+            } catch (err: any) {
+              failure = String(err.message);
+            }
+            await tx.unsafe("ROLLBACK TO SAVEPOINT role_attempt");
+            expect(failure).toMatch(/permission denied/);
+          },
+        );
+      }
+    });
+  },
+);
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: approve_comp_off_credit (WP 4.7)",

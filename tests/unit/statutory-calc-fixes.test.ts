@@ -26,7 +26,10 @@ import {
   generateForm16Data,
   professionalTaxDeduction,
 } from "@/lib/tax";
-import { employerPfWage, generatePayrollRunSummary } from "@/lib/payroll-reports";
+import {
+  employerPfWage,
+  generatePayrollRunSummary,
+} from "@/lib/payroll-reports";
 
 const FULL_MONTH = Array(30).fill("P");
 
@@ -212,9 +215,7 @@ describe("Deductions above gross are cut in the fixed order PF, ESI, PT, TDS, ot
     });
     expect(slip.deduction_tds).toBe(1000);
     expect(slip.deduction_other).toBe(500);
-    expect(slip.net_pay).toBe(
-      round2(30000 - slip.total_deductions),
-    );
+    expect(slip.net_pay).toBe(round2(30000 - slip.total_deductions));
   });
 });
 

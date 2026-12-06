@@ -178,7 +178,9 @@ export function AttentionPanel({ selected }: Props) {
   );
 }
 
-type AttentionItem = NonNullable<PayrollRun["items_requiring_attention"]>[number];
+type AttentionItem = NonNullable<
+  PayrollRun["items_requiring_attention"]
+>[number];
 
 function MessageListSection({
   items,

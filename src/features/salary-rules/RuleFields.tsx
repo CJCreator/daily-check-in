@@ -548,9 +548,9 @@ export function RuleFields({
                 id={`${idPrefix}-pf-cap-hint`}
                 className="text-xs text-muted-foreground"
               >
-                ₹15,000 or ₹25,000 follows the law for each pay month
-                (₹25,000 from 17 September 2026). 0 means PF on full basic.
-                Pension (EPS) wages never go above the legal limit.
+                ₹15,000 or ₹25,000 follows the law for each pay month (₹25,000
+                from 17 September 2026). 0 means PF on full basic. Pension (EPS)
+                wages never go above the legal limit.
               </p>
             </div>
             <div className="space-y-1.5">

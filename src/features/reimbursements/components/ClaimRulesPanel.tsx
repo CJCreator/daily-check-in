@@ -21,7 +21,9 @@ type Draft = {
 function toDraft(rules: ClaimRules): Draft {
   return {
     secondApprovalAbove:
-      rules.secondApprovalAbove == null ? "" : String(rules.secondApprovalAbove),
+      rules.secondApprovalAbove == null
+        ? ""
+        : String(rules.secondApprovalAbove),
     categories: Object.fromEntries(
       rules.categories.map((c) => [
         c.id,
@@ -63,8 +65,8 @@ function RulesForm({ rules }: { rules: ClaimRules }) {
           className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs"
         >
           Claim rules can be set once the pending database update (0136 claim
-          rules) is applied. Until then there are no caps, no claim is taxed
-          and no claim needs an extra approval.
+          rules) is applied. Until then there are no caps, no claim is taxed and
+          no claim needs an extra approval.
         </p>
       )}
       <div className="max-w-sm space-y-1.5">
@@ -173,6 +175,8 @@ function RulesForm({ rules }: { rules: ClaimRules }) {
 export function ClaimRulesPanel() {
   const query = useQuery(claimRulesQuery);
   return (
-    <QueryState query={query}>{(rules) => <RulesForm rules={rules} />}</QueryState>
+    <QueryState query={query}>
+      {(rules) => <RulesForm rules={rules} />}
+    </QueryState>
   );
 }

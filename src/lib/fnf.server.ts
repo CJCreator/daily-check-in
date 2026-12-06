@@ -528,8 +528,11 @@ export async function calculateFnfDraftCore(
     // The same inputs a payroll run gives computePayslip (payroll-inputs.server.ts): each leave
     // code's balance (approved leave the person has balance for is paid, not Loss of Pay), dated
     // attendance with half-day slots (a half day counts as half), and approved overtime.
-    const { loadLeavePools, leaveAvailableForEmployee, datedAttendanceForEmployee } =
-      await import("@/lib/payroll-inputs.server");
+    const {
+      loadLeavePools,
+      leaveAvailableForEmployee,
+      datedAttendanceForEmployee,
+    } = await import("@/lib/payroll-inputs.server");
     const { pools, shortCodeById } = await loadLeavePools(db, {
       codes: (exitMonthCodes ?? []) as any[],
       codeTreatmentMap,
@@ -560,14 +563,16 @@ export async function calculateFnfDraftCore(
     });
     // Overtime Allowance only for manager-approved hours (0124), as in a payroll run. Before 0124
     // nothing is approved, so nothing is paid. Hours still waiting are reported to HR.
-    const { prepareRunOvertime } = await import("@/lib/overtime-approval.server");
+    const { prepareRunOvertime } =
+      await import("@/lib/overtime-approval.server");
     const exitOvertime = await prepareRunOvertime(db as any, {
       employees: [{ id: employee.id, team_id: employee.team_id ?? null }],
       periodStart: scopeStart,
       periodEnd: settlement.last_working_day,
       ruleFor: (teamId) => ruleFor(ruleSnapshot, teamId),
     });
-    approvedOtHours = exitOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
+    approvedOtHours =
+      exitOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
     pendingOvertimeHours =
       exitOvertime.pendingHoursByEmployee.get(employee.id) ?? 0;
 
@@ -958,9 +963,8 @@ async function settlementTdsFromEngine(
         credits.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0,
       );
       // Taxable reimbursement claims paid by that run (0136) count too, as in the year-to-date.
-      const { taxableClaimsByRunAndEmployee } = await import(
-        "@/lib/tax-payroll.server"
-      );
+      const { taxableClaimsByRunAndEmployee } =
+        await import("@/lib/tax-payroll.server");
       const claims = await taxableClaimsByRunAndEmployee(
         db as any,
         [String(lockedSlip.payroll_run_id)],
@@ -968,7 +972,9 @@ async function settlementTdsFromEngine(
       );
       lockedCredits = round2(
         lockedCredits +
-          Number(claims.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0),
+          Number(
+            claims.get(`${lockedSlip.payroll_run_id}|${employee.id}`) ?? 0,
+          ),
       );
     }
     ytd.gross = round2(
@@ -1616,7 +1622,10 @@ export async function finalizeAndSettleFnfCore(
   }
 
   // A settlement the leaver prepared themselves (before this check existed) cannot be confirmed.
-  if (employee?.user_id && settlement.prepared_by_user_id === employee.user_id) {
+  if (
+    employee?.user_id &&
+    settlement.prepared_by_user_id === employee.user_id
+  ) {
     throw new Error(FNF_PREPARED_BY_LEAVER);
   }
 

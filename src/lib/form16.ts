@@ -122,7 +122,8 @@ function yearEndTax(params: {
     ytdPt: params.pt,
     ptMonthly: 0,
     // The engine annualises the monthly figure (x 12), so the year's actual total / 12.
-    employerNpsMonthly: Math.max(0, Number(params.employerNpsForYear ?? 0)) / 12,
+    employerNpsMonthly:
+      Math.max(0, Number(params.employerNpsForYear ?? 0)) / 12,
     currentDate: params.lastPeriodEnd,
     cutoffDate: params.cutoffDate,
     isPostCutoff: params.isPostCutoff,
@@ -139,7 +140,11 @@ export function buildForm16(input: Form16Input): Form16Result {
   const prevGross = prev ? round2(Math.max(0, Number(prev.previousGross))) : 0;
   const prevTds = prev ? round2(Math.max(0, Number(prev.previousTds))) : 0;
   const hasPrevious = Boolean(prev) && (prevGross > 0 || prevTds > 0);
-  const totals = { ...own, gross: round2(own.gross + prevGross), tds: round2(own.tds + prevTds) };
+  const totals = {
+    ...own,
+    gross: round2(own.gross + prevGross),
+    tds: round2(own.tds + prevTds),
+  };
 
   const document = generateForm16Data({
     employer: input.employer,

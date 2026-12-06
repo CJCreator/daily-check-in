@@ -50,7 +50,9 @@ describe("per-claim cap", () => {
   });
   test("at the cap, with no cap, or with no rules the claim passes", () => {
     expect(categoryCapError(2000, travel)).toBeNull();
-    expect(categoryCapError(2500, { label: "Travel", capAmount: null })).toBeNull();
+    expect(
+      categoryCapError(2500, { label: "Travel", capAmount: null }),
+    ).toBeNull();
     expect(claimInputError(ok, TODAY)).toBeNull();
   });
 });
@@ -83,7 +85,9 @@ describe("inline field errors", () => {
     );
   });
   test("bill number and GSTIN are optional; a valid GSTIN is accepted in any case and spacing", () => {
-    expect(claimFieldErrors({ ...ok, billNumber: "", vendorGstin: "" }, TODAY)).toEqual({});
+    expect(
+      claimFieldErrors({ ...ok, billNumber: "", vendorGstin: "" }, TODAY),
+    ).toEqual({});
     expect(normaliseGstin(" 29abcde1234f1z5 ")).toBe("29ABCDE1234F1Z5");
     expect(
       claimFieldErrors({ ...ok, vendorGstin: "29abcde1234f1z5" }, TODAY),
@@ -94,7 +98,9 @@ describe("inline field errors", () => {
     ).toBeDefined();
   });
   test("the form marks invalid fields with aria-invalid and does not rely on toasts", () => {
-    const form = read("src/features/reimbursements/components/NewClaimForm.tsx");
+    const form = read(
+      "src/features/reimbursements/components/NewClaimForm.tsx",
+    );
     expect(form).toContain("aria-invalid");
     expect(form).toContain("aria-describedby");
     expect(form).not.toContain("toast.error");
@@ -103,7 +109,9 @@ describe("inline field errors", () => {
 
 describe("double submit", () => {
   test("the form locks on the first click, before the receipt is read", () => {
-    const form = read("src/features/reimbursements/components/NewClaimForm.tsx");
+    const form = read(
+      "src/features/reimbursements/components/NewClaimForm.tsx",
+    );
     const guard = form.indexOf("if (busyRef.current) return;");
     const lock = form.indexOf("busyRef.current = true;");
     const encode = form.indexOf("await fileToBase64(file)");
@@ -115,7 +123,9 @@ describe("double submit", () => {
 
 describe("withdraw", () => {
   test("withdrawing asks for confirmation first", () => {
-    const table = read("src/features/reimbursements/components/ClaimsTable.tsx");
+    const table = read(
+      "src/features/reimbursements/components/ClaimsTable.tsx",
+    );
     expect(table).toContain("AlertDialog");
     expect(table).toContain("Withdraw this claim?");
     expect(table).toContain("onClick={() => setConfirming(claim)}");
@@ -210,16 +220,28 @@ describe("possible duplicate claims", () => {
     expect(dupes.has("x")).toBe(false);
   });
   test("a new claim is checked against the employee's earlier claims", () => {
-    const earlier = [c({ id: "a", created_at: "2026-09-11T10:00:00Z", status: "paid" })];
+    const earlier = [
+      c({ id: "a", created_at: "2026-09-11T10:00:00Z", status: "paid" }),
+    ];
     expect(
       isPossibleDuplicate(
-        { employee_id: EMP, amount: 500, expense_date: "2026-09-10", category_id: "travel" },
+        {
+          employee_id: EMP,
+          amount: 500,
+          expense_date: "2026-09-10",
+          category_id: "travel",
+        },
         earlier,
       ),
     ).toBe(true);
     expect(
       isPossibleDuplicate(
-        { employee_id: EMP, amount: 501, expense_date: "2026-09-10", category_id: "travel" },
+        {
+          employee_id: EMP,
+          amount: 501,
+          expense_date: "2026-09-10",
+          category_id: "travel",
+        },
         earlier,
       ),
     ).toBe(false);
@@ -235,8 +257,21 @@ describe("possible duplicate claims", () => {
 describe("taxable claims", () => {
   test("taxable amounts are totalled apart; the payslip total still covers every claim", () => {
     const { items, total, taxableTotal } = buildReimbursementItems([
-      { id: "t", employee_id: EMP, amount: 1000, expense_date: "2026-09-01", status: "approved", taxable: true },
-      { id: "n", employee_id: EMP, amount: 250.5, expense_date: "2026-09-02", status: "approved" },
+      {
+        id: "t",
+        employee_id: EMP,
+        amount: 1000,
+        expense_date: "2026-09-01",
+        status: "approved",
+        taxable: true,
+      },
+      {
+        id: "n",
+        employee_id: EMP,
+        amount: 250.5,
+        expense_date: "2026-09-02",
+        status: "approved",
+      },
     ]);
     expect(total).toBe(1250.5);
     expect(taxableTotal).toBe(1000);
@@ -265,7 +300,8 @@ describe("taxable claims", () => {
                     data: null,
                     error: {
                       code: "42703",
-                      message: "column reimbursement_claims.taxable does not exist",
+                      message:
+                        "column reimbursement_claims.taxable does not exist",
                     },
                   }
                 : { data: rows, error: null },
@@ -300,7 +336,9 @@ describe("taxable claims", () => {
     expect(db.selects.length).toBe(2);
   });
   test("other database errors are not mistaken for a missing migration", () => {
-    expect(isMissingSchemaError({ code: "42501", message: "permission denied" })).toBe(false);
+    expect(
+      isMissingSchemaError({ code: "42501", message: "permission denied" }),
+    ).toBe(false);
     expect(isMissingSchemaError({ code: "PGRST204", message: "" })).toBe(true);
     expect(isMissingSchemaError(null)).toBe(false);
   });
@@ -314,7 +352,9 @@ describe("taxable claims", () => {
 describe("orphaned receipt cleanup", () => {
   test("a failed cleanup is logged, not swallowed", () => {
     const fns = read("src/lib/reimbursements.functions.ts");
-    expect(fns).not.toContain(".catch(() => undefined);\n      throw new Error(error?.message");
+    expect(fns).not.toContain(
+      ".catch(() => undefined);\n      throw new Error(error?.message",
+    );
     expect(fns).toContain("Orphaned receipt");
     expect(fns).toContain("reimbursement_receipt_orphaned");
   });
@@ -340,7 +380,9 @@ describe("migration 0136", () => {
     expect(sql).toContain(
       "REVOKE ALL ON public.reimbursement_settings FROM PUBLIC, anon, authenticated",
     );
-    expect(sql).toContain("GRANT SELECT ON public.reimbursement_settings TO authenticated");
+    expect(sql).toContain(
+      "GRANT SELECT ON public.reimbursement_settings TO authenticated",
+    );
   });
   test("the database enforces the cap and the second approval by a different approver", () => {
     expect(sql).toContain("BEFORE INSERT ON public.reimbursement_claims");

@@ -105,9 +105,7 @@ function BulkUploadPage() {
     <AppShell
       wide
       title="Bulk onboarding"
-      actions={
-        <BackLink to="/employees" label="Employees" />
-      }
+      actions={<BackLink to="/employees" label="Employees" />}
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
         Download the template, fill it in, then upload it. Nothing is created

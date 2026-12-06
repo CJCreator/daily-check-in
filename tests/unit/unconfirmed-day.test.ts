@@ -450,9 +450,9 @@ describe("payroll finalize", () => {
     expect(calculate).toContain("await clearNeedsRecalc(db, run.id)");
     // Bug 14: cleared before attendance is read, never after the payslips are written, and put
     // back when the calculation fails.
-    expect(calculate.indexOf("await clearNeedsRecalc(db, run.id)")).toBeLessThan(
-      calculate.indexOf('.from("attendance_codes")'),
-    );
+    expect(
+      calculate.indexOf("await clearNeedsRecalc(db, run.id)"),
+    ).toBeLessThan(calculate.indexOf('.from("attendance_codes")'));
     expect(calculate.indexOf("await clearNeedsRecalc(db, run.id)")).toBe(
       calculate.lastIndexOf("await clearNeedsRecalc(db, run.id)"),
     );

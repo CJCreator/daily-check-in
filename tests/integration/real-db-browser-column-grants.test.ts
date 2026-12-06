@@ -31,7 +31,12 @@ const isTable = (name: string | undefined): name is Table =>
 /** What 0113 grants SELECT on. */
 const GRANTED_BY_0099: Record<Table, readonly string[]> = {
   company_profile: ["logo_pdf_url", "optional_holiday_quota"],
-  employees: ["classification", "deleted_at", "is_archived", "alumni_access_until"],
+  employees: [
+    "classification",
+    "deleted_at",
+    "is_archived",
+    "alumni_access_until",
+  ],
 };
 
 /** Salary, bank, tax and statutory identifiers, and personal data: never readable by the browser role. */
@@ -63,7 +68,11 @@ const NEVER_READABLE: Record<Table, readonly string[]> = {
 // Source scan
 // ---------------------------------------------------------------------------------------------
 
-const root = join((import.meta as ImportMeta & { dir: string }).dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 const relPath = (file: string) => relative(root, file).split(sep).join("/");
 
 /**
@@ -79,7 +88,9 @@ const sourceFiles: string[] = (function walk(dir: string): string[] {
     if (statSync(path).isDirectory()) return walk(path);
     return /\.tsx?$/.test(name) &&
       (!/\.server\.tsx?$/.test(name) ||
-        CALLER_JWT_SERVER_MODULES.has(relative(root, path).split(sep).join("/")))
+        CALLER_JWT_SERVER_MODULES.has(
+          relative(root, path).split(sep).join("/"),
+        ))
       ? [path]
       : [];
   });
@@ -225,9 +236,10 @@ function selectColumns(select: string, table: string, refs: ColumnRef[]) {
     const item = raw.trim().replace(/^\.\.\./, "");
     if (!item) continue;
     // alias:resource!hint(columns), e.g. employee:employees!reimbursement_claims_employee_id_fkey(id, name)
-    const embed = /^(?:[\w$]+\s*:\s*)?([\w$]+)(?:\s*!\s*[\w$]+)*\s*\(([\s\S]*)\)$/.exec(
-      item,
-    );
+    const embed =
+      /^(?:[\w$]+\s*:\s*)?([\w$]+)(?:\s*!\s*[\w$]+)*\s*\(([\s\S]*)\)$/.exec(
+        item,
+      );
     if (embed) {
       selectColumns(embed[2]!, embed[1]!, refs);
       continue;
@@ -296,10 +308,13 @@ function filterColumns(
 }
 
 /** The `.method(args)` calls chained from `at`. */
-function readChain(text: string, at: number): { method: string; args: string }[] {
+function readChain(
+  text: string,
+  at: number,
+): { method: string; args: string }[] {
   const calls: { method: string; args: string }[] = [];
   const step = /^\s*\.\s*([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>\s*)?\(/;
-  for (let i = at; ; ) {
+  for (let i = at; ;) {
     const m = step.exec(text.slice(i, i + 400));
     if (!m) return calls;
     const open = i + m[0].length - 1;
@@ -361,7 +376,9 @@ function usesCallerClient(text: string, dot: number): boolean {
   const declarations = [
     ...text
       .slice(0, dot)
-      .matchAll(/\b(?:const|let)\s+db\b[^=;]*=\s*([^;]*)|[(,]\s*db\s*\??\s*:(?!:)/g),
+      .matchAll(
+        /\b(?:const|let)\s+db\b[^=;]*=\s*([^;]*)|[(,]\s*db\s*\??\s*:(?!:)/g,
+      ),
   ];
   return /^context\.supabase\b/.test(declarations.at(-1)?.[1]?.trim() ?? "");
 }
@@ -404,7 +421,11 @@ const scan = scanReads();
  * Reads that exist to prove columns are NOT readable: the database health check selects the
  * company tax identifiers with the caller's client and reports a pass when that is refused.
  */
-const DENIAL_PROBES: readonly { file: string; table: Table; columns: string[] }[] = [
+const DENIAL_PROBES: readonly {
+  file: string;
+  table: Table;
+  columns: string[];
+}[] = [
   {
     file: "src/lib/database-health.functions.ts",
     table: "company_profile",
@@ -415,51 +436,67 @@ const isDenialProbe = (read: Read) =>
   DENIAL_PROBES.some(
     (p) =>
       p.file === read.file &&
-      read.refs.every((r) => r.table === p.table && p.columns.includes(r.column)),
+      read.refs.every(
+        (r) => r.table === p.table && p.columns.includes(r.column),
+      ),
   );
 
 /** Reads the scan must find, so that it cannot pass by finding nothing. */
-const MUST_FIND: readonly { file: string; table: Table; columns: string[] }[] = [
-  // UIS-01: companyProfileQuery
-  {
-    file: "src/lib/employees.queries.ts",
-    table: "company_profile",
-    columns: ["logo_pdf_url", "display_aliases"],
-  },
-  // meQuery / employeesQuery through the EMPLOYEE_COLUMNS constant
-  { file: "src/lib/employees.queries.ts", table: "employees", columns: ["location_id", "user_id"] },
-  // UIS-02: getHrReportsFn (`const db = context.supabase`), filtered on deleted_at
-  {
-    file: "src/lib/hr-reports.functions.ts",
-    table: "employees",
-    columns: ["classification", "deleted_at"],
-  },
-  {
-    file: "src/lib/pilot-reconciliation.functions.ts",
-    table: "employees",
-    columns: ["deleted_at", "is_archived"],
-  },
-  // payslipDownloadUrl
-  {
-    file: "src/lib/payroll.server.ts",
-    table: "employees",
-    columns: ["alumni_access_until"],
-  },
-  // listProbation
-  {
-    file: "src/lib/onboarding-checklist.functions.ts",
-    table: "employees",
-    columns: ["probation_end_date", "probation_status"],
-  },
-];
+const MUST_FIND: readonly { file: string; table: Table; columns: string[] }[] =
+  [
+    // UIS-01: companyProfileQuery
+    {
+      file: "src/lib/employees.queries.ts",
+      table: "company_profile",
+      columns: ["logo_pdf_url", "display_aliases"],
+    },
+    // meQuery / employeesQuery through the EMPLOYEE_COLUMNS constant
+    {
+      file: "src/lib/employees.queries.ts",
+      table: "employees",
+      columns: ["location_id", "user_id"],
+    },
+    // UIS-02: getHrReportsFn (`const db = context.supabase`), filtered on deleted_at
+    {
+      file: "src/lib/hr-reports.functions.ts",
+      table: "employees",
+      columns: ["classification", "deleted_at"],
+    },
+    {
+      file: "src/lib/pilot-reconciliation.functions.ts",
+      table: "employees",
+      columns: ["deleted_at", "is_archived"],
+    },
+    // payslipDownloadUrl
+    {
+      file: "src/lib/payroll.server.ts",
+      table: "employees",
+      columns: ["alumni_access_until"],
+    },
+    // listProbation
+    {
+      file: "src/lib/onboarding-checklist.functions.ts",
+      table: "employees",
+      columns: ["probation_end_date", "probation_status"],
+    },
+  ];
 
-function findRead(file: string, table: Table, columns: readonly string[]): Read {
+function findRead(
+  file: string,
+  table: Table,
+  columns: readonly string[],
+): Read {
   const read = scan.reads.find(
     (r) =>
       r.file === file &&
-      columns.every((c) => r.refs.some((x) => x.table === table && x.column === c)),
+      columns.every((c) =>
+        r.refs.some((x) => x.table === table && x.column === c),
+      ),
   );
-  if (!read) throw new Error(`no read of ${table} (${columns.join(", ")}) found in ${file}`);
+  if (!read)
+    throw new Error(
+      `no read of ${table} (${columns.join(", ")}) found in ${file}`,
+    );
   return read;
 }
 
@@ -471,7 +508,8 @@ function columnList(read: Read, table: Table): string {
     ...new Set(read.refs.filter((r) => r.table === table).map((r) => r.column)),
   ];
   for (const c of columns)
-    if (!PLAIN_IDENTIFIER.test(c)) throw new Error(`unexpected column name ${c} in ${read.where}`);
+    if (!PLAIN_IDENTIFIER.test(c))
+      throw new Error(`unexpected column name ${c} in ${read.where}`);
   return columns.map((c) => `"${c}"`).join(", ");
 }
 
@@ -488,14 +526,18 @@ describe("source scan of browser and caller-JWT reads (UIS-21)", () => {
     expect(text).toContain(
       "employees!reimbursement_claims_employee_id_fkey(id, name, employee_code)",
     );
-    const calls = [...text.matchAll(/await readClaims\(([^,]*),/g)].map((m) => m[1]);
+    const calls = [...text.matchAll(/await readClaims\(([^,]*),/g)].map(
+      (m) => m[1],
+    );
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((c) => c === "context.supabase")).toBe(true);
   });
 
   for (const expected of MUST_FIND) {
     test(`finds the ${expected.table} read in ${expected.file} (${expected.columns.join(", ")})`, () => {
-      expect(() => findRead(expected.file, expected.table, expected.columns)).not.toThrow();
+      expect(() =>
+        findRead(expected.file, expected.table, expected.columns),
+      ).not.toThrow();
     });
   }
 
@@ -507,7 +549,9 @@ describe("source scan of browser and caller-JWT reads (UIS-21)", () => {
 
   test("leaves service-role reads out (salary and bank columns are read only through admin())", () => {
     const leaked = scan.reads.filter((r) =>
-      r.refs.some((x) => x.column === "base_salary" || x.column === "bank_account_number"),
+      r.refs.some(
+        (x) => x.column === "base_salary" || x.column === "bank_account_number",
+      ),
     );
     expect(leaked.map((r) => r.where)).toEqual([]);
   });
@@ -558,131 +602,156 @@ function columnAccess(): Promise<Map<string, ColumnAccess>> {
   return accessPromise;
 }
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: browser column grants (0113)", () => {
-  for (const table of TABLES) {
-    for (const column of GRANTED_BY_0099[table]) {
-      test(`authenticated can read ${table}.${column}`, async () => {
-        const access = await columnAccess();
-        expect(access.get(`${table}.${column}`)?.readable).toBe(true);
-      });
-    }
-  }
-
-  for (const table of TABLES) {
-    test(`the sensitive ${table} columns exist and stay unreadable by authenticated`, async () => {
-      const access = await columnAccess();
-      const missing = NEVER_READABLE[table].filter((c) => !access.has(`${table}.${c}`));
-      const readable = NEVER_READABLE[table].filter(
-        (c) => access.get(`${table}.${c}`)?.readable,
-      );
-      expect({ missing, readable }).toEqual({ missing: [], readable: [] });
-    });
-  }
-
-  test("0113 grants reads only: no browser write and no anon read on the employees columns", async () => {
-    const access = await columnAccess();
-    const extra = GRANTED_BY_0099.employees.flatMap((c) => {
-      const a = access.get(`employees.${c}`);
-      return [
-        a?.insertable ? `authenticated INSERT ${c}` : null,
-        a?.updatable ? `authenticated UPDATE ${c}` : null,
-        a?.anonReadable ? `anon SELECT ${c}` : null,
-      ].filter((x) => x !== null);
-    });
-    expect(extra).toEqual([]);
-  });
-
-  test("every column a browser or caller-JWT read names on employees/company_profile is readable by authenticated", async () => {
-    const access = await columnAccess();
-    const failures: string[] = [];
-    for (const read of scan.reads.filter((r) => !isDenialProbe(r))) {
-      for (const { table, column } of read.refs) {
-        if (column === "*") {
-          const unreadable = [...access.entries()].filter(
-            ([key, a]) => key.startsWith(`${table}.`) && !a.readable,
-          );
-          if (unreadable.length > 0)
-            failures.push(`${read.where} selects ${table}.* (unreadable columns exist)`);
-          continue;
-        }
-        const a = access.get(`${table}.${column}`);
-        if (!a) failures.push(`${read.where} names ${table}.${column}, which does not exist`);
-        else if (!a.readable)
-          failures.push(`${read.where} names ${table}.${column}, which authenticated cannot read`);
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: browser column grants (0113)",
+  () => {
+    for (const table of TABLES) {
+      for (const column of GRANTED_BY_0099[table]) {
+        test(`authenticated can read ${table}.${column}`, async () => {
+          const access = await columnAccess();
+          expect(access.get(`${table}.${column}`)?.readable).toBe(true);
+        });
       }
     }
-    expect(failures).toEqual([]);
-  });
 
-  test("the database health masking probe still finds the company tax identifiers unreadable", async () => {
-    const access = await columnAccess();
-    const probes = scan.reads.filter(isDenialProbe);
-    expect(probes.length).toBe(DENIAL_PROBES.length);
-    const readable = probes.flatMap((p) =>
-      p.refs
-        .filter((r) => access.get(`${r.table}.${r.column}`)?.readable !== false)
-        .map((r) => `${p.where} ${r.table}.${r.column}`),
-    );
-    expect(readable).toEqual([]);
-  });
+    for (const table of TABLES) {
+      test(`the sensitive ${table} columns exist and stay unreadable by authenticated`, async () => {
+        const access = await columnAccess();
+        const missing = NEVER_READABLE[table].filter(
+          (c) => !access.has(`${table}.${c}`),
+        );
+        const readable = NEVER_READABLE[table].filter(
+          (c) => access.get(`${table}.${c}`)?.readable,
+        );
+        expect({ missing, readable }).toEqual({ missing: [], readable: [] });
+      });
+    }
 
-  test("UIS-01: a signed-in employee can run companyProfileQuery's select and gets the row", async () => {
-    const read = findRead("src/lib/data.ts", "company_profile", ["logo_pdf_url"]);
-    const { visible, total } = await asRole("authenticated", async (tx) => {
-      const rows = await tx.unsafe(
-        `SELECT ${columnList(read, "company_profile")} FROM public.company_profile WHERE id = 1`,
-      );
-      await tx.unsafe("RESET ROLE");
-      const [{ total }] =
-        await tx`SELECT count(*)::int AS total FROM public.company_profile WHERE id = 1`;
-      return { visible: rows.length, total };
+    test("0113 grants reads only: no browser write and no anon read on the employees columns", async () => {
+      const access = await columnAccess();
+      const extra = GRANTED_BY_0099.employees.flatMap((c) => {
+        const a = access.get(`employees.${c}`);
+        return [
+          a?.insertable ? `authenticated INSERT ${c}` : null,
+          a?.updatable ? `authenticated UPDATE ${c}` : null,
+          a?.anonReadable ? `anon SELECT ${c}` : null,
+        ].filter((x) => x !== null);
+      });
+      expect(extra).toEqual([]);
     });
-    expect(visible).toBe(total);
-  });
 
-  test("UIS-02: HR Reports' employee read runs for an HR admin and leaves out deleted people", async () => {
-    const read = findRead("src/lib/hr-reports.functions.ts", "employees", [
-      "classification",
-      "deleted_at",
-    ]);
-    let deletedId = "";
-    const { rows, f } = await asRole(
-      "authenticated",
-      async (tx, f: Fixture) => ({
-        // PostgREST's query for .select(...).is("deleted_at", null).order("id")
-        rows: await tx.unsafe(
-          `SELECT ${columnList(read, "employees")} FROM public.employees WHERE deleted_at IS NULL ORDER BY id`,
-        ),
-        f,
-      }),
-      {
-        persona: "hr_admin",
-        extraSeed: async (tx, f) => {
-          const [row] = await tx`
+    test("every column a browser or caller-JWT read names on employees/company_profile is readable by authenticated", async () => {
+      const access = await columnAccess();
+      const failures: string[] = [];
+      for (const read of scan.reads.filter((r) => !isDenialProbe(r))) {
+        for (const { table, column } of read.refs) {
+          if (column === "*") {
+            const unreadable = [...access.entries()].filter(
+              ([key, a]) => key.startsWith(`${table}.`) && !a.readable,
+            );
+            if (unreadable.length > 0)
+              failures.push(
+                `${read.where} selects ${table}.* (unreadable columns exist)`,
+              );
+            continue;
+          }
+          const a = access.get(`${table}.${column}`);
+          if (!a)
+            failures.push(
+              `${read.where} names ${table}.${column}, which does not exist`,
+            );
+          else if (!a.readable)
+            failures.push(
+              `${read.where} names ${table}.${column}, which authenticated cannot read`,
+            );
+        }
+      }
+      expect(failures).toEqual([]);
+    });
+
+    test("the database health masking probe still finds the company tax identifiers unreadable", async () => {
+      const access = await columnAccess();
+      const probes = scan.reads.filter(isDenialProbe);
+      expect(probes.length).toBe(DENIAL_PROBES.length);
+      const readable = probes.flatMap((p) =>
+        p.refs
+          .filter(
+            (r) => access.get(`${r.table}.${r.column}`)?.readable !== false,
+          )
+          .map((r) => `${p.where} ${r.table}.${r.column}`),
+      );
+      expect(readable).toEqual([]);
+    });
+
+    test("UIS-01: a signed-in employee can run companyProfileQuery's select and gets the row", async () => {
+      const read = findRead("src/lib/data.ts", "company_profile", [
+        "logo_pdf_url",
+      ]);
+      const { visible, total } = await asRole("authenticated", async (tx) => {
+        const rows = await tx.unsafe(
+          `SELECT ${columnList(read, "company_profile")} FROM public.company_profile WHERE id = 1`,
+        );
+        await tx.unsafe("RESET ROLE");
+        const [{ total }] =
+          await tx`SELECT count(*)::int AS total FROM public.company_profile WHERE id = 1`;
+        return { visible: rows.length, total };
+      });
+      expect(visible).toBe(total);
+    });
+
+    test("UIS-02: HR Reports' employee read runs for an HR admin and leaves out deleted people", async () => {
+      const read = findRead("src/lib/hr-reports.functions.ts", "employees", [
+        "classification",
+        "deleted_at",
+      ]);
+      let deletedId = "";
+      const { rows, f } = await asRole(
+        "authenticated",
+        async (tx, f: Fixture) => ({
+          // PostgREST's query for .select(...).is("deleted_at", null).order("id")
+          rows: await tx.unsafe(
+            `SELECT ${columnList(read, "employees")} FROM public.employees WHERE deleted_at IS NULL ORDER BY id`,
+          ),
+          f,
+        }),
+        {
+          persona: "hr_admin",
+          extraSeed: async (tx, f) => {
+            const [row] = await tx`
             INSERT INTO public.employees (name, email, team_id, deleted_at, is_archived)
             VALUES ('Fixture Deleted', ${`deleted-${f.userId}@example.test`}, ${f.teamId}, now(), true)
             RETURNING id`;
-          deletedId = row.id;
+            deletedId = row.id;
+          },
         },
-      },
-    );
-    const ids = rows.map((r: any) => r.id);
-    expect(ids).toEqual(
-      expect.arrayContaining([f.employeeId, f.colleagueEmployeeId, f.teammateEmployeeId]),
-    );
-    expect(deletedId).not.toBe("");
-    expect(ids).not.toContain(deletedId);
-    expect(rows.find((r: any) => r.id === f.employeeId)?.classification).toBe("full_time");
-  });
+      );
+      const ids = rows.map((r: any) => r.id);
+      expect(ids).toEqual(
+        expect.arrayContaining([
+          f.employeeId,
+          f.colleagueEmployeeId,
+          f.teammateEmployeeId,
+        ]),
+      );
+      expect(deletedId).not.toBe("");
+      expect(ids).not.toContain(deletedId);
+      expect(rows.find((r: any) => r.id === f.employeeId)?.classification).toBe(
+        "full_time",
+      );
+    });
 
-  test("the new columns do not widen row access: an employee reads their own row, not another team's", async () => {
-    const { ids, f } = await asRole("authenticated", async (tx, f: Fixture) => ({
-      ids: (
-        await tx`SELECT id, classification, deleted_at, is_archived, alumni_access_until FROM public.employees`
-      ).map((r: any) => r.id),
-      f,
-    }));
-    expect(ids).toContain(f.employeeId);
-    expect(ids).not.toContain(f.colleagueEmployeeId);
-  });
-});
+    test("the new columns do not widen row access: an employee reads their own row, not another team's", async () => {
+      const { ids, f } = await asRole(
+        "authenticated",
+        async (tx, f: Fixture) => ({
+          ids: (
+            await tx`SELECT id, classification, deleted_at, is_archived, alumni_access_until FROM public.employees`
+          ).map((r: any) => r.id),
+          f,
+        }),
+      );
+      expect(ids).toContain(f.employeeId);
+      expect(ids).not.toContain(f.colleagueEmployeeId);
+    });
+  },
+);

@@ -168,7 +168,9 @@ function money(v: unknown): number {
 
 /** True when the settlement recovers a notice shortfall (a Notice Buyout) that has not been waived. */
 export function hasNoticeBuyout(settlement: any): boolean {
-  return money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived;
+  return (
+    money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived
+  );
 }
 
 /**
@@ -179,7 +181,10 @@ export function hasNoticeBuyout(settlement: any): boolean {
 export function noticeBuyoutApprovalProblem(settlement: any): string | null {
   if (!settlement || !hasNoticeBuyout(settlement)) return null;
   if (!("notice_buyout_approved_at" in settlement)) return null;
-  if (!settlement.notice_buyout_approved_at || !settlement.notice_buyout_approved_by)
+  if (
+    !settlement.notice_buyout_approved_at ||
+    !settlement.notice_buyout_approved_by
+  )
     return NOTICE_BUYOUT_NOT_APPROVED;
   if (
     money(settlement.notice_buyout_approved_amount) !==
@@ -250,7 +255,8 @@ export async function recordNoticeBuyoutApproval(
     .neq("status", "settled")
     .eq("notice_recovery_amount", settlement.notice_recovery_amount)
     .select("id");
-  if (updErr) throw dbError(updErr, "Could not save the Notice Buyout approval.");
+  if (updErr)
+    throw dbError(updErr, "Could not save the Notice Buyout approval.");
   if (!rows || rows.length === 0)
     throw new Error(
       "This settlement changed while you were approving it. Refresh the page and try again.",

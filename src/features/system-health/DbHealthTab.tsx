@@ -148,9 +148,9 @@ export function DbHealthTab({
                       {remediationItems.length === 1 ? "" : "s"})
                     </div>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Execute this idempotent SQL block in your
-                      Supabase SQL editor to apply missing columns, constraints,
-                      and triggers.
+                      Execute this idempotent SQL block in your Supabase SQL
+                      editor to apply missing columns, constraints, and
+                      triggers.
                     </p>
                   </div>
                   <Button

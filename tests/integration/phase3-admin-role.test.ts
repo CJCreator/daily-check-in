@@ -24,23 +24,26 @@ async function canAsAdmin(perm: string): Promise<boolean> {
   );
 }
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: admin role (0068, 0073)", () => {
-  test("app_role includes admin", async () => {
-    await asRole("owner", async (tx) => {
-      const rows =
-        await tx`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: admin role (0068, 0073)",
+  () => {
+    test("app_role includes admin", async () => {
+      await asRole("owner", async (tx) => {
+        const rows =
+          await tx`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
         WHERE t.typname = 'app_role' AND enumlabel = 'admin'`;
-      expect(rows.length).toBe(1);
+        expect(rows.length).toBe(1);
+      });
     });
-  });
 
-  test("an admin-only user can manage settings and read the audit log", async () => {
-    expect(await canAsAdmin("settings.manage")).toBe(true);
-    expect(await canAsAdmin("audit.view")).toBe(true);
-  });
+    test("an admin-only user can manage settings and read the audit log", async () => {
+      expect(await canAsAdmin("settings.manage")).toBe(true);
+      expect(await canAsAdmin("audit.view")).toBe(true);
+    });
 
-  test("an admin-only user cannot run payroll or edit people", async () => {
-    expect(await canAsAdmin("payroll.run")).toBe(false);
-    expect(await canAsAdmin("people.edit")).toBe(false);
-  });
-});
+    test("an admin-only user cannot run payroll or edit people", async () => {
+      expect(await canAsAdmin("payroll.run")).toBe(false);
+      expect(await canAsAdmin("people.edit")).toBe(false);
+    });
+  },
+);

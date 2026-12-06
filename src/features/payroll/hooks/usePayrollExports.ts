@@ -18,7 +18,10 @@ import {
 } from "../helpers";
 
 /** What each export is called on screen. The statutory ones are working papers, not filings. */
-const EXPORT_NAMES = { ...WORKING_PAPER_NAMES, summary: "run summary" } as const;
+const EXPORT_NAMES = {
+  ...WORKING_PAPER_NAMES,
+  summary: "run summary",
+} as const;
 
 export function usePayrollExports(
   selected: PayrollRun | null,
@@ -73,7 +76,9 @@ export function usePayrollExports(
             `Downloaded the PT working paper for ${stateCount} ${stateCount === 1 ? "state" : "states"}: ${res.files.map((f) => f.state).join(", ")}.${noPtNote}`,
           );
         } else if (!res.needsFixingFile) {
-          toast.success(`No PT was deducted in any state this month.${noPtNote}`);
+          toast.success(
+            `No PT was deducted in any state this month.${noPtNote}`,
+          );
         }
         if (res.needsFixingCount > 0) {
           toast.warning(

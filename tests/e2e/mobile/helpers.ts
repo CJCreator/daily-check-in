@@ -20,9 +20,7 @@ export async function expectNoSidewaysScroll(page: Page) {
 }
 
 /** A tap target should be at least 24x24 CSS px (WCAG 2.2 AA minimum). */
-export async function expectTappable(
-  locator: ReturnType<Page["getByRole"]>,
-) {
+export async function expectTappable(locator: ReturnType<Page["getByRole"]>) {
   await expect(locator).toBeVisible();
   const box = await locator.boundingBox();
   expect(box, "control has no box on screen").not.toBeNull();

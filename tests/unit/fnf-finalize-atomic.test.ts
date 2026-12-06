@@ -210,7 +210,10 @@ describe("Synthesized Separation Payslip is complete", () => {
     // The payout adds up on the face of the slip.
     expect(
       round2(
-        slip.gross_pay + slip.leave_encashment + slip.gratuity - slip.total_deductions,
+        slip.gross_pay +
+          slip.leave_encashment +
+          slip.gratuity -
+          slip.total_deductions,
       ),
     ).toBe(slip.net_pay);
     // Exit-month statutory figures are kept for the PF and ESI returns.
@@ -266,7 +269,9 @@ describe("Synthesized Separation Payslip is complete", () => {
             ) + 0,
           ).toBe(slip.net_pay + 0);
           expect(
-            round2(slip.deduction_tds + slip.notice_recovery + slip.asset_recovery) + 0,
+            round2(
+              slip.deduction_tds + slip.notice_recovery + slip.asset_recovery,
+            ) + 0,
           ).toBe(slip.total_deductions + 0);
           expect(slip.deduction_tds).toBeLessThanOrEqual(tds);
           expect(slip.notice_recovery).toBeLessThanOrEqual(notice);
@@ -354,7 +359,9 @@ describe("Finalising with migration 0127: one database call, all or nothing", ()
       }),
     ).toBe(true);
     expect(
-      isFinalizeRpcMissing({ message: "unknown function finalize_fnf_settlement" }),
+      isFinalizeRpcMissing({
+        message: "unknown function finalize_fnf_settlement",
+      }),
     ).toBe(true);
     // A missing helper inside the function is a real failure, not "0127 not applied".
     expect(
@@ -363,7 +370,9 @@ describe("Finalising with migration 0127: one database call, all or nothing", ()
         message: "function public.is_payroll_owner(uuid) does not exist",
       }),
     ).toBe(false);
-    expect(isFinalizeRpcMissing({ code: "P0001", message: "refused" })).toBe(false);
+    expect(isFinalizeRpcMissing({ code: "P0001", message: "refused" })).toBe(
+      false,
+    );
     expect(isFinalizeRpcMissing(null)).toBe(false);
   });
 });
@@ -396,12 +405,18 @@ describe("Before migration 0127: step by step, and a retry never duplicates", ()
         (p: any) => p.disbursement_channel === "off_cycle_settlement",
       );
     expect(sepSlips()).toHaveLength(1);
-    expect(db.tables.payslips.some((p: any) => p.id === "slip-draft")).toBe(false);
+    expect(db.tables.payslips.some((p: any) => p.id === "slip-draft")).toBe(
+      false,
+    );
     // Before 0127 the slip has no settlement columns (they do not exist yet).
     expect(sepSlips()[0].leave_encashment).toBeUndefined();
 
     const again = await finalizeAndSettleFnfCore(client, SET, HR2);
-    expect(again).toMatchObject({ ok: true, stage: "settled", alreadySettled: true });
+    expect(again).toMatchObject({
+      ok: true,
+      stage: "settled",
+      alreadySettled: true,
+    });
     expect(sepSlips()).toHaveLength(1);
   });
 
@@ -460,7 +475,14 @@ describe("A settled settlement never touches an employee who came back", () => {
 
   it("the database function returns early for the same case", () => {
     const sql = readFileSync(
-      join(import.meta.dir, "..", "..", "drizzle", "migrations", "0127_fnf_finalize_atomic.sql"),
+      join(
+        import.meta.dir,
+        "..",
+        "..",
+        "drizzle",
+        "migrations",
+        "0127_fnf_finalize_atomic.sql",
+      ),
       "utf8",
     );
     expect(sql).toContain(
@@ -490,7 +512,8 @@ describe("Who may prepare and confirm", () => {
     const prepared = await finalizeAndSettleFnfCore(client, SET, HR);
     expect(prepared.stage).toBe("prepared");
     expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === SET).prepared_by_user_id,
+      db.tables.fnf_settlements.find((s: any) => s.id === SET)
+        .prepared_by_user_id,
     ).toBe(HR);
   });
 
@@ -602,7 +625,9 @@ describe("migration 0127", () => {
   );
 
   it("runs the function as definer with a fixed search_path, callable by the service role only", () => {
-    const fn = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION public.finalize_fnf_settlement"));
+    const fn = sql.slice(
+      sql.indexOf("CREATE OR REPLACE FUNCTION public.finalize_fnf_settlement"),
+    );
     expect(fn).toMatch(/SECURITY DEFINER\s+SET search_path = public/);
     expect(sql).toContain(
       "REVOKE ALL ON FUNCTION public.finalize_fnf_settlement(uuid, uuid, jsonb, jsonb, boolean) FROM PUBLIC, anon, authenticated;",
@@ -615,7 +640,9 @@ describe("migration 0127", () => {
   it("locks the settlement row, is idempotent, and lets the same person confirm only as the flagged owner", () => {
     expect(sql).toContain("WHERE id = _settlement_id FOR UPDATE");
     expect(sql).toContain("v_already := v_s.status = 'settled'");
-    expect(sql).toContain("NOT EXISTS (SELECT 1 FROM public.payslips WHERE fnf_settlement_id = v_s.id)");
+    expect(sql).toContain(
+      "NOT EXISTS (SELECT 1 FROM public.payslips WHERE fnf_settlement_id = v_s.id)",
+    );
     expect(sql).toContain("public.is_payroll_owner(_actor_user_id)");
     expect(sql).toContain("app.fnf_owner_override_settlement");
     expect(sql).not.toMatch(/DISABLE ROW LEVEL SECURITY/i);

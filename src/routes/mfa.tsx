@@ -157,7 +157,9 @@ function MfaPage() {
   const codeForm = (
     <form onSubmit={onVerify} className="mt-4 space-y-3">
       <div className="space-y-1.5">
-        <Label htmlFor="mfa-code">6-digit code from your authenticator app</Label>
+        <Label htmlFor="mfa-code">
+          6-digit code from your authenticator app
+        </Label>
         <Input
           id="mfa-code"
           inputMode="numeric"
@@ -170,7 +172,11 @@ function MfaPage() {
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
         />
       </div>
-      <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>
+      <Button
+        type="submit"
+        className="w-full"
+        disabled={busy || code.length !== 6}
+      >
         {busy ? "Checking…" : "Continue"}
       </Button>
     </form>
@@ -179,7 +185,9 @@ function MfaPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
       <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
-        <h1 className="text-base font-semibold tracking-tight">Two-Step Sign-In</h1>
+        <h1 className="text-base font-semibold tracking-tight">
+          Two-Step Sign-In
+        </h1>
 
         {stage.kind === "loading" && (
           <p className="mt-3 text-sm text-muted-foreground">Loading…</p>
@@ -208,7 +216,10 @@ function MfaPage() {
             <p className="text-sm text-muted-foreground">
               Two-Step Sign-In is on and this sign-in has passed it.
             </p>
-            <Button className="w-full" onClick={() => navigate({ to: "/home", replace: true })}>
+            <Button
+              className="w-full"
+              onClick={() => navigate({ to: "/home", replace: true })}
+            >
               Go to home
             </Button>
           </div>
@@ -217,7 +228,8 @@ function MfaPage() {
         {stage.kind === "challenge" && (
           <>
             <p className="mt-3 text-sm text-muted-foreground">
-              Open your authenticator app and enter the code it shows for CheckInDaily.
+              Open your authenticator app and enter the code it shows for
+              CheckInDaily.
             </p>
             {codeForm}
           </>
@@ -230,7 +242,8 @@ function MfaPage() {
                 ? "HR and Admin accounts need Two-Step Sign-In. "
                 : ""}
               Scan this code with an authenticator app (Google Authenticator,
-              Microsoft Authenticator or similar), then enter the 6-digit code it shows.
+              Microsoft Authenticator or similar), then enter the 6-digit code
+              it shows.
             </p>
             <img
               src={stage.qrCode}
@@ -250,8 +263,8 @@ function MfaPage() {
         {stage.kind === "offer" && (
           <div className="mt-3 space-y-3">
             <p className="text-sm text-muted-foreground">
-              Add a code from an authenticator app to your sign-in. It is optional for
-              your account.
+              Add a code from an authenticator app to your sign-in. It is
+              optional for your account.
             </p>
             <Button className="w-full" onClick={() => void startEnrolment()}>
               Set up Two-Step Sign-In
@@ -267,9 +280,13 @@ function MfaPage() {
         )}
 
         <div className="mt-6 border-t pt-4 text-sm text-muted-foreground">
-          Lost your authenticator app? Ask another HR admin or the account owner to
-          reset it (see the admin recovery runbook).{" "}
-          <button type="button" className="underline underline-offset-2" onClick={onSignOut}>
+          Lost your authenticator app? Ask another HR admin or the account owner
+          to reset it (see the admin recovery runbook).{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2"
+            onClick={onSignOut}
+          >
             Sign out
           </button>
         </div>

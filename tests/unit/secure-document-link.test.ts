@@ -47,7 +47,11 @@ import {
 } from "@/lib/secure-document-link.server";
 
 type Row = Record<string, any>;
-type Filter = { op: "eq" | "neq" | "in" | "is" | "gt" | "lte"; field: string; val: any };
+type Filter = {
+  op: "eq" | "neq" | "in" | "is" | "gt" | "lte";
+  field: string;
+  val: any;
+};
 
 const HR = "11111111-1111-4111-8111-111111111111";
 const HR2 = "22222222-2222-4222-8222-222222222222";
@@ -88,16 +92,34 @@ function seed(): Record<string, Row[]> {
       },
     ],
     payslips: [
-      { id: PS1, employee_id: EMP, pdf_url: `${EMP}/run-1.pdf`, period_start: "2026-05-01" },
-      { id: PS2, employee_id: EMP, pdf_url: `${EMP}/run-2.pdf`, period_start: "2026-06-01" },
-      { id: PS_OTHER, employee_id: OTHER, pdf_url: `${OTHER}/run-1.pdf`, period_start: "2026-05-01" },
+      {
+        id: PS1,
+        employee_id: EMP,
+        pdf_url: `${EMP}/run-1.pdf`,
+        period_start: "2026-05-01",
+      },
+      {
+        id: PS2,
+        employee_id: EMP,
+        pdf_url: `${EMP}/run-2.pdf`,
+        period_start: "2026-06-01",
+      },
+      {
+        id: PS_OTHER,
+        employee_id: OTHER,
+        pdf_url: `${OTHER}/run-1.pdf`,
+        period_start: "2026-05-01",
+      },
     ],
     issued_letters: [
       {
         id: LETTER1,
         employee_id: EMP,
         letter_number: "REL/2026/014",
-        document: { storage_path: `${EMP}/relieving-asha-rao.pdf`, employee_id: EMP },
+        document: {
+          storage_path: `${EMP}/relieving-asha-rao.pdf`,
+          employee_id: EMP,
+        },
       },
     ],
     secure_document_links: [],
@@ -107,11 +129,20 @@ function seed(): Record<string, Row[]> {
 
 function makeDb(
   initial: Record<string, Row[]> = seed(),
-  opts: { missingTables?: string[]; failingTables?: string[]; storageFails?: boolean } = {},
+  opts: {
+    missingTables?: string[];
+    failingTables?: string[];
+    storageFails?: boolean;
+  } = {},
 ) {
   const failing = new Set(opts.failingTables ?? []);
   const tables: Record<string, Row[]> = structuredClone(initial);
-  const signed: { bucket: string; path: string; seconds: number; download?: string }[] = [];
+  const signed: {
+    bucket: string;
+    path: string;
+    seconds: number;
+    download?: string;
+  }[] = [];
   const rpcCalls: { fn: string; args: any }[] = [];
   let nextId = 1;
 
@@ -142,25 +173,34 @@ function makeDb(
       if (opts.missingTables?.includes(table))
         return {
           data: null,
-          error: { code: "42P01", message: `relation "public.${table}" does not exist` },
+          error: {
+            code: "42P01",
+            message: `relation "public.${table}" does not exist`,
+          },
         };
       if (failing.has(table))
-        return { data: null, error: { code: "57014", message: "statement timeout" } };
+        return {
+          data: null,
+          error: { code: "57014", message: "statement timeout" },
+        };
       const rows = (tables[table] ??= []);
       if (action === "insert") {
-        const list = (Array.isArray(payload) ? payload : [payload]).map((r: Row) => ({
-          id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
-          consumed_at: null,
-          revoked_at: null,
-          revoked_by: null,
-          revoke_reason: null,
-          ...structuredClone(r),
-        }));
+        const list = (Array.isArray(payload) ? payload : [payload]).map(
+          (r: Row) => ({
+            id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
+            consumed_at: null,
+            revoked_at: null,
+            revoked_by: null,
+            revoke_reason: null,
+            ...structuredClone(r),
+          }),
+        );
         rows.push(...list);
         return { data: list.map((r: Row) => ({ ...r })), error: null };
       }
       const hit = rows.filter((r) => matches(r, filters));
-      if (action === "select") return { data: hit.map((r) => ({ ...r })), error: null };
+      if (action === "select")
+        return { data: hit.map((r) => ({ ...r })), error: null };
       if (action === "delete") {
         tables[table] = rows.filter((r) => !matches(r, filters));
         return { data: null, error: null };
@@ -173,12 +213,30 @@ function makeDb(
       insert: (p: any) => ((action = "insert"), (payload = p), chain),
       update: (p: any) => ((action = "update"), (payload = p), chain),
       delete: () => ((action = "delete"), chain),
-      eq: (field: string, val: any) => (filters.push({ op: "eq", field, val }), chain),
-      neq: (field: string, val: any) => (filters.push({ op: "neq", field, val }), chain),
-      in: (field: string, val: any) => (filters.push({ op: "in", field, val }), chain),
-      is: (field: string, val: any) => (filters.push({ op: "is", field, val }), chain),
-      gt: (field: string, val: any) => (filters.push({ op: "gt", field, val }), chain),
-      lte: (field: string, val: any) => (filters.push({ op: "lte", field, val }), chain),
+      eq: (field: string, val: any) => (
+        filters.push({ op: "eq", field, val }),
+        chain
+      ),
+      neq: (field: string, val: any) => (
+        filters.push({ op: "neq", field, val }),
+        chain
+      ),
+      in: (field: string, val: any) => (
+        filters.push({ op: "in", field, val }),
+        chain
+      ),
+      is: (field: string, val: any) => (
+        filters.push({ op: "is", field, val }),
+        chain
+      ),
+      gt: (field: string, val: any) => (
+        filters.push({ op: "gt", field, val }),
+        chain
+      ),
+      lte: (field: string, val: any) => (
+        filters.push({ op: "lte", field, val }),
+        chain
+      ),
       order: () => chain,
       maybeSingle: async () => {
         const r = run();
@@ -188,7 +246,8 @@ function makeDb(
         const r = run();
         return { data: r.data ? (r.data[0] ?? null) : null, error: r.error };
       },
-      then: (resolve: any, reject: any) => Promise.resolve(run()).then(resolve, reject),
+      then: (resolve: any, reject: any) =>
+        Promise.resolve(run()).then(resolve, reject),
     };
     return chain;
   }
@@ -202,8 +261,13 @@ function makeDb(
     },
     storage: {
       from: (bucket: string) => ({
-        createSignedUrl: async (p: string, seconds: number, o?: { download?: string }) => {
-          if (opts.storageFails) return { data: null, error: { message: "nope" } };
+        createSignedUrl: async (
+          p: string,
+          seconds: number,
+          o?: { download?: string },
+        ) => {
+          if (opts.storageFails)
+            return { data: null, error: { message: "nope" } };
           signed.push({
             bucket,
             path: p,
@@ -211,7 +275,9 @@ function makeDb(
             ...(o?.download !== undefined ? { download: o.download } : {}),
           });
           return {
-            data: { signedUrl: `https://storage.example/${bucket}/${p}?sig=x&exp=${seconds}` },
+            data: {
+              signedUrl: `https://storage.example/${bucket}/${p}?sig=x&exp=${seconds}`,
+            },
             error: null,
           };
         },
@@ -287,8 +353,12 @@ describe("link input checks", () => {
   it("needs an explicit list of payslips, Form 16 or letters, de-duplicated", () => {
     expect(() => normaliseLinkDocuments([])).toThrow();
     expect(() => normaliseLinkDocuments([{ kind: "bank", id: PS1 }])).toThrow();
-    expect(() => normaliseLinkDocuments([{ kind: "payslip", id: "1 OR 1=1" }])).toThrow();
-    expect(() => normaliseLinkDocuments([{ kind: "form16", financialYear: "2025-27" }])).toThrow();
+    expect(() =>
+      normaliseLinkDocuments([{ kind: "payslip", id: "1 OR 1=1" }]),
+    ).toThrow();
+    expect(() =>
+      normaliseLinkDocuments([{ kind: "form16", financialYear: "2025-27" }]),
+    ).toThrow();
     expect(
       normaliseLinkDocuments([
         { kind: "payslip", id: PS1 },
@@ -329,32 +399,42 @@ describe("issueSecureDocumentLink", () => {
 
   it("refuses a document that belongs to someone else", async () => {
     const { db, tables } = makeDb();
-    await expect(issue(db, [{ kind: "payslip", id: PS_OTHER }])).rejects.toThrow(
-      /does not belong/,
-    );
+    await expect(
+      issue(db, [{ kind: "payslip", id: PS_OTHER }]),
+    ).rejects.toThrow(/does not belong/);
     expect(tables["secure_document_links"]).toHaveLength(0);
   });
 
   it("refuses a current employee and an anonymised record", async () => {
     const { db } = makeDb();
-    await expect(issue(db, [{ kind: "form16", financialYear: "2025-26" }], { employeeId: ACTIVE })).rejects.toThrow(
-      LINK_NOT_FORMER,
-    );
+    await expect(
+      issue(db, [{ kind: "form16", financialYear: "2025-26" }], {
+        employeeId: ACTIVE,
+      }),
+    ).rejects.toThrow(LINK_NOT_FORMER);
     const s = seed();
-    s["pii_anonymised_employees"] = [{ employee_id: EMP, anonymised_at: "2026-11-01T00:00:00Z" }];
+    s["pii_anonymised_employees"] = [
+      { employee_id: EMP, anonymised_at: "2026-11-01T00:00:00Z" },
+    ];
     const { db: db2 } = makeDb(s);
     await expect(issue(db2)).rejects.toThrow(LINK_ANONYMISED);
   });
 
   it("before migration 0137 (no anonymised table) issuing still works", async () => {
-    const { db } = makeDb(seed(), { missingTables: ["pii_anonymised_employees"] });
+    const { db } = makeDb(seed(), {
+      missingTables: ["pii_anonymised_employees"],
+    });
     const { res } = await issue(db);
     expect(res.token).toBeTruthy();
   });
 
   it("refuses to issue when the anonymised check itself fails", async () => {
-    const { db } = makeDb(seed(), { failingTables: ["pii_anonymised_employees"] });
-    await expect(issue(db)).rejects.toThrow("Could not check this employee's record");
+    const { db } = makeDb(seed(), {
+      failingTables: ["pii_anonymised_employees"],
+    });
+    await expect(issue(db)).rejects.toThrow(
+      "Could not check this employee's record",
+    );
   });
 
   it("refuses to hand over files when the anonymised check fails at use time", async () => {
@@ -371,7 +451,9 @@ describe("issueSecureDocumentLink", () => {
 
   it("refuses more than 30 days", async () => {
     const { db } = makeDb();
-    await expect(issue(db, undefined, { expiresInDays: 45 })).rejects.toThrow(LINK_BAD_EXPIRY);
+    await expect(issue(db, undefined, { expiresInDays: 45 })).rejects.toThrow(
+      LINK_BAD_EXPIRY,
+    );
   });
 
   it("before migration 0131, issuing is refused with a plain message", async () => {
@@ -385,7 +467,11 @@ describe("issueSecureDocumentLink", () => {
     await expect(
       issueSecureDocumentLink(
         db,
-        { employeeId: EMP, documents: [{ kind: "payslip", id: PS1 }], actorUserId: HR },
+        {
+          employeeId: EMP,
+          documents: [{ kind: "payslip", id: PS1 }],
+          actorUserId: HR,
+        },
         { audit: audit.fn, now: () => NOW },
       ),
     ).rejects.toThrow(/audit/);
@@ -426,15 +512,21 @@ describe("HR-only entry points", () => {
         { db, audit: audit.fn, now: () => NOW },
       ),
     ).rejects.toThrow(LINK_HR_ONLY);
-    expect(calls).toEqual([{ fn: "has_org_permission", args: { _perm: "people.offboard" } }]);
+    expect(calls).toEqual([
+      { fn: "has_org_permission", args: { _perm: "people.offboard" } },
+    ]);
     expect(tables["secure_document_links"]).toHaveLength(0);
     expect(audit.calls).toHaveLength(0);
     await expect(
-      revokeSecureDocumentLinkAsHr(session(false), { linkId: PS1 }, { db, audit: audit.fn }),
+      revokeSecureDocumentLinkAsHr(
+        session(false),
+        { linkId: PS1 },
+        { db, audit: audit.fn },
+      ),
     ).rejects.toThrow(LINK_HR_ONLY);
-    await expect(listSecureDocumentLinksAsHr(session(false), EMP, { db })).rejects.toThrow(
-      LINK_HR_ONLY,
-    );
+    await expect(
+      listSecureDocumentLinksAsHr(session(false), EMP, { db }),
+    ).rejects.toThrow(LINK_HR_ONLY);
   });
 
   it("take the actor from the session when allowed", async () => {
@@ -447,7 +539,11 @@ describe("HR-only entry points", () => {
     );
     expect(tables["secure_document_links"]![0]!["issued_by"]).toBe(HR);
     expect(audit.calls[0].actorUserId).toBe(HR);
-    await revokeSecureDocumentLinkAsHr(session(true), { linkId: res.linkId }, { db, audit: audit.fn, now: () => NOW });
+    await revokeSecureDocumentLinkAsHr(
+      session(true),
+      { linkId: res.linkId },
+      { db, audit: audit.fn, now: () => NOW },
+    );
     expect(tables["secure_document_links"]![0]!["revoked_by"]).toBe(HR);
   });
 });
@@ -471,11 +567,16 @@ describe("redeemSecureDocumentLink", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.files).toHaveLength(3);
-    expect(signed.map((s) => s.bucket).sort()).toEqual(["employee-documents", "payslips"]);
+    expect(signed.map((s) => s.bucket).sort()).toEqual([
+      "employee-documents",
+      "payslips",
+    ]);
     expect(signed.every((s) => s.seconds <= 600)).toBe(true);
     // File names carry no person's name.
     for (const f of out.files) expect(f.fileName).not.toMatch(/asha|rao/i);
-    expect(out.files.find((f) => "base64" in f)?.fileName).toBe("Form16-2025-26.pdf");
+    expect(out.files.find((f) => "base64" in f)?.fileName).toBe(
+      "Form16-2025-26.pdf",
+    );
     expect(tables["secure_document_links"]![0]!["consumed_at"]).not.toBeNull();
     expect(audit.calls[0].action).toBe("secure_document_link_used");
     expect(audit.calls[0].actorUserId).toBe(EMP_USER);
@@ -508,8 +609,12 @@ describe("redeemSecureDocumentLink", () => {
     const deps = { audit: audit.fn, renderForm16: fakeForm16 };
     const refused = { ok: false, message: LINK_UNAVAILABLE };
 
-    expect(await redeemSecureDocumentLink(db, "not-a-token", deps)).toEqual(refused);
-    expect(await redeemSecureDocumentLink(db, generateLinkToken(), deps)).toEqual(refused);
+    expect(await redeemSecureDocumentLink(db, "not-a-token", deps)).toEqual(
+      refused,
+    );
+    expect(
+      await redeemSecureDocumentLink(db, generateLinkToken(), deps),
+    ).toEqual(refused);
 
     const { res: expiring } = await issue(db, undefined, { expiresInDays: 1 });
     expect(
@@ -525,9 +630,12 @@ describe("redeemSecureDocumentLink", () => {
       { linkId: revoked.linkId, actorUserId: HR2 },
       { audit: audit.fn, now: () => NOW },
     );
-    expect(await redeemSecureDocumentLink(db, revoked.token, { ...deps, now: () => NOW })).toEqual(
-      refused,
-    );
+    expect(
+      await redeemSecureDocumentLink(db, revoked.token, {
+        ...deps,
+        now: () => NOW,
+      }),
+    ).toEqual(refused);
   });
 
   it("refuses generically before migration 0131", async () => {
@@ -574,8 +682,12 @@ describe("redeemSecureDocumentLink", () => {
     const { db, tables } = makeDb(seed(), { storageFails: true });
     const { res } = await issue(db);
     expect(
-      (await redeemSecureDocumentLink(db, res.token, { audit: auditSpy().fn, now: () => NOW }))
-        .ok,
+      (
+        await redeemSecureDocumentLink(db, res.token, {
+          audit: auditSpy().fn,
+          now: () => NOW,
+        })
+      ).ok,
     ).toBe(false);
     expect(tables["secure_document_links"]![0]!["consumed_at"]).toBeNull();
 
@@ -586,7 +698,9 @@ describe("redeemSecureDocumentLink", () => {
       now: () => NOW,
     });
     expect(out).toEqual({ ok: false, message: LINK_UNAVAILABLE });
-    expect(fresh.tables["secure_document_links"]![0]!["consumed_at"]).toBeNull();
+    expect(
+      fresh.tables["secure_document_links"]![0]!["consumed_at"],
+    ).toBeNull();
   });
 });
 
@@ -599,20 +713,35 @@ describe("revokeSecureDocumentLink", () => {
     const audit = auditSpy();
     await revokeSecureDocumentLink(
       db,
-      { linkId: res.linkId, actorUserId: HR2, reason: "Sent to the wrong address" },
+      {
+        linkId: res.linkId,
+        actorUserId: HR2,
+        reason: "Sent to the wrong address",
+      },
       { audit: audit.fn, now: () => NOW },
     );
     const row = tables["secure_document_links"]![0]!;
     expect(row["revoked_by"]).toBe(HR2);
     expect(audit.calls[0].action).toBe("secure_document_link_revoked");
     await expect(
-      revokeSecureDocumentLink(db, { linkId: res.linkId, actorUserId: HR2 }, { audit: audit.fn }),
+      revokeSecureDocumentLink(
+        db,
+        { linkId: res.linkId, actorUserId: HR2 },
+        { audit: audit.fn },
+      ),
     ).rejects.toThrow(LINK_ALREADY_CLOSED);
 
     const { res: used } = await issue(db);
-    await redeemSecureDocumentLink(db, used.token, { audit: audit.fn, now: () => NOW });
+    await redeemSecureDocumentLink(db, used.token, {
+      audit: audit.fn,
+      now: () => NOW,
+    });
     await expect(
-      revokeSecureDocumentLink(db, { linkId: used.linkId, actorUserId: HR2 }, { audit: audit.fn, now: () => NOW }),
+      revokeSecureDocumentLink(
+        db,
+        { linkId: used.linkId, actorUserId: HR2 },
+        { audit: audit.fn, now: () => NOW },
+      ),
     ).rejects.toThrow(LINK_ALREADY_CLOSED);
   });
 
@@ -637,7 +766,9 @@ describe("revokeSecureDocumentLink", () => {
     expect(list.links[0]!.state).toBe("open");
     expect(JSON.stringify(list)).not.toContain("token");
     const before = makeDb(seed(), { missingTables: ["secure_document_links"] });
-    expect((await listSecureDocumentLinks(before.db, EMP)).available).toBe(false);
+    expect((await listSecureDocumentLinks(before.db, EMP)).available).toBe(
+      false,
+    );
   });
 });
 
@@ -654,7 +785,13 @@ describe("public pages", () => {
   it("the files page escapes what it prints", () => {
     const html = renderFilesPage({
       ok: true,
-      files: [{ label: "<script>x</script>", fileName: "a.pdf", url: "https://s/x?a=1&b=2" }],
+      files: [
+        {
+          label: "<script>x</script>",
+          fileName: "a.pdf",
+          url: "https://s/x?a=1&b=2",
+        },
+      ],
       unavailable: 0,
       expiresInMinutes: 10,
     });
@@ -664,7 +801,10 @@ describe("public pages", () => {
 
   it("the route never uses a link on GET and logs nothing about the request", () => {
     const src = fs.readFileSync(
-      path.join(import.meta.dir, "../../src/routes/api/public/document-link.ts"),
+      path.join(
+        import.meta.dir,
+        "../../src/routes/api/public/document-link.ts",
+      ),
       "utf8",
     );
     const get = src.slice(src.indexOf("GET:"), src.indexOf("POST:"));
@@ -674,11 +814,18 @@ describe("public pages", () => {
 
   it("migration 0131 keeps the table away from browsers", () => {
     const sql = fs.readFileSync(
-      path.join(import.meta.dir, "../../drizzle/migrations/0131_secure_document_link.sql"),
+      path.join(
+        import.meta.dir,
+        "../../drizzle/migrations/0131_secure_document_link.sql",
+      ),
       "utf8",
     );
-    expect(sql).toContain("ALTER TABLE public.secure_document_links ENABLE ROW LEVEL SECURITY");
-    expect(sql).toContain("REVOKE ALL ON public.secure_document_links FROM PUBLIC, anon, authenticated");
+    expect(sql).toContain(
+      "ALTER TABLE public.secure_document_links ENABLE ROW LEVEL SECURITY",
+    );
+    expect(sql).toContain(
+      "REVOKE ALL ON public.secure_document_links FROM PUBLIC, anon, authenticated",
+    );
     expect(sql).not.toMatch(/CREATE POLICY[^;]*secure_document_links/);
     expect(sql).toMatch(/token_hash ~ '\^\[0-9a-f\]\{64\}\$'/);
   });
@@ -708,8 +855,12 @@ describe("Notice Buyout approval", () => {
   });
 
   it("blocks finalising until approved for the current amount", () => {
-    expect(noticeBuyoutApprovalProblem(settlement())).toBe(NOTICE_BUYOUT_NOT_APPROVED);
-    expect(() => assertNoticeBuyoutApproved(settlement())).toThrow(NOTICE_BUYOUT_NOT_APPROVED);
+    expect(noticeBuyoutApprovalProblem(settlement())).toBe(
+      NOTICE_BUYOUT_NOT_APPROVED,
+    );
+    expect(() => assertNoticeBuyoutApproved(settlement())).toThrow(
+      NOTICE_BUYOUT_NOT_APPROVED,
+    );
     const approved = settlement({
       notice_buyout_approved_by: HR,
       notice_buyout_approved_at: "2026-12-01T05:30:00Z",
@@ -718,11 +869,18 @@ describe("Notice Buyout approval", () => {
     });
     expect(noticeBuyoutApprovalProblem(approved)).toBeNull();
     expect(
-      noticeBuyoutApprovalProblem({ ...approved, notice_recovery_amount: 16000 }),
+      noticeBuyoutApprovalProblem({
+        ...approved,
+        notice_recovery_amount: 16000,
+      }),
     ).toBe(NOTICE_BUYOUT_APPROVAL_STALE);
     // No shortfall, or waived: nothing to approve.
-    expect(noticeBuyoutApprovalProblem(settlement({ notice_recovery_amount: 0 }))).toBeNull();
-    expect(noticeBuyoutApprovalProblem(settlement({ notice_waived: true }))).toBeNull();
+    expect(
+      noticeBuyoutApprovalProblem(settlement({ notice_recovery_amount: 0 })),
+    ).toBeNull();
+    expect(
+      noticeBuyoutApprovalProblem(settlement({ notice_waived: true })),
+    ).toBeNull();
   });
 
   it("before migration 0131 nothing is blocked", () => {
@@ -735,11 +893,18 @@ describe("Notice Buyout approval", () => {
   });
 
   it("records who approved, when and why, with a critical audit row", async () => {
-    const { db, tables } = makeDb({ ...seed(), fnf_settlements: [settlement()] });
+    const { db, tables } = makeDb({
+      ...seed(),
+      fnf_settlements: [settlement()],
+    });
     const audit = auditSpy();
     const out = await recordNoticeBuyoutApproval(
       db,
-      { settlementId: settlement()["id"], reason: "Early release agreed", actorUserId: HR },
+      {
+        settlementId: settlement()["id"],
+        reason: "Early release agreed",
+        actorUserId: HR,
+      },
       audit.fn,
       () => NOW,
     );
@@ -756,39 +921,74 @@ describe("Notice Buyout approval", () => {
     const id = settlement()["id"];
     const { db } = makeDb({ ...seed(), fnf_settlements: [settlement()] });
     await expect(
-      recordNoticeBuyoutApproval(db, { settlementId: id, reason: "ok", actorUserId: HR }, auditSpy().fn),
+      recordNoticeBuyoutApproval(
+        db,
+        { settlementId: id, reason: "ok", actorUserId: HR },
+        auditSpy().fn,
+      ),
     ).rejects.toThrow(NOTICE_BUYOUT_REASON_REQUIRED);
 
-    const pre: Row = { id, employee_id: EMP, status: "draft", notice_recovery_amount: 100, notice_waived: false };
+    const pre: Row = {
+      id,
+      employee_id: EMP,
+      status: "draft",
+      notice_recovery_amount: 100,
+      notice_waived: false,
+    };
     const { db: dbPre } = makeDb({ ...seed(), fnf_settlements: [pre] });
     await expect(
-      recordNoticeBuyoutApproval(dbPre, { settlementId: id, reason: "Agreed early", actorUserId: HR }, auditSpy().fn),
+      recordNoticeBuyoutApproval(
+        dbPre,
+        { settlementId: id, reason: "Agreed early", actorUserId: HR },
+        auditSpy().fn,
+      ),
     ).rejects.toThrow(NOTICE_BUYOUT_NEEDS_MIGRATION);
 
-    const { db: dbWaived } = makeDb({ ...seed(), fnf_settlements: [settlement({ notice_waived: true })] });
+    const { db: dbWaived } = makeDb({
+      ...seed(),
+      fnf_settlements: [settlement({ notice_waived: true })],
+    });
     await expect(
-      recordNoticeBuyoutApproval(dbWaived, { settlementId: id, reason: "Agreed early", actorUserId: HR }, auditSpy().fn),
+      recordNoticeBuyoutApproval(
+        dbWaived,
+        { settlementId: id, reason: "Agreed early", actorUserId: HR },
+        auditSpy().fn,
+      ),
     ).rejects.toThrow(NOTICE_BUYOUT_NOTHING_TO_APPROVE);
   });
 
   it("undoes the approval when the audit row can't be written", async () => {
-    const { db, tables } = makeDb({ ...seed(), fnf_settlements: [settlement()] });
+    const { db, tables } = makeDb({
+      ...seed(),
+      fnf_settlements: [settlement()],
+    });
     await expect(
       recordNoticeBuyoutApproval(
         db,
-        { settlementId: settlement()["id"], reason: "Early release agreed", actorUserId: HR },
+        {
+          settlementId: settlement()["id"],
+          reason: "Early release agreed",
+          actorUserId: HR,
+        },
         auditSpy(true).fn,
       ),
     ).rejects.toThrow(/audit/);
-    expect(tables["fnf_settlements"]![0]!["notice_buyout_approved_at"]).toBeNull();
+    expect(
+      tables["fnf_settlements"]![0]!["notice_buyout_approved_at"],
+    ).toBeNull();
   });
 
   it("migration 0131 adds the approval columns without a trigger that would block finalising early", () => {
     const sql = fs.readFileSync(
-      path.join(import.meta.dir, "../../drizzle/migrations/0131_secure_document_link.sql"),
+      path.join(
+        import.meta.dir,
+        "../../drizzle/migrations/0131_secure_document_link.sql",
+      ),
       "utf8",
     );
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS notice_buyout_approved_at timestamptz");
+    expect(sql).toContain(
+      "ADD COLUMN IF NOT EXISTS notice_buyout_approved_at timestamptz",
+    );
     expect(sql).not.toMatch(/CREATE TRIGGER[^;]*ON public\.fnf_settlements/);
     expect(sql).toContain("CHECK (status IN ('draft', 'settled'))");
   });
@@ -800,14 +1000,26 @@ describe("asset clearances re-sync when the clearance window opens", () => {
   it("calls sync_asset_clearances for each person moved out of the notice period", async () => {
     const s = seed();
     s["employees"] = [
-      { id: EMP, name: "A", offboarding_status: "notice_period", last_working_day: "2026-11-30" },
-      { id: OTHER, name: "B", offboarding_status: "notice_period", last_working_day: "2026-12-20" },
+      {
+        id: EMP,
+        name: "A",
+        offboarding_status: "notice_period",
+        last_working_day: "2026-11-30",
+      },
+      {
+        id: OTHER,
+        name: "B",
+        offboarding_status: "notice_period",
+        last_working_day: "2026-12-20",
+      },
     ];
     s["user_roles"] = [];
     const { db, rpcCalls } = makeDb(s);
     const out = await advanceNoticePeriodEmployees(db, "2026-12-01");
     expect(out.advanced).toBe(1);
     expect(out.assetSyncFailed).toBe(0);
-    expect(rpcCalls).toEqual([{ fn: "sync_asset_clearances", args: { _employee: EMP } }]);
+    expect(rpcCalls).toEqual([
+      { fn: "sync_asset_clearances", args: { _employee: EMP } },
+    ]);
   });
 });

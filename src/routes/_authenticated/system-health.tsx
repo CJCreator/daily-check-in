@@ -15,11 +15,7 @@ import {
 import { PerformanceTab } from "@/features/system-health/PerformanceTab";
 import { SweepsTab } from "@/features/system-health/SweepsTab";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
-import {
-  cronRunsQuery,
-  latestCronRunQuery,
-  meQuery,
-} from "@/lib/data";
+import { cronRunsQuery, latestCronRunQuery, meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getDatabaseHealthReport } from "@/lib/database-health.functions";
 import {

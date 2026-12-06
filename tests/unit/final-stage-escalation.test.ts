@@ -187,9 +187,9 @@ describe("Approval Sweep: a final stage is escalated to HR, never auto-approved"
 
     expect(db.rpcCalls).toEqual([]);
     expect(db.tables.leave_requests![0]!.status).toBe("pending");
-    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual(
-      [1],
-    );
+    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual([
+      1,
+    ]);
     expect(notified(db, "approval_escalated")).toEqual(["user-hr"]);
 
     // The next sweep sees the escalation and stays quiet.
@@ -199,7 +199,9 @@ describe("Approval Sweep: a final stage is escalated to HR, never auto-approved"
   });
 
   it("escalates an overdue final HR stage to HR and Admin users, never the requester", async () => {
-    const db = scenario({ stages: [stage(1, "manager"), stage(2, "hr_admin")] });
+    const db = scenario({
+      stages: [stage(1, "manager"), stage(2, "hr_admin")],
+    });
     db.tables.leave_requests![0]!.current_stage = 2;
     db.tables.employees!.push(person("admin", { team_id: null }));
     db.tables.user_roles!.push({ user_id: "user-admin", role: "admin" });
@@ -208,9 +210,9 @@ describe("Approval Sweep: a final stage is escalated to HR, never auto-approved"
 
     expect(db.rpcCalls).toEqual([]);
     expect(db.tables.leave_requests![0]!.status).toBe("pending");
-    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual(
-      [2],
-    );
+    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual([
+      2,
+    ]);
     expect(notified(db, "approval_escalated")).toEqual([
       "user-admin",
       "user-hr",
@@ -262,9 +264,9 @@ describe("Approval Sweep: a final stage is escalated to HR, never auto-approved"
 
     expect(db.rpcCalls).toEqual([]);
     expect(db.tables.leave_requests![0]!.status).toBe("pending");
-    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual(
-      [1],
-    );
+    expect(events(db, "escalated_to_admin").map((e) => e.stage_order)).toEqual([
+      1,
+    ]);
     expect(notified(db, "approval_escalated")).toEqual(["user-hr"]);
   });
 });
@@ -301,7 +303,6 @@ describe("Approval Sweep: approvers who have left are skipped at once", () => {
     expect(events(db, "escalated_to_admin")).toHaveLength(1);
     expect(notified(db, "approval_escalated")).toEqual(["user-hr"]);
   });
-
 });
 
 describe("stageOverdue", () => {
@@ -418,7 +419,12 @@ describe("Resolve on Behalf", () => {
       decide(
         db,
         flowFns,
-        { requestId: "req-1", action: "approve", comment: "  ", onBehalf: true },
+        {
+          requestId: "req-1",
+          action: "approve",
+          comment: "  ",
+          onBehalf: true,
+        },
         hr,
       ),
     ).rejects.toThrow(/reason is required/i);

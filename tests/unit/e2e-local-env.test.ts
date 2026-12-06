@@ -33,7 +33,11 @@ import { verifyCommand } from "../../scripts/e2e/preflight";
 // longer than the default 5 s per test.
 setDefaultTimeout(30_000);
 
-const root = join((import.meta as ImportMeta & { dir: string }).dir, "..", "..");
+const root = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "..",
+);
 
 // Fake keys: unique strings so a leak into any log line is detectable.
 const ANON = "fake-publishable-key-7f3a9c";

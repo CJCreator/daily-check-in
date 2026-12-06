@@ -1584,9 +1584,8 @@ export async function recordSalaryRevisionCore(
 /** Production dependencies for recordSalaryRevisionCore (service role, critical audit). */
 async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
   const db = await admin();
-  const { supabaseOneTimeLineStore } = await import(
-    "@/lib/payroll-lines.server"
-  );
+  const { supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
   const store = supabaseOneTimeLineStore(db);
   const { getTodayInIst } = await import("@/lib/timezone");
   return {

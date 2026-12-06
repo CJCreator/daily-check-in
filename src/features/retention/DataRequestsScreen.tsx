@@ -239,7 +239,9 @@ function RequestRow({ request }: { request: DataRequest }) {
           </div>
         ) : null}
       </TableCell>
-      <TableCell className="text-xs">{formatIstDate(request.received_on)}</TableCell>
+      <TableCell className="text-xs">
+        {formatIstDate(request.received_on)}
+      </TableCell>
       <TableCell className="text-xs">
         {closed ? (
           formatIstDate(request.due_on)
@@ -428,7 +430,9 @@ function CandidatesSection({
                 {c.name}
                 {c.employee_code ? ` (${c.employee_code})` : ""}
               </TableCell>
-              <TableCell className="text-xs">{formatIstDate(c.exit_date)}</TableCell>
+              <TableCell className="text-xs">
+                {formatIstDate(c.exit_date)}
+              </TableCell>
               <TableCell className="text-xs">
                 {formatIstDate(c.eligible_from)}
               </TableCell>
@@ -449,7 +453,8 @@ function CandidatesSection({
       >
         <div className="space-y-1">
           <Label htmlFor="anonymise-confirm">
-            Type {ANONYMISE_CONFIRMATION_WORD} to confirm. This cannot be undone.
+            Type {ANONYMISE_CONFIRMATION_WORD} to confirm. This cannot be
+            undone.
           </Label>
           <Input
             id="anonymise-confirm"
@@ -520,7 +525,9 @@ function Overview({
             </TableBody>
           </Table>
         ) : (
-          <p className="text-xs text-muted-foreground">No requests logged yet.</p>
+          <p className="text-xs text-muted-foreground">
+            No requests logged yet.
+          </p>
         )}
       </section>
 
@@ -532,10 +539,13 @@ function Overview({
           After someone leaves, their PAN, bank details, address, date of birth,
           phone numbers, stored documents, stored payslip PDFs, the names and
           numbers printed on payslips, F&F nominee details and the filled-in
-          details of their letters are kept for {data.retentionYears} years after their exit
-          date, then anonymised. Wage, attendance, leave and payroll amounts are
-          kept as they are, linked only to an anonymous record. Current
-          employees are never listed. {data.retentionYears === 8 ? "8 years is a working assumption until the company's CA confirms the Statutory Retention Period." : ""}
+          details of their letters are kept for {data.retentionYears} years
+          after their exit date, then anonymised. Wage, attendance, leave and
+          payroll amounts are kept as they are, linked only to an anonymous
+          record. Current employees are never listed.{" "}
+          {data.retentionYears === 8
+            ? "8 years is a working assumption until the company's CA confirms the Statutory Retention Period."
+            : ""}
         </p>
         <RetentionYearsForm
           key={data.retentionYears}

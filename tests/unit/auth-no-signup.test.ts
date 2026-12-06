@@ -23,7 +23,14 @@ import {
 import { Route } from "@/routes/auth";
 
 const authSource = readFileSync(
-  join((import.meta as ImportMeta & { dir: string }).dir, "..", "..", "src", "routes", "auth.tsx"),
+  join(
+    (import.meta as ImportMeta & { dir: string }).dir,
+    "..",
+    "..",
+    "src",
+    "routes",
+    "auth.tsx",
+  ),
   "utf8",
 );
 

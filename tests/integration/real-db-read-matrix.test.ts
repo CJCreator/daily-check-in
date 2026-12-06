@@ -81,22 +81,25 @@ const MATRIX: Row[] = [
 
 const PERSONAS: Persona[] = ["employee", "team_lead", "manager", "hr_admin"];
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: who can see what", () => {
-  for (const row of MATRIX) {
-    for (const persona of PERSONAS) {
-      test(`${persona} sees ${row[persona]} row(s) of ${row.table}`, async () => {
-        const rows = await asRole<unknown[]>(
-          "authenticated",
-          (tx) => tx.unsafe(row.sql),
-          {
-            persona,
-          },
-        );
-        expect(rows.length).toBe(row[persona]);
-      });
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: who can see what",
+  () => {
+    for (const row of MATRIX) {
+      for (const persona of PERSONAS) {
+        test(`${persona} sees ${row[persona]} row(s) of ${row.table}`, async () => {
+          const rows = await asRole<unknown[]>(
+            "authenticated",
+            (tx) => tx.unsafe(row.sql),
+            {
+              persona,
+            },
+          );
+          expect(rows.length).toBe(row[persona]);
+        });
+      }
     }
-  }
-});
+  },
+);
 
 /**
  * REM-041 (DB-23): role_permissions shows the grant matrix only to roles.assign holders and to the roles the

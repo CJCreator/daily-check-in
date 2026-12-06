@@ -28,12 +28,18 @@ const OCT = { periodStart: "2026-10-01", periodEnd: "2026-10-31" };
 
 /** A rule as a run created today sees it: from a fresh snapshot, so the ceiling follows the date. */
 function liveRule(overrides: Partial<RuleParams> = {}): RuleParams {
-  const snap = buildSnapshot([{ id: "org", team_id: null, ...overrides } as any]);
+  const snap = buildSnapshot([
+    { id: "org", team_id: null, ...overrides } as any,
+  ]);
   return ruleFor(snap, null);
 }
 
 /** Basic is 50% of base, so base 80,000 gives a basic wage of 40,000 (above both ceilings). */
-function slip(rule: RuleParams, extra: Record<string, unknown> = {}, baseSalary = 80000) {
+function slip(
+  rule: RuleParams,
+  extra: Record<string, unknown> = {},
+  baseSalary = 80000,
+) {
   return computePayslip({
     approvedCodes: Array(30).fill("P"),
     scopedDays: 30,
@@ -79,9 +85,27 @@ describe("statutory EPF wage ceiling by date", () => {
   });
 
   it("makes PF compulsory up to the ceiling for the period", () => {
-    expect(pfCoverageMandatory({ monthlyPfWage: 20000, periodStart: AUG.periodStart, periodEnd: AUG.periodEnd })).toBe(false);
-    expect(pfCoverageMandatory({ monthlyPfWage: 20000, periodStart: OCT.periodStart, periodEnd: OCT.periodEnd })).toBe(true);
-    expect(pfCoverageMandatory({ monthlyPfWage: 25001, periodStart: OCT.periodStart, periodEnd: OCT.periodEnd })).toBe(false);
+    expect(
+      pfCoverageMandatory({
+        monthlyPfWage: 20000,
+        periodStart: AUG.periodStart,
+        periodEnd: AUG.periodEnd,
+      }),
+    ).toBe(false);
+    expect(
+      pfCoverageMandatory({
+        monthlyPfWage: 20000,
+        periodStart: OCT.periodStart,
+        periodEnd: OCT.periodEnd,
+      }),
+    ).toBe(true);
+    expect(
+      pfCoverageMandatory({
+        monthlyPfWage: 25001,
+        periodStart: OCT.periodStart,
+        periodEnd: OCT.periodEnd,
+      }),
+    ).toBe(false);
   });
 });
 
@@ -101,11 +125,21 @@ describe("payslip PF", () => {
   it("takes the period from salary sub-periods or the wage month when no dates are passed", () => {
     expect(
       slip(liveRule(), {
-        salarySubPeriods: [{ startDate: OCT.periodStart, endDate: OCT.periodEnd, baseSalary: 80000 }],
+        salarySubPeriods: [
+          {
+            startDate: OCT.periodStart,
+            endDate: OCT.periodEnd,
+            baseSalary: 80000,
+          },
+        ],
       }).deduction_pf,
     ).toBe(3000);
-    expect(slip(liveRule(), { periodYear: 2026, periodMonth: 10 }).deduction_pf).toBe(3000);
-    expect(slip(liveRule(), { periodYear: 2026, periodMonth: 8 }).deduction_pf).toBe(1800);
+    expect(
+      slip(liveRule(), { periodYear: 2026, periodMonth: 10 }).deduction_pf,
+    ).toBe(3000);
+    expect(
+      slip(liveRule(), { periodYear: 2026, periodMonth: 8 }).deduction_pf,
+    ).toBe(1800);
   });
 
   it("is unchanged below the ceiling", () => {
@@ -115,12 +149,16 @@ describe("payslip PF", () => {
   });
 
   it("honours a ceiling HR set deliberately, and 0 as PF on full basic", () => {
-    expect(slip(liveRule({ pf_wage_ceiling: 30000 }), OCT).deduction_pf).toBe(3600);
+    expect(slip(liveRule({ pf_wage_ceiling: 30000 }), OCT).deduction_pf).toBe(
+      3600,
+    );
     expect(slip(liveRule({ pf_wage_ceiling: 0 }), OCT).deduction_pf).toBe(4800);
   });
 
   it("an employee on uncapped PF pays on full basic", () => {
-    expect(slip(liveRule(), { ...OCT, pfCapped: false }).deduction_pf).toBe(4800);
+    expect(slip(liveRule(), { ...OCT, pfCapped: false }).deduction_pf).toBe(
+      4800,
+    );
   });
 
   it("runs created before this change keep their frozen ₹15,000 ceiling", () => {
@@ -144,12 +182,44 @@ describe("payslip PF", () => {
 
 describe("ECR working paper EPS and EDLI cap", () => {
   const employees = new Map<string, StatutoryEmployee>([
-    ["e1", { id: "e1", name: "Asha", uan: "100000000001", is_pf_eligible: true, pf_capped: true }],
-    ["e2", { id: "e2", name: "Meena", uan: "100000000002", is_pf_eligible: true, pf_capped: false }],
+    [
+      "e1",
+      {
+        id: "e1",
+        name: "Asha",
+        uan: "100000000001",
+        is_pf_eligible: true,
+        pf_capped: true,
+      },
+    ],
+    [
+      "e2",
+      {
+        id: "e2",
+        name: "Meena",
+        uan: "100000000002",
+        is_pf_eligible: true,
+        pf_capped: false,
+      },
+    ],
   ]);
   const rows = (pfAsha: number, pfMeena: number) => [
-    { id: "a", employee_id: "e1", gross_pay: 80000, basic_wage: 40000, deduction_pf: pfAsha, loss_of_pay_days: 0 },
-    { id: "b", employee_id: "e2", gross_pay: 80000, basic_wage: 40000, deduction_pf: pfMeena, loss_of_pay_days: 0 },
+    {
+      id: "a",
+      employee_id: "e1",
+      gross_pay: 80000,
+      basic_wage: 40000,
+      deduction_pf: pfAsha,
+      loss_of_pay_days: 0,
+    },
+    {
+      id: "b",
+      employee_id: "e2",
+      gross_pay: 80000,
+      basic_wage: 40000,
+      deduction_pf: pfMeena,
+      loss_of_pay_days: 0,
+    },
   ];
 
   it("caps EPS and EDLI at ₹25,000 after the date, even on uncapped PF", () => {
@@ -245,10 +315,19 @@ describe("ECR working paper EPS and EDLI cap", () => {
   });
 
   it("resolves the ceilings in one place", () => {
-    expect(resolvePfWageCeiling({ configured: 15000, byDate: true, ...OCT })).toEqual({ epf: 25000, eps: 25000 });
-    expect(resolvePfWageCeiling({ configured: 0, byDate: true, ...OCT })).toEqual({ epf: Infinity, eps: 25000 });
-    expect(resolvePfWageCeiling({ configured: 15000, byDate: false, ...OCT })).toEqual({ epf: 15000, eps: 15000 });
-    expect(resolvePfWageCeiling({ configured: 15000, byDate: true })).toEqual({ epf: 15000, eps: 15000 });
+    expect(
+      resolvePfWageCeiling({ configured: 15000, byDate: true, ...OCT }),
+    ).toEqual({ epf: 25000, eps: 25000 });
+    expect(
+      resolvePfWageCeiling({ configured: 0, byDate: true, ...OCT }),
+    ).toEqual({ epf: Infinity, eps: 25000 });
+    expect(
+      resolvePfWageCeiling({ configured: 15000, byDate: false, ...OCT }),
+    ).toEqual({ epf: 15000, eps: 15000 });
+    expect(resolvePfWageCeiling({ configured: 15000, byDate: true })).toEqual({
+      epf: 15000,
+      eps: 15000,
+    });
   });
 });
 

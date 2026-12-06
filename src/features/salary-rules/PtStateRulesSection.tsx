@@ -21,10 +21,7 @@ import {
   type PtStateRules,
 } from "@/lib/professional-tax";
 
-import {
-  getPtStateSettings,
-  savePtStateSettings,
-} from "./pt-state.functions";
+import { getPtStateSettings, savePtStateSettings } from "./pt-state.functions";
 
 const QUERY_KEY = ["pt-state-settings"] as const;
 
@@ -56,7 +53,9 @@ export function PtStateRulesSection() {
   });
 
   if (isLoading) {
-    return <p className="text-xs text-muted-foreground">Loading PT by state…</p>;
+    return (
+      <p className="text-xs text-muted-foreground">Loading PT by state…</p>
+    );
   }
   if (error || !data) {
     return (
@@ -76,12 +75,10 @@ export function PtStateRulesSection() {
 
   const rules = draft ?? data.rules;
   const states = Object.keys(rules).sort((a, b) => a.localeCompare(b));
-  const missing = data.statesInUse.filter(
-    (s) => {
-      const r = findStateRule(rules, s.state);
-      return !r || (!r.no_pt && !(r.slabs && r.slabs.length > 0));
-    },
-  );
+  const missing = data.statesInUse.filter((s) => {
+    const r = findStateRule(rules, s.state);
+    return !r || (!r.no_pt && !(r.slabs && r.slabs.length > 0));
+  });
   const addable = INDIAN_STATES.filter((s) => !rules[s.name]);
 
   const setState = (state: string, next: PtStateRules[string] | null) => {
@@ -103,10 +100,10 @@ export function PtStateRulesSection() {
       <div>
         <Label>Professional Tax (PT) by state</Label>
         <p className="text-xs text-muted-foreground">
-          Each person's PT follows the state of their work location. People
-          with no work location, no state, or a state not set up here get the
-          company default PT above, and are listed in the PT return so you can
-          fix them. Changes apply to payroll runs created after you save.
+          Each person's PT follows the state of their work location. People with
+          no work location, no state, or a state not set up here get the company
+          default PT above, and are listed in the PT return so you can fix them.
+          Changes apply to payroll runs created after you save.
         </p>
       </div>
 
@@ -240,7 +237,8 @@ export function PtStateRulesSection() {
                                 : {
                                     month: Number(e.target.value),
                                     amount:
-                                      slab.month_override?.amount ?? slab.amount,
+                                      slab.month_override?.amount ??
+                                      slab.amount,
                                   },
                           })
                         }

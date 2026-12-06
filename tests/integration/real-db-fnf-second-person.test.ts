@@ -405,9 +405,9 @@ describe("finalize server contract (source checks, no database)", () => {
     expect(callers).toEqual(["lib/fnf.functions.ts", "lib/fnf.server.ts"]);
     const server = readFileSync(join(srcRoot, "lib", "fnf.server.ts"), "utf8");
     // fnf.server.ts holds the definition only, no call.
-    expect(server.match(/\bfinalizeAndSettleFnfCore\b\s*[(,}]/g) ?? []).toEqual([
-      "finalizeAndSettleFnfCore(",
-    ]);
+    expect(server.match(/\bfinalizeAndSettleFnfCore\b\s*[(,}]/g) ?? []).toEqual(
+      ["finalizeAndSettleFnfCore("],
+    );
     expect(server).toMatch(/export async function finalizeAndSettleFnfCore\(/);
     const src = readFileSync(join(srcRoot, "lib", "fnf.functions.ts"), "utf8");
     const refs = src.match(/finalizeAndSettleFnfCore\(/g) ?? [];

@@ -88,7 +88,11 @@ async function prepare(tx: any, ids: Ids, userId: string): Promise<number> {
 }
 
 /** The server's second call: confirm and lock. Returns the rows it reached. */
-async function confirm(tx: any, ids: Ids, confirmerId: string): Promise<number> {
+async function confirm(
+  tx: any,
+  ids: Ids,
+  confirmerId: string,
+): Promise<number> {
   const rows = await tx`
     UPDATE public.fnf_settlements
        SET status = 'settled', settled_at = now(), updated_at = now(),
@@ -163,7 +167,13 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           const prepared = await prepare(tx, ids, ids.hrUserId);
           const confirmed = await confirm(tx, ids, f.userId);
           const row = await readSettlement(tx, ids);
-          return { adminMaySettle, prepared, confirmed, row, adminId: f.userId };
+          return {
+            adminMaySettle,
+            prepared,
+            confirmed,
+            row,
+            adminId: f.userId,
+          };
         },
         { persona: "employee", extraSeed: adminOnlyWithHrPreparer(ids) },
       );
@@ -196,9 +206,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
           { persona: "employee", extraSeed: adminOnlyWithHrPreparer(ids) },
         ),
-      ).rejects.toThrow(
-        /needs a different signed-in HR or Admin user/,
-      );
+      ).rejects.toThrow(/needs a different signed-in HR or Admin user/);
     });
   },
 );

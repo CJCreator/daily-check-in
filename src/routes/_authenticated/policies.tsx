@@ -70,7 +70,12 @@ function PoliciesPage() {
         onSubmit={() => setDirty(false)}
         onClick={(e) => {
           const btn = (e.target as HTMLElement).closest("button");
-          if (btn && /^\s*(save|apply|update|add|adjust|submit)/i.test(btn.textContent ?? ""))
+          if (
+            btn &&
+            /^\s*(save|apply|update|add|adjust|submit)/i.test(
+              btn.textContent ?? "",
+            )
+          )
             setDirty(false);
         }}
       >

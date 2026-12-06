@@ -215,7 +215,8 @@ function firstText(
   field: string,
   fallback: unknown,
 ): string {
-  for (const s of slips) if (!isMissingIdentifier(s[field])) return String(s[field]).trim();
+  for (const s of slips)
+    if (!isMissingIdentifier(s[field])) return String(s[field]).trim();
   return isMissingIdentifier(fallback) ? "" : String(fallback).trim();
 }
 
@@ -257,7 +258,8 @@ export function buildEcrWorkingPaper(args: {
       ? args.employees.get(person.employeeId)
       : undefined;
     const pf = sumOf(person.slips, "deduction_pf");
-    const isMember = pf > 0 || (emp !== undefined && emp.is_pf_eligible !== false);
+    const isMember =
+      pf > 0 || (emp !== undefined && emp.is_pf_eligible !== false);
     if (!isMember) continue;
 
     const memberName = personName(person.slips, emp);
@@ -283,7 +285,11 @@ export function buildEcrWorkingPaper(args: {
       }),
     );
     const epsWages = Math.round(
-      Math.min(basic, epfWages, Number.isFinite(resolved.eps) ? resolved.eps : basic),
+      Math.min(
+        basic,
+        epfWages,
+        Number.isFinite(resolved.eps) ? resolved.eps : basic,
+      ),
     );
     const eeShare = Math.round(pf);
     const epsShare = Math.round((epsWages * EPS_RATE) / 100);
@@ -596,9 +602,8 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
 
     // One-Time Earnings of this run (empty before migration 0122), counted once per person on
     // their regular slip.
-    const { supabaseOneTimeLineStore } = await import(
-      "@/lib/payroll-lines.server"
-    );
+    const { supabaseOneTimeLineStore } =
+      await import("@/lib/payroll-lines.server");
     const { lines } = await supabaseOneTimeLineStore(db).listForRun(data.runId);
     const oneTime = oneTimeTotalsByEmployee(lines);
     const counted = new Set<string>();
@@ -690,7 +695,8 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
           .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
           .in("id", empIds)
       : { data: [] as any[], error: null };
-    if (empErr) throw new Error("Could not load employees for the ECR working paper.");
+    if (empErr)
+      throw new Error("Could not load employees for the ECR working paper.");
     const employees = new Map<string, StatutoryEmployee>(
       ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
     );
@@ -711,9 +717,7 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
         true,
     });
     if (missingUan.length > 0)
-      throw new Error(
-        missingIdentifierMessage("UAN", missingUan),
-      );
+      throw new Error(missingIdentifierMessage("UAN", missingUan));
 
     const content = generateEpfEcrFile(records);
     const filename = workingPaperFilename("ecr", run.period_start);
@@ -769,7 +773,8 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
           )
           .in("id", empIds)
       : { data: [] as any[], error: null };
-    if (empErr) throw new Error("Could not load employees for the ESIC working paper.");
+    if (empErr)
+      throw new Error("Could not load employees for the ESIC working paper.");
     const employees = new Map<string, StatutoryEmployee>(
       ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
     );
@@ -780,7 +785,10 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
           .select("employee_id, base_salary, effective_from")
           .in("employee_id", empIds)
       : { data: [] as any[], error: null };
-    if (histErr) throw new Error("Could not load salary history for the ESIC working paper.");
+    if (histErr)
+      throw new Error(
+        "Could not load salary history for the ESIC working paper.",
+      );
     const salaryHistory = new Map<
       string,
       { effective_from: string; base_salary: number }[]
@@ -807,9 +815,7 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
       salaryHistory,
     });
     if (missingIp.length > 0)
-      throw new Error(
-        missingIdentifierMessage("ESI IP number", missingIp),
-      );
+      throw new Error(missingIdentifierMessage("ESI IP number", missingIp));
 
     const content = generateEsicReturnCsv(records);
     const filename = workingPaperFilename("esic", run.period_start);
@@ -867,7 +873,8 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
           .select("id, name, location_id")
           .in("id", empIds)
       : { data: [] as any[], error: null };
-    if (empErr) throw new Error("Could not load employees for the PT working paper.");
+    if (empErr)
+      throw new Error("Could not load employees for the PT working paper.");
     const locationIds = [
       ...new Set(
         ((emps ?? []) as any[])
@@ -878,7 +885,10 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     const { data: locs, error: locErr } = locationIds.length
       ? await db.from("locations").select("id, state").in("id", locationIds)
       : { data: [] as any[], error: null };
-    if (locErr) throw new Error("Could not load work locations for the PT working paper.");
+    if (locErr)
+      throw new Error(
+        "Could not load work locations for the PT working paper.",
+      );
     const stateByLocation = new Map<string, string | null>(
       ((locs ?? []) as any[]).map((l) => [l.id as string, l.state ?? null]),
     );
@@ -976,7 +986,8 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     const { data: emps, error: empErr } = empIds.length
       ? await db.from("employees").select("id, name, pan").in("id", empIds)
       : { data: [] as any[], error: null };
-    if (empErr) throw new Error("Could not load employees for the 24Q working paper.");
+    if (empErr)
+      throw new Error("Could not load employees for the 24Q working paper.");
     const employees = new Map<string, StatutoryEmployee>(
       ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
     );
@@ -992,7 +1003,10 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
           .eq("financial_year", financialYear)
           .in("employee_id", empIds)
       : { data: [] as any[], error: null };
-    if (declErr) throw new Error("Could not load tax declarations for the 24Q working paper.");
+    if (declErr)
+      throw new Error(
+        "Could not load tax declarations for the 24Q working paper.",
+      );
     const regimeByEmployee = new Map<string, TaxRegime>(
       ((declRows ?? []) as any[]).map((r) => [
         r.employee_id as string,
@@ -1001,18 +1015,16 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     );
 
     // One-Time Earning credits are taxable salary; recoveries do not reduce it.
-    const { supabaseOneTimeLineStore } = await import(
-      "@/lib/payroll-lines.server"
-    );
+    const { supabaseOneTimeLineStore } =
+      await import("@/lib/payroll-lines.server");
     const { lines } = await supabaseOneTimeLineStore(db).listForRun(data.runId);
     const oneTimeCreditsByEmployee = new Map<string, number>();
     for (const [id, totals] of oneTimeTotalsByEmployee(lines))
       oneTimeCreditsByEmployee.set(id, totals.credits);
 
     // Previous Employer Income (Form 12B); none before migration 0126.
-    const { loadPreviousEmployerIncome } = await import(
-      "@/lib/tax-payroll.server"
-    );
+    const { loadPreviousEmployerIncome } =
+      await import("@/lib/tax-payroll.server");
     const previousByEmployee = await loadPreviousEmployerIncome(
       db,
       empIds,
@@ -1023,17 +1035,21 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     // or off-cycle). Re-read with select("*") so the 0127 columns are used when present.
     const settlementTaxableByEmployee = new Map<string, number>();
     const separationIds = payslips
-      .filter((p: any) => p.disbursement_channel === "off_cycle_settlement" && p.id)
+      .filter(
+        (p: any) => p.disbursement_channel === "off_cycle_settlement" && p.id,
+      )
       .map((p: any) => String(p.id));
     if (separationIds.length > 0) {
       const { data: sepRows, error: sepErr } = await db
         .from("payslips")
         .select("*")
         .in("id", separationIds);
-      if (sepErr) throw new Error("Could not load F&F payslips for the 24Q working paper.");
-      const { separationTaxableBySlip } = await import(
-        "@/lib/tax-payroll.server"
-      );
+      if (sepErr)
+        throw new Error(
+          "Could not load F&F payslips for the 24Q working paper.",
+        );
+      const { separationTaxableBySlip } =
+        await import("@/lib/tax-payroll.server");
       for (const [slip, amount] of await separationTaxableBySlip(
         db,
         (sepRows ?? []) as any[],

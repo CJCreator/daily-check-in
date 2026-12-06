@@ -894,7 +894,9 @@ describe("BE-001 alumni window and verification probes (ISS-06, REQ-004 AC-2)", 
       .map((c) => `${c.name} ${c.details ?? ""}`)
       .join("\n");
     expect(everything).not.toMatch(PASSWORD_VALUE);
-    expect(generateSqlScript({ withTestPersonas: true })).not.toMatch(PASSWORD_VALUE);
+    expect(generateSqlScript({ withTestPersonas: true })).not.toMatch(
+      PASSWORD_VALUE,
+    );
     expect(generateRollbackSql()).not.toMatch(PASSWORD_VALUE);
   });
 });

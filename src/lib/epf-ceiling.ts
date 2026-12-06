@@ -45,7 +45,10 @@ function round2(n: number): number {
  * 17 September 2026, ₹25,000 for one starting on or after it, and a calendar-day weighted blend
  * for a period that spans it. `periodEnd` defaults to `periodStart` (a single day).
  */
-export function epfWageCeilingFor(periodStart: string, periodEnd?: string): number {
+export function epfWageCeilingFor(
+  periodStart: string,
+  periodEnd?: string,
+): number {
   const start = utcDay(periodStart);
   const end = utcDay(periodEnd ?? periodStart);
   const effective = utcDay(EPF_CEILING_2026_EFFECTIVE);

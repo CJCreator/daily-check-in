@@ -6,9 +6,7 @@ import {
   finalizeAndSettleFnfCore,
 } from "@/lib/fnf.server";
 import { filterDisbursablePayslips } from "@/features/payroll/helpers";
-import {
-  loadPayslipsForRunAndStatutoryReports,
-} from "@/lib/payroll-reports.functions";
+import { loadPayslipsForRunAndStatutoryReports } from "@/lib/payroll-reports.functions";
 import type { Payslip } from "@/lib/payroll";
 
 describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursement", () => {
@@ -21,7 +19,10 @@ describe("Ticket 05: F&F Synthesized Separation Payslips & Off-Cycle Disbursemen
   beforeEach(() => {
     db = new InMemoryTestDatabase();
     client = db.createClient();
-    db.tables.user_roles = [{ id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" }, { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" }];
+    db.tables.user_roles = [
+      { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
+      { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
+    ];
 
     db.tables.employees = [
       {

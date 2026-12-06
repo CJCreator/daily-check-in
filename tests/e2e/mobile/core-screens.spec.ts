@@ -57,7 +57,10 @@ test.describe("Phone (360px): core screens", () => {
     const screen = await openScreen(page, "/approvals", "Approvals");
 
     await expect(
-      page.getByRole("heading", { level: 2, name: "Waiting for your decision" }),
+      page.getByRole("heading", {
+        level: 2,
+        name: "Waiting for your decision",
+      }),
     ).toBeVisible();
     await expectNoSidewaysScroll(page);
     screen.assertNoPageErrors();

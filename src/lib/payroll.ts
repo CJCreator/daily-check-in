@@ -229,9 +229,9 @@ export type RuleSnapshot = {
 };
 
 /** `{ pt_state_rules }` when there are state rules, else nothing (the key is left out). */
-function ptStateRulesField(
-  rules: PtStateRules | null,
-): { pt_state_rules?: PtStateRules } {
+function ptStateRulesField(rules: PtStateRules | null): {
+  pt_state_rules?: PtStateRules;
+} {
   return rules ? { pt_state_rules: rules } : {};
 }
 
@@ -268,7 +268,8 @@ export function toParams(
     ),
     pf_wage_ceiling: Number(rule?.pf_wage_ceiling ?? fallback.pf_wage_ceiling),
     // Kept only when set (by ruleFor), so rules from older runs keep exactly their old shape.
-    ...((rule as Partial<RuleParams> | null | undefined)?.pf_ceiling_by_date === true
+    ...((rule as Partial<RuleParams> | null | undefined)?.pf_ceiling_by_date ===
+    true
       ? { pf_ceiling_by_date: true }
       : {}),
     esi_rate_percentage: Number(
@@ -455,7 +456,9 @@ export function ruleFor(
     teamId && snapshot.teams?.[teamId]
       ? toParams(snapshot.teams[teamId], snapshot.org)
       : toParams(snapshot.org, DEFAULT_RULE);
-  return snapshot.pfCeilingByDate ? { ...params, pf_ceiling_by_date: true } : params;
+  return snapshot.pfCeilingByDate
+    ? { ...params, pf_ceiling_by_date: true }
+    : params;
 }
 
 /**
@@ -512,7 +515,8 @@ export function salaryRuleFromRow(row: Record<string, unknown>): SalaryRule {
  * both use this, so they always agree.
  */
 export function esiContribution(wages: number, ratePercent: number): number {
-  const raw = (Math.max(0, Number(wages) || 0) * Number(ratePercent || 0)) / 100;
+  const raw =
+    (Math.max(0, Number(wages) || 0) * Number(ratePercent || 0)) / 100;
   if (!(raw > 0)) return 0;
   return Math.ceil(raw - 1e-7);
 }
@@ -566,7 +570,6 @@ export function esiContractualWageFor(args: {
     salaryHistory: args.salaryHistory,
   });
 }
-
 
 /**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
@@ -946,15 +949,29 @@ function pfPeriodOf(input: {
   periodMonth?: number | undefined;
 }): { start: string; end: string } | null {
   if (input.periodStart) {
-    return { start: input.periodStart, end: input.periodEnd ?? input.periodStart };
+    return {
+      start: input.periodStart,
+      end: input.periodEnd ?? input.periodStart,
+    };
   }
   const subs = input.salarySubPeriods;
-  if (subs && subs.length > 0 && subs[0]!.startDate && subs[subs.length - 1]!.endDate) {
+  if (
+    subs &&
+    subs.length > 0 &&
+    subs[0]!.startDate &&
+    subs[subs.length - 1]!.endDate
+  ) {
     return { start: subs[0]!.startDate, end: subs[subs.length - 1]!.endDate };
   }
   const y = Number(input.periodYear);
   const m = Number(input.periodMonth);
-  if (Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12 && y > 1900) {
+  if (
+    Number.isInteger(y) &&
+    Number.isInteger(m) &&
+    m >= 1 &&
+    m <= 12 &&
+    y > 1900
+  ) {
     const { from, to } = monthRange(`${y}-${String(m).padStart(2, "0")}`);
     return { start: from, end: to };
   }
@@ -1070,7 +1087,10 @@ export function computePayslip(input: {
     input.datedAttendance && input.datedAttendance.length > 0,
   );
   const casualUsedByCode = hasDatedSlots
-    ? casualWeightByCodeFromSlots(input.datedAttendance!, input.codeTreatmentMap)
+    ? casualWeightByCodeFromSlots(
+        input.datedAttendance!,
+        input.codeTreatmentMap,
+      )
     : casualWeightByCode(input.approvedCodes, input.codeTreatmentMap);
   const casualUsedTotal = hasDatedSlots
     ? round2([...casualUsedByCode.values()].reduce((t, w) => t + w, 0))

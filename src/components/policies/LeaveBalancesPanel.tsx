@@ -173,9 +173,7 @@ export function LeaveBalancesPanel() {
                             {closing.toFixed(1)}
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">
-                            {b.updated_at
-                              ? formatDateIst(b.updated_at)
-                              : "—"}
+                            {b.updated_at ? formatDateIst(b.updated_at) : "—"}
                           </td>
                           <td className="px-3 py-2 text-right">
                             <Button

@@ -22,177 +22,180 @@ import { skipWithoutDb } from "./skip-guard";
 
 const SIGN_UP_SAVEPOINT = "sign_up_attempt";
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: account creation trigger", () => {
-  test("a stranger cannot create an account while roles exist", async () => {
-    await expect(
-      asRole(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: account creation trigger",
+  () => {
+    test("a stranger cannot create an account while roles exist", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx.unsafe("RESET ROLE");
+            await tx`INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'stranger@example.test')`;
+          },
+          { hrAdmin: true },
+        ),
+      ).rejects.toThrow(/Sign-ups are closed/);
+    });
+
+    test("an onboarded person is linked to their employee record and gains no role", async () => {
+      const { linked, roles } = await asRole(
         "authenticated",
         async (tx) => {
           await tx.unsafe("RESET ROLE");
-          await tx`INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'stranger@example.test')`;
+          await tx`INSERT INTO public.employees (name, email, status)
+                 VALUES ('Invited Person', 'invited@example.test', 'pending')`;
+          const [{ id }] = await tx`INSERT INTO auth.users (id, email)
+                 VALUES (gen_random_uuid(), 'invited@example.test') RETURNING id`;
+          const [emp] =
+            await tx`SELECT user_id FROM public.employees WHERE email = 'invited@example.test'`;
+          const roles =
+            await tx`SELECT role FROM public.user_roles WHERE user_id = ${id}`;
+          return { linked: emp.user_id === id, roles };
         },
         { hrAdmin: true },
-      ),
-    ).rejects.toThrow(/Sign-ups are closed/);
-  });
+      );
+      expect(linked).toBe(true);
+      expect(roles.length).toBe(0);
+    });
 
-  test("an onboarded person is linked to their employee record and gains no role", async () => {
-    const { linked, roles } = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await tx`INSERT INTO public.employees (name, email, status)
-                 VALUES ('Invited Person', 'invited@example.test', 'pending')`;
-        const [{ id }] = await tx`INSERT INTO auth.users (id, email)
-                 VALUES (gen_random_uuid(), 'invited@example.test') RETURNING id`;
-        const [emp] =
-          await tx`SELECT user_id FROM public.employees WHERE email = 'invited@example.test'`;
-        const roles =
-          await tx`SELECT role FROM public.user_roles WHERE user_id = ${id}`;
-        return { linked: emp.user_id === id, roles };
-      },
-      { hrAdmin: true },
-    );
-    expect(linked).toBe(true);
-    expect(roles.length).toBe(0);
-  });
-
-  test("no bootstrap: with no roles at all, the first sign-up is refused and nobody becomes HR admin", async () => {
-    const { refusal, rolesAfter, usersCreated } = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        // Empty user_roles inside this (rolled-back) transaction, whatever the database holds.
-        await tx`SET LOCAL session_replication_role = replica`;
-        await tx`DELETE FROM public.user_roles`;
-        await tx`SET LOCAL session_replication_role = origin`;
-        const [{ n }] =
-          await tx`SELECT count(*)::int AS n FROM public.user_roles`;
-        expect(n).toBe(0);
-        // In a savepoint, so the transaction stays usable to inspect what the refusal left behind.
-        const refusal: string | null = await tx
-          .savepoint(async (sp: any) => {
-            await sp`INSERT INTO auth.users (id, email)
+    test("no bootstrap: with no roles at all, the first sign-up is refused and nobody becomes HR admin", async () => {
+      const { refusal, rolesAfter, usersCreated } = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx.unsafe("RESET ROLE");
+          // Empty user_roles inside this (rolled-back) transaction, whatever the database holds.
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`DELETE FROM public.user_roles`;
+          await tx`SET LOCAL session_replication_role = origin`;
+          const [{ n }] =
+            await tx`SELECT count(*)::int AS n FROM public.user_roles`;
+          expect(n).toBe(0);
+          // In a savepoint, so the transaction stays usable to inspect what the refusal left behind.
+          const refusal: string | null = await tx
+            .savepoint(async (sp: any) => {
+              await sp`INSERT INTO auth.users (id, email)
                      VALUES (gen_random_uuid(), 'first@example.test')`;
-          })
-          .then(
-            () => null,
-            (err: Error) => err.message,
-          );
-        const [{ rolesAfter }] =
-          await tx`SELECT count(*)::int AS "rolesAfter" FROM public.user_roles`;
-        const [{ usersCreated }] =
-          await tx`SELECT count(*)::int AS "usersCreated" FROM auth.users WHERE email = 'first@example.test'`;
-        return { refusal, rolesAfter, usersCreated };
-      },
-    );
-    expect(refusal).toMatch(/Sign-ups are closed/);
-    expect(rolesAfter).toBe(0);
-    expect(usersCreated).toBe(0);
-  });
+            })
+            .then(
+              () => null,
+              (err: Error) => err.message,
+            );
+          const [{ rolesAfter }] =
+            await tx`SELECT count(*)::int AS "rolesAfter" FROM public.user_roles`;
+          const [{ usersCreated }] =
+            await tx`SELECT count(*)::int AS "usersCreated" FROM auth.users WHERE email = 'first@example.test'`;
+          return { refusal, rolesAfter, usersCreated };
+        },
+      );
+      expect(refusal).toMatch(/Sign-ups are closed/);
+      expect(rolesAfter).toBe(0);
+      expect(usersCreated).toBe(0);
+    });
 
-  test("DB-02: a sign-up with an already-linked employee's e-mail cannot re-point that link", async () => {
-    const outcome = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await tx`SET LOCAL session_replication_role = replica`;
-        const [{ id: victim }] = await tx`INSERT INTO auth.users (id, email)
+    test("DB-02: a sign-up with an already-linked employee's e-mail cannot re-point that link", async () => {
+      const outcome = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx.unsafe("RESET ROLE");
+          await tx`SET LOCAL session_replication_role = replica`;
+          const [{ id: victim }] = await tx`INSERT INTO auth.users (id, email)
                  VALUES (gen_random_uuid(), 'linked@example.test') RETURNING id`;
-        await tx`INSERT INTO public.employees (name, email, status, user_id)
+          await tx`INSERT INTO public.employees (name, email, status, user_id)
                  VALUES ('Linked Person', 'linked@example.test', 'active', ${victim})`;
-        await tx`SET LOCAL session_replication_role = origin`;
+          await tx`SET LOCAL session_replication_role = origin`;
 
-        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        let error: string | null = null;
-        try {
-          await tx`INSERT INTO auth.users (id, email)
+          await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          let error: string | null = null;
+          try {
+            await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'LINKED@example.test')`;
-        } catch (e: any) {
-          error = String(e.message);
-          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        }
-        const [emp] = await tx`SELECT user_id FROM public.employees
+          } catch (e: any) {
+            error = String(e.message);
+            await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          }
+          const [emp] = await tx`SELECT user_id FROM public.employees
                  WHERE lower(email) = 'linked@example.test'`;
-        return { error, stillLinkedToVictim: emp.user_id === victim };
-      },
-      { hrAdmin: true },
-    );
-    expect(outcome.error).toMatch(/Sign-ups are closed/);
-    expect(outcome.stillLinkedToVictim).toBe(true);
-  });
+          return { error, stillLinkedToVictim: emp.user_id === victim };
+        },
+        { hrAdmin: true },
+      );
+      expect(outcome.error).toMatch(/Sign-ups are closed/);
+      expect(outcome.stillLinkedToVictim).toBe(true);
+    });
 
-  test("DB-02: an active, unlinked employee is not linked by a sign-up", async () => {
-    const outcome = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await tx`INSERT INTO public.employees (name, email, status)
+    test("DB-02: an active, unlinked employee is not linked by a sign-up", async () => {
+      const outcome = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx.unsafe("RESET ROLE");
+          await tx`INSERT INTO public.employees (name, email, status)
                  VALUES ('Active Unlinked', 'active-unlinked@example.test', 'active')`;
-        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        let error: string | null = null;
-        try {
-          await tx`INSERT INTO auth.users (id, email)
+          await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          let error: string | null = null;
+          try {
+            await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'active-unlinked@example.test')`;
-        } catch (e: any) {
-          error = String(e.message);
-          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        }
-        const [emp] = await tx`SELECT user_id FROM public.employees
+          } catch (e: any) {
+            error = String(e.message);
+            await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          }
+          const [emp] = await tx`SELECT user_id FROM public.employees
                  WHERE email = 'active-unlinked@example.test'`;
-        return { error, userId: emp.user_id };
-      },
-      { hrAdmin: true },
-    );
-    expect(outcome.error).toMatch(/Sign-ups are closed/);
-    expect(outcome.userId).toBeNull();
-  });
+          return { error, userId: emp.user_id };
+        },
+        { hrAdmin: true },
+      );
+      expect(outcome.error).toMatch(/Sign-ups are closed/);
+      expect(outcome.userId).toBeNull();
+    });
 
-  test("DB-02: a pending employee is linked once; a second sign-up with the same e-mail is refused", async () => {
-    const outcome = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await tx`INSERT INTO public.employees (name, email, status)
+    test("DB-02: a pending employee is linked once; a second sign-up with the same e-mail is refused", async () => {
+      const outcome = await asRole(
+        "authenticated",
+        async (tx) => {
+          await tx.unsafe("RESET ROLE");
+          await tx`INSERT INTO public.employees (name, email, status)
                  VALUES ('Once Pending', 'once@example.test', 'pending')`;
-        const [{ id: first }] = await tx`INSERT INTO auth.users (id, email)
+          const [{ id: first }] = await tx`INSERT INTO auth.users (id, email)
                  VALUES (gen_random_uuid(), 'once@example.test') RETURNING id`;
 
-        await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        let error: string | null = null;
-        try {
-          await tx`INSERT INTO auth.users (id, email)
+          await tx.unsafe(`SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          let error: string | null = null;
+          try {
+            await tx`INSERT INTO auth.users (id, email)
                    VALUES (gen_random_uuid(), 'once@example.test')`;
-        } catch (e: any) {
-          error = String(e.message);
-          await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
-        }
-        const [emp] = await tx`SELECT user_id FROM public.employees
+          } catch (e: any) {
+            error = String(e.message);
+            await tx.unsafe(`ROLLBACK TO SAVEPOINT ${SIGN_UP_SAVEPOINT}`);
+          }
+          const [emp] = await tx`SELECT user_id FROM public.employees
                  WHERE email = 'once@example.test'`;
-        return { error, linkedToFirst: emp.user_id === first };
-      },
-      { hrAdmin: true },
-    );
-    expect(outcome.error).toMatch(/Sign-ups are closed/);
-    expect(outcome.linkedToFirst).toBe(true);
-  });
-
-  test("DB-19: employee e-mail is unique case-insensitively", async () => {
-    await expect(
-      asRole(
-        "authenticated",
-        async (tx) => {
-          await tx.unsafe("RESET ROLE");
-          await tx`INSERT INTO public.employees (name, email)
-                   VALUES ('Dup One', 'dup-check@example.test')`;
-          await tx`INSERT INTO public.employees (name, email)
-                   VALUES ('Dup Two', 'DUP-CHECK@example.test')`;
+          return { error, linkedToFirst: emp.user_id === first };
         },
         { hrAdmin: true },
-      ),
-    ).rejects.toThrow(/duplicate key value violates unique constraint/);
-  });
-});
+      );
+      expect(outcome.error).toMatch(/Sign-ups are closed/);
+      expect(outcome.linkedToFirst).toBe(true);
+    });
+
+    test("DB-19: employee e-mail is unique case-insensitively", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx) => {
+            await tx.unsafe("RESET ROLE");
+            await tx`INSERT INTO public.employees (name, email)
+                   VALUES ('Dup One', 'dup-check@example.test')`;
+            await tx`INSERT INTO public.employees (name, email)
+                   VALUES ('Dup Two', 'DUP-CHECK@example.test')`;
+          },
+          { hrAdmin: true },
+        ),
+      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+    });
+  },
+);
 
 // Migration 0100 content checks. These run without a database.
 describe("migration 0100: sign-up linking and e-mail uniqueness (REM-013)", () => {

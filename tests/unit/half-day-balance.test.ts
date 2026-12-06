@@ -503,12 +503,13 @@ describe("Half-Day Leave in regular payroll (bug 6)", () => {
       casualWeightByCodeFromSlots(juneWithHalfDayLeave([3, 10])).get("CL"),
     ).toBe(1);
     // The pool logic moved to payroll-inputs.server.ts (shared with the F&F exit month).
-    const { leaveAvailableForEmployee } = await import(
-      "../../src/lib/payroll-inputs.server"
-    );
+    const { leaveAvailableForEmployee } =
+      await import("../../src/lib/payroll-inputs.server");
     const available = leaveAvailableForEmployee({
       // 1.5 used up to period end: 0.5 before June plus June's two half days.
-      pools: new Map([["e1", new Map([["cl-id", { totalEarned: 3, used: 1.5 }]])]]),
+      pools: new Map([
+        ["e1", new Map([["cl-id", { totalEarned: 3, used: 1.5 }]])],
+      ]),
       employeeId: "e1",
       codes: ["CL", "CL"],
       datedAttendance: juneWithHalfDayLeave([3, 10]),
@@ -529,6 +530,8 @@ describe("Half-Day Leave in regular payroll (bug 6)", () => {
     const run = readFileSync(join(ROOT, "src/lib/payroll.server.ts"), "utf8");
     expect(run).toContain("datedAttendance: empDatedAttendance,");
     const fnf = readFileSync(join(ROOT, "src/lib/fnf.server.ts"), "utf8");
-    expect(fnf).toMatch(/leaveAvailableForEmployee\(\{[\s\S]*?datedAttendance,/);
+    expect(fnf).toMatch(
+      /leaveAvailableForEmployee\(\{[\s\S]*?datedAttendance,/,
+    );
   });
 });

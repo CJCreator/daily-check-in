@@ -205,16 +205,32 @@ export async function runCronJob(
     try {
       if (SCHEDULED_JOBS.some((j) => j.name === job.name)) {
         const at = now();
-        const since = new Date(at.getTime() - REJECTION_WINDOW_MS).toISOString();
+        const since = new Date(
+          at.getTime() - REJECTION_WINDOW_MS,
+        ).toISOString();
         const { data } = await (
           client as {
             from: (t: "cron_job_runs") => {
               select: (c: "id") => {
-                eq: (c: string, v: string) => {
-                  eq: (c: string, v: string) => {
-                    like: (c: string, v: string) => {
-                      gte: (c: string, v: string) => {
-                        limit: (n: number) => PromiseLike<{ data: unknown[] | null }>;
+                eq: (
+                  c: string,
+                  v: string,
+                ) => {
+                  eq: (
+                    c: string,
+                    v: string,
+                  ) => {
+                    like: (
+                      c: string,
+                      v: string,
+                    ) => {
+                      gte: (
+                        c: string,
+                        v: string,
+                      ) => {
+                        limit: (
+                          n: number,
+                        ) => PromiseLike<{ data: unknown[] | null }>;
                       };
                     };
                   };

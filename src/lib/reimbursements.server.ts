@@ -150,8 +150,7 @@ export function claimSubmittedMessage(
     parts.push(
       "Possible duplicate: it matches an earlier claim on amount, date and category, or on bill number.",
     );
-  if (flags.needsSecondApproval)
-    parts.push("It needs two approvals.");
+  if (flags.needsSecondApproval) parts.push("It needs two approvals.");
   parts.push("Review it in Approvals.");
   return parts.join(" ");
 }

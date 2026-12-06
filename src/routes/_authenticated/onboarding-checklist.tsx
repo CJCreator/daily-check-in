@@ -50,9 +50,9 @@ function OnboardingChecklistPage() {
   if (me && !holdsAtLeast(me.roles, "people.view", "team")) {
     return (
       <AppShell
-      title="Onboarding Checklist"
-      actions={<BackLink to="/home" label="Home" />}
-    >
+        title="Onboarding Checklist"
+        actions={<BackLink to="/home" label="Home" />}
+      >
         <p className="text-sm text-muted-foreground">
           You do not have access to onboarding checklists.
         </p>

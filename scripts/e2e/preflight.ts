@@ -23,7 +23,11 @@ import {
   readLedger,
 } from "./migrations";
 
-export const SEED_SCRIPT = join((import.meta as ImportMeta & { dir: string }).dir, "..", "seed-company.ts");
+export const SEED_SCRIPT = join(
+  (import.meta as ImportMeta & { dir: string }).dir,
+  "..",
+  "seed-company.ts",
+);
 
 export type SchemaReport =
   | { ok: true; applied: number }

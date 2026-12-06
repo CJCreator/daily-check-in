@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  calculateProjectedMonthlyTds,
-  type TaxDeclarations,
-} from "@/lib/tax";
+import { calculateProjectedMonthlyTds, type TaxDeclarations } from "@/lib/tax";
 import {
   handleUploadTaxProof,
   handleVerifyTaxDeclaration,

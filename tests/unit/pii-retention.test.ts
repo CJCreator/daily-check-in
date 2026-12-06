@@ -20,7 +20,12 @@ import {
 
 const root = join(import.meta.dir, "..", "..");
 const sql = readFileSync(
-  join(root, "drizzle", "migrations", "0137_pii_retention_and_data_requests.sql"),
+  join(
+    root,
+    "drizzle",
+    "migrations",
+    "0137_pii_retention_and_data_requests.sql",
+  ),
   "utf8",
 );
 const serverFns = readFileSync(
@@ -43,7 +48,9 @@ describe("retention_years setting", () => {
   test("defaults to 8 years until the CA confirms", () => {
     expect(DEFAULT_RETENTION_YEARS).toBe(8);
     expect(sql).toContain("retention_years integer NOT NULL DEFAULT 8");
-    expect(sql).toMatch(/INSERT INTO public\.pii_retention_settings[\s\S]*VALUES \(true, 8\)/);
+    expect(sql).toMatch(
+      /INSERT INTO public\.pii_retention_settings[\s\S]*VALUES \(true, 8\)/,
+    );
   });
 
   test("accepts whole years between 3 and 30 only", () => {
@@ -95,7 +102,11 @@ describe("who is due for anonymisation", () => {
       isDueForAnonymisation({ ...former, active: true }, 8, at("2040-01-01")),
     ).toBe(false);
     expect(
-      isDueForAnonymisation({ ...former, archived: false }, 8, at("2040-01-01")),
+      isDueForAnonymisation(
+        { ...former, archived: false },
+        8,
+        at("2040-01-01"),
+      ),
     ).toBe(false);
   });
 
@@ -161,10 +172,18 @@ describe("Data Request log", () => {
     expect(ok.dueOn).toBe("2026-12-31");
     expect(ok.employeeId).toBeNull();
     expect(() =>
-      parseNewDataRequest({ requesterName: "", requestType: "see", receivedOn: "2026-12-01" }),
+      parseNewDataRequest({
+        requesterName: "",
+        requestType: "see",
+        receivedOn: "2026-12-01",
+      }),
     ).toThrow();
     expect(() =>
-      parseNewDataRequest({ requesterName: "A", requestType: "delete", receivedOn: "2026-12-01" }),
+      parseNewDataRequest({
+        requesterName: "A",
+        requestType: "delete",
+        receivedOn: "2026-12-01",
+      }),
     ).toThrow();
     expect(() =>
       parseNewDataRequest({
@@ -175,14 +194,20 @@ describe("Data Request log", () => {
       }),
     ).toThrow();
     expect(() =>
-      parseNewDataRequest({ requesterName: "A", requestType: "see", receivedOn: "2026-02-30" }),
+      parseNewDataRequest({
+        requesterName: "A",
+        requestType: "see",
+        receivedOn: "2026-02-30",
+      }),
     ).toThrow();
   });
 
   test("only see, correct and erase are allowed, and the log cannot be deleted", () => {
     expect(sql).toContain("request_type IN ('see', 'correct', 'erase')");
     expect(sql).toContain("Data requests are a log and cannot be deleted.");
-    expect(sql).toMatch(/GRANT SELECT, INSERT, UPDATE ON public\.data_requests TO service_role/);
+    expect(sql).toMatch(
+      /GRANT SELECT, INSERT, UPDATE ON public\.data_requests TO service_role/,
+    );
   });
 });
 
@@ -192,7 +217,9 @@ describe("before the migration is applied", () => {
     expect(isNotSwitchedOnError({ code: "PGRST205" })).toBe(true);
     expect(isNotSwitchedOnError({ code: "PGRST202" })).toBe(true);
     expect(isNotSwitchedOnError({ code: "42883" })).toBe(true);
-    expect(isNotSwitchedOnError({ code: "23505", message: "duplicate" })).toBe(false);
+    expect(isNotSwitchedOnError({ code: "23505", message: "duplicate" })).toBe(
+      false,
+    );
     expect(isNotSwitchedOnError(null)).toBe(false);
   });
 
@@ -211,21 +238,27 @@ describe("migration 0137 safety", () => {
 
   test("RLS on every new table, and no browser role holds any privilege", () => {
     for (const t of tables) {
-      expect(sql).toContain(`ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY;`);
-      expect(sql).toContain(`REVOKE ALL ON public.${t} FROM PUBLIC, anon, authenticated;`);
+      expect(sql).toContain(
+        `ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY;`,
+      );
+      expect(sql).toContain(
+        `REVOKE ALL ON public.${t} FROM PUBLIC, anon, authenticated;`,
+      );
     }
     expect(sql).not.toMatch(/GRANT [^;]* TO (anon|authenticated)/);
     expect(sql).not.toMatch(/CREATE POLICY/);
   });
 
   test("functions are for the service role only", () => {
-    const fns = [...sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g)].map(
-      (m) => m[1],
-    );
+    const fns = [
+      ...sql.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g),
+    ].map((m) => m[1]);
     expect(fns.length).toBeGreaterThan(0);
     for (const fn of fns) {
       expect(sql).toMatch(
-        new RegExp(`REVOKE EXECUTE ON FUNCTION public\\.${fn}\\([^)]*\\) FROM PUBLIC, anon, authenticated;`),
+        new RegExp(
+          `REVOKE EXECUTE ON FUNCTION public\\.${fn}\\([^)]*\\) FROM PUBLIC, anon, authenticated;`,
+        ),
       );
     }
     expect(sql).not.toContain("SECURITY DEFINER");
@@ -247,7 +280,9 @@ describe("migration 0137 safety", () => {
       "audit_logs",
     ];
     for (const t of protectedTables) {
-      expect(sql).not.toMatch(new RegExp(`(UPDATE|DELETE FROM)\\s+public\\.${t}\\b`));
+      expect(sql).not.toMatch(
+        new RegExp(`(UPDATE|DELETE FROM)\\s+public\\.${t}\\b`),
+      );
     }
     // Audit rows are only ever added.
     expect(sql).toContain("INSERT INTO public.audit_logs");
@@ -278,7 +313,9 @@ describe("migration 0137 safety", () => {
     }
     expect(fn).toContain("UPDATE public.issued_letters");
     expect(fn).toContain("DELETE FROM public.employee_documents");
-    expect(fn).toContain("reimbursement_claims rc WHERE rc.receipt_document_id = doc.id");
+    expect(fn).toContain(
+      "reimbursement_claims rc WHERE rc.receipt_document_id = doc.id",
+    );
     expect(fn).toContain("to_regclass('public.bank_detail_changes')");
   });
 
@@ -299,7 +336,9 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
     join(root, "drizzle", "migrations", "0142_pii_anonymise_more.sql"),
     "utf8",
   ).replace(/\r\n/g, "\n");
-  const fn = m142.slice(m142.indexOf("CREATE OR REPLACE FUNCTION public.pii_anonymise_employee"));
+  const fn = m142.slice(
+    m142.indexOf("CREATE OR REPLACE FUNCTION public.pii_anonymise_employee"),
+  );
   const body = (sqlText: string, name: string) => {
     const start = sqlText.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
     return sqlText.slice(start, sqlText.indexOf("\n$$;", start) + 4);
@@ -314,16 +353,31 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
     for (const col of ["pan", "uan", "esi_number", "pdf_url"]) {
       expect(payslipUpdate).toContain(`${col} = NULL`);
     }
-    for (const money of ["gross_pay", "net_pay", "deductions", "base_salary", "payable_days", "tds"]) {
+    for (const money of [
+      "gross_pay",
+      "net_pay",
+      "deductions",
+      "base_salary",
+      "payable_days",
+      "tds",
+    ]) {
       expect(payslipUpdate).not.toContain(`${money} =`);
     }
-    expect(fn).toContain("SET nominee_name = NULL, nominee_relationship = NULL, exit_reason = NULL");
-    expect(fn).toContain("UPDATE public.employee_previous_employer_income SET employer_name = NULL");
+    expect(fn).toContain(
+      "SET nominee_name = NULL, nominee_relationship = NULL, exit_reason = NULL",
+    );
+    expect(fn).toContain(
+      "UPDATE public.employee_previous_employer_income SET employer_name = NULL",
+    );
     expect(fn).not.toMatch(/previous_gross\s*=|previous_tds\s*=/);
     // Rows are kept.
-    expect(fn).not.toMatch(/DELETE FROM public\.(payslips|fnf_settlements|employee_previous_employer_income)/);
+    expect(fn).not.toMatch(
+      /DELETE FROM public\.(payslips|fnf_settlements|employee_previous_employer_income)/,
+    );
     // Columns from 0126 and 0129 are guarded.
-    expect(fn).toContain("to_regclass('public.employee_previous_employer_income')");
+    expect(fn).toContain(
+      "to_regclass('public.employee_previous_employer_income')",
+    );
     expect(fn).toContain("column_name = 'nominee_name'");
   });
 
@@ -338,7 +392,9 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
       expect(fn).toContain(line);
     }
     const recorded = fn.indexOf("INSERT INTO public.pii_anonymised_employees");
-    const marked = fn.indexOf("set_config('app.pii_anonymise_employee', _employee_id::text, true)");
+    const marked = fn.indexOf(
+      "set_config('app.pii_anonymise_employee', _employee_id::text, true)",
+    );
     expect(recorded).toBeGreaterThan(0);
     expect(recorded).toBeLessThan(marked);
     expect(marked).toBeLessThan(fn.indexOf("UPDATE public.payslips"));
@@ -350,20 +406,33 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
 
   test("the lock-trigger exemption is narrow and each trigger is its latest body plus it", () => {
     const exempt = body(m142, "pii_anonymise_exempt");
-    expect(exempt).toContain("current_setting('app.pii_anonymise_employee', true)");
+    expect(exempt).toContain(
+      "current_setting('app.pii_anonymise_employee', true)",
+    );
     expect(exempt).toContain(
       "FROM public.pii_anonymised_employees a WHERE a.employee_id = _employee_id",
     );
-    expect(exempt).toContain("(_new - _keys) IS NOT DISTINCT FROM (_old - _keys)");
+    expect(exempt).toContain(
+      "(_new - _keys) IS NOT DISTINCT FROM (_old - _keys)",
+    );
     const sources: [string, string][] = [
       ["prevent_published_payslip_mutation", "0012_operational_readiness.sql"],
-      ["guard_payslip_finalized", "0108_fnf_synthesized_separation_payslip.sql"],
-      ["check_fnf_settlement_lock", "0102_fnf_delete_holiday_guard_payslips_bucket.sql"],
+      [
+        "guard_payslip_finalized",
+        "0108_fnf_synthesized_separation_payslip.sql",
+      ],
+      [
+        "check_fnf_settlement_lock",
+        "0102_fnf_delete_holiday_guard_payslips_bucket.sql",
+      ],
       ["guard_fnf_settlement_second_person", "0127_fnf_finalize_atomic.sql"],
     ];
     for (const [name, file] of sources) {
       const before = body(
-        readFileSync(join(root, "drizzle", "migrations", file), "utf8").replace(/\r\n/g, "\n"),
+        readFileSync(join(root, "drizzle", "migrations", file), "utf8").replace(
+          /\r\n/g,
+          "\n",
+        ),
         name,
       );
       const after = body(m142, name);
@@ -374,14 +443,18 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
       expect(at).toBeGreaterThan(0);
       expect(lines[at - 1]).toBe("BEGIN");
       expect(lines.slice(at + 1, at + 6).join("\n")).toMatch(
-        /^  IF TG_OP = 'UPDATE' THEN\n    IF public\.pii_anonymise_exempt\(OLD\.employee_id, to_jsonb\(OLD\), to_jsonb\(NEW\), ARRAY\[[^\]]+\]\) THEN\n      RETURN NEW;\n    END IF;\n  END IF;$/,
+        /^ {2}IF TG_OP = 'UPDATE' THEN\n {4}IF public\.pii_anonymise_exempt\(OLD\.employee_id, to_jsonb\(OLD\), to_jsonb\(NEW\), ARRAY\[[^\]]+\]\) THEN\n {6}RETURN NEW;\n {4}END IF;\n {2}END IF;$/,
       );
-      const stripped = [...lines.slice(0, at), ...lines.slice(at + 6)].join("\n");
+      const stripped = [...lines.slice(0, at), ...lines.slice(at + 6)].join(
+        "\n",
+      );
       expect(stripped).toBe(before);
     }
     // No money or day column is ever in an exempt key list.
     for (const m of m142.matchAll(/ARRAY\[([^\]]+)\]\) THEN/g)) {
-      expect(m[1]).not.toMatch(/pay|salary|days|tds|gross|net|amount|gratuity|encash/);
+      expect(m[1]).not.toMatch(
+        /pay|salary|days|tds|gross|net|amount|gratuity|encash/,
+      );
     }
   });
 
@@ -396,7 +469,9 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
   });
 
   test("the server deletes stored payslip PDFs before anonymising, and stops on failure", () => {
-    const fnSrc = serverFns.slice(serverFns.indexOf("anonymiseFormerEmployees"));
+    const fnSrc = serverFns.slice(
+      serverFns.indexOf("anonymiseFormerEmployees"),
+    );
     const listAt = fnSrc.indexOf('"pii_payslip_files_to_remove"');
     const docsRemoveAt = fnSrc.indexOf(".remove(paths)");
     const slipsRemoveAt = fnSrc.indexOf(".remove(slipPaths)");
@@ -410,6 +485,8 @@ describe("0142: anonymisation clears identity copies outside employees", () => {
     // A failed removal skips this person (continue) before the anonymise call.
     expect(fnSrc.slice(slipsRemoveAt, anonAt)).toContain("continue;");
     // The preview shows the count.
-    expect(serverFns).toContain("payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0");
+    expect(serverFns).toContain(
+      "payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0",
+    );
   });
 });

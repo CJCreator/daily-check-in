@@ -87,56 +87,59 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   },
 );
 
-describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: only HR writes F&F rows", () => {
-  for (const persona of ["employee", "team_lead", "manager"] as Persona[]) {
-    test(`${persona} cannot create, change or delete a settlement`, async () => {
-      const outcome = await asRole(
-        "authenticated",
-        async (tx, f) => {
-          const results: string[] = [];
-          const attempt = async (
-            label: string,
-            run: () => Promise<{ count: number }>,
-          ) => {
-            await tx.unsafe("SAVEPOINT s");
-            try {
-              const r = await run();
-              results.push(
-                r.count > 0 ? `${label}: applied` : `${label}: no-op`,
-              );
-            } catch (e: any) {
-              results.push(`${label}: refused`);
-            }
-            await tx.unsafe("ROLLBACK TO SAVEPOINT s");
-          };
-          await attempt(
-            "insert",
-            () =>
-              tx`INSERT INTO public.fnf_settlements (employee_id, resignation_date, last_working_day)
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "real Postgres: only HR writes F&F rows",
+  () => {
+    for (const persona of ["employee", "team_lead", "manager"] as Persona[]) {
+      test(`${persona} cannot create, change or delete a settlement`, async () => {
+        const outcome = await asRole(
+          "authenticated",
+          async (tx, f) => {
+            const results: string[] = [];
+            const attempt = async (
+              label: string,
+              run: () => Promise<{ count: number }>,
+            ) => {
+              await tx.unsafe("SAVEPOINT s");
+              try {
+                const r = await run();
+                results.push(
+                  r.count > 0 ? `${label}: applied` : `${label}: no-op`,
+                );
+              } catch (e: any) {
+                results.push(`${label}: refused`);
+              }
+              await tx.unsafe("ROLLBACK TO SAVEPOINT s");
+            };
+            await attempt(
+              "insert",
+              () =>
+                tx`INSERT INTO public.fnf_settlements (employee_id, resignation_date, last_working_day)
                VALUES (${f.employeeId}, ${MARK_DATE}, ${MARK_DATE})`,
-          );
-          await attempt(
-            "update",
-            () =>
-              tx`UPDATE public.fnf_settlements SET status = 'settled' WHERE employee_id = ${f.employeeId}`,
-          );
-          await attempt(
-            "delete",
-            () =>
-              tx`DELETE FROM public.fnf_settlements WHERE employee_id = ${f.employeeId}`,
-          );
-          await attempt(
-            "clearance",
-            () => tx`UPDATE public.fnf_clearances SET status = 'cleared'`,
-          );
-          return results;
-        },
-        { persona, extraSeed: plantSettlements("draft") },
-      );
-      for (const line of outcome) expect(line).not.toMatch(/applied$/);
-    });
-  }
-});
+            );
+            await attempt(
+              "update",
+              () =>
+                tx`UPDATE public.fnf_settlements SET status = 'settled' WHERE employee_id = ${f.employeeId}`,
+            );
+            await attempt(
+              "delete",
+              () =>
+                tx`DELETE FROM public.fnf_settlements WHERE employee_id = ${f.employeeId}`,
+            );
+            await attempt(
+              "clearance",
+              () => tx`UPDATE public.fnf_clearances SET status = 'cleared'`,
+            );
+            return results;
+          },
+          { persona, extraSeed: plantSettlements("draft") },
+        );
+        for (const line of outcome) expect(line).not.toMatch(/applied$/);
+      });
+    }
+  },
+);
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: notifications are private to their recipient",

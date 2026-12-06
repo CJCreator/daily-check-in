@@ -197,7 +197,11 @@ describe("Form 16 uses the TDS engine's verified-amount rule", () => {
 
   it("tax due: TDS deducted on unproven declarations is less than the tax, so balance is payable", () => {
     // HR flat TDS that ignored the proof check.
-    const slips = runYear({ regime: "old", declarations: UNPROVEN, flatTds: 15000 });
+    const slips = runYear({
+      regime: "old",
+      declarations: UNPROVEN,
+      flatTds: 15000,
+    });
     const result = buildForm16(input({ payslips: slips }));
     const deducted = 15000 * 12;
     expect(result.balanceTax).toBe(
@@ -211,7 +215,11 @@ describe("Form 16 uses the TDS engine's verified-amount rule", () => {
   });
 
   it("refund due: more was deducted than the tax, so the balance is negative", () => {
-    const slips = runYear({ regime: "old", declarations: PROVEN, flatTds: 40000 });
+    const slips = runYear({
+      regime: "old",
+      declarations: PROVEN,
+      flatTds: 40000,
+    });
     const result = buildForm16(
       input({ payslips: slips, declarations: PROVEN }),
     );
@@ -263,7 +271,11 @@ describe("Form 16 uses the TDS engine's verified-amount rule", () => {
 
   it("uses the company's own cutoff date", () => {
     // Cutoff 1 Jan: a payslip ending 31 Jan is past it.
-    const slips = runYear({ regime: "old", declarations: UNPROVEN, months: 10 });
+    const slips = runYear({
+      regime: "old",
+      declarations: UNPROVEN,
+      months: 10,
+    });
     const late = buildForm16(input({ payslips: slips, cutoffDate: "03-31" }));
     const early = buildForm16(input({ payslips: slips, cutoffDate: "01-01" }));
     expect(late.verifiedAmountsOnly).toBe(false);
@@ -282,7 +294,11 @@ describe("Form 16 salary includes One-Time Earnings", () => {
       oneTime: { month: 5, amount: 100000 },
     });
     const result = buildForm16(
-      input({ payslips: slips, regime: "new", declarations: { regime: "new" } }),
+      input({
+        payslips: slips,
+        regime: "new",
+        declarations: { regime: "new" },
+      }),
     );
     expect(result.document.partB.grossSalary.totalGross).toBe(
       GROSS * 12 + 100000,
@@ -410,7 +426,16 @@ describe("Form 16 salary includes One-Time Earnings", () => {
     it("24Q adds the taxable lump sums to gross salary in their own column", () => {
       const rows = buildForm24QWorkingPaper({
         payslips: [
-          { id: "sep1", employee_id: "e1", employee_name: "Asha", gross_pay: 20000, deduction_tds: 30000, deduction_pf: 0, deduction_pt: 0, pan: "VWXYZ9876A" },
+          {
+            id: "sep1",
+            employee_id: "e1",
+            employee_name: "Asha",
+            gross_pay: 20000,
+            deduction_tds: 30000,
+            deduction_pf: 0,
+            deduction_pt: 0,
+            pan: "VWXYZ9876A",
+          },
         ],
         employees: new Map(),
         regimeByEmployee: new Map(),
@@ -450,10 +475,38 @@ describe("Form 16 salary includes One-Time Earnings", () => {
       slip("r2", "e1", "2026-05-31"),
     ];
     const claims = [
-      { id: "c1", payroll_run_id: "r1", employee_id: "e1", amount: 2000, taxable: true, status: "paid" },
-      { id: "c2", payroll_run_id: "r1", employee_id: "e1", amount: 700, taxable: false, status: "paid" },
-      { id: "c3", payroll_run_id: "r2", employee_id: "e2", amount: 900, taxable: true, status: "paid" },
-      { id: "c4", payroll_run_id: "r2", employee_id: "e1", amount: 300, taxable: true, status: "approved" },
+      {
+        id: "c1",
+        payroll_run_id: "r1",
+        employee_id: "e1",
+        amount: 2000,
+        taxable: true,
+        status: "paid",
+      },
+      {
+        id: "c2",
+        payroll_run_id: "r1",
+        employee_id: "e1",
+        amount: 700,
+        taxable: false,
+        status: "paid",
+      },
+      {
+        id: "c3",
+        payroll_run_id: "r2",
+        employee_id: "e2",
+        amount: 900,
+        taxable: true,
+        status: "paid",
+      },
+      {
+        id: "c4",
+        payroll_run_id: "r2",
+        employee_id: "e1",
+        amount: 300,
+        taxable: true,
+        status: "approved",
+      },
     ];
     const withClaims = await publishedPayslipsForYear(
       fakeDb({ payroll_runs: runs, payslips, reimbursement_claims: claims }),
@@ -498,9 +551,7 @@ describe("Form 16 salary includes One-Time Earnings", () => {
       "e1",
       "2026-27",
     );
-    expect(withLines.map((p) => Number(p.gross_pay))).toEqual([
-      55000, 51234.5,
-    ]);
+    expect(withLines.map((p) => Number(p.gross_pay))).toEqual([55000, 51234.5]);
     expect(withLines[0]).not.toHaveProperty("payroll_run_id");
 
     const before0122 = await publishedPayslipsForYear(
@@ -515,9 +566,8 @@ describe("Form 16 salary includes One-Time Earnings", () => {
   });
 
   it("pages past Supabase's 1,000-row limit so no one-time line is missed", async () => {
-    const { supabaseOneTimeLineStore } = await import(
-      "@/lib/payroll-lines.server"
-    );
+    const { supabaseOneTimeLineStore } =
+      await import("@/lib/payroll-lines.server");
     const many = Array.from({ length: 2345 }, (_, i) => ({
       ...line("r1", `e${i}`, "credit", 1),
       id: `l${String(i).padStart(5, "0")}`,
@@ -533,7 +583,11 @@ describe("Form 16 shows previous employer income separately", () => {
   const previous = { previousGross: 600000, previousTds: 45000 };
 
   it("adds Form 12B gross and TDS to the totals, keeps Part A and months as this employer only", () => {
-    const slips = runYear({ regime: "new", declarations: { regime: "new" }, previous });
+    const slips = runYear({
+      regime: "new",
+      declarations: { regime: "new" },
+      previous,
+    });
     const result = buildForm16(
       input({
         payslips: slips,
@@ -572,7 +626,11 @@ describe("Form 16 shows previous employer income separately", () => {
   it("no previous employer means no extra lines", () => {
     const slips = runYear({ regime: "new", declarations: { regime: "new" } });
     const result = buildForm16(
-      input({ payslips: slips, regime: "new", declarations: { regime: "new" } }),
+      input({
+        payslips: slips,
+        regime: "new",
+        declarations: { regime: "new" },
+      }),
     );
     expect(result.previousEmployer).toBeNull();
     const text = form16Lines(input({ payslips: slips }), result, 0)
@@ -592,7 +650,10 @@ describe("Professional Tax under section 16(iii)", () => {
       oldResult.document.partB.deductionsUnderSection16.professionalTax,
     ).toBe(PT * 12);
 
-    const newSlips = runYear({ regime: "new", declarations: { regime: "new" } });
+    const newSlips = runYear({
+      regime: "new",
+      declarations: { regime: "new" },
+    });
     const newInput = input({
       payslips: newSlips,
       regime: "new",
@@ -611,16 +672,19 @@ describe("Professional Tax under section 16(iii)", () => {
 
 describe("Employer NPS reaches Form 16 (section 80CCD(2))", () => {
   it("defaults to none, and a year's employer NPS is deducted when given", () => {
-    const newSlips = runYear({ regime: "new", declarations: { regime: "new" } });
+    const newSlips = runYear({
+      regime: "new",
+      declarations: { regime: "new" },
+    });
     const base = {
       payslips: newSlips,
       regime: "new" as const,
       declarations: { regime: "new" as const },
     };
     const none = buildForm16(input(base));
-    expect(
-      none.document.partB.deductionsUnderChapterVIA.section80CCD_2,
-    ).toBe(0);
+    expect(none.document.partB.deductionsUnderChapterVIA.section80CCD_2).toBe(
+      0,
+    );
     const withNps = buildForm16(input({ ...base, employerNpsForYear: 60000 }));
     expect(
       withNps.document.partB.deductionsUnderChapterVIA.section80CCD_2,

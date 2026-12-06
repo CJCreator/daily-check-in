@@ -31,7 +31,10 @@ function juneDays(until: number) {
   );
 }
 
-function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) {
+function seed(
+  db: InMemoryTestDatabase,
+  employee: Record<string, unknown> = {},
+) {
   db.tables.user_roles = [
     { id: "ur-hr", user_id: HR, role: "hr_admin" },
     { id: "ur-hr2", user_id: HR2, role: "hr_admin" },
@@ -55,8 +58,18 @@ function seed(db: InMemoryTestDatabase, employee: Record<string, unknown> = {}) 
     },
   ];
   db.tables.attendance_codes = [
-    { id: "code-p", short_code: "P", payroll_treatment: "paid_working", is_encashable: false },
-    { id: "code-pl", short_code: "PL", payroll_treatment: "leave_deduction", is_encashable: true },
+    {
+      id: "code-p",
+      short_code: "P",
+      payroll_treatment: "paid_working",
+      is_encashable: false,
+    },
+    {
+      id: "code-pl",
+      short_code: "PL",
+      payroll_treatment: "leave_deduction",
+      is_encashable: true,
+    },
   ];
   db.tables.attendance_entries = juneDays(15).map((date, i) => ({
     id: `att-${i}`,
@@ -160,14 +173,19 @@ describe("Nobody settles their own exit (finding 3)", () => {
     client = db.createClient();
     seed(db);
     // The leaver is an HR user themselves, and the designated payroll owner.
-    db.tables.user_roles.push({ id: "ur-leaver", user_id: LEAVER, role: "hr_admin" });
+    db.tables.user_roles.push({
+      id: "ur-leaver",
+      user_id: LEAVER,
+      role: "hr_admin",
+    });
     db.tables.payroll_owners = [{ user_id: LEAVER }];
   });
 
   async function storeDraft() {
     const draft = await calculateFnfDraftCore(client, SET);
     const row = db.tables.fnf_settlements[0];
-    for (const { column, computed } of DRAFT_FIGURES) row[column] = (draft as any)[computed];
+    for (const { column, computed } of DRAFT_FIGURES)
+      row[column] = (draft as any)[computed];
   }
 
   it("the leaver cannot prepare their own settlement", async () => {
@@ -204,8 +222,12 @@ describe("Nobody settles their own exit (finding 3)", () => {
 
   it("a different HR user still prepares and confirms as before", async () => {
     await storeDraft();
-    expect((await finalizeAndSettleFnfCore(client, SET, HR)).stage).toBe("prepared");
-    expect((await finalizeAndSettleFnfCore(client, SET, HR2)).stage).toBe("settled");
+    expect((await finalizeAndSettleFnfCore(client, SET, HR)).stage).toBe(
+      "prepared",
+    );
+    expect((await finalizeAndSettleFnfCore(client, SET, HR2)).stage).toBe(
+      "settled",
+    );
   });
 
   it("every settlement write in fnf.functions.ts refuses the leaver", () => {
@@ -219,13 +241,17 @@ describe("Nobody settles their own exit (finding 3)", () => {
       return src.slice(start, next === -1 ? undefined : next);
     };
     for (const name of ["updateClearanceCheckpoint", "approveNoticeBuyout"]) {
-      expect(handler(name)).toContain("refuseOwnSettlement(db, data.settlement_id, context.userId)");
+      expect(handler(name)).toContain(
+        "refuseOwnSettlement(db, data.settlement_id, context.userId)",
+      );
     }
     expect(handler("initiateOffboarding")).toContain(
       "assertNotOwnSettlement(db, data.employee_id, context.userId)",
     );
     for (const name of ["saveFnfDraft", "finalizeAndSettleFnf"]) {
-      expect(handler(name)).toContain("assertNotOwnSettlement(db, current.employee_id, context.userId)");
+      expect(handler(name)).toContain(
+        "assertNotOwnSettlement(db, current.employee_id, context.userId)",
+      );
     }
     // In finalizeAndSettleFnf the check comes before the owner's reason is stored.
     const fin = handler("finalizeAndSettleFnf");
@@ -236,11 +262,19 @@ describe("Nobody settles their own exit (finding 3)", () => {
 
   it("migration 0140 adds the same refusal to the database function, and nothing else", () => {
     const dir = join(import.meta.dir, "..", "..", "drizzle", "migrations");
-    const m0127 = readFileSync(join(dir, "0127_fnf_finalize_atomic.sql"), "utf8");
-    const m0140 = readFileSync(join(dir, "0140_fnf_no_self_settle.sql"), "utf8");
+    const m0127 = readFileSync(
+      join(dir, "0127_fnf_finalize_atomic.sql"),
+      "utf8",
+    );
+    const m0140 = readFileSync(
+      join(dir, "0140_fnf_no_self_settle.sql"),
+      "utf8",
+    );
     const fnBody = (sql: string) =>
       sql.slice(
-        sql.indexOf("CREATE OR REPLACE FUNCTION public.finalize_fnf_settlement("),
+        sql.indexOf(
+          "CREATE OR REPLACE FUNCTION public.finalize_fnf_settlement(",
+        ),
         sql.indexOf("TO service_role;") + "TO service_role;".length,
       );
     const added = [
@@ -280,7 +314,14 @@ describe("Nobody settles their own exit (finding 3)", () => {
 describe("computePayslip: a configured leave code with dated attendance", () => {
   it("is not Loss of Pay just because the built-in code table does not list it", () => {
     const rule = ruleFor(
-      buildSnapshot([{ id: "r", team_id: null, basic_percentage: 50, standard_days_per_period: 26 }] as any),
+      buildSnapshot([
+        {
+          id: "r",
+          team_id: null,
+          basic_percentage: 50,
+          standard_days_per_period: 26,
+        },
+      ] as any),
       null,
     );
     const codes = ["P", "P", "PL", "SL", "P"];
@@ -305,14 +346,19 @@ describe("computePayslip: a configured leave code with dated attendance", () => 
       leaveAvailableByCode: { PL: 5, SL: 5 },
     };
     expect(computePayslip(input).loss_of_pay_days).toBe(0);
-    expect(computePayslip({ ...input, datedAttendance }).loss_of_pay_days).toBe(0);
+    expect(computePayslip({ ...input, datedAttendance }).loss_of_pay_days).toBe(
+      0,
+    );
     // A configured unpaid code still is Loss of Pay.
     const lwp = [...codes.slice(0, 4), "LWP"];
     expect(
       computePayslip({
         ...input,
         approvedCodes: lwp,
-        datedAttendance: lwp.map((code, i) => ({ date: `2026-06-0${i + 1}`, code })),
+        datedAttendance: lwp.map((code, i) => ({
+          date: `2026-06-0${i + 1}`,
+          code,
+        })),
       }).loss_of_pay_days,
     ).toBe(1);
   });
@@ -327,14 +373,35 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
     seed(db);
     // Approved Paid Leave on 10 and 11 June instead of Present.
     for (const e of db.tables.attendance_entries) {
-      if (e.date === "2026-06-10" || e.date === "2026-06-11") e.code_id = "code-pl";
+      if (e.date === "2026-06-10" || e.date === "2026-06-11")
+        e.code_id = "code-pl";
     }
     db.tables.leave_requests = [
-      { id: "lr-1", employee_id: EMP, code_id: "code-pl", date: "2026-06-10", status: "approved" },
-      { id: "lr-2", employee_id: EMP, code_id: "code-pl", date: "2026-06-11", status: "approved" },
+      {
+        id: "lr-1",
+        employee_id: EMP,
+        code_id: "code-pl",
+        date: "2026-06-10",
+        status: "approved",
+      },
+      {
+        id: "lr-2",
+        employee_id: EMP,
+        code_id: "code-pl",
+        date: "2026-06-11",
+        status: "approved",
+      },
     ];
     db.tables.leave_balances = [
-      { id: "lb-pl", employee_id: EMP, code_id: "code-pl", year: 2026, accrued_days: 10, used_days: 2, carried_forward_days: 0 },
+      {
+        id: "lb-pl",
+        employee_id: EMP,
+        code_id: "code-pl",
+        year: 2026,
+        accrued_days: 10,
+        used_days: 2,
+        carried_forward_days: 0,
+      },
     ];
     db.tables.overtime_requests = [];
     db.tables.work_sessions = [];
@@ -351,13 +418,17 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
 
   it("a half day counts as half, not a full day", async () => {
     const full = await calculateFnfDraftCore(client, SET);
-    const day = db.tables.attendance_entries.find((e: any) => e.date === "2026-06-03");
+    const day = db.tables.attendance_entries.find(
+      (e: any) => e.date === "2026-06-03",
+    );
     day.slot = "first_half";
     const half = await calculateFnfDraftCore(client, SET);
     expect(half.exit_month_payslip.loss_of_pay_days).toBe(
       full.exit_month_payslip.loss_of_pay_days + 0.5,
     );
-    expect(half.prorated_salary_amount).toBeLessThan(full.prorated_salary_amount);
+    expect(half.prorated_salary_amount).toBeLessThan(
+      full.prorated_salary_amount,
+    );
   });
 
   it("approved exit-month overtime is paid; pending overtime is reported", async () => {
@@ -378,7 +449,15 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
     ];
     // The in-memory table has no column defaults, so the row the sync would add is seeded here.
     db.tables.overtime_requests = [
-      { id: "ot-1", employee_id: EMP, work_date: "2026-06-09", hours: 3, worked_minutes: 720, status: "pending", approved_hours: null },
+      {
+        id: "ot-1",
+        employee_id: EMP,
+        work_date: "2026-06-09",
+        hours: 3,
+        worked_minutes: 720,
+        status: "pending",
+        approved_hours: null,
+      },
     ];
     const pending = await calculateFnfDraftCore(client, SET);
     expect(pending.pending_overtime_hours).toBe(3);
@@ -390,7 +469,9 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
     const approved = await calculateFnfDraftCore(client, SET);
     expect(approved.approved_overtime_hours).toBe(2);
     expect(approved.exit_month_payslip.overtime_allowance).toBeGreaterThan(0);
-    expect(approved.prorated_salary_amount).toBeGreaterThan(base.prorated_salary_amount);
+    expect(approved.prorated_salary_amount).toBeGreaterThan(
+      base.prorated_salary_amount,
+    );
 
     // The separation payslip shows it on its own line, so its lines add up to its gross.
     const slip = buildSeparationPayslip({
@@ -401,10 +482,16 @@ describe("Exit-month payslip gets the same inputs as a payroll run (finding 1)",
       draft: approved as any,
     });
     expect(slip.overtime_hours).toBe(2);
-    expect(slip.overtime_allowance).toBe(approved.exit_month_payslip.overtime_allowance);
+    expect(slip.overtime_allowance).toBe(
+      approved.exit_month_payslip.overtime_allowance,
+    );
     expect(
       Math.round(
-        (slip.basic_wage + slip.hra + slip.special_allowance + slip.overtime_allowance) * 100,
+        (slip.basic_wage +
+          slip.hra +
+          slip.special_allowance +
+          slip.overtime_allowance) *
+          100,
       ) / 100,
     ).toBe(slip.gross_pay);
   });
@@ -427,10 +514,23 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
       },
     ];
     db.tables.leave_balances = [
-      { id: "lb-pl", employee_id: EMP, code_id: "code-pl", year: 2026, accrued_days: 400, used_days: 0, carried_forward_days: 0 },
+      {
+        id: "lb-pl",
+        employee_id: EMP,
+        code_id: "code-pl",
+        year: 2026,
+        accrued_days: 400,
+        used_days: 0,
+        carried_forward_days: 0,
+      },
     ];
     db.tables.payroll_runs = [
-      { id: "run-june", status: "finalized", period_start: "2026-06-01", period_end: "2026-06-30" },
+      {
+        id: "run-june",
+        status: "finalized",
+        period_start: "2026-06-01",
+        period_end: "2026-06-30",
+      },
     ];
     db.tables.payslips = [
       {
@@ -476,8 +576,22 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
     db.tables.reimbursement_claims = [];
     const without = await calculateFnfDraftCore(client, SET);
     db.tables.reimbursement_claims = [
-      { id: "rc-1", employee_id: EMP, payroll_run_id: "run-june", status: "paid", taxable: true, amount: 30000 },
-      { id: "rc-2", employee_id: EMP, payroll_run_id: "run-june", status: "paid", taxable: false, amount: 9000 },
+      {
+        id: "rc-1",
+        employee_id: EMP,
+        payroll_run_id: "run-june",
+        status: "paid",
+        taxable: true,
+        amount: 30000,
+      },
+      {
+        id: "rc-2",
+        employee_id: EMP,
+        payroll_run_id: "run-june",
+        status: "paid",
+        taxable: false,
+        amount: 9000,
+      },
     ];
     const withClaim = await calculateFnfDraftCore(client, SET);
     expect((withClaim.tds_basis as any).ytdGross).toBe(
@@ -499,7 +613,8 @@ describe("Exit month already paid by a locked run: its one-time credits (finding
   async function storeAndPrepare() {
     const draft = await calculateFnfDraftCore(client, SET);
     const row = db.tables.fnf_settlements[0];
-    for (const { column, computed } of DRAFT_FIGURES) row[column] = (draft as any)[computed];
+    for (const { column, computed } of DRAFT_FIGURES)
+      row[column] = (draft as any)[computed];
     await finalizeAndSettleFnfCore(client, SET, HR);
     return draft;
   }

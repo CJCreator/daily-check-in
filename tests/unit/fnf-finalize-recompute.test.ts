@@ -31,7 +31,10 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
   beforeEach(() => {
     db = new InMemoryTestDatabase();
     client = db.createClient();
-    db.tables.user_roles = [{ id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" }, { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" }];
+    db.tables.user_roles = [
+      { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
+      { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
+    ];
 
     db.tables.employees = [
       {
@@ -219,7 +222,10 @@ describe("REM-019: F&F money fixes", () => {
   ) {
     db = new InMemoryTestDatabase();
     client = db.createClient();
-    db.tables.user_roles = [{ id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" }, { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" }];
+    db.tables.user_roles = [
+      { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
+      { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
+    ];
 
     db.tables.employees = [
       {
@@ -477,10 +483,16 @@ describe("REM-019: F&F money fixes", () => {
     // Wave 4 item 2: the exit month's employee PF, ESI and PT are withheld as well as TDS.
     const statutory = preview.statutory_deductions;
     expect(preview.net_settlement).toBe(
-      Math.max(0, Math.round((preview.gross_settlement - statutory - 1000) * 100) / 100),
+      Math.max(
+        0,
+        Math.round((preview.gross_settlement - statutory - 1000) * 100) / 100,
+      ),
     );
     expect(preview.net_settlement).not.toBe(
-      Math.max(0, Math.round((preview.gross_settlement - statutory - 500) * 100) / 100),
+      Math.max(
+        0,
+        Math.round((preview.gross_settlement - statutory - 500) * 100) / 100,
+      ),
     );
   });
 
