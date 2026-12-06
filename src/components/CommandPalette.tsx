@@ -39,6 +39,9 @@ export function CommandPalette({
   onSelectPerson,
 }: CommandPaletteProps) {
   const navigate = useNavigate();
+  // Palette paths come from runtime registries, so they cannot be checked against
+  // TanStack Router's literal route union; the cast is confined to this helper.
+  const goTo = (to: string) => navigate({ to: to as never });
   const { openLeaveSheet } = useLeaveSheet();
   const [search, setSearch] = useState("");
   const [recent, setRecent] = useState<
@@ -118,7 +121,7 @@ export function CommandPalette({
   const handleSelectRoute = (route: PaletteRoute) => {
     recordRecent({ id: route.path, label: route.label, path: route.path });
     onOpenChange(false);
-    navigate({ to: route.path as any });
+    goTo(route.path);
   };
 
   const handleSelectAction = (action: PaletteAction) => {
@@ -126,17 +129,17 @@ export function CommandPalette({
     onOpenChange(false);
 
     if (action.id === "start-day") {
-      navigate({ to: "/home" as any });
+      goTo("/home");
     } else if (action.id === "apply-leave") {
       openLeaveSheet();
     } else if (action.id === "approve-next") {
-      navigate({ to: "/approvals" as any });
+      goTo("/approvals");
     } else if (action.id === "find-employee") {
-      navigate({ to: "/employees" as any });
+      goTo("/employees");
     } else if (action.id === "create-payroll-draft") {
-      navigate({ to: "/payroll-runs" as any });
+      goTo("/payroll-runs");
     } else if (action.id === "onboard-employee") {
-      navigate({ to: "/onboard" as any });
+      goTo("/onboard");
     }
   };
 
@@ -146,7 +149,7 @@ export function CommandPalette({
     if (onSelectPerson) {
       onSelectPerson(person.id);
     } else {
-      navigate({ to: "/employees" as any });
+      goTo("/employees");
     }
   };
 
@@ -168,7 +171,7 @@ export function CommandPalette({
                 key={item.id}
                 onSelect={() => {
                   onOpenChange(false);
-                  if (item.path) navigate({ to: item.path as any });
+                  if (item.path) goTo(item.path);
                 }}
                 className="gap-2 text-xs"
               >
@@ -215,7 +218,7 @@ export function CommandPalette({
                 key={req.id}
                 onSelect={() => {
                   onOpenChange(false);
-                  navigate({ to: "/requests" as any });
+                  goTo("/requests");
                 }}
                 className="flex items-center justify-between text-xs"
               >

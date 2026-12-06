@@ -61,7 +61,7 @@ describe("Work Clock leave collision and one session a day", () => {
   it("check-in on a half-day approved leave goes ahead without a collision", async () => {
     const { checkInWorkSessionCore } = await import("@/lib/worktime.functions");
     const { client } = setup(["first_half"]);
-    const res: any = await checkInWorkSessionCore(
+    const res = await checkInWorkSessionCore(
       client,
       emp,
       "office",
@@ -77,7 +77,7 @@ describe("Work Clock leave collision and one session a day", () => {
     const { client } = setup(["full_day"]);
     const synced: string[] = [];
     const flowFns = {
-      syncRequest: async (_db: any, id: string, state: string) => {
+      syncRequest: async (_db: unknown, id: string, state: string) => {
         synced.push(`${id}:${state}`);
       },
     };

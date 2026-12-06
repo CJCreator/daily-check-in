@@ -5,6 +5,7 @@
  * cases, is linked to the caller as their skip-level manager.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -13,16 +14,19 @@ import {
 } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
+/** The transaction handle the fixture passes to each callback (postgres.js). */
+type Tx = postgres.Sql;
+
 // Sign-up stores an `employee` user_roles row for every employee. The fixture's employee persona has
 // none, so seed it, or the employee-persona cases are not testing a real signed-in employee.
-const employeeRole = async (tx: any, f: Fixture) => {
+const employeeRole = async (tx: Tx, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
 };
 
 async function visibleRequestCount(
   persona: Persona,
   employeeOf: (f: Fixture) => string,
-  seed?: (tx: any, f: Fixture) => Promise<void>,
+  seed?: (tx: Tx, f: Fixture) => Promise<void>,
 ): Promise<number> {
   return asRole(
     "authenticated",
@@ -52,7 +56,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a skip-level manager sees a report's leave request", async () => {
-      const seedSkipLevelRequest = async (tx: any, f: Fixture) => {
+      const seedSkipLevelRequest = async (tx: Tx, f: Fixture) => {
         await tx`UPDATE public.employees SET skip_level_manager_id = ${f.employeeId} WHERE id = ${f.colleagueEmployeeId}`;
         await tx`INSERT INTO public.leave_requests (employee_id, code_id, date, status)
         SELECT ${f.colleagueEmployeeId}, ${f.attendanceCodeId}, '2026-09-02', 'pending'`;
@@ -73,7 +77,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead sees a teammate's leave request", async () => {
-      const seedTeammateRequest = async (tx: any, f: Fixture) => {
+      const seedTeammateRequest = async (tx: Tx, f: Fixture) => {
         await tx`INSERT INTO public.leave_requests (employee_id, code_id, date, status)
         SELECT ${f.teammateEmployeeId}, ${f.attendanceCodeId}, '2026-09-03', 'pending'`;
       };

@@ -1,9 +1,11 @@
 import { Button } from "@/components/ui/button";
 
+import type { PayPeriodConflict } from "@/lib/payroll-overlap";
+
 import type { TeamNameFn } from "../helpers";
 
 interface Props {
-  conflicts: any[];
+  conflicts: PayPeriodConflict[];
   teamName: TeamNameFn;
   setSelectedId: (id: string) => void;
 }

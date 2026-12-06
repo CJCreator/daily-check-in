@@ -185,19 +185,44 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
   });
 
   describe("Server Functions: uploadTaxProof and verifyTaxDeclaration", () => {
-    function createMockDb(initialDeclarations: any[] = []) {
+    /** A declaration row: the fields the tests read are typed, the rest stay unknown. */
+    interface DeclarationRow {
+      id?: string;
+      employee_id?: string;
+      financial_year?: string;
+      proof_documents?: {
+        fileName: string;
+        amount?: number;
+        [field: string]: unknown;
+      }[];
+      [field: string]: unknown;
+    }
+    type Filters = Record<string, unknown>;
+    type UpdateChain = {
+      eq: (field: string, val: unknown) => UpdateChain;
+      then: (resolve: (value: { error: null }) => unknown) => unknown;
+    };
+    type DeclarationChain = {
+      select: () => DeclarationChain;
+      eq: (field: string, val: unknown) => DeclarationChain;
+      maybeSingle: () => Promise<{ data: DeclarationRow | null; error: null }>;
+      update: (patch: DeclarationRow) => UpdateChain;
+      insert: (row: DeclarationRow) => Promise<{ error: null }>;
+    };
+
+    function createMockDb(initialDeclarations: DeclarationRow[] = []) {
       const declarations = [...initialDeclarations];
-      const auditLogs: any[] = [];
+      const auditLogs: DeclarationRow[] = [];
 
       const db = {
         declarations,
         auditLogs,
         from(table: string) {
           if (table === "employee_tax_declarations") {
-            const filters: Record<string, any> = {};
-            const chain: any = {
+            const filters: Filters = {};
+            const chain: DeclarationChain = {
               select: () => chain,
-              eq: (field: string, val: any) => {
+              eq: (field: string, val: unknown) => {
                 filters[field] = val;
                 return chain;
               },
@@ -207,14 +232,14 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
                 );
                 return { data: found ? { ...found } : null, error: null };
               },
-              update: (patch: any) => {
-                const updateFilters: Record<string, any> = {};
-                const updateChain: any = {
-                  eq: (field: string, val: any) => {
+              update: (patch: DeclarationRow) => {
+                const updateFilters: Filters = {};
+                const updateChain: UpdateChain = {
+                  eq: (field: string, val: unknown) => {
                     updateFilters[field] = val;
                     return updateChain;
                   },
-                  then: (resolve: any) => {
+                  then: (resolve: (value: { error: null }) => unknown) => {
                     const idx = declarations.findIndex((d) =>
                       Object.entries(updateFilters).every(
                         ([k, v]) => d[k] === v,
@@ -231,7 +256,7 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
                 };
                 return updateChain;
               },
-              insert: async (row: any) => {
+              insert: async (row: DeclarationRow) => {
                 const newRow = {
                   id: row.id ?? `decl-${declarations.length + 1}`,
                   ...row,
@@ -244,7 +269,7 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
           }
           if (table === "audit_logs") {
             return {
-              insert: async (row: any) => {
+              insert: async (row: DeclarationRow) => {
                 auditLogs.push(row);
                 return { error: null };
               },
@@ -298,8 +323,10 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
       const updated = mockDb.declarations.find(
         (d) => d.employee_id === "emp-101",
       );
-      expect(updated.proof_documents.length).toBe(2);
-      expect(updated.proof_documents[1].fileName).toBe("health_insurance.pdf");
+      expect(updated!.proof_documents!.length).toBe(2);
+      expect(updated!.proof_documents![1].fileName).toBe(
+        "health_insurance.pdf",
+      );
     });
 
     it("uploadTaxProof creates declaration if none exists yet", async () => {
@@ -316,9 +343,9 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
       expect(res.ok).toBe(true);
       expect(mockDb.declarations.length).toBe(1);
       const created = mockDb.declarations[0];
-      expect(created.employee_id).toBe("emp-202");
-      expect(created.proof_documents.length).toBe(1);
-      expect(created.proof_documents[0].amount).toBe(50000);
+      expect(created!.employee_id).toBe("emp-202");
+      expect(created!.proof_documents!.length).toBe(1);
+      expect(created!.proof_documents![0].amount).toBe(50000);
     });
 
     it("verifyTaxDeclaration updates verified amounts and status", async () => {
@@ -355,11 +382,11 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
       const updated = mockDb.declarations.find(
         (d) => d.employee_id === "emp-303",
       );
-      expect(updated.section_80c_verified).toBe(120000);
-      expect(updated.section_80d_verified).toBe(20000);
-      expect(updated.verification_status).toBe("partially_verified");
-      expect(updated.verified_by).toBe("hr-admin-1");
-      expect(updated.verified_at).toBeDefined();
+      expect(updated!.section_80c_verified).toBe(120000);
+      expect(updated!.section_80d_verified).toBe(20000);
+      expect(updated!.verification_status).toBe("partially_verified");
+      expect(updated!.verified_by).toBe("hr-admin-1");
+      expect(updated!.verified_at).toBeDefined();
 
       // Audit log must be recorded
       expect(mockDb.auditLogs.length).toBe(1);
@@ -395,8 +422,8 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
       const updated = mockDb.declarations.find(
         (d) => d.employee_id === "emp-404",
       );
-      expect(updated.section_80c_verified).toBe(0);
-      expect(updated.verification_status).toBe("rejected");
+      expect(updated!.section_80c_verified).toBe(0);
+      expect(updated!.verification_status).toBe("rejected");
       expect(mockDb.auditLogs.length).toBe(1);
     });
   });

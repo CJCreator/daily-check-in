@@ -17,6 +17,7 @@ import {
   uploadEncryptedBackup,
   writeSnapshot,
   type BackupDestination,
+  type Db,
 } from "../../scripts/backup-db";
 import * as restoreModule from "../../scripts/restore-db";
 import {
@@ -35,6 +36,9 @@ import {
   seedDrillFixture,
 } from "../../scripts/dr-drill";
 
+/** The recording sql handle executeReplicaRestore takes. */
+type ReplicaSql = Parameters<typeof executeReplicaRestore>[0]["sql"];
+
 /** A snapshot database whose count, pk and body queries answer for one table. */
 function fakeSnapshotDb(rows: unknown[], count: number) {
   return {
@@ -44,14 +48,14 @@ function fakeSnapshotDb(rows: unknown[], count: number) {
       if (text.includes("count(*)")) return [{ n: count }];
       throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
     },
-  } as any;
+  } as unknown as Db;
 }
 
 /** A transaction-capable fake for executeReplicaRestore that accepts any statement it knows. */
 function fakeReplicaSql() {
   let role = "origin";
   const inserted: Record<string, unknown>[][] = [];
-  const tx: any = {
+  const tx = {
     json: (value: unknown) => JSON.stringify(value),
     unsafe: async (text: string, params: unknown[] = []) => {
       if (text.includes("session_replication_role = replica")) role = "replica";
@@ -74,7 +78,9 @@ function fakeReplicaSql() {
       throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
     },
   };
-  const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+  const sql = {
+    begin: async (cb: (t: typeof tx) => unknown) => cb(tx),
+  } as unknown as ReplicaSql;
   return { sql, inserted };
 }
 
@@ -105,8 +111,12 @@ describe("WP6 / F19: Database Backup & Restore Engine", () => {
   });
 
   it("the legacy PostgREST backup and restore are gone; only the snapshot and replica paths remain", () => {
-    expect((backupModule as any).executeBackup).toBeUndefined();
-    expect((restoreModule as any).executeRestore).toBeUndefined();
+    expect(
+      (backupModule as Record<string, unknown>).executeBackup,
+    ).toBeUndefined();
+    expect(
+      (restoreModule as Record<string, unknown>).executeRestore,
+    ).toBeUndefined();
   });
 
   it("writeSnapshot exports data, verifies count, and writes sha256 checksums", async () => {
@@ -181,11 +191,11 @@ describe("WP6 / F19: Database Backup & Restore Engine", () => {
     );
 
     // Checksums are verified before the transaction opens, so begin() must never run.
-    const sql: any = {
+    const sql = {
       begin: () => {
         throw new Error("begin must not run for a tampered backup");
       },
-    };
+    } as unknown as ReplicaSql;
 
     await expect(
       executeReplicaRestore({ sql, backupDir: tempDir }),
@@ -267,8 +277,8 @@ describe("REM-010 review: restore target guard", () => {
     let message = "";
     try {
       assertRestoreTargetHosts(hosts, undefined);
-    } catch (err: any) {
-      message = String(err?.message ?? err);
+    } catch (err) {
+      message = String(err instanceof Error ? err.message : err);
     }
     expect(message).toContain("RESTORE_ALLOW_REMOTE_HOST");
     expect(message).toContain("db.example.supabase.co");
@@ -415,7 +425,7 @@ function fakeCompleteSql(options: { buckets?: string[] } = {}) {
     if (!m) throw new Error(`no table in: ${text.slice(0, 60)}`);
     return m[1]!;
   };
-  const tx: any = {
+  const tx = {
     unsafe: async (text: string, params: unknown[] = []) => {
       if (text.startsWith("SET LOCAL")) return [];
       if (text.includes("IS NOT NULL AS present")) {
@@ -435,9 +445,9 @@ function fakeCompleteSql(options: { buckets?: string[] } = {}) {
       throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
     },
   };
-  const sql: any = {
-    begin: async (_mode: string, cb: (t: any) => unknown) => cb(tx),
-  };
+  const sql = {
+    begin: async (_mode: string, cb: (t: typeof tx) => unknown) => cb(tx),
+  } as unknown as ReplicaSql;
   return sql;
 }
 
@@ -604,8 +614,8 @@ describe("Complete Backup: encryption", () => {
     let message = "";
     try {
       parseEncryptionKey("hunter2-too-short");
-    } catch (err: any) {
-      message = String(err.message);
+    } catch (err) {
+      message = String(err instanceof Error ? err.message : err);
     }
     expect(message).toContain("32 random bytes");
     expect(message).not.toContain("hunter2");
@@ -737,7 +747,7 @@ describe("Complete Backup: restoring logins and files", () => {
       const statements: string[] = [];
       let role = "origin";
       let employees = 0;
-      const tx: any = {
+      const tx = {
         json: (v: unknown) => JSON.stringify(v),
         unsafe: async (text: string, params: unknown[] = []) => {
           statements.push(text);
@@ -767,7 +777,9 @@ describe("Complete Backup: restoring logins and files", () => {
           throw new Error(`unexpected statement: ${text.slice(0, 60)}`);
         },
       };
-      const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+      const sql = {
+        begin: async (cb: (t: typeof tx) => unknown) => cb(tx),
+      } as unknown as ReplicaSql;
       const result = await executeReplicaRestore({ sql, backupDir: dir });
 
       const authInsert = statements.findIndex((s) =>

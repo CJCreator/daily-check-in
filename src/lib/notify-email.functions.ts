@@ -121,7 +121,11 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
                 event: "announcement",
               },
             });
-          if (auditWriteErr) throw auditWriteErr;
+          if (auditWriteErr)
+            throw dbError(
+              auditWriteErr,
+              "Could not record Zoho Cliq webhook failure.",
+            );
         } catch (auditErr) {
           console.error(
             "Failed to record Zoho Cliq webhook failure to audit_logs:",
@@ -131,8 +135,12 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
       }
     }
 
-    for (const person of (people ?? []) as any[]) {
-      if (!scope.isHr && !scope.managedTeamIds.includes(person.team_id)) {
+    for (const person of people ?? []) {
+      if (
+        !scope.isHr &&
+        (person.team_id === null ||
+          !scope.managedTeamIds.includes(person.team_id))
+      ) {
         skipped.push({
           name: person.name,
           reason: "outside the teams you manage",

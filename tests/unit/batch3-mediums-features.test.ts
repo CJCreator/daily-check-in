@@ -11,11 +11,11 @@ import { finalizeAndSettleFnfCore } from "@/lib/fnf.server";
 
 describe("Batch 3: Mediums and Features", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createSupabaseClient();
 
     db.tables.employees = [
       {

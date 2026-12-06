@@ -51,7 +51,7 @@ function validate(input: OnboardInput): OnboardInput {
   if (
     input?.baseSalary !== undefined &&
     input?.baseSalary !== null &&
-    input?.baseSalary !== ("" as any)
+    (input?.baseSalary as unknown) !== ""
   ) {
     const parsed = Number(input.baseSalary);
     if (Number.isNaN(parsed) || parsed < 0 || parsed > 1_000_000_000) {

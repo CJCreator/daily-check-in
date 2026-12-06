@@ -8,6 +8,16 @@ import {
   resolveOptionalHolidayQuota,
 } from "../../src/lib/holidays.functions";
 
+/** The database client the holiday readers take. */
+type AdminClient = Parameters<typeof fetchCompanyHolidays>[0];
+
+/** The chainable query the holiday fake returns. */
+type FakeHolidayChain = {
+  select: (...args: unknown[]) => FakeHolidayChain;
+  eq: (...args: unknown[]) => FakeHolidayChain;
+  order: (...args: unknown[]) => Promise<{ data: unknown[]; error: null }>;
+};
+
 const ROOT = join(
   (import.meta as ImportMeta & { dir: string }).dir,
   "..",
@@ -150,7 +160,7 @@ describe("SRV-17: the three ungated config reads are intentional and non-sensiti
         salary_amount: 99999,
       },
     ];
-    const chain: any = {
+    const chain: FakeHolidayChain = {
       select: (...args: unknown[]) => (
         calls.push({ method: "select", args }),
         chain
@@ -161,14 +171,17 @@ describe("SRV-17: the three ungated config reads are intentional and non-sensiti
         return Promise.resolve({ data: rows, error: null });
       },
     };
-    const fakeDb: any = {
+    const fakeDb = {
       from: (table: string) => {
         calls.push({ method: "from", args: [table] });
         return chain;
       },
     };
 
-    const out = await fetchCompanyHolidays(fakeDb, 2026);
+    const out = await fetchCompanyHolidays(
+      fakeDb as unknown as AdminClient,
+      2026,
+    );
 
     expect(calls).toEqual([
       { method: "from", args: ["company_holidays"] },
@@ -204,7 +217,7 @@ describe("SRV-17: the three ungated config reads are intentional and non-sensiti
 
   it("getOptionalHolidayQuota exposes only the single quota number", async () => {
     const calls: { table?: string; cols?: string }[] = [];
-    const fakeDb: any = {
+    const fakeDb = {
       from: (table: string) => {
         const rec: { table?: string; cols?: string } = { table };
         calls.push(rec);
@@ -224,7 +237,9 @@ describe("SRV-17: the three ungated config reads are intentional and non-sensiti
       },
     };
 
-    await expect(resolveOptionalHolidayQuota(fakeDb)).resolves.toBe(3);
+    await expect(
+      resolveOptionalHolidayQuota(fakeDb as unknown as AdminClient),
+    ).resolves.toBe(3);
     expect(calls).toEqual([
       { table: "company_profile", cols: "optional_holiday_quota" },
     ]);

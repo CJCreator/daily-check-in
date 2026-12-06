@@ -11,6 +11,7 @@ import {
   type ClearanceCheckpointCatalog,
   type ClearanceStatus,
   type FnfSettings,
+  type FnfSettlement,
 } from "@/lib/fnf";
 import type { PdfLine } from "@/lib/pdf";
 import { requireOrgPermission, requirePermission } from "@/lib/authz.server";
@@ -27,6 +28,37 @@ type AdminClient = Awaited<
 async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
+}
+
+/** A settlement row as the offboarding list returns it: the domain shape plus the preparer id. */
+type OffboardingSettlement = FnfSettlement & {
+  prepared_by_user_id: string | null;
+};
+
+type ErrorLike = { code?: string | null; message?: string | null } | null;
+
+/**
+ * Writes to fnf columns added by migrations 0128 and 0129, which the generated database types do
+ * not list yet. Only the calls that touch those columns use this view of the client.
+ */
+type LooseFnfWrites = {
+  from(table: "fnf_settings"): {
+    upsert(row: Record<string, unknown>): PromiseLike<{ error: ErrorLike }>;
+  };
+  from(table: "fnf_settlements"): {
+    update(values: Record<string, unknown>): {
+      eq(
+        column: string,
+        value: string,
+      ): PromiseLike<{ error: ErrorLike }> & {
+        neq(column: string, value: string): PromiseLike<{ error: ErrorLike }>;
+      };
+    };
+  };
+};
+
+function looseFnfWrites(db: AdminClient): LooseFnfWrites {
+  return db as unknown as LooseFnfWrites;
 }
 
 /**
@@ -66,7 +98,7 @@ const NOTICE_DIVISORS = ["standard_days", "calendar_days", "fixed_30_days"];
  * window is still active.
  */
 async function verifyHrOrSelf(
-  context: any,
+  context: { userId: string },
   employeeId: string,
   settlement: { status: string },
 ) {
@@ -189,14 +221,19 @@ export const getFnfSettings = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) throw dbError(error, "Could not load fnf settings.");
     if (!data) return DEFAULT_FNF_SETTINGS;
+    const storedDivisor: unknown = (
+      data as typeof data & { notice_divisor?: unknown }
+    ).notice_divisor;
     return {
       ...data,
       gratuity_min_years: Number(data.gratuity_min_years),
       gratuity_statutory_cap: Number(data.gratuity_statutory_cap),
       // Migration 0128; absent before it, which means "same as encashment".
-      notice_divisor: NOTICE_DIVISORS.includes((data as any).notice_divisor)
-        ? (data as any).notice_divisor
-        : null,
+      notice_divisor:
+        typeof storedDivisor === "string" &&
+        NOTICE_DIVISORS.includes(storedDivisor)
+          ? storedDivisor
+          : null,
     } as FnfSettings;
   });
 
@@ -258,7 +295,7 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
     await requireHrPreparer(db, context.userId);
     const row = { id: 1, ...data, updated_at: new Date().toISOString() };
     // notice_divisor (0128) is not in the generated database types yet.
-    let { error } = await (db as any).from("fnf_settings").upsert(row);
+    let { error } = await looseFnfWrites(db).from("fnf_settings").upsert(row);
     const { isMissingColumnError } = await import("@/lib/fnf.server");
     if (error && isMissingColumnError(error, "notice_divisor")) {
       // Before migration 0128: the notice divisor follows the encashment divisor.
@@ -428,8 +465,9 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
 
     // After a Rehire a person can have several settlements: prefer the unfinalised one, else the
     // newest.
-    const settlementMap = new Map<string, any>();
-    for (const s of settlements ?? []) {
+    const settlementMap = new Map<string, OffboardingSettlement>();
+    // The generated row type lags the 0128/0129 columns, so it is read as the domain shape here.
+    for (const s of (settlements ?? []) as OffboardingSettlement[]) {
       const current = settlementMap.get(s.employee_id);
       if (!current) {
         settlementMap.set(s.employee_id, s);
@@ -792,7 +830,7 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       update["gratuity_waiver_reason"] = data.gratuity_waiver_reason;
     }
     // The 0129 columns are not in the generated database types yet.
-    const { error: updErr } = await (db as any)
+    const { error: updErr } = await looseFnfWrites(db)
       .from("fnf_settlements")
       .update(update)
       .eq("id", data.settlement_id);
@@ -889,7 +927,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
       if (isOwner === true) {
         if (!data.owner_reason) throw new Error(OWNER_CONFIRM_REASON_REQUIRED);
         if ("owner_confirm_reason" in current) {
-          const { error: reasonErr } = await (db as any)
+          const { error: reasonErr } = await looseFnfWrites(db)
             .from("fnf_settlements")
             .update({ owner_confirm_reason: data.owner_reason })
             .eq("id", data.settlement_id)
@@ -939,7 +977,7 @@ export const approveNoticeBuyout = createServerFn({ method: "POST" })
     await refuseOwnSettlement(db, data.settlement_id, context.userId);
     const { recordNoticeBuyoutApproval } =
       await import("@/lib/offboarding.server");
-    return recordNoticeBuyoutApproval(db as any, {
+    return recordNoticeBuyoutApproval(db, {
       settlementId: data.settlement_id,
       reason: data.reason,
       actorUserId: context.userId,

@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 // Types only (erased at build time); the module itself is loaded with await import() in handlers.
 type PaymentBatch = import("@/lib/payment-batch.server").PaymentBatch;
 type PaymentBatchStore = import("@/lib/payment-batch.server").PaymentBatchStore;
+type UserClient = import("@/lib/authz.server").UserClient;
 
 export interface ExportGridPayload {
   header: string[];
@@ -173,7 +174,7 @@ type AuditEntry = {
  */
 export async function exportBankPayoutBatchCore(
   data: { runId: string },
-  context: { supabase: any; userId: string },
+  context: { supabase: unknown; userId: string },
   deps: {
     db: () => Promise<BankFileDb>;
     /** Writes a critical audit row. A failure here refuses the export. */
@@ -185,7 +186,7 @@ export async function exportBankPayoutBatchCore(
 ) {
   const { requirePermission } = await import("@/lib/authz.server");
   await requirePermission(
-    context.supabase,
+    context.supabase as UserClient,
     "payroll.run",
     PAYROLL_EXPORT_DENIED_MESSAGE,
   );
@@ -296,7 +297,7 @@ export interface PaymentBatchView extends PaymentBatch {
 /** Lists the payment batches for a run, newest first. Payroll permission only. */
 export async function listPaymentBatchesCore(
   data: { runId: string },
-  context: { supabase: any },
+  context: { supabase: unknown },
   deps: {
     batches: () => Promise<PaymentBatchStore>;
     names: (userIds: string[]) => Promise<Record<string, string>>;
@@ -304,7 +305,7 @@ export async function listPaymentBatchesCore(
 ): Promise<{ available: boolean; batches: PaymentBatchView[] }> {
   const { requirePermission } = await import("@/lib/authz.server");
   await requirePermission(
-    context.supabase,
+    context.supabase as UserClient,
     "payroll.run",
     PAYROLL_EXPORT_DENIED_MESSAGE,
   );
@@ -329,7 +330,7 @@ export async function listPaymentBatchesCore(
 /** Cancels an active payment batch with a reason. Payroll permission only; audit-logged. */
 export async function cancelPaymentBatchCore(
   data: { batchId: string; reason: string },
-  context: { supabase: any; userId: string },
+  context: { supabase: unknown; userId: string },
   deps: {
     batches: () => Promise<PaymentBatchStore>;
     audit: (entry: AuditEntry) => Promise<void>;
@@ -337,7 +338,7 @@ export async function cancelPaymentBatchCore(
 ): Promise<PaymentBatch> {
   const { requirePermission } = await import("@/lib/authz.server");
   await requirePermission(
-    context.supabase,
+    context.supabase as UserClient,
     "payroll.run",
     PAYROLL_EXPORT_DENIED_MESSAGE,
   );
@@ -391,7 +392,7 @@ export const exportPayrollRegisterXlsxFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { requirePermission } = await import("@/lib/authz.server");
     await requirePermission(
-      context.supabase,
+      context.supabase as UserClient,
       "payroll.run",
       PAYROLL_EXPORT_DENIED_MESSAGE,
     );
