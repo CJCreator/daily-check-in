@@ -27,6 +27,52 @@ export interface DatabaseHealthReport {
   checks: HealthCheckItem[];
 }
 
+/** A PostgREST or RPC error as the client returns it. */
+interface PgError {
+  code?: string;
+  message: string;
+}
+
+/** The result of one rpc call. */
+interface HealthRpcResult {
+  data?: unknown;
+  error: PgError | null;
+}
+
+/** The query builder calls these checks make. Rows are read by the checks that need them. */
+interface HealthQuery extends PromiseLike<{
+  data: unknown[] | null;
+  error: PgError | null;
+}> {
+  select(columns: string): HealthQuery;
+  eq(column: string, value: unknown): HealthQuery;
+  is(column: string, value: null): HealthQuery;
+  lt(column: string, value: string): HealthQuery;
+  limit(count: number): HealthQuery;
+}
+
+/** The part of a Supabase client these checks use. Test doubles provide the same shape. */
+interface HealthDb {
+  from(table: string): HealthQuery;
+  rpc(
+    name: string,
+    args?: Record<string, unknown>,
+  ): PromiseLike<HealthRpcResult>;
+}
+
+interface DraftRunRow {
+  period_start: string;
+  period_end: string;
+}
+
+/** The message of a caught value, when it has one. */
+function errorMessage(err: unknown): string | undefined {
+  if (typeof err === "object" && err !== null && "message" in err) {
+    return typeof err.message === "string" ? err.message : undefined;
+  }
+  return undefined;
+}
+
 export const getDatabaseHealthReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<DatabaseHealthReport> => {
@@ -39,7 +85,7 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
       "Only HR / Admin can run database health diagnostics.",
     );
 
-    let adminDb: any = null;
+    let adminDb: unknown = null;
     try {
       const { supabaseAdmin } =
         await import("@/integrations/supabase/client.server");
@@ -52,11 +98,12 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
   });
 
 export async function runDatabaseHealthChecks(
-  adminDb: any,
-  clientDb?: any,
+  adminDb: unknown,
+  clientDb?: unknown,
   userId: string = "00000000-0000-0000-0000-000000000000",
 ): Promise<DatabaseHealthReport> {
-  const supabase = clientDb ?? adminDb;
+  const db = adminDb as HealthDb;
+  const supabase = (clientDb ?? adminDb) as HealthDb;
   const checks: HealthCheckItem[] = [];
 
   // =========================================================================
@@ -106,7 +153,7 @@ export async function runDatabaseHealthChecks(
 
   for (const tbl of coreTables) {
     try {
-      const { error } = await adminDb.from(tbl.name).select("id").limit(1);
+      const { error } = await db.from(tbl.name).select("id").limit(1);
       if (error && error.code === "42P01") {
         checks.push({
           id: `table_${tbl.name}`,
@@ -129,7 +176,7 @@ export async function runDatabaseHealthChecks(
           details: `Table '${tbl.name}' exists and is accessible.`,
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       checks.push({
         id: `table_${tbl.name}`,
         category: "tables",
@@ -137,7 +184,7 @@ export async function runDatabaseHealthChecks(
         title: `Table '${tbl.name}'`,
         description: tbl.desc,
         status: "fail",
-        details: err.message || "Failed to inspect table.",
+        details: errorMessage(err) || "Failed to inspect table.",
       });
     }
   }
@@ -199,10 +246,7 @@ export async function runDatabaseHealthChecks(
 
   for (const col of payrollColumns) {
     try {
-      const { error } = await adminDb
-        .from(col.table)
-        .select(col.column)
-        .limit(1);
+      const { error } = await db.from(col.table).select(col.column).limit(1);
       if (
         error &&
         (error.code === "42703" || error.message?.includes("does not exist"))
@@ -228,7 +272,7 @@ export async function runDatabaseHealthChecks(
           details: `Column '${col.column}' is active on table '${col.table}'.`,
         });
       }
-    } catch (err: any) {
+    } catch (err) {
       checks.push({
         id: `col_${col.table}_${col.column}`,
         category: "columns",
@@ -236,7 +280,7 @@ export async function runDatabaseHealthChecks(
         title: col.title,
         description: col.desc,
         status: "fail",
-        details: err.message || "Failed to inspect column.",
+        details: errorMessage(err) || "Failed to inspect column.",
         remediationSql: col.sql,
       });
     }
@@ -247,13 +291,13 @@ export async function runDatabaseHealthChecks(
   // =========================================================================
   // 3.1 Check for legacy duplicate draft runs in payroll_runs that block 0035 exclusion constraint
   try {
-    const { data: runs } = await adminDb
+    const { data: runs } = await db
       .from("payroll_runs")
       .select("id, period_start, period_end, status")
       .eq("status", "draft");
 
     const periodCounts = new Map<string, number>();
-    for (const r of runs ?? []) {
+    for (const r of (runs ?? []) as DraftRunRow[]) {
       const key = `${r.period_start}_${r.period_end}`;
       periodCounts.set(key, (periodCounts.get(key) ?? 0) + 1);
     }
@@ -294,7 +338,7 @@ WHERE status = 'draft'
         details: "Zero overlapping draft payroll periods detected.",
       });
     }
-  } catch (err: any) {
+  } catch (err) {
     checks.push({
       id: "constraint_payroll_runs_duplicates",
       category: "constraints",
@@ -303,13 +347,13 @@ WHERE status = 'draft'
       description:
         "Verify no duplicate draft runs collide with exclusion constraint",
       status: "warn",
-      details: err.message || "Failed to inspect draft runs.",
+      details: errorMessage(err) || "Failed to inspect draft runs.",
     });
   }
 
   // 3.2 Check composite key structure on leave_balances (employee_id, code_id, year)
   try {
-    const { error } = await adminDb
+    const { error } = await db
       .from("leave_balances")
       .select("employee_id, code_id, year")
       .limit(1);
@@ -341,7 +385,7 @@ WHERE status = 'draft'
           "leave_balances schema supports composite (employee_id, code_id, year) structure.",
       });
     }
-  } catch (err: any) {
+  } catch (err) {
     checks.push({
       id: "constraint_leave_balances_composite",
       category: "constraints",
@@ -349,13 +393,13 @@ WHERE status = 'draft'
       title: "leave_balances Composite Key (F15 / D7)",
       description: "Composite key (employee_id, code_id, year)",
       status: "fail",
-      details: err.message,
+      details: errorMessage(err) ?? "",
     });
   }
 
   // 3.3 Check stale work sessions check
   try {
-    const { data: staleSessions } = await adminDb
+    const { data: staleSessions } = await db
       .from("work_sessions")
       .select("id")
       .is("check_out_at", null)
@@ -388,7 +432,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         details: "Zero unclosed past sessions detected.",
       });
     }
-  } catch (err: any) {
+  } catch {
     // Non-fatal if table empty
   }
 
@@ -397,7 +441,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
   // =========================================================================
   // 4.1 has_role function
   try {
-    const { data: _hrCheck, error } = await adminDb.rpc("has_role", {
+    const { data: _hrCheck, error } = await db.rpc("has_role", {
       _user_id: userId,
       _role: "hr_admin",
     });
@@ -426,7 +470,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         details: `Function has_role() active (verified true for caller).`,
       });
     }
-  } catch (err: any) {
+  } catch (err) {
     checks.push({
       id: "rpc_has_role",
       category: "triggers",
@@ -434,13 +478,13 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
       title: "Function has_role()",
       description: "Postgres RPC function checking user role membership",
       status: "fail",
-      details: err.message,
+      details: errorMessage(err) ?? "",
     });
   }
 
   // 4.2 mark_first_login function
   try {
-    const { error } = await adminDb.rpc("mark_first_login");
+    const { error } = await db.rpc("mark_first_login");
     if (error && error.message?.includes("does not exist")) {
       checks.push({
         id: "rpc_mark_first_login",

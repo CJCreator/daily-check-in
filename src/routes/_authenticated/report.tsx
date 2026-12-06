@@ -72,7 +72,7 @@ function ReportPage() {
   const updateFilters = useCallback(
     (updates: { month?: string; teamId?: string; search?: string }) => {
       navigate({
-        search: (prev: any) => ({
+        search: (prev) => ({
           ...prev,
           month: updates.month !== undefined ? updates.month : prev?.month,
           teamId:

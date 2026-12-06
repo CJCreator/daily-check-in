@@ -4,6 +4,7 @@
  * Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 
 import { asRole, testDbUrl, type DbRole } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
@@ -11,7 +12,7 @@ import { skipWithoutDb } from "./skip-guard";
 const APPEND_ONLY = /append-only|permission denied|row-level security/i;
 const APPEND_ONLY_TRIGGER = /append-only/i;
 
-async function planted(tx: any): Promise<string> {
+async function planted(tx: postgres.TransactionSql): Promise<string> {
   // The connection owner writes the row; the caller then drops back to the role under test.
   const [row] = await tx`
     INSERT INTO public.audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
@@ -34,15 +35,13 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
            AND tgname IN ('audit_logs_no_update_delete', 'audit_logs_no_truncate')
          ORDER BY tgname`,
       );
-      expect(rows.map((r: any) => r.tgname)).toEqual([
+      expect(rows.map((r) => r.tgname)).toEqual([
         "audit_logs_no_truncate",
         "audit_logs_no_update_delete",
       ]);
       for (const r of rows) expect(r.tgenabled).toBe("O");
       // row trigger (bit 1) for update/delete; statement trigger for truncate.
-      const byName = Object.fromEntries(
-        rows.map((r: any) => [r.tgname, r.tgtype]),
-      );
+      const byName = Object.fromEntries(rows.map((r) => [r.tgname, r.tgtype]));
       expect(byName["audit_logs_no_update_delete"] & 1).toBe(1);
       expect(byName["audit_logs_no_truncate"] & 1).toBe(0);
     });
@@ -60,7 +59,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     for (const role of ["owner", "service_role", "authenticated"] as DbRole[]) {
       describe(`as ${role}`, () => {
-        const run = (statement: (tx: any, id: string) => Promise<unknown>) =>
+        const run = (
+          statement: (
+            tx: postgres.TransactionSql,
+            id: string,
+          ) => Promise<unknown>,
+        ) =>
           asRole(role, async (tx) => {
             await tx.unsafe("RESET ROLE");
             const id = await planted(tx);

@@ -43,9 +43,9 @@ export function downloadTextFile(
 
 /** Seed the itemized-deductions editor from a payslip. */
 export function initialCustomItems(payslip: Payslip): CustomDeductionItem[] {
-  const existing = (payslip.manual_deductions as any)?.itemized_deductions;
+  const existing: unknown = payslip.manual_deductions?.["itemized_deductions"];
   if (Array.isArray(existing) && existing.length > 0) {
-    return existing.map((item: any) => ({ ...item }));
+    return existing.map((item: CustomDeductionItem) => ({ ...item }));
   } else if (Number(payslip.deduction_other ?? 0) > 0) {
     return [
       {
@@ -75,10 +75,10 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
     const p = payslips[i]!;
     gross += Number(p.gross_pay || 0);
     net += Number(p.net_pay || 0);
-    basic += Number((p as any).basic_wage || 0);
-    hra += Number((p as any).hra || 0);
-    overtime += Number((p as any).overtime_allowance || 0);
-    special += Number((p as any).special_allowance || 0);
+    basic += Number(p.basic_wage || 0);
+    hra += Number(p.hra || 0);
+    overtime += Number(p.overtime_allowance || 0);
+    special += Number(p.special_allowance || 0);
     pf += Number(p.deduction_pf || 0);
     esi += Number(p.deduction_esi || 0);
     pt += Number(p.deduction_pt || 0);
@@ -152,11 +152,11 @@ export function buildPayrollRegisterGrid(
     p.payable_days,
     p.base_salary,
     p.gross_pay,
-    (p as any).basic_wage ?? 0,
-    (p as any).hra ?? 0,
-    (p as any).special_allowance ?? 0,
-    (p as any).overtime_hours ?? 0,
-    (p as any).overtime_allowance ?? 0,
+    p.basic_wage ?? 0,
+    p.hra ?? 0,
+    p.special_allowance ?? 0,
+    p.overtime_hours ?? 0,
+    p.overtime_allowance ?? 0,
     p.deduction_pf ?? 0,
     p.deduction_esi ?? 0,
     p.deduction_pt ?? 0,
@@ -203,7 +203,7 @@ export async function exportPayrollRegister(
 /** Exclude off-cycle settlement payslips to prevent double payment in regular monthly bank export. */
 export function filterDisbursablePayslips(payslips: Payslip[]): Payslip[] {
   return payslips.filter(
-    (p) => (p as any).disbursement_channel !== "off_cycle_settlement",
+    (p) => p.disbursement_channel !== "off_cycle_settlement",
   );
 }
 
@@ -257,7 +257,7 @@ export function formatIstDateTime(value: string | null | undefined): string {
 
 /** Optimistic update of a payslip's deductions in the cached run payslips. */
 export function applyDeductionToPayslips(
-  previous: any[],
+  previous: Payslip[],
   payslipId: string,
   value: number | undefined,
   itemizedDeductions: CustomDeductionItem[] | undefined,

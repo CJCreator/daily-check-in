@@ -118,6 +118,14 @@ export const policyWarningThresholdsQuery = queryOptions({
   },
 });
 
+/** An approval_chains row as selected by chainsQuery, with its embedded stages. */
+type ChainRow = {
+  id: string;
+  code_id: string;
+  team_id: string | null;
+  approval_chain_stages?: ChainStage[] | null;
+};
+
 export type ChainWithStages = {
   id: string;
   code_id: string;
@@ -134,11 +142,11 @@ export const chainsQuery = queryOptions({
         "id, code_id, team_id, approval_chain_stages(id, stage_order, approver_role, timeout_days)",
       );
     if (error) throw dbError(error, "Could not load approval chains.");
-    return ((data ?? []) as any[]).map((row) => ({
-      id: row.id as string,
-      code_id: row.code_id as string,
-      team_id: (row.team_id as string | null) ?? null,
-      stages: ((row.approval_chain_stages ?? []) as ChainStage[])
+    return ((data ?? []) as ChainRow[]).map((row) => ({
+      id: row.id,
+      code_id: row.code_id,
+      team_id: row.team_id ?? null,
+      stages: (row.approval_chain_stages ?? [])
         .slice()
         .sort((a, b) => a.stage_order - b.stage_order),
     }));
@@ -147,11 +155,16 @@ export const chainsQuery = queryOptions({
 
 export type RequestWithEvents = LeaveRequest & { events: RequestEvent[] };
 
-function mapRequests(rows: any[]): RequestWithEvents[] {
+/** A leave_requests row as selected by REQUEST_SELECT, with its embedded events. */
+type RequestRow = LeaveRequest & {
+  leave_request_events?: RequestEvent[] | null;
+};
+
+function mapRequests(rows: RequestRow[]): RequestWithEvents[] {
   return rows
     .map((row) => ({
       ...(row as LeaveRequest),
-      events: ((row.leave_request_events ?? []) as RequestEvent[])
+      events: (row.leave_request_events ?? [])
         .slice()
         .sort((a, b) => a.created_at.localeCompare(b.created_at)),
     }))
@@ -167,7 +180,7 @@ export function myRequestsQuery(employeeId?: string | null) {
     queryFn: async (): Promise<RequestWithEvents[]> => {
       if (!employeeId) return [];
       // FE-16: page past PostgREST's 1,000-row cap.
-      const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+      const rows = await fetchAll<RequestRow>((rangeFrom, rangeTo) => {
         const q = supabase
           .from("leave_requests")
           .select(REQUEST_SELECT)
@@ -175,7 +188,7 @@ export function myRequestsQuery(employeeId?: string | null) {
           .order("id", { ascending: true })
           .range(rangeFrom, rangeTo);
         return q as unknown as PromiseLike<{
-          data: any[] | null;
+          data: RequestRow[] | null;
           error: { message: string } | null;
         }>;
       });
@@ -190,14 +203,14 @@ export const scopedRequestsQuery = queryOptions({
   queryFn: async (): Promise<RequestWithEvents[]> => {
     // F35: page — the number of requests visible to a manager/HR viewer
     // can exceed the 1,000-row cap.
-    const rows = await fetchAll<any>((rangeFrom, rangeTo) => {
+    const rows = await fetchAll<RequestRow>((rangeFrom, rangeTo) => {
       const q = supabase
         .from("leave_requests")
         .select(REQUEST_SELECT)
         .order("id", { ascending: true })
         .range(rangeFrom, rangeTo);
       return q as unknown as PromiseLike<{
-        data: any[] | null;
+        data: RequestRow[] | null;
         error: { message: string } | null;
       }>;
     });
@@ -342,6 +355,15 @@ export type CompanyHoliday = {
   location_id: string | null;
 };
 
+/** A company_holidays row as selected by holidaysQuery. */
+type HolidayRow = {
+  id: string;
+  name: string;
+  date: string;
+  is_optional: boolean | null;
+  location_id?: string | null;
+};
+
 export const holidaysQuery = queryOptions({
   queryKey: queryKeys.holidays(),
   queryFn: async (): Promise<CompanyHoliday[]> => {
@@ -350,7 +372,7 @@ export const holidaysQuery = queryOptions({
       .select("id, name, date, is_optional, location_id")
       .order("date", { ascending: true });
     if (error) throw dbError(error, "Could not load company holidays.");
-    return ((data ?? []) as any[]).map((h) => ({
+    return ((data ?? []) as HolidayRow[]).map((h) => ({
       id: h.id,
       name: h.name,
       date: h.date,

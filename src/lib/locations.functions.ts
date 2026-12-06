@@ -42,7 +42,7 @@ export const saveLocation = createServerFn({ method: "POST" })
     await requireOrgPermission(context.supabase, "policies.manage", DENIED);
     const problem = validateLocationFields(data);
     if (problem) throw new Error(problem);
-    const db = (await admin()) as any;
+    const db = await admin();
     const row = {
       name: data.name.trim(),
       code: normalizeLocationCode(data.code),
@@ -87,7 +87,7 @@ export const setLocationActive = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireOrgPermission(context.supabase, "policies.manage", DENIED);
-    const db = (await admin()) as any;
+    const db = await admin();
     if (!data.active) {
       // The database trigger enforces this too; checking first gives a clear message.
       const { count } = await db
@@ -126,7 +126,7 @@ export const getLocationHeadcounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await requireOrgPermission(context.supabase, "policies.manage", DENIED);
-    const db = (await admin()) as any;
+    const db = await admin();
     const { data } = await db
       .from("employees")
       .select("location_id")

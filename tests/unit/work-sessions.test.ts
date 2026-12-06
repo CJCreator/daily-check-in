@@ -367,20 +367,20 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     };
     const date = "2026-09-23";
 
-    const first: any = await checkInWorkSessionCore(
+    const first = (await checkInWorkSessionCore(
       client,
       emp,
       "office",
       date,
       "2026-09-23T03:30:00.000Z",
-    );
-    const retry: any = await checkInWorkSessionCore(
+    )) as { ok: true; session: { id: string } };
+    const retry = (await checkInWorkSessionCore(
       client,
       emp,
       "office",
       date,
       "2026-09-23T03:31:00.000Z",
-    );
+    )) as { ok: true; session: { id: string } };
     expect(retry.session.id).toBe(first.session.id);
 
     await checkOutWorkSessionCore(
@@ -447,7 +447,7 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
     );
 
     // 00:30 IST on the 24th: checkout closes the 23rd's session, not a new one.
-    const out: any = await checkOutWorkSessionCore(
+    const out = await checkOutWorkSessionCore(
       client,
       emp,
       "2026-09-24",
@@ -594,7 +594,12 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
 
     // The comp-off lookup on attendance_entries would fail. Other reads pass through.
     let compOffLookups = 0;
-    const failingLookup: any = {
+    /** The failing lookup: eq() keeps the chain, maybeSingle() settles with an error. */
+    interface FailingLookup {
+      eq(): FailingLookup;
+      maybeSingle(): Promise<{ data: null; error: { message: string } }>;
+    }
+    const failingLookup: FailingLookup = {
       eq: () => failingLookup,
       maybeSingle: async () => ({
         data: null,
@@ -605,7 +610,9 @@ describe("WP 4.9 / D5: one session per day, overnight checkout, stale sweep", ()
       get(target, prop, receiver) {
         if (prop !== "from") return Reflect.get(target, prop, receiver);
         return (table: string) => {
-          const query: any = target.from(table);
+          const query = target.from(table) as unknown as {
+            select: (cols: string) => unknown;
+          };
           if (table === "attendance_entries") {
             const select = query.select.bind(query);
             query.select = (cols: string) => {

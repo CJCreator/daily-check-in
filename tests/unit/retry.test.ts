@@ -129,6 +129,6 @@ describe("isTransientAuthError", () => {
     [null, false],
     [undefined, false],
   ])("%j -> %p", (error, expected) => {
-    expect(isTransientAuthError(error as any)).toBe(expected);
+    expect(isTransientAuthError(error)).toBe(expected);
   });
 });

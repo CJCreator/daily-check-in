@@ -8,7 +8,7 @@ import {
   calculateLeaveWorkingDays,
   validateLeaveApplication,
 } from "../../src/lib/leave-application";
-import { computePayslip } from "../../src/lib/payroll";
+import { computePayslip, type RuleParams } from "../../src/lib/payroll";
 
 test("Sandwich Rule: pure helper calculateLeaveWorkingDays and validateLeaveApplication", () => {
   // Friday (2026-01-23) to Monday (2026-01-26) with Sat/Sun week-off
@@ -469,7 +469,7 @@ test("Sandwich Rule: computePayslip balance evaluation and LOP conversion", () =
     standard_days_per_period: 30,
     cl_monthly_allowance: 1.5,
     late_arrivals_per_lop: 3,
-  } as any;
+  } as RuleParams;
 
   // Employee had 4 sandwich leave days approved in a 31-day month
   // 27 Present days + 4 Casual Leave days (Fri, Sat, Sun, Mon)

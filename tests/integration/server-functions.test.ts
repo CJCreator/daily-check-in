@@ -217,7 +217,7 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
     run.period_end,
   );
   assert.ok(
-    !scoped.some((e: any) => e.id === futureEmpId),
+    !scoped.some((e) => e.id === futureEmpId),
     "Future hire must not be scoped into September run",
   );
 
@@ -242,7 +242,7 @@ test("Server Functions: Payroll run lifecycle (blockers, calculation refusal, im
     run.period_end,
   );
   assert.ok(
-    !scopedWithLeaver.some((e: any) => e.id === settledLeaverId),
+    !scopedWithLeaver.some((e) => e.id === settledLeaverId),
     "Settled leaver with exit before period must not be scoped into payroll run",
   );
 

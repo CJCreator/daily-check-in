@@ -182,7 +182,7 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
 
     // One pending credit row, and nothing on the balance until approval.
     const credits = db.tables.comp_off_credits.filter(
-      (c: any) => c.date === "2026-01-26",
+      (c: Record<string, unknown>) => c.date === "2026-01-26",
     );
     expect(credits.length).toBe(1);
     expect(credits[0].status).toBe("pending");
@@ -215,10 +215,12 @@ describe("WP4: F29 comp-off credit race safety and treatment-derived eligibility
 
   it("skips crediting when no attendance code is configured as the comp-off target", async () => {
     const db = makeDb();
-    db.tables.attendance_codes = db.tables.attendance_codes.map((c: any) => ({
-      ...c,
-      is_comp_off_credit_target: false,
-    }));
+    db.tables.attendance_codes = db.tables.attendance_codes.map(
+      (c: Record<string, unknown>) => ({
+        ...c,
+        is_comp_off_credit_target: false,
+      }),
+    );
     const client = db.createClient() as unknown as LeaveDb;
 
     const res = await creditCompOffIfEligible(client, {

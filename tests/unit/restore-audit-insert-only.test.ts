@@ -1,5 +1,6 @@
 /** audit_logs is append-only (migration 0097): restore must insert it, never update it. */
 import { describe, expect, it } from "bun:test";
+import type postgres from "postgres";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -42,7 +43,7 @@ describe("restore: audit_logs is insert-only", () => {
     const statements: string[] = [];
     let role = "origin";
     let inserted = 0;
-    const tx: any = {
+    const tx = {
       json: (value: unknown) => JSON.stringify(value),
       unsafe: async (text: string) => {
         statements.push(text);
@@ -61,7 +62,10 @@ describe("restore: audit_logs is insert-only", () => {
         return [];
       },
     };
-    const sql: any = { begin: async (cb: (t: any) => unknown) => cb(tx) };
+    // The fake only implements begin() and the tagged-query helpers the restore uses.
+    const sql = {
+      begin: async (cb: (t: typeof tx) => unknown) => cb(tx),
+    } as unknown as postgres.Sql<Record<string, unknown>>;
 
     await executeReplicaRestore({ sql, backupDir: dir });
 

@@ -32,8 +32,131 @@ import {
   gratuityPaidUnderAct,
   settlementTaxableLumpSums,
 } from "@/lib/fnf";
+import type { SalaryRule } from "@/lib/payroll";
 
-type Db = any;
+/**
+ * The part of the service-role client this module uses. Several tables read here (for example
+ * reimbursement_claims and employee_previous_employer_income) are not in the generated types, so
+ * each query is typed by hand through `table`.
+ */
+interface Db {
+  from(table: string): unknown;
+}
+
+/** A PostgREST error as the client returns it. */
+interface DbError {
+  code?: string | null;
+  message: string;
+}
+
+/** The query builder calls used here, resolving to rows of type T. */
+interface DbQuery<T = unknown> extends PromiseLike<{
+  data: T[] | null;
+  error: DbError | null;
+}> {
+  select(columns: string): DbQuery<T>;
+  upsert(values: unknown, options: { onConflict: string }): DbQuery<T>;
+  eq(column: string, value: unknown): DbQuery<T>;
+  in(column: string, values: unknown[]): DbQuery<T>;
+  gte(column: string, value: string): DbQuery<T>;
+  lt(column: string, value: string): DbQuery<T>;
+  lte(column: string, value: string): DbQuery<T>;
+  order(column: string, options?: { ascending: boolean }): DbQuery<T>;
+  range(from: number, to: number): DbQuery<T>;
+  maybeSingle(): PromiseLike<{ data: T | null; error: DbError | null }>;
+}
+
+/** Starts a query on a table, typed as rows of T. */
+function table<T = unknown>(db: Db, name: string): DbQuery<T> {
+  return db.from(name) as DbQuery<T>;
+}
+
+/** A payslips row as the separation and year-to-date reads select it. */
+interface SlipRow extends SeparationSlipFields {
+  id: string;
+  employee_id: string;
+  payroll_run_id: string | null;
+  period_end: string | null;
+  gross_pay: number | string | null;
+  basic_wage: number | string | null;
+  hra: number | string | null;
+  deduction_pf: number | string | null;
+  deduction_esi: number | string | null;
+  deduction_pt: number | string | null;
+  deduction_tds: number | string | null;
+}
+
+/** A slip or payslip row being folded into, written with the same fields as SlipRow. */
+interface MoneyRow {
+  id?: unknown;
+  employee_id?: unknown;
+  period_end?: unknown;
+  payroll_run_id?: unknown;
+  gross_pay?: unknown;
+  [field: string]: unknown;
+}
+
+interface SettlementRow {
+  id: string;
+  gratuity_years?: number | string | null;
+  exit_cause?: unknown;
+}
+
+interface SettingsRow {
+  gratuity_min_years?: number | string | null;
+}
+
+interface EmployeeSalaryRow {
+  id: string;
+  team_id: string | null;
+  base_salary: number | string | null;
+}
+
+interface ClaimRow {
+  id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  amount: number | string | null;
+  taxable: boolean | null;
+}
+
+interface PreviousIncomeRow {
+  employee_id: string;
+  financial_year: string;
+  previous_gross: number | string | null;
+  previous_tds: number | string | null;
+  employer_name: string | null;
+  updated_at: string | null;
+}
+
+/** An employee_tax_declarations row. Numeric columns are read with Number(), so they stay unknown. */
+interface DeclarationRow {
+  employee_id: string;
+  updated_at?: string | null;
+  regime?: unknown;
+  metro_city?: unknown;
+  landlord_pan?: string | null;
+  proof_documents?: DeclarationFields["proof_documents"];
+  verification_status?: DeclarationFields["verification_status"];
+  section_80c?: unknown;
+  section_80d?: unknown;
+  section_80ccd_1b?: unknown;
+  section_80e?: unknown;
+  section_80g?: unknown;
+  section_80tta?: unknown;
+  section_24b?: unknown;
+  annual_rent_paid?: unknown;
+  other_exemptions?: unknown;
+  section_80c_verified?: unknown;
+  section_80d_verified?: unknown;
+  section_80ccd_1b_verified?: unknown;
+  section_80e_verified?: unknown;
+  section_80g_verified?: unknown;
+  section_80tta_verified?: unknown;
+  section_24b_verified?: unknown;
+  annual_rent_paid_verified?: unknown;
+  other_exemptions_verified?: unknown;
+}
 
 export type EmployeeTaxInput = {
   employeeId: string;
@@ -119,14 +242,15 @@ export async function separationTaxableBySlip<T extends SeparationSlipFields>(
   const [settlementsRes, settingsRes, employeesRes, rulesRes] =
     await Promise.all([
       settlementIds.length
-        ? db.from("fnf_settlements").select("*").in("id", settlementIds)
+        ? table<SettlementRow>(db, "fnf_settlements")
+            .select("*")
+            .in("id", settlementIds)
         : Promise.resolve({ data: [], error: null }),
-      db.from("fnf_settings").select("*"),
-      db
-        .from("employees")
+      table<SettingsRow>(db, "fnf_settings").select("*"),
+      table<EmployeeSalaryRow>(db, "employees")
         .select("id, team_id, base_salary")
         .in("id", employeeIds),
-      db.from("salary_rules").select("*"),
+      table<SalaryRule>(db, "salary_rules").select("*"),
     ]);
   for (const res of [settlementsRes, settingsRes, employeesRes, rulesRes])
     if (res?.error)
@@ -135,16 +259,16 @@ export async function separationTaxableBySlip<T extends SeparationSlipFields>(
         "Could not load the settlement details for tax.",
       );
 
-  const settlementById = new Map<string, any>(
-    ((settlementsRes.data ?? []) as any[]).map((r) => [String(r.id), r]),
+  const settlementById = new Map<string, SettlementRow>(
+    (settlementsRes.data ?? []).map((r) => [String(r.id), r]),
   );
-  const employeeById = new Map<string, any>(
-    ((employeesRes.data ?? []) as any[]).map((r) => [String(r.id), r]),
+  const employeeById = new Map<string, EmployeeSalaryRow>(
+    (employeesRes.data ?? []).map((r) => [String(r.id), r]),
   );
-  const settingsRow = ((settingsRes.data ?? []) as any[])[0];
+  const settingsRow = (settingsRes.data ?? [])[0];
   const minYears = Number(settingsRow?.gratuity_min_years ?? 5);
   const { buildSnapshot, ruleFor } = await import("@/lib/payroll");
-  const snapshot = buildSnapshot((rulesRes.data ?? []) as any[]);
+  const snapshot = buildSnapshot(rulesRes.data ?? []);
 
   for (const slip of withLumpSums) {
     const employee = employeeById.get(String(slip.employee_id));
@@ -188,10 +312,9 @@ export async function loadSeparationSlips(
   employeeIds: string[],
   from: string,
   to: { before?: string; through?: string },
-): Promise<any[]> {
+): Promise<SlipRow[]> {
   if (employeeIds.length === 0) return [];
-  let query = db
-    .from("payslips")
+  let query = table<SlipRow>(db, "payslips")
     .select("*")
     .eq("disbursement_channel", SEPARATION_CHANNEL)
     .in("employee_id", employeeIds)
@@ -200,7 +323,7 @@ export async function loadSeparationSlips(
   if (to.through) query = query.lte("period_end", to.through);
   const { data, error } = await query;
   if (error) throw dbError(error, "Could not load separation payslips.");
-  return (data ?? []) as any[];
+  return data ?? [];
 }
 
 /**
@@ -217,7 +340,7 @@ export async function withSeparationIncome<
 >(
   db: Db,
   rows: R[],
-  separationSlips: any[],
+  separationSlips: SlipRow[],
   runIds: readonly string[],
 ): Promise<R[]> {
   const counted = new Set(runIds);
@@ -227,8 +350,10 @@ export async function withSeparationIncome<
   if (relevant.length === 0) return rows;
   const taxable = await separationTaxableBySlip(db, relevant);
   const out = [...rows];
-  const byId = new Map<string, any>();
-  for (const r of out as any[]) if (r.id) byId.set(String(r.id), r);
+  // The same array, read as money rows: rows added below are pushed onto `out`.
+  const money = out as MoneyRow[];
+  const byId = new Map<string, MoneyRow>();
+  for (const r of money) if (r.id) byId.set(String(r.id), r);
   for (const slip of relevant) {
     const extra = taxable.get(slip) ?? 0;
     if (slip.payroll_run_id) {
@@ -238,7 +363,7 @@ export async function withSeparationIncome<
       continue;
     }
     const month = String(slip.period_end ?? "").slice(0, 7);
-    const sameMonth = (out as any[]).find(
+    const sameMonth = money.find(
       (r) =>
         String(r.employee_id) === String(slip.employee_id) &&
         String(r.period_end ?? "").slice(0, 7) === month,
@@ -249,15 +374,15 @@ export async function withSeparationIncome<
       sameMonth.gross_pay = round2(Number(sameMonth.gross_pay) + extra);
       continue;
     }
-    const added: any = {
+    const added: MoneyRow = {
       id: slip.id,
       payroll_run_id: null,
       employee_id: slip.employee_id,
       period_end: slip.period_end,
     };
     for (const f of SLIP_MONEY_FIELDS) added[f] = Number(slip[f] ?? 0);
-    added.gross_pay = round2(added.gross_pay + extra);
-    out.push(added as R);
+    added.gross_pay = round2(Number(added.gross_pay) + extra);
+    money.push(added);
   }
   return out;
 }
@@ -289,9 +414,8 @@ export async function taxableClaimsByRunAndEmployee(
   if (runIds.length === 0 || employeeIds.length === 0) return out;
   let failure: unknown = null;
   const { fetchAll } = await import("@/lib/fetch-all.server");
-  const rows = await fetchAll<any>(async (from, to) => {
-    const result = await db
-      .from("reimbursement_claims")
+  const rows = await fetchAll<ClaimRow>(async (from, to) => {
+    const result = await table<ClaimRow>(db, "reimbursement_claims")
       .select("id, payroll_run_id, employee_id, amount, taxable")
       .eq("status", "paid")
       .eq("taxable", true)
@@ -307,7 +431,7 @@ export async function taxableClaimsByRunAndEmployee(
   });
   if (failure) {
     if (isClaimTaxableColumnMissing(failure)) return out;
-    throw dbError(failure as any, "Could not load reimbursement claims.");
+    throw dbError(failure as DbError, "Could not load reimbursement claims.");
   }
   for (const row of rows) {
     if (row.taxable !== true) continue;
@@ -356,7 +480,7 @@ export function isPreviousEmployerTableMissing(error: unknown): boolean {
   );
 }
 
-function toPrevious(row: any): PreviousEmployerIncome {
+function toPrevious(row: PreviousIncomeRow): PreviousEmployerIncome {
   return {
     employeeId: String(row.employee_id),
     financialYear: String(row.financial_year),
@@ -379,8 +503,10 @@ export async function loadPreviousEmployerIncome(
 ): Promise<Map<string, PreviousEmployerIncome>> {
   const out = new Map<string, PreviousEmployerIncome>();
   if (employeeIds.length === 0) return out;
-  const { data, error } = await db
-    .from(PREVIOUS_EMPLOYER_TABLE)
+  const { data, error } = await table<PreviousIncomeRow>(
+    db,
+    PREVIOUS_EMPLOYER_TABLE,
+  )
     .select(
       "employee_id, financial_year, previous_gross, previous_tds, employer_name, updated_at",
     )
@@ -390,7 +516,7 @@ export async function loadPreviousEmployerIncome(
     if (isPreviousEmployerTableMissing(error)) return out;
     throw dbError(error, "Could not load previous employer income.");
   }
-  for (const row of (data ?? []) as any[])
+  for (const row of data ?? [])
     out.set(String(row.employee_id), toPrevious(row));
   return out;
 }
@@ -412,7 +538,7 @@ export function withPreviousEmployerIncome(
   };
 }
 
-function declarationFromRow(row: any): DeclarationFields {
+function declarationFromRow(row: DeclarationRow): DeclarationFields {
   return {
     ...DEFAULT_DECLARATION,
     regime: row.regime === "old" ? "old" : "new",
@@ -453,8 +579,10 @@ async function priorPayslips(
   if (employeeIds.length === 0) return out;
   const { start } = financialYearBounds(financialYear);
 
-  const { data: runs, error: runError } = await db
-    .from("payroll_runs")
+  const { data: runs, error: runError } = await table<{ id: string }>(
+    db,
+    "payroll_runs",
+  )
     .select("id")
     .in("status", ["finalized", "published"])
     .gte("period_end", start)
@@ -468,9 +596,8 @@ async function priorPayslips(
   const runRows =
     runIds.length === 0
       ? []
-      : await fetchAll<any>((from, to) =>
-          db
-            .from("payslips")
+      : await fetchAll<SlipRow>((from, to) =>
+          table<SlipRow>(db, "payslips")
             .select(
               "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
             )
@@ -526,16 +653,18 @@ export async function loadRunTaxInputs(
   const financialYear = financialYearOf(run.period_end);
   const ids = employees.map((e) => e.id);
 
-  const declarationByEmployee = new Map<string, any>();
+  const declarationByEmployee = new Map<string, DeclarationRow>();
   if (ids.length > 0) {
-    const { data, error } = await db
-      .from("employee_tax_declarations")
+    const { data, error } = await table<DeclarationRow>(
+      db,
+      "employee_tax_declarations",
+    )
       .select("*")
       .eq("financial_year", financialYear)
       .in("employee_id", ids);
     if (error)
       throw dbError(error, "Could not load employee tax declarations.");
-    for (const row of (data ?? []) as any[])
+    for (const row of data ?? [])
       declarationByEmployee.set(row.employee_id, row);
   }
 
@@ -553,8 +682,9 @@ export async function loadRunTaxInputs(
     financialYear,
   );
 
-  const { data: profile } = await db
-    .from("company_profile")
+  const { data: profile } = await table<{
+    tax_verification_cutoff_date: string | null;
+  }>(db, "company_profile")
     .select("tax_verification_cutoff_date")
     .maybeSingle();
   const cutoffDate =
@@ -652,9 +782,9 @@ export async function rebuildYtdAccumulators(
       };
     });
   if (rows.length === 0) return 0;
-  const { error } = await db
-    .from("payroll_ytd_accumulators")
-    .upsert(rows, { onConflict: "employee_id,financial_year" });
+  const { error } = await table(db, "payroll_ytd_accumulators").upsert(rows, {
+    onConflict: "employee_id,financial_year",
+  });
   if (error) throw dbError(error, "Could not save payroll ytd accumulators.");
   return rows.length;
 }

@@ -9,10 +9,65 @@
  * Before migration 0121 is applied the table is missing. The bank sheet download is then refused
  * with a plain message (no file without a batch record), and the batch list says it is unavailable.
  *
- * `db` is the service-role client, typed loosely because the new table isn't in the generated
+ * `db` is the service-role client, typed structurally because the new table isn't in the generated
  * Supabase types until the types are regenerated after the migration.
  */
-type Db = any;
+/** The only part of the service-role client this module uses. */
+interface Db {
+  from(table: string): unknown;
+}
+
+/** A PostgREST error as the client returns it. */
+interface DbError {
+  code?: string | null;
+  message?: string | null;
+}
+
+/** A payment_batches row as selected by COLUMNS. */
+interface BatchRow {
+  id: string;
+  payroll_run_id: string;
+  status: string;
+  employee_count: number | null;
+  total_amount: number | null;
+  created_by: string;
+  created_at: string;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+}
+
+/** The query builder calls used on payment_batches. */
+interface BatchQuery extends PromiseLike<{
+  data: BatchRow[] | null;
+  error: DbError | null;
+}> {
+  insert(values: Record<string, unknown>): BatchQuery;
+  update(values: Record<string, unknown>): BatchQuery;
+  select(columns: string): BatchQuery;
+  eq(column: string, value: string): BatchQuery;
+  order(column: string, options: { ascending: boolean }): BatchQuery;
+  single(): Promise<{ data: BatchRow | null; error: DbError | null }>;
+  maybeSingle(): Promise<{ data: BatchRow | null; error: DbError | null }>;
+}
+
+/** The query builder calls used on employees by loadUserNames. */
+interface EmployeeNamesQuery {
+  select(columns: string): {
+    in(
+      column: string,
+      values: string[],
+    ): PromiseLike<{
+      data: { user_id: string; name: string }[] | null;
+      error: DbError | null;
+    }>;
+  };
+}
+
+function batchTable(db: Db): BatchQuery {
+  // payment_batches is not in the generated types yet, so its query builder is typed here.
+  return db.from(PAYMENT_BATCH_TABLE) as BatchQuery;
+}
 
 export const PAYMENT_BATCH_TABLE = "payment_batches";
 
@@ -97,7 +152,7 @@ export function cleanCancelReason(reason: unknown): string {
   return text;
 }
 
-function toBatch(row: any): PaymentBatch {
+function toBatch(row: BatchRow): PaymentBatch {
   return {
     id: String(row.id),
     payrollRunId: String(row.payroll_run_id),
@@ -119,8 +174,7 @@ const COLUMNS =
 export function supabasePaymentBatchStore(db: Db): PaymentBatchStore {
   return {
     async create({ runId, createdBy, employeeCount, totalAmount }) {
-      const { data, error } = await db
-        .from(PAYMENT_BATCH_TABLE)
+      const { data, error } = await batchTable(db)
         .insert({
           payroll_run_id: runId,
           status: "active",
@@ -140,12 +194,11 @@ export function supabasePaymentBatchStore(db: Db): PaymentBatchStore {
         );
         throw new Error("Could not record the payment batch. Try again.");
       }
-      return toBatch(data);
+      return toBatch(data as BatchRow);
     },
 
     async cancel({ batchId, cancelledBy, reason }) {
-      const { data, error } = await db
-        .from(PAYMENT_BATCH_TABLE)
+      const { data, error } = await batchTable(db)
         .update({
           status: "cancelled",
           cancelled_by: cancelledBy,
@@ -169,8 +222,7 @@ export function supabasePaymentBatchStore(db: Db): PaymentBatchStore {
     },
 
     async list(runId) {
-      const { data, error } = await db
-        .from(PAYMENT_BATCH_TABLE)
+      const { data, error } = await batchTable(db)
         .select(COLUMNS)
         .eq("payroll_run_id", runId)
         .order("created_at", { ascending: false });
@@ -195,8 +247,7 @@ export async function loadUserNames(
   const ids = [...new Set(userIds.filter(Boolean))];
   if (!ids.length) return {};
   try {
-    const { data, error } = await db
-      .from("employees")
+    const { data, error } = await (db.from("employees") as EmployeeNamesQuery)
       .select("user_id, name")
       .in("user_id", ids);
     if (error || !data) return {};

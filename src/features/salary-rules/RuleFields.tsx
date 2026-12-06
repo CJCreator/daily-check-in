@@ -9,7 +9,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { RuleParams, WeekOffPattern } from "@/lib/payroll";
+import type {
+  PayDivisorStrategy,
+  RuleParams,
+  WeekOffPattern,
+} from "@/lib/payroll";
 
 import { PtStateRulesSection } from "./PtStateRulesSection";
 
@@ -178,7 +182,7 @@ export function RuleFields({
             onValueChange={(val) =>
               onChange({
                 ...value,
-                pay_divisor_strategy: val as any,
+                pay_divisor_strategy: val as PayDivisorStrategy,
               })
             }
           >
