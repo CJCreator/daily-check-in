@@ -58,9 +58,7 @@ export const myProfile = createServerFn({ method: "GET" })
         : Promise.resolve({ data: null }),
     ]);
 
-    const nameById = new Map(
-      (people ?? []).map((p: any) => [p.id as string, p.name as string]),
-    );
+    const nameById = new Map((people ?? []).map((p) => [p.id, p.name]));
     const lookup = (id: string | null) =>
       id ? (nameById.get(id) ?? null) : null;
 
@@ -73,7 +71,7 @@ export const myProfile = createServerFn({ method: "GET" })
       exit_date: me.exit_date,
       status: me.status,
       active: me.active,
-      team_name: (team as any)?.name ?? null,
+      team_name: team?.name ?? null,
       reporting_manager: lookup(me.reporting_manager_id),
       skip_level_manager: lookup(me.skip_level_manager_id),
       hr_contact: lookup(me.hr_contact_id),

@@ -9,14 +9,19 @@
  * never repeat under concurrency; an experience or relieving letter needs an employee in offboarding.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
-const run = async (q: any) => {
+const run = async (q: PromiseLike<unknown>) => {
   await q;
 };
 
-async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
+async function failsWith(
+  tx: postgres.TransactionSql,
+  fn: () => Promise<unknown>,
+  pattern: RegExp,
+) {
   let message = "";
   try {
     await tx.savepoint(async () => {
@@ -32,7 +37,7 @@ let counter = 0;
 const nextNumber = (prefix = "OFF") =>
   `${prefix}/2099/${String(++counter + Math.floor(Math.random() * 1e6)).padStart(7, "0")}`;
 
-async function seedLetters(tx: any, f: Fixture) {
+async function seedLetters(tx: postgres.TransactionSql, f: Fixture) {
   await tx`INSERT INTO public.user_roles (user_id, role)
            SELECT ${f.userId}, 'employee'
            WHERE NOT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = ${f.userId})`;
@@ -49,6 +54,8 @@ async function seedLetters(tx: any, f: Fixture) {
   };
 }
 
+type LetterIds = Awaited<ReturnType<typeof seedLetters>>;
+
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: HR letters (0093)",
   () => {
@@ -60,22 +67,20 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (tx) =>
           tx`SELECT key, enabled, body FROM public.letter_templates ORDER BY key`,
       );
-      expect(rows.map((r: any) => r.key)).toEqual([
+      expect(rows.map((r) => r.key)).toEqual([
         "appointment",
         "experience",
         "offer",
         "relieving",
       ]);
       expect(
-        rows.every(
-          (r: any) => r.enabled && r.body.includes("{{employee_name}}"),
-        ),
+        rows.every((r) => r.enabled && r.body.includes("{{employee_name}}")),
       ).toBe(true);
     });
 
     describe("reads", () => {
       test("HR reads templates and every issued letter", async () => {
-        let ids: any;
+        let ids!: LetterIds;
         const out = await asRole(
           "authenticated",
           async (tx) => ({
@@ -95,7 +100,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       });
 
       test("an employee reads only their own letters, and no templates", async () => {
-        let ids: any;
+        let ids!: LetterIds;
         const out = await asRole(
           "authenticated",
           async (tx) => ({
@@ -109,11 +114,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
         );
         expect(out.templates).toEqual([]);
-        expect(out.letters.map((r: any) => r.id)).toEqual([ids.own]);
+        expect(out.letters.map((r: { id: string }) => r.id)).toEqual([ids.own]);
       });
 
       test("a colleague cannot read someone else's letter by id", async () => {
-        let ids: any;
+        let ids!: LetterIds;
         const rows = await asRole(
           "authenticated",
           (tx) =>
@@ -129,7 +134,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
       for (const persona of ["team_lead", "manager"] as const) {
         test(`a ${persona} reads only their own letter, not their team's`, async () => {
-          let ids: any;
+          let ids!: LetterIds;
           const rows = await asRole<{ id: string }[]>(
             "authenticated",
             (tx) => tx`SELECT id FROM public.issued_letters`,
@@ -142,7 +147,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
               },
             },
           );
-          expect(rows.map((r: any) => r.id)).toEqual([ids.own]);
+          expect(rows.map((r) => r.id)).toEqual([ids.own]);
         });
       }
 
@@ -171,7 +176,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 
     describe("writes are server-only", () => {
       for (const persona of ["employee", "hr_admin"] as const) {
-        const denied = (write: (tx: any, f: Fixture) => PromiseLike<unknown>) =>
+        const denied = (
+          write: (
+            tx: postgres.TransactionSql,
+            f: Fixture,
+          ) => PromiseLike<unknown>,
+        ) =>
           expect(
             asRole("authenticated", (tx, f) => run(write(tx, f)), { persona }),
           ).rejects.toThrow(/permission denied/i);
@@ -272,7 +282,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           await sql`DELETE FROM public.letter_counters WHERE year = ${year}`;
           const results = await Promise.all(
             Array.from({ length: 24 }, () =>
-              sql.begin(async (tx: any) => {
+              sql.begin(async (tx) => {
                 await tx.unsafe("SET LOCAL ROLE service_role");
                 const [{ n }] =
                   await tx`SELECT public.next_letter_number('appointment', ${year}) AS n`;
@@ -292,7 +302,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     describe("rules held in the table", () => {
-      const issue = (tx: any, f: Fixture, key: string) =>
+      const issue = (tx: postgres.TransactionSql, f: Fixture, key: string) =>
         run(
           tx`INSERT INTO public.issued_letters (employee_id, template_key, letter_number)
            VALUES (${f.employeeId}, ${key}, ${nextNumber()})`,

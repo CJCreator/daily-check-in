@@ -25,8 +25,39 @@ import {
   rehireFormerEmployee,
 } from "@/lib/onboarding.server";
 
-type Row = Record<string, any>;
-type Filter = { op: "eq" | "neq" | "in"; field: string; val: any };
+type Row = Record<string, unknown>;
+type Filter =
+  | { op: "eq" | "neq"; field: string; val: unknown }
+  | { op: "in"; field: string; val: unknown[] };
+type QueryResult = { data: Row[] | null; error: { message: string } | null };
+type Chain = {
+  select: () => Chain;
+  update: (values: Row) => Chain;
+  delete: () => Chain;
+  eq: (field: string, val: unknown) => Chain;
+  neq: (field: string, val: unknown) => Chain;
+  in: (field: string, val: unknown[]) => Chain;
+  maybeSingle: () => Promise<{ data: Row | null; error: QueryResult["error"] }>;
+  then: PromiseLike<QueryResult>["then"];
+};
+type LeaveChain = {
+  select: () => LeaveChain;
+  delete: () => LeaveChain;
+  insert: (v: Row | Row[]) => LeaveChain;
+  eq: (f: string, v: unknown) => LeaveChain;
+  is: () => LeaveChain;
+  maybeSingle: () => Promise<{ data: Row | null; error: null }>;
+  then: PromiseLike<{ data: Row[] | null; error: null }>["then"];
+};
+type AuditEntry = {
+  action: string;
+  actorUserId: string;
+  metadata: Row & {
+    reason: string;
+    previous: { lastWorkingDay: string };
+    cancelledClearances: unknown[];
+  };
+};
 
 function makeDb(seed: Record<string, Row[]>) {
   const tables: Record<string, Row[]> = {
@@ -41,11 +72,11 @@ function makeDb(seed: Record<string, Row[]>) {
 
   const matches = (row: Row, filters: Filter[]) =>
     filters.every((f) =>
-      f.op === "eq"
-        ? row[f.field] === f.val
-        : f.op === "neq"
-          ? row[f.field] !== f.val
-          : (f.val as any[]).includes(row[f.field]),
+      f.op === "in"
+        ? f.val.includes(row[f.field])
+        : f.op === "eq"
+          ? row[f.field] === f.val
+          : row[f.field] !== f.val,
     );
 
   function from(table: string) {
@@ -78,7 +109,7 @@ function makeDb(seed: Record<string, Row[]>) {
       for (const r of hit) Object.assign(r, payload);
       return { data: hit.map((r) => ({ id: r.id })), error: null };
     };
-    const chain: any = {
+    const chain: Chain = {
       select: () => chain,
       update: (values: Row) => {
         action = "update";
@@ -89,15 +120,15 @@ function makeDb(seed: Record<string, Row[]>) {
         action = "delete";
         return chain;
       },
-      eq: (field: string, val: any) => {
+      eq: (field: string, val: unknown) => {
         filters.push({ op: "eq", field, val });
         return chain;
       },
-      neq: (field: string, val: any) => {
+      neq: (field: string, val: unknown) => {
         filters.push({ op: "neq", field, val });
         return chain;
       },
-      in: (field: string, val: any[]) => {
+      in: (field: string, val: unknown[]) => {
         filters.push({ op: "in", field, val });
         return chain;
       },
@@ -105,8 +136,7 @@ function makeDb(seed: Record<string, Row[]>) {
         const res = run();
         return { data: res.data?.[0] ?? null, error: res.error };
       },
-      then: (resolve: any, reject: any) =>
-        Promise.resolve(run()).then(resolve, reject),
+      then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
     };
     return chain;
   }
@@ -141,9 +171,10 @@ function makeDb(seed: Record<string, Row[]>) {
 }
 
 function auditSpy() {
-  const entries: any[] = [];
-  const audit = async (_db: any, entry: any) => {
-    entries.push(entry);
+  const entries: AuditEntry[] = [];
+  const audit = async (_db: unknown, entry: unknown) => {
+    // The writer hands over the audit row untyped; this spy expects the withdrawal shape.
+    entries.push(entry as AuditEntry);
   };
   return { entries, audit };
 }
@@ -622,7 +653,7 @@ function makeLeaveDb(seed: Record<string, Row[]>) {
   function from(table: string) {
     let action: "select" | "delete" | "insert" = "select";
     let inserted: Row[] = [];
-    const eqs: [string, any][] = [];
+    const eqs: [string, unknown][] = [];
     const run = () => {
       tables[table] ??= [];
       if (action === "insert") {
@@ -638,7 +669,7 @@ function makeLeaveDb(seed: Record<string, Row[]>) {
       }
       return { data: hit, error: null };
     };
-    const chain: any = {
+    const chain: LeaveChain = {
       select: () => chain,
       delete: () => ((action = "delete"), chain),
       insert: (v: Row | Row[]) => (
@@ -646,10 +677,10 @@ function makeLeaveDb(seed: Record<string, Row[]>) {
         (inserted = Array.isArray(v) ? v : [v]),
         chain
       ),
-      eq: (f: string, v: any) => (eqs.push([f, v]), chain),
+      eq: (f: string, v: unknown) => (eqs.push([f, v]), chain),
       is: () => chain,
       maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
-      then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
+      then: (res, rej) => Promise.resolve(run()).then(res, rej),
     };
     return chain;
   }
@@ -719,7 +750,7 @@ describe("Rehire leave balances", () => {
     });
     // Starts 16 Dec 2026: 16 of 31 days employed, 2 x 16/31 = 1.03 -> 1 (half-day rounding).
     const res = await resetLeaveBalancesForRehire(
-      db as any,
+      db as unknown as Parameters<typeof resetLeaveBalancesForRehire>[0],
       "e2",
       "2026-12-16",
       {

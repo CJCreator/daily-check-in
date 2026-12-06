@@ -276,7 +276,7 @@ test("Leave Balance: re-running rollover does not overwrite an already-rolled-ov
   // Simulate January accrual having already posted to 2026 before a second
   // (retried) rollover run happens.
   const row2026 = db.tables.leave_balances.find(
-    (b: any) => b.year === 2026 && b.code_id === CL_CODE,
+    (b) => b.year === 2026 && b.code_id === CL_CODE,
   );
   row2026.accrued_days = 1;
 
@@ -404,16 +404,18 @@ test("Leave Balance: carry-forward falls back to the org salary rule cap when th
 function balanceClient(
   db: InMemoryTestDatabase,
   options: {
-    lock?: (args: Record<string, any>) => { data: any; error: any } | null;
+    lock?: (
+      args: Record<string, unknown>,
+    ) => { data: unknown; error: unknown } | null;
     auditError?: string;
   } = {},
 ) {
   const client = db.createSupabaseClient();
   const baseRpc = client.rpc as unknown as (
     name: string,
-    args: Record<string, any>,
+    args: Record<string, unknown>,
   ) => Promise<unknown>;
-  client.rpc = (async (name: string, args: Record<string, any>) => {
+  client.rpc = (async (name: string, args: Record<string, unknown>) => {
     if (name !== "lock_leave_balance") return baseRpc(name, args);
     if (options.lock) {
       const custom = options.lock(args);

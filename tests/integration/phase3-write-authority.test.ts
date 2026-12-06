@@ -20,6 +20,7 @@
  * Each case runs one past-date update and counts the rows it changed (or records the refusal).
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import {
   asRole,
   testDbUrl,
@@ -30,11 +31,15 @@ import { skipWithoutDb } from "./skip-guard";
 
 const PAST_DATE = "2026-09-07";
 
-const employeeRole = async (tx: any, f: Fixture) => {
+const employeeRole = async (tx: postgres.TransactionSql, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
 };
 
-async function seedEntry(tx: any, employeeId: string, f: Fixture) {
+async function seedEntry(
+  tx: postgres.TransactionSql,
+  employeeId: string,
+  f: Fixture,
+) {
   await tx`INSERT INTO public.attendance_entries (employee_id, date, code_id)
     VALUES (${employeeId}, ${PAST_DATE}, ${f.attendanceCodeId})`;
 }
@@ -49,7 +54,7 @@ async function setCode(
   persona: Persona,
   targetOf: (f: Fixture) => string,
   shortCode: string,
-  seed?: (tx: any, f: Fixture) => Promise<void>,
+  seed?: (tx: postgres.TransactionSql, f: Fixture) => Promise<void>,
 ): Promise<number> {
   return asRole(
     mode === "browser" ? "authenticated" : "owner",
@@ -80,7 +85,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: attendance write authority (0071, 0072, 0103)",
   () => {
     test("a skip-level manager's direct leave-code write is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) => {
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) => {
         await tx`UPDATE public.employees SET skip_level_manager_id = ${f.employeeId} WHERE id = ${f.colleagueEmployeeId}`;
         await seedEntry(tx, f.colleagueEmployeeId, f);
       };
@@ -96,7 +101,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("HR's direct leave-code write for any employee is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.colleagueEmployeeId, f);
       await expect(
         setCode(
@@ -110,7 +115,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead's direct self-markable write for a teammate is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.teammateEmployeeId, f);
       await expect(
         setCode("browser", "team_lead", (f) => f.teammateEmployeeId, "P", seed),
@@ -118,7 +123,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead's direct leave-code write for a teammate is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.teammateEmployeeId, f);
       await expect(
         setCode(
@@ -132,7 +137,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("an employee's direct write to a colleague's past attendance is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.colleagueEmployeeId, f);
       await expect(
         setCode("browser", "employee", (f) => f.colleagueEmployeeId, "P", seed),
@@ -140,7 +145,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("an employee's direct write to their own past attendance is refused for the browser role", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.employeeId, f);
       await expect(
         setCode("browser", "employee", (f) => f.employeeId, "P", seed),
@@ -148,7 +153,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("the service-role write path still updates attendance (server functions, REM-041)", async () => {
-      const seed = async (tx: any, f: Fixture) =>
+      const seed = async (tx: postgres.TransactionSql, f: Fixture) =>
         seedEntry(tx, f.colleagueEmployeeId, f);
       expect(
         await setCode(

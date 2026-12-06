@@ -65,7 +65,11 @@ export const TEST_IDS = {
   },
 };
 
-export async function seedDatabase(db: InMemoryTestDatabase | any) {
+export async function seedDatabase(
+  db:
+    | InMemoryTestDatabase
+    | ReturnType<InMemoryTestDatabase["createSupabaseClient"]>,
+) {
   // 1. Teams
   const teams = [
     {

@@ -6,11 +6,29 @@ import {
   supersedeLeaveRequest,
 } from "@/lib/attendance-correction.server";
 
-function fakeDb(opts: { runs?: any[]; request?: any; updateFails?: boolean }) {
-  const updates: any[] = [];
-  const db: any = {
+type FakeRow = Record<string, unknown>;
+
+type FakeQuery = {
+  select: () => FakeQuery;
+  in: () => FakeQuery;
+  lte: () => FakeQuery;
+  gte: () => FakeQuery;
+  eq: () => FakeQuery;
+  insert: () => Promise<FakeRow>;
+  maybeSingle: () => Promise<{ data: FakeRow | undefined }>;
+  update: (v: FakeRow) => FakeQuery;
+  then: (r: (result: { data: FakeRow[] }) => unknown) => unknown;
+};
+
+function fakeDb(opts: {
+  runs?: FakeRow[];
+  request?: FakeRow;
+  updateFails?: boolean;
+}) {
+  const updates: { table: string; v: FakeRow }[] = [];
+  const db = {
     from(table: string) {
-      const q: any = {
+      const q: FakeQuery = {
         select: () => q,
         in: () => q,
         lte: () => q,
@@ -18,12 +36,12 @@ function fakeDb(opts: { runs?: any[]; request?: any; updateFails?: boolean }) {
         eq: () => q,
         insert: async () => ({}),
         maybeSingle: async () => ({ data: opts.request }),
-        update: (v: any) => {
+        update: (v: FakeRow) => {
           if (opts.updateFails) throw new Error("column missing");
           updates.push({ table, v });
           return q;
         },
-        then: (r: any) =>
+        then: (r) =>
           r({ data: table === "payroll_runs" ? (opts.runs ?? []) : [] }),
       };
       return q;
