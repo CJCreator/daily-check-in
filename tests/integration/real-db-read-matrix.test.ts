@@ -124,12 +124,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("a team lead sees only the team_lead rows", async () => {
-      const roleKeys = await asRole<Row[]>(
+      const roleKeys = await asRole<{ role_key: string }[]>(
         "authenticated",
         (tx) => tx`SELECT DISTINCT role_key FROM public.role_permissions`,
         { persona: "team_lead" },
       );
-      expect(roleKeys.map((r: any) => r.role_key)).toEqual(["team_lead"]);
+      expect(roleKeys.map((r) => r.role_key)).toEqual(["team_lead"]);
     });
 
     // getPermissionGrants (access.functions.ts) lets a teams.manage holder in, and without roles.assign
@@ -155,9 +155,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             SELECT count(*)::int AS total FROM public.role_permissions`;
           await tx.unsafe("SET LOCAL ROLE authenticated");
 
-          expect(new Set(visible.map((r: any) => r.role_key))).toEqual(
-            new Set(["manager"]),
-          );
+          expect(
+            new Set(visible.map((r: { role_key: string }) => r.role_key)),
+          ).toEqual(new Set(["manager"]));
           expect(visible.length).toBe(n);
           expect(n).toBeGreaterThan(0);
           expect(n).toBeLessThan(total);

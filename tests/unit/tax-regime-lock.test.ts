@@ -11,11 +11,24 @@ import {
 
 const EMP = "11111111-1111-4111-8111-111111111111";
 
-function makeDb() {
+interface MockQuery {
+  select: () => MockQuery;
+  eq: () => MockQuery;
+  maybeSingle: () => Promise<{ data: null }>;
+  update: (v: unknown) => MockQuery;
+  insert: (v: unknown) => MockQuery;
+  then: (resolve: (v: unknown) => void) => void;
+}
+
+interface MockDb {
+  from: () => MockQuery;
+}
+
+function makeDb(): { db: MockDb; writes: unknown[] } {
   const writes: unknown[] = [];
-  const db: any = {
+  const db: MockDb = {
     from() {
-      const b: any = {
+      const b: MockQuery = {
         select: () => b,
         eq: () => b,
         maybeSingle: async () => ({ data: null }),

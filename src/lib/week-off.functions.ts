@@ -22,7 +22,7 @@ export const getWeekOffRules = createServerFn({ method: "GET" })
       .from("salary_rules")
       .select("team_id, week_off_pattern, custom_week_off_days");
     if (error) throw new Error("Could not load week-off rules.");
-    return ((data ?? []) as any[]).map((r) => ({
+    return (data ?? []).map((r) => ({
       team_id: (r.team_id as string | null) ?? null,
       week_off_pattern: (r.week_off_pattern as string | null) ?? null,
       custom_week_off_days: Array.isArray(r.custom_week_off_days)
