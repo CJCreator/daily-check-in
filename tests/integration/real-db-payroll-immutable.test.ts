@@ -9,6 +9,7 @@
  *
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
+import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
@@ -17,7 +18,7 @@ const suffix = () => Math.random().toString(36).slice(2, 10);
 
 /** Read as the connection owner, then go back to the role the call runs as. */
 async function asOwner<T>(
-  tx: any,
+  tx: postgres.TransactionSql,
   role: "authenticated" | "service_role",
   read: () => Promise<T>,
 ): Promise<T> {
@@ -30,13 +31,16 @@ async function asOwner<T>(
 }
 
 /** Sign the session in as another user (the JWT claims PostgREST would set). */
-async function signInAs(tx: any, userId: string) {
+async function signInAs(tx: postgres.TransactionSql, userId: string) {
   await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
 /** Add an HR or admin user with an employee record, seeded while triggers are off. */
-async function addStaff(tx: any, role: "hr_admin" | "admin" | "employee") {
+async function addStaff(
+  tx: postgres.TransactionSql,
+  role: "hr_admin" | "admin" | "employee",
+) {
   const [{ uid }] = await tx`
     INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), ${`staff-${suffix()}@example.test`})
     RETURNING id AS uid`;
@@ -50,17 +54,18 @@ async function addStaff(tx: any, role: "hr_admin" | "admin" | "employee") {
 }
 
 /** Finalize as the signed-in user, through the RPC the server function calls. */
-async function finalizeAs(tx: any, runId: string) {
+async function finalizeAs(tx: postgres.TransactionSql, runId: string) {
   await tx`SELECT public.finalize_payroll_run(${runId}::uuid)`;
 }
 
-async function publishAs(tx: any, runId: string) {
+async function publishAs(tx: postgres.TransactionSql, runId: string) {
   await tx`SELECT public.publish_payroll_run(${runId}::uuid)`;
 }
 
 /** Finalize the fixture run while triggers are off, so the attempt under test runs on a locked run. */
 const lockedRun =
-  (preparer: "fixture" | "none") => async (tx: any, f: Fixture) => {
+  (preparer: "fixture" | "none") =>
+  async (tx: postgres.TransactionSql, f: Fixture) => {
     await tx`
       UPDATE public.payroll_runs
          SET status = 'finalized', finalized_at = now(),

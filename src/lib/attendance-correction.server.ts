@@ -3,8 +3,23 @@ import {
   type AttendanceCorrectionActor,
 } from "@/lib/attendance-correction";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
+import type { Tables } from "@/integrations/supabase/types";
+import type * as ChainFlow from "@/lib/chain-flow.server";
+import type { Role } from "@/lib/roles";
 
 type Db = any;
+/** The employee columns the attendance-correction check reads. */
+type TargetRow = {
+  id: string;
+  team_id: string | null;
+  skip_level_manager_id: string | null;
+};
+
+type FlowFns = {
+  syncRequest: (
+    ...args: Parameters<typeof ChainFlow.syncRequest>
+  ) => Promise<unknown>;
+};
 
 export type PayrollLockState = {
   hasLockedRun: boolean;
@@ -53,8 +68,8 @@ export async function assertCanCorrectAttendance(
     loadAttendanceCorrectionTopology(db, actor),
   ]);
 
-  const targetById = new Map<string, any>(
-    ((targets ?? []) as any[]).map((target) => [target.id, target]),
+  const targetById = new Map(
+    ((targets ?? []) as TargetRow[]).map((target) => [target.id, target]),
   );
 
   for (const targetEmployeeId of targetEmployeeIds) {
@@ -78,11 +93,11 @@ export async function assertCanCorrectAttendance(
 
 export async function supersedeLeaveRequest(
   db: Db,
-  flowFns: any,
+  flowFns: FlowFns,
   params: {
     requestId: string;
     actorEmployeeId: string | null;
-    actorRole: string;
+    actorRole: Role;
     comment: string;
   },
 ): Promise<void> {
@@ -136,9 +151,13 @@ export async function markDraftRunsNeedRecalc(
   if (dates.length === 0) return;
   const sorted = [...dates].sort();
   try {
+    // needs_recalc (0134) is not in the generated types yet.
+    const values = { needs_recalc: true } as unknown as Partial<
+      Tables<"payroll_runs">
+    >;
     await db
       .from("payroll_runs")
-      .update({ needs_recalc: true })
+      .update(values)
       .eq("status", "draft")
       .lte("period_start", sorted[sorted.length - 1]!)
       .gte("period_end", sorted[0]!);
@@ -174,7 +193,7 @@ export async function payrollLockState(
   }
 
   for (const date of dates) {
-    for (const run of lockedRuns as any[]) {
+    for (const run of lockedRuns) {
       if (date >= run.period_start && date <= run.period_end) {
         return { hasLockedRun: true, locked: true };
       }

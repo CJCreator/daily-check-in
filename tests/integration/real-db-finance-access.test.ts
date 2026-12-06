@@ -6,6 +6,7 @@
  *
  * Runs against a real Postgres (TEST_DATABASE_URL). Each case plants its own rows and rolls back.
  */
+import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import {
   asRole,
@@ -19,7 +20,7 @@ import { skipWithoutDb } from "./skip-guard";
 type Row = Record<string, unknown>;
 
 /** Financial rows belonging to the colleague on the *other* team, i.e. not the caller's report. */
-async function plantFinance(tx: any, f: Fixture) {
+async function plantFinance(tx: postgres.TransactionSql, f: Fixture) {
   await tx`INSERT INTO public.employee_tax_declarations (employee_id, financial_year)
            VALUES (${f.colleagueEmployeeId}, '2026-27')`;
   await tx`INSERT INTO public.payroll_ytd_accumulators (employee_id, financial_year)

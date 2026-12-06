@@ -123,7 +123,7 @@ export function useApprovalsData(hiddenIds: Set<string>) {
 
   // Memoized stage descriptions for each request to avoid recomputing on render
   const viewsMap = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, ReturnType<typeof describeStages>>();
     for (const r of requests) {
       const employee = employeeById.get(r.employee_id);
       const chain =

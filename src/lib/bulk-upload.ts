@@ -147,8 +147,8 @@ export async function downloadWorkbook(
     bytes = input;
   } else if (input instanceof ArrayBuffer) {
     bytes = new Uint8Array(input);
-  } else if (input && typeof (input as any).xlsx?.writeBuffer === "function") {
-    bytes = new Uint8Array(await (input as any).xlsx.writeBuffer());
+  } else if (input && typeof input.xlsx?.writeBuffer === "function") {
+    bytes = new Uint8Array(await input.xlsx.writeBuffer());
   } else {
     throw new Error("Invalid workbook format");
   }

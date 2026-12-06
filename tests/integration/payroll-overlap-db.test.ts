@@ -44,14 +44,15 @@ async function psql(body: string): Promise<{ ok: boolean; err: string }> {
     onnotice: () => {},
   });
   try {
-    await sql.begin(async (tx: any) => {
+    await sql.begin(async (tx) => {
       await tx.unsafe(body);
       throw new Rollback();
     });
     return { ok: true, err: "" };
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (e instanceof Rollback) return { ok: true, err: "" };
-    return { ok: false, err: String(e?.message ?? e) };
+    const message = e instanceof Error ? e.message : undefined;
+    return { ok: false, err: String(message ?? e) };
   } finally {
     await sql.end();
   }
