@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
 import { submitLeaveRequestRangeCore } from "../../src/lib/approvals.functions";
-import { computePayslip, DEFAULT_RULE, round2 } from "../../src/lib/payroll";
+import { computePayslip, DEFAULT_RULE } from "../../src/lib/payroll";
 
 test("Composite half-day entry creation: employee can have first_half and second_half on same date", async () => {
   const db = new InMemoryTestDatabase();

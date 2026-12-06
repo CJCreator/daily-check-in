@@ -6,17 +6,46 @@ import {
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { DECISION_MESSAGE } from "@/lib/reimbursements";
 import {
   claimReceiptUrl,
   decideClaim,
+  getClaimRules,
   listAllClaims,
   listClaimsToApprove,
   listMyClaims,
   listReimbursementCategories,
+  saveClaimRules,
   submitClaim,
   withdrawClaim,
 } from "@/lib/reimbursements.functions";
 import { queryKeys } from "@/lib/queryKeys";
+
+/** Under the "reimbursements" prefix, so every claim refresh also refreshes the rules. */
+const CLAIM_RULES_KEY = [...queryKeys.reimbursements(), "rules"] as const;
+
+export const claimRulesQuery = queryOptions({
+  queryKey: CLAIM_RULES_KEY,
+  queryFn: () => getClaimRules(),
+});
+
+/** HR: save the per-category caps, taxable flags and the extra-approval amount. */
+export function useSaveClaimRules() {
+  const qc = useQueryClient();
+  const save = useServerFn(saveClaimRules);
+  return useMutation({
+    mutationFn: save,
+    onSuccess: () => {
+      toast.success("Claim rules saved.");
+      void qc.invalidateQueries({ queryKey: CLAIM_RULES_KEY });
+      void qc.invalidateQueries({
+        queryKey: queryKeys.reimbursements.categories(),
+      });
+    },
+    onError: (e: unknown) =>
+      toast.error(e instanceof Error ? e.message : "Something went wrong."),
+  });
+}
 
 export const claimCategoriesQuery = queryOptions({
   queryKey: queryKeys.reimbursements.categories(),
@@ -78,8 +107,12 @@ export function useClaimMutations() {
   return {
     submit: useMutation({
       mutationFn: submit,
-      onSuccess: () => {
-        toast.success("Claim submitted.");
+      onSuccess: (result) => {
+        toast.success(
+          result.needsSecondApproval
+            ? "Claim submitted. It needs two approvals because of its amount."
+            : "Claim submitted.",
+        );
         refresh();
         void qc.invalidateQueries({ queryKey: queryKeys.documents.mine() });
       },
@@ -88,9 +121,7 @@ export function useClaimMutations() {
     decide: useMutation({
       mutationFn: decide,
       onSuccess: (result) => {
-        toast.success(
-          result.status === "approved" ? "Claim approved." : "Claim rejected.",
-        );
+        toast.success(DECISION_MESSAGE[result.status]);
         refresh();
       },
       onError: fail,

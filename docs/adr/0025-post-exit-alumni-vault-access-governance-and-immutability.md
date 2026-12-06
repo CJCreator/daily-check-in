@@ -17,10 +17,10 @@ Once an employee departs and their F&F settlement is finalized:
 ## Decision
 
 1. **Alumni Vault (Read-Only Window)**:
-   - When an employee reaches `settled_and_archived`, their `employees.active` flag is set to `false`.
+   - When the F&F settlement is settled, the employee moves to the offboarding state `alumni` (not straight to `settled_and_archived`). Their `employees.active` flag is set to `false`, and `employees.alumni_access_until` is set to the settlement date plus the access window. The employee only reaches `settled_and_archived` when that window ends (see below).
    - `canReachPath` and RLS policies restrict the user's portal access strictly to an "Alumni Vault" view: access to `/my-payslips`, `/profile` (own record only), and the exit document triad download endpoints.
    - All access to `/mark`, `/requests`, `/approvals`, `/report`, `/employees`, and `/home` operational hero cards is strictly forbidden.
-   - Access persists for an admin-configurable window (default: `90` days, stored in `fnf_settings.alumni_portal_days`). After this window expires, Supabase auth login is deactivated.
+   - Access persists for an admin-configurable window (default: `90` days, stored in `fnf_settings.alumni_portal_days`). After this window expires, the daily alumni-expiry job switches off their Supabase sign-in (`ban_duration`) and moves them to `settled_and_archived`. The database function `alumni_access_active` (migration 0071) answers "is this person still inside the window", using the `alumni` state and `alumni_access_until`.
 
 2. **Database-Level Immutability via Trigger**:
    - Similar to finalized monthly payroll runs (`check_payroll_run_immutability`), any row in `fnf_settlements` with `status = 'settled'` cannot be modified or deleted.
@@ -41,4 +41,4 @@ Once an employee departs and their F&F settlement is finalized:
 ## Implementation status (2026-09-29)
 
 - **Applied in:** migration 0019, 0042 (`alumni_access_active`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
-- **Verified by:** The 90-day window (F14) and the rule that an employee sees only their own **settled** settlement, never a colleague's: `tests/integration/real-db-fnf-notifications-access.test.ts`. Sign-in is disabled at settlement (`ban_duration`, `src/lib/fnf.functions.ts`).
+- **Verified by:** The 90-day window (F14) and the rule that an employee sees only their own **settled** settlement, never a colleague's: `tests/integration/real-db-fnf-notifications-access.test.ts`. Sign-in stays open during the alumni window and is switched off when it ends (`expireAlumniAccess` in `src/lib/offboarding.server.ts`, run by the `alumni-expiry-daily` job). Migrations 0042 and 0071 together define the state.

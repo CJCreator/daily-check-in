@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const suffix = () => Math.random().toString(36).slice(2, 10);
 
@@ -30,7 +31,7 @@ async function asOwner<T>(
 
 /** Sign the session in as another user (the JWT claims PostgREST would set). */
 async function signInAs(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
+  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
@@ -67,7 +68,7 @@ const lockedRun =
        WHERE id = ${f.payrollRunId}`;
   };
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: payroll finalized immutability (0082)",
   () => {
     // ---- Recording who prepared and who confirmed ------------------------------

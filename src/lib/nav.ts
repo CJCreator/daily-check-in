@@ -49,6 +49,8 @@ export type NavPath =
   | "/locations"
   | "/settings/organization"
   | "/data-retention"
+  | "/data-requests"
+  | "/mfa"
   | "/system-health"
   | "/access"
   | "/balances-import"
@@ -94,7 +96,8 @@ export type NavOptions = {
 };
 
 const SELF = (perm: PermissionKey): readonly NavGrant[] => [[perm, "self"]];
-const ORG = (perm: PermissionKey): readonly NavGrant[] => [[perm, "org"]];
+const ORG = (...perms: PermissionKey[]): readonly NavGrant[] =>
+  perms.map((perm): NavGrant => [perm, "org"]);
 
 /**
  * The registry. Array order is display order inside the primary bar and inside each hub.
@@ -191,6 +194,16 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     alumniLabel: "My Profile",
     layout: "narrow",
   },
+  {
+    // Optional for everyone who signs in with a password; HR and Admin must set it up (src/lib/mfa.ts).
+    // The page sits outside the signed-in guard, so this entry only lists it in the menu.
+    path: "/mfa",
+    label: "Two-step sign-in",
+    keywords: ["mfa", "authenticator", "security", "2fa", "two step"],
+    requires: "signed-in",
+    placement: "me",
+    layout: "narrow",
+  },
 
   // Team hub: approvers' views of the people they look after.
   {
@@ -253,7 +266,8 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     path: "/employees/offboarding",
     label: "Offboarding & F&F",
     keywords: ["exit", "full and final", "settlement"],
-    requires: ORG("people.offboard"),
+    // fnf.settle: Admin opens it confirm-only, to confirm settlements HR prepared.
+    requires: ORG("people.offboard", "fnf.settle"),
     placement: "people",
     layout: "wide",
   },
@@ -292,7 +306,8 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     path: "/payroll-runs",
     label: "Payroll Runs",
     keywords: ["payroll draft", "publish"],
-    requires: ORG("payroll.run"),
+    // payroll.publish: Admin opens it confirm-only, to publish runs HR finalized.
+    requires: ORG("payroll.run", "payroll.publish"),
     placement: "payroll",
     layout: "wide",
   },
@@ -379,6 +394,15 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     layout: "wide",
   },
   {
+    // HR only: people.edit at company scope. Matches how the page itself decides (data-requests.tsx).
+    path: "/data-requests",
+    label: "Data Requests",
+    keywords: ["privacy", "erase", "anonymise", "personal data", "dpdp"],
+    requires: ORG("people.edit"),
+    placement: "admin",
+    layout: "wide",
+  },
+  {
     path: "/system-health",
     label: "System Health",
     keywords: ["sweeps", "diagnostics", "jobs"],
@@ -426,11 +450,11 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
   admin: {
     label: "Admin",
     description:
-      "Roles and access, organization settings, data retention, system health, audit log and go-live readiness.",
+      "Roles and access, organization settings, data retention, data requests, system health, audit log and go-live readiness.",
   },
   me: {
     label: "Me",
-    description: "Tax declaration, reimbursements, holidays and your profile.",
+    description: "Tax declaration, reimbursements, holidays, your profile and two-step sign-in.",
   },
 };
 
@@ -582,8 +606,7 @@ export function findNavRoute(path: string): NavRoute | undefined {
   const clean = cleanPathOf(path);
   let best: NavRoute | undefined;
   for (const route of NAV_ROUTES) {
-    const matches =
-      clean === route.path || clean.startsWith(`${route.path}/`);
+    const matches = clean === route.path || clean.startsWith(`${route.path}/`);
     if (matches && (!best || route.path.length > best.path.length)) {
       best = route;
     }
@@ -666,6 +689,19 @@ export function resolveGuardRedirect(
  */
 export function getContentLayout(path: string): ContentLayout {
   return findNavRoute(path)?.layout ?? "narrow";
+}
+
+/**
+ * The page heading for a path, taken from the menu list. Only an exact match counts, so a detail
+ * page under a menu entry keeps its own heading. Returns undefined when the menu has no entry.
+ */
+export function getPageTitle(
+  path: string,
+  opts?: NavOptions,
+): string | undefined {
+  const clean = cleanPathOf(path);
+  const route = NAV_ROUTES.find((r) => r.path === clean);
+  return route ? labelFor(route, opts) : undefined;
 }
 
 /** Team leads, managers, and HR edit attendance reports in their respective scopes. */

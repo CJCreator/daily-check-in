@@ -134,8 +134,9 @@ describe("Auth-user rollback", () => {
       roleInsertError: "permission denied for user_roles",
     });
 
+    // REM-035: raw database text is logged server-side and replaced with a fixed message.
     await expect(createPendingAccount(admin, account)).rejects.toThrow(
-      "permission denied for user_roles",
+      "Could not save user roles.",
     );
 
     expect(state.deletedAuthUserIds).toEqual(["auth-priya@example.com"]);

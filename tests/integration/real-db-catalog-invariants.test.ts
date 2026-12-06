@@ -8,13 +8,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw catalog query; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
 
 const catalog = (fn: (tx: any) => Promise<Row[]>) => asRole("service_role", fn);
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: schema-wide access invariants",
   () => {
     test("every table in public has row-level security enabled", async () => {

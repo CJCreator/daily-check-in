@@ -69,6 +69,8 @@ type Draft = {
   archived: boolean;
   sort_order: number;
   payroll_treatment: PayrollTreatment;
+  /** Paid out in a Full & Final settlement (0128). Undefined before the column exists. */
+  is_encashable?: boolean;
 };
 
 const BLANK: Draft = {
@@ -89,6 +91,8 @@ function CodesPage() {
   const codes = codesQ.data ?? [];
   const { data: usage = {} } = useQuery(codeUsageQuery(codes.map((c) => c.id)));
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The "Encashable at exit" switch appears only once migration 0128 has added the column.
+  const hasEncashableColumn = codes.some((c) => "is_encashable" in c);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["codes"] });
@@ -114,6 +118,9 @@ function CodesPage() {
           archived: d.archived,
           sort_order: d.sort_order,
           payroll_treatment: d.payroll_treatment,
+          ...(hasEncashableColumn
+            ? { is_encashable: Boolean(d.is_encashable) }
+            : {}),
         },
       });
     },
@@ -258,6 +265,10 @@ function CodesPage() {
                             onClick={() =>
                               setDraft({
                                 ...code,
+                                is_encashable: Boolean(
+                                  (code as { is_encashable?: boolean | null })
+                                    .is_encashable,
+                                ),
                                 payroll_treatment:
                                   (code.payroll_treatment as PayrollTreatment) ??
                                   "paid_working",
@@ -411,6 +422,26 @@ function CodesPage() {
                   }
                 />
               </div>
+              {hasEncashableColumn && (
+                <div className="flex items-center justify-between rounded-md border px-3 py-2">
+                  <div>
+                    <Label htmlFor="encashable" className="text-sm font-normal">
+                      Encashable at exit
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Unused balance of this leave type is paid out in the Full
+                      &amp; Final settlement.
+                    </p>
+                  </div>
+                  <Switch
+                    id="encashable"
+                    checked={Boolean(draft.is_encashable)}
+                    onCheckedChange={(v) =>
+                      setDraft({ ...draft, is_encashable: v })
+                    }
+                  />
+                </div>
+              )}
             </div>
           )}
           <DialogFooter>

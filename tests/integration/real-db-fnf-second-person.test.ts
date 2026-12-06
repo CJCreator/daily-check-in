@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const SETTLEMENT_ID = "00000000-0000-4000-8000-00000000f0c1";
 const SECOND_HR = "00000000-0000-4000-8000-00000000f0c2";
@@ -35,7 +36,7 @@ async function asOwner<T>(
 
 /** Sign the session in as another user (the JWT claims PostgREST would set). */
 async function signInAs(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
+  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
@@ -119,7 +120,7 @@ async function readRow(tx: any) {
   };
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: F&F second-person confirm (0084)",
   () => {
     describe("browser role is refused every write (REM-041)", () => {
@@ -288,7 +289,7 @@ describe.skipIf(!testDbUrl)(
  * requireOrgPermission (has_org_permission), not requirePermission (can with no employee), because
  * the write that follows runs as the service role, where the database cannot re-check the scope.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: fnf.settle is checked at org scope on the server path",
   () => {
     test("an employee without fnf.settle cannot prepare a settlement", async () => {
@@ -299,11 +300,11 @@ describe.skipIf(!testDbUrl)(
             await tx`SELECT public.has_org_permission('fnf.settle') AS ok`;
           // The server gate refuses before any write. The browser role also has no UPDATE.
           expect(ok).toBe(false);
-          await tx`SAVEPOINT refused_prepare`;
-          await expect(prepareAs(tx, f.userId)).rejects.toThrow(
-            /permission denied/i,
-          );
-          await tx`ROLLBACK TO SAVEPOINT refused_prepare`;
+          // A managed savepoint rolls itself back when the refused write throws, so the
+          // transaction is never left aborted or open.
+          await expect(
+            tx.savepoint((sp: any) => prepareAs(sp, f.userId)),
+          ).rejects.toThrow(/permission denied/i);
           return asOwner(tx, "authenticated", () => readRow(tx));
         },
         { persona: "employee", extraSeed: draftSettlementAndSecondHr },
@@ -397,13 +398,20 @@ describe("finalize server contract (source checks, no database)", () => {
     const codeRef = /\bfinalizeAndSettleFnfCore\b\s*[(,}]/;
     const callers = files
       .filter((f) => codeRef.test(readFileSync(f, "utf8")))
-      .map((f) => relative(srcRoot, f))
+      .map((f) => relative(srcRoot, f).replace(/\\/g, "/"))
       .sort();
-    // The definition and the one handler in fnf.functions.ts are the only src references.
-    expect(callers).toEqual(["lib/fnf.functions.ts"]);
+    // The definition (fnf.server.ts) and the one handler in fnf.functions.ts are the only src
+    // references.
+    expect(callers).toEqual(["lib/fnf.functions.ts", "lib/fnf.server.ts"]);
+    const server = readFileSync(join(srcRoot, "lib", "fnf.server.ts"), "utf8");
+    // fnf.server.ts holds the definition only, no call.
+    expect(server.match(/\bfinalizeAndSettleFnfCore\b\s*[(,}]/g) ?? []).toEqual([
+      "finalizeAndSettleFnfCore(",
+    ]);
+    expect(server).toMatch(/export async function finalizeAndSettleFnfCore\(/);
     const src = readFileSync(join(srcRoot, "lib", "fnf.functions.ts"), "utf8");
     const refs = src.match(/finalizeAndSettleFnfCore\(/g) ?? [];
-    // One definition plus one call from the handler.
-    expect(refs.length).toBe(2);
+    // One call from the handler.
+    expect(refs.length).toBe(1);
   });
 });

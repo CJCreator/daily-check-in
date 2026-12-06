@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Calendar as CalendarIcon, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import { announce } from "@/components/LiveAnnouncer";
 
 import {
   Sheet,
@@ -74,6 +75,14 @@ export function LeaveRequestSheet({
     ],
     [companyHolidays, employeeLocationId],
   );
+  // The date picker only offers days from the join date to the last working
+  // day (or exit date). The server refuses anything outside this as well.
+  const joinDate = me?.employee?.join_date
+    ? String(me.employee.join_date).slice(0, 10)
+    : undefined;
+  const lastDay =
+    me?.employee?.last_working_day || me?.employee?.exit_date || null;
+  const maxDate = lastDay ? String(lastDay).slice(0, 10) : undefined;
   const employeeTeamId = me?.employee?.team_id ?? null;
   const isWeekOffDay = useMemo(
     () => weekOffTest({ team_id: employeeTeamId }, weekOffRules ?? []),
@@ -215,10 +224,12 @@ export function LeaveRequestSheet({
           daysCount === 1 ? "" : "s"
         }!`,
       );
+      announce("Leave request submitted");
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {
       toast.error(err.message || "Failed to submit leave request");
+      announce(err.message || "Failed to submit leave request", "assertive");
     } finally {
       setSubmitting(false);
     }
@@ -303,6 +314,8 @@ export function LeaveRequestSheet({
               <Input
                 id="leave-start"
                 type="date"
+                min={joinDate}
+                max={maxDate}
                 value={startDate}
                 onChange={(e) => handleDateChange("start", e.target.value)}
                 className="h-8 text-xs"
@@ -315,6 +328,8 @@ export function LeaveRequestSheet({
               <Input
                 id="leave-end"
                 type="date"
+                min={joinDate}
+                max={maxDate}
                 value={endDate}
                 onChange={(e) => handleDateChange("end", e.target.value)}
                 className="h-8 text-xs"

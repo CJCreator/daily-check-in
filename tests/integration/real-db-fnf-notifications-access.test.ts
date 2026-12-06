@@ -17,6 +17,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -57,7 +58,7 @@ const settlementsSeen = (persona: Persona, ownStatus: "draft" | "settled") =>
     { persona, extraSeed: plantSettlements(ownStatus) },
   );
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: final settlement visibility",
   () => {
     const expected: Record<Persona, number> = {
@@ -86,7 +87,7 @@ describe.skipIf(!testDbUrl)(
   },
 );
 
-describe.skipIf(!testDbUrl)("real Postgres: only HR writes F&F rows", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: only HR writes F&F rows", () => {
   for (const persona of ["employee", "team_lead", "manager"] as Persona[]) {
     test(`${persona} cannot create, change or delete a settlement`, async () => {
       const outcome = await asRole(
@@ -137,7 +138,7 @@ describe.skipIf(!testDbUrl)("real Postgres: only HR writes F&F rows", () => {
   }
 });
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: notifications are private to their recipient",
   () => {
     const plantNotifications = async (tx: any, f: Fixture) => {

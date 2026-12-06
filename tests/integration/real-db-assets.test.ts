@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const SETTLEMENT_ID = "00000000-0000-4000-8000-0000000a5e01";
 
@@ -57,7 +58,7 @@ const clearances = (tx: any) =>
        FROM public.fnf_clearances WHERE settlement_id = ${SETTLEMENT_ID}::uuid
        ORDER BY checkpoint_name`;
 
-describe.skipIf(!testDbUrl)("real Postgres: asset register (0091)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: asset register (0091)", () => {
   describe("read matrix", () => {
     const seedTwo = async (tx: any, f: Fixture) => {
       const mine = await newAsset(tx, "MyLaptop", "assigned");

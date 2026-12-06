@@ -93,21 +93,25 @@ export async function syncRequest(
     // F88: When approved, upsert attendance entry with approval_state = 'approved'
     const { data: req } = await db
       .from("leave_requests")
-      .select("employee_id, date, code_id, note")
+      .select("employee_id, date, slot, code_id, note")
       .eq("id", requestId)
       .maybeSingle();
     if (req) {
-      await db.from("attendance_entries").upsert(
+      // attendance_entries is unique per (employee_id, date, slot) since 0110;
+      // a full-day leave uses the "full_day" slot.
+      const { error } = await db.from("attendance_entries").upsert(
         {
           employee_id: req.employee_id,
           date: req.date,
+          slot: req.slot ?? "full_day",
           code_id: req.code_id,
           note: req.note,
           approval_state: "approved",
           leave_request_id: requestId,
         },
-        { onConflict: "employee_id,date" },
+        { onConflict: "employee_id,date,slot" },
       );
+      if (error) throw dbError(error, "Could not save attendance entry.");
     }
   } else {
     await db
@@ -368,11 +372,271 @@ export async function escalateStuckHrStage(
 }
 
 /**
- * Auto-advance stages past their timeout. Each step is one call to
- * transition_request, which only moves a stage that is overdue, has a timeout
- * and is not the final stage (L6). A request stuck on an HR stage with no
- * eligible approver is escalated once instead of being passed over silently.
- * Returns how many steps and escalations were taken.
+ * How long a request may wait on its final stage before the Approval Sweep
+ * escalates it to HR Admin. The final stage cannot carry its own timeout (the
+ * 0077 trigger refuses one, because a final-stage timeout used to mean
+ * auto-approval), so the window is fixed here. A final stage is never
+ * auto-approved: after this window HR is asked to Resolve on Behalf.
+ */
+export const FINAL_STAGE_ESCALATION_DAYS = 3;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type SweepRequest = {
+  id: string;
+  employee_id: string;
+  date: string;
+  chain_id: string | null;
+  current_stage: number | null;
+  stage_entered_at: string | null;
+  request_kind?: string | null;
+};
+
+type StallReason = "approver_left" | "final_stage_timeout" | "nobody_ahead";
+
+function isFinalStage(stages: ChainStage[], stage: ChainStage): boolean {
+  return !stages.some((s) => s.stage_order > stage.stage_order);
+}
+
+/** True when `days` full days have passed since the request entered its stage. */
+export function stageOverdue(
+  enteredAt: string | null | undefined,
+  days: number,
+  now: number = Date.now(),
+): boolean {
+  if (!enteredAt) return false;
+  const entered = new Date(enteredAt).getTime();
+  if (Number.isNaN(entered)) return false;
+  return entered + days * DAY_MS <= now;
+}
+
+/**
+ * Whether a timeout on `stage` would run off the end of the chain. The advance
+ * step in transition_request skips later stages with nobody to act and, before
+ * 0133, approves the request when none is left. That is an auto-approval of the
+ * final stage, which the Approval Sweep must never do. Mirrors the SQL loop: a
+ * later stage with an active approver, or a final HR stage (parked for review),
+ * stops the run.
+ */
+export async function timeoutWouldRunOffEnd(
+  db: Db,
+  stages: ChainStage[],
+  stage: ChainStage,
+  targetEmployeeId: string,
+): Promise<boolean> {
+  const later = stages.filter((s) => s.stage_order > stage.stage_order);
+  if (later.length === 0) return true;
+  for (const next of later) {
+    const approvers = await activeApproverUserIds(db, next, targetEmployeeId);
+    if (approvers.length > 0) return false;
+    if (next.approver_role === "hr_admin" && isFinalStage(stages, next)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const STALL_COMMENT: Record<StallReason, string> = {
+  approver_left:
+    "The approver for this step has left and no later step has an active approver; escalated to HR / Admin for decision.",
+  final_stage_timeout: `No decision on the final step within ${FINAL_STAGE_ESCALATION_DAYS} day(s); escalated to HR / Admin for decision.`,
+  nobody_ahead:
+    "This step timed out and no later step has an active approver; escalated to HR / Admin instead of being auto-approved.",
+};
+
+/**
+ * Escalate a stalled stage to HR Admin: record an `escalated_to_admin` event
+ * (the label and stage view already describe it) and tell every HR and Admin
+ * user except the requester. Once per stage. The request stays pending; HR
+ * resolves it on behalf of the stuck approver. Returns true when it escalated.
+ */
+export async function escalateStalledStage(
+  db: Db,
+  request: SweepRequest,
+  stage: ChainStage,
+  reason: StallReason,
+): Promise<boolean> {
+  const { data: existing } = await db
+    .from("leave_request_events")
+    .select("id")
+    .eq("request_id", request.id)
+    .eq("action", "escalated_to_admin")
+    .eq("stage_order", stage.stage_order)
+    .limit(1);
+  if (existing && existing.length > 0) return false;
+
+  const { error } = await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: stage.stage_order,
+    action: "escalated_to_admin",
+    actor_role: "hr_admin",
+    comment: STALL_COMMENT[reason],
+  });
+  if (error) throw dbError(error, "Could not record the escalation.");
+
+  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
+  const why =
+    reason === "final_stage_timeout"
+      ? `has had no decision on its final step for ${FINAL_STAGE_ESCALATION_DAYS} day(s)`
+      : reason === "approver_left"
+        ? "is waiting on an approver who has left"
+        : "timed out with no active approver after it";
+  const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
+  await notify(
+    db,
+    reviewerIds.map((uid) => ({
+      userId: uid,
+      type: "approval_escalated",
+      entityType: "leave_request",
+      entityId: request.id,
+      message: `A ${noun} for ${request.date} ${why}. Please resolve it on behalf of the approver in Approvals.`,
+    })),
+  );
+  return true;
+}
+
+/**
+ * The approver of the current (non-HR) step has left. Move the request straight
+ * to the next step that has an active approver, recording the skipped steps,
+ * without waiting for the timeout. Returns false when no such step exists.
+ */
+async function skipDepartedStage(
+  db: Db,
+  request: SweepRequest,
+  stages: ChainStage[],
+  current: ChainStage,
+): Promise<boolean> {
+  const found = await findActionableStage(
+    db,
+    stages,
+    current.stage_order + 1,
+    request.employee_id,
+  );
+  if (!found.stage) return false;
+
+  const { data: moved, error } = await db
+    .from("leave_requests")
+    .update({
+      current_stage: found.stage.stage_order,
+      stage_entered_at: new Date().toISOString(),
+    })
+    .eq("id", request.id)
+    .eq("status", "pending")
+    .eq("current_stage", current.stage_order)
+    .select("id");
+  if (error) throw dbError(error, "Could not move the request on.");
+  // Someone decided or moved it meanwhile; the next sweep looks again.
+  if (!moved || moved.length === 0) return true;
+
+  await recordSkips(db, request.id, [current, ...found.skipped]);
+
+  const { notify, employeeUserId } = await import("@/lib/notify.server");
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
+  const nextApprovers = await activeApproverUserIds(
+    db,
+    found.stage,
+    request.employee_id,
+  );
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+  await notify(db, [
+    ...nextApprovers.map((uid) => ({
+      userId: uid,
+      type: "approval_waiting",
+      entityType: "leave_request",
+      entityId: request.id,
+      message: `A ${noun} for ${request.date} is waiting for your decision.`,
+    })),
+    {
+      userId: ownerUserId,
+      type: "request_stage",
+      entityType: "leave_request",
+      entityId: request.id,
+      message: `Your ${noun} for ${request.date} moved on to the next approver, because the previous approver has left.`,
+    },
+  ]);
+  return true;
+}
+
+/**
+ * Handle a request whose current step cannot be left to transition_request's
+ * timeout. Returns the number of steps or escalations taken, or null when the
+ * normal timeout call should run.
+ * - Non-HR step whose approvers have all left: skip it now, or escalate to HR
+ *   when no later step can act.
+ * - Final step (any role): escalate to HR and Admin after
+ *   FINAL_STAGE_ESCALATION_DAYS. Never auto-approved.
+ * - Overdue step whose timeout would approve the request by running off the
+ *   end of the chain: do not call the timeout. A non-HR step escalates to HR;
+ *   an HR step stays with HR, who can still act on it.
+ * HR steps with nobody to act keep their own path (escalateStuckHrStage).
+ */
+async function handleStalledStage(
+  db: Db,
+  request: SweepRequest,
+  stages: ChainStage[],
+  current: ChainStage,
+): Promise<number | null> {
+  const isHr = current.approver_role === "hr_admin";
+  const approvers = await activeApproverUserIds(
+    db,
+    current,
+    request.employee_id,
+  );
+  if (isHr && approvers.length === 0) return null;
+
+  if (!isHr && approvers.length === 0) {
+    if (await skipDepartedStage(db, request, stages, current)) return 1;
+    return (await escalateStalledStage(db, request, current, "approver_left"))
+      ? 1
+      : 0;
+  }
+
+  if (isFinalStage(stages, current)) {
+    // An HR final step that nobody decides also goes to every HR and Admin user (Admins included).
+    const days = current.timeout_days ?? FINAL_STAGE_ESCALATION_DAYS;
+    if (!stageOverdue(request.stage_entered_at, days)) return 0;
+    return (await escalateStalledStage(
+      db,
+      request,
+      current,
+      "final_stage_timeout",
+    ))
+      ? 1
+      : 0;
+  }
+
+  if (
+    current.timeout_days !== null &&
+    current.timeout_days !== undefined &&
+    stageOverdue(request.stage_entered_at, current.timeout_days) &&
+    (await timeoutWouldRunOffEnd(db, stages, current, request.employee_id))
+  ) {
+    if (isHr) return 0;
+    return (await escalateStalledStage(db, request, current, "nobody_ahead"))
+      ? 1
+      : 0;
+  }
+
+  return null;
+}
+
+/**
+ * The Approval Sweep. Each timeout step is one call to transition_request,
+ * which only moves a stage that is overdue, has a timeout and is not the final
+ * stage (L6). Before calling it, the sweep escalates to HR Admin anything that
+ * would otherwise be auto-approved or left stuck: a final step past
+ * FINAL_STAGE_ESCALATION_DAYS, a step whose approvers have left (skipped at
+ * once when a later step can act), and a timeout that would run off the end of
+ * the chain. A request stuck on an HR stage with no eligible approver is
+ * escalated once instead of being passed over silently. Returns how many
+ * steps and escalations were taken.
  */
 export async function sweepApprovalTimeouts(db: Db): Promise<number> {
   const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
@@ -380,7 +644,7 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
   const { data: pending } = await db
     .from("leave_requests")
     .select(
-      "id, employee_id, date, code_id, chain_id, current_stage, stage_entered_at",
+      "id, employee_id, date, code_id, chain_id, current_stage, stage_entered_at, request_kind",
     )
     .eq("status", "pending");
 
@@ -427,6 +691,21 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
     }
     try {
       const stages = await loadStages(db, request.chain_id);
+      const current = stages.find(
+        (s) => s.stage_order === request.current_stage,
+      );
+      if (current) {
+        const handled = await handleStalledStage(
+          db,
+          request as SweepRequest,
+          stages,
+          current,
+        );
+        if (handled !== null) {
+          advanced += handled;
+          continue;
+        }
+      }
       for (let guard = 0; guard < 20; guard++) {
         const result = await callTransition(db, request.id, "timeout", null);
         if (result.stage_order_completed === null) {

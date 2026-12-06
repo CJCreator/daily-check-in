@@ -192,11 +192,12 @@ test("Batch 1 High Fix 3 & 4: Attendance supersede logic protects pending leave 
     {
       employee_id: empId,
       date: today,
+      slot: "full_day",
       code_id: TEST_IDS.codes.noApproval,
       approval_state: "approved",
       leave_request_id: null,
     },
-    { onConflict: "employee_id,date" },
+    { onConflict: "employee_id,date,slot" },
   );
 
   const supersededReq = db.tables.leave_requests.find(

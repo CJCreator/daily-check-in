@@ -9,7 +9,6 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
 import type { Role } from "@/lib/roles";
 
 export interface TestUserSession {
@@ -91,7 +90,6 @@ export class InMemoryTestDatabase {
   /** F57/F94: user ids banned via auth.admin.updateUserById's ban_duration. */
   public bannedUserIds?: Set<string>;
 
-  private listeners: (() => void)[] = [];
 
   constructor() {
     this.reset();
@@ -332,8 +330,6 @@ export class InMemoryTestDatabase {
 
   public createClient(session?: TestUserSession | null) {
     const isServiceRole = !session;
-    const userId = session?.userId ?? null;
-    const userRole = session?.role ?? null;
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const db = this;
 
@@ -403,8 +399,9 @@ export class InMemoryTestDatabase {
  */
 export class MockTableQuery {
   private filters: QueryFilter[] = [];
-  private selectedColumns: string = "*";
   private limitCount?: number;
+  private rangeFrom?: number;
+  private rangeTo?: number;
   private sortField?: string;
   private sortAscending: boolean = true;
   private orClause?: string;
@@ -421,7 +418,7 @@ export class MockTableQuery {
   ) {}
 
   select(columns: string = "*", _options?: any) {
-    this.selectedColumns = columns;
+    void columns;
     return this;
   }
 
@@ -488,6 +485,13 @@ export class MockTableQuery {
 
   limit(n: number) {
     this.limitCount = n;
+    return this;
+  }
+
+  /** PostgREST paging: rows from..to, both inclusive. */
+  range(from: number, to: number) {
+    this.rangeFrom = from;
+    this.rangeTo = to;
     return this;
   }
 
@@ -827,7 +831,6 @@ export class MockTableQuery {
           };
         }
       }
-      const before = table.length;
       this.db.tables[this.tableName] = table.filter(
         (row) => !this.filterRow(row),
       );
@@ -890,6 +893,10 @@ export class MockTableQuery {
         if (va > vb) return this.sortAscending ? 1 : -1;
         return 0;
       });
+    }
+
+    if (this.rangeFrom !== undefined) {
+      matched = matched.slice(this.rangeFrom, (this.rangeTo ?? Infinity) + 1);
     }
 
     if (this.limitCount !== undefined) {

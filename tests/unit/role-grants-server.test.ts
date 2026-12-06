@@ -14,7 +14,6 @@ import {
   RoleChangeError,
   type RoleRowStore,
 } from "../../src/lib/role-grants.server";
-import type { Role } from "../../src/lib/roles";
 
 type Row = Record<string, any>;
 
@@ -515,7 +514,8 @@ describe("supabaseRoleStore.revokeGuarded", () => {
     } as never;
     await expect(
       supabaseRoleStore(client).revokeGuarded("u-a", "admin"),
-    ).rejects.toThrow("connection lost");
+      // REM-035: raw database text is logged server-side and replaced with a fixed message.
+    ).rejects.toThrow("Could not process employee details.");
   });
 });
 

@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { formatDateIst, formatNumberIn } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -24,7 +27,15 @@ import {
   type TaxDeclarations,
   type TaxProofDocument,
 } from "@/lib/tax";
-import { uploadTaxProof, verifyTaxDeclaration } from "@/lib/tax.functions";
+import { getTodayInIst } from "@/lib/timezone";
+import {
+  cutoffLabel,
+  getTaxProofLink,
+  isDeclarationLocked,
+  storeTaxProofFile,
+  uploadTaxProof,
+  verifyTaxDeclaration,
+} from "@/lib/tax.functions";
 
 type AmountKey =
   | "section_80c"
@@ -95,8 +106,11 @@ interface Props {
   initial: DeclarationFields;
   readOnly: boolean;
   saving: boolean;
-  onSave: (declaration: DeclarationFields) => void;
+  /** May return a promise; the unsaved-changes warning clears only once it resolves. */
+  onSave: (declaration: DeclarationFields) => void | Promise<unknown>;
   financialYear?: string;
+  /** Company tax verification cutoff (MM-DD); the 15 Feb default when absent. */
+  cutoff?: string | null;
   employeeId?: string;
   isHr?: boolean;
 }
@@ -107,11 +121,14 @@ export function DeclarationForm({
   saving,
   onSave,
   financialYear,
+  cutoff,
   employeeId,
   isHr,
 }: Props) {
   const queryClient = useQueryClient();
   const uploadTaxProofFn = useServerFn(uploadTaxProof);
+  const storeTaxProofFileFn = useServerFn(storeTaxProofFile);
+  const getTaxProofLinkFn = useServerFn(getTaxProofLink);
   const verifyTaxDeclarationFn = useServerFn(verifyTaxDeclaration);
 
   const [form, setForm] = useState<Record<string, string | boolean | number>>(
@@ -131,8 +148,18 @@ export function DeclarationForm({
     }),
   );
   const [error, setError] = useState<string | null>(null);
+  // What was last saved (or loaded); anything different is an unsaved change.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(form));
   const [simulatedSalary, setSimulatedSalary] = useState<string>("1200000");
   const old = form["regime"] === "old";
+  // After the company's tax cutoff (IST, default 15 Feb) the owner can no longer change anything.
+  // The server enforces it too.
+  const locked =
+    !readOnly &&
+    Boolean(financialYear) &&
+    isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
+  const frozen = readOnly || locked;
+  useUnsavedChangesWarning(!frozen && JSON.stringify(form) !== baseline);
 
   // Proof documents state
   const [proofDocs, setProofDocs] = useState<TaxProofDocument[]>(
@@ -141,7 +168,7 @@ export function DeclarationForm({
   const [uploadSection, setUploadSection] = useState<string>("section_80c");
   const [uploadAmount, setUploadAmount] = useState<string>("");
   const [uploadFileName, setUploadFileName] = useState<string>("");
-  const [uploadFileUrl, setUploadFileUrl] = useState<string>("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
   // HR verification state
@@ -194,7 +221,15 @@ export function DeclarationForm({
     try {
       const declaration = normalizeDeclaration(form);
       setError(null);
-      onSave(declaration);
+      const snapshot = JSON.stringify(form);
+      const result = onSave(declaration);
+      // Reset the baseline only after the server confirms; a failed save keeps the warning.
+      if (result && typeof (result as Promise<unknown>).then === "function") {
+        (result as Promise<unknown>).then(
+          () => setBaseline(snapshot),
+          () => {},
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the declaration.");
     }
@@ -204,15 +239,22 @@ export function DeclarationForm({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setUploadFileUrl(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    setUploadFile(file);
+  }
+
+  async function openProof(path: string) {
+    try {
+      const res = await getTaxProofLinkFn({
+        data: { path, employeeId: employeeId ?? null },
+      });
+      window.open(res.url, "_blank", "noopener,noreferrer");
+    } catch (err: any) {
+      toastError(err, "Could not open the proof.");
+    }
   }
 
   async function handleUploadProof() {
-    if (!uploadFileName || !uploadFileUrl) {
+    if (!uploadFileName || !uploadFile) {
       toast.error("Please choose a proof document to attach.");
       return;
     }
@@ -220,25 +262,37 @@ export function DeclarationForm({
     try {
       const parsedAmount = Number(uploadAmount);
       const hasAmount = Boolean(uploadAmount && !Number.isNaN(parsedAmount));
+      const bytes = new Uint8Array(await uploadFile.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const stored = await storeTaxProofFileFn({
+        data: {
+          financialYear: financialYear || "2026-27",
+          fileName: uploadFileName,
+          contentType: uploadFile.type,
+          base64: btoa(binary),
+        },
+      });
       const res = await uploadTaxProofFn({
         data: {
           financialYear: financialYear || "2026-27",
           section: uploadSection,
           fileName: uploadFileName,
-          fileUrl: uploadFileUrl,
+          fileUrl: stored.path,
           ...(hasAmount ? { amount: parsedAmount } : {}),
         },
       });
       if (res.ok && res.document) {
         setProofDocs((prev) => [...prev, res.document]);
         setUploadFileName("");
-        setUploadFileUrl("");
+        setUploadFile(null);
         setUploadAmount("");
         toast.success("Investment proof attached successfully.");
         queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to attach proof document.");
+      toastError(err, "Failed to attach proof document.");
     } finally {
       setIsUploadingProof(false);
     }
@@ -283,7 +337,7 @@ export function DeclarationForm({
       );
       queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to update verification status.");
+      toastError(err, "Failed to update verification status.");
     } finally {
       setIsVerifying(false);
     }
@@ -444,35 +498,31 @@ export function DeclarationForm({
                 <span>Standard Deduction:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {newRegimeSim.annualTaxResult.standardDeduction.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(newRegimeSim.annualTaxResult.standardDeduction)}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {newRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(newRegimeSim.annualTaxResult.netTaxableIncome)}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
                 <span>Projected Annual Tax:</span>
                 <span className="text-primary tabular-nums">
-                  ₹{newAnnualTax.toLocaleString("en-IN")}
+                  ₹{formatNumberIn(newAnnualTax)}
                 </span>
               </div>
               <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
-                  ₹{newMonthlyTds.toLocaleString("en-IN")}/mo
+                  ₹{formatNumberIn(newMonthlyTds)}/mo
                 </span>
               </div>
             </div>
 
-            {!readOnly && (
+            {!frozen && (
               <button
                 type="button"
                 onClick={() => set("regime", "new")}
@@ -509,35 +559,31 @@ export function DeclarationForm({
                 <span>Total Deductions:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {oldRegimeSim.annualTaxResult.totalDeductions.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(oldRegimeSim.annualTaxResult.totalDeductions)}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Net Taxable Income:</span>
                 <span className="font-medium text-foreground">
                   ₹
-                  {oldRegimeSim.annualTaxResult.netTaxableIncome.toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(oldRegimeSim.annualTaxResult.netTaxableIncome)}
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
                 <span>Projected Annual Tax:</span>
                 <span className="text-primary tabular-nums">
-                  ₹{oldAnnualTax.toLocaleString("en-IN")}
+                  ₹{formatNumberIn(oldAnnualTax)}
                 </span>
               </div>
               <div className="flex justify-between text-[11px] text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
-                  ₹{oldMonthlyTds.toLocaleString("en-IN")}/mo
+                  ₹{formatNumberIn(oldMonthlyTds)}/mo
                 </span>
               </div>
             </div>
 
-            {!readOnly && (
+            {!frozen && (
               <button
                 type="button"
                 onClick={() => set("regime", "old")}
@@ -558,11 +604,11 @@ export function DeclarationForm({
               <strong className="text-foreground">Variance Insight:</strong>{" "}
               Section 115BAC (New Regime with ₹75k standard deduction) saves{" "}
               <strong className="text-foreground">
-                ₹{annualVariance.toLocaleString("en-IN")}
+                ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
               in annual tax (~
               <strong className="text-foreground">
-                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+                ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
               TDS variance) over Old Regime.
             </p>
@@ -571,11 +617,11 @@ export function DeclarationForm({
               <strong className="text-foreground">Variance Insight:</strong> Old
               Regime saves{" "}
               <strong className="text-foreground">
-                ₹{annualVariance.toLocaleString("en-IN")}
+                ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
               in annual tax (~
               <strong className="text-foreground">
-                ₹{monthlyVariance.toLocaleString("en-IN")}/mo
+                ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
               TDS variance) with your declared investments.
             </p>
@@ -589,7 +635,7 @@ export function DeclarationForm({
         </div>
       </div>
 
-      <fieldset className="space-y-2" disabled={readOnly}>
+      <fieldset className="space-y-2" disabled={frozen}>
         <legend className="text-sm font-semibold">Tax regime</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {REGIMES.map(([value, title, text]) => (
@@ -617,7 +663,7 @@ export function DeclarationForm({
       </fieldset>
 
       {old ? (
-        <fieldset className="space-y-4" disabled={readOnly}>
+        <fieldset className="space-y-4" disabled={frozen}>
           <legend className="text-sm font-semibold">
             Investments and deductions for the year
           </legend>
@@ -632,7 +678,7 @@ export function DeclarationForm({
                     {verifiedAmount > 0 && (
                       <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                         Verified by HR: ₹
-                        {verifiedAmount.toLocaleString("en-IN")}
+                        {formatNumberIn(verifiedAmount)}
                       </span>
                     )}
                   </div>
@@ -655,9 +701,7 @@ export function DeclarationForm({
                 {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
                   <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
                     Verified by HR: ₹
-                    {Number(initial.annual_rent_paid_verified).toLocaleString(
-                      "en-IN",
-                    )}
+                    {formatNumberIn(Number(initial.annual_rent_paid_verified))}
                   </span>
                 )}
               </div>
@@ -737,24 +781,22 @@ export function DeclarationForm({
                     </div>
                     <div className="text-[11px] text-muted-foreground">
                       Uploaded:{" "}
-                      {new Date(doc.uploadedAt).toLocaleDateString("en-IN")}
+                      {formatDateIst(doc.uploadedAt)}
                       {doc.amount !== undefined && doc.amount > 0 && (
                         <span className="ml-2 font-medium text-foreground">
-                          • Claimed: ₹{doc.amount.toLocaleString("en-IN")}
+                          • Claimed: ₹{formatNumberIn(doc.amount)}
                         </span>
                       )}
                     </div>
                   </div>
-                  {doc.fileUrl && (
-                    <a
-                      href={doc.fileUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      download={doc.fileName}
+                  {doc.fileUrl && !/^(https?:|data:)/i.test(doc.fileUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => void openProof(doc.fileUrl)}
                       className="text-xs text-primary font-medium hover:underline flex items-center gap-1 shrink-0"
                     >
                       View / Download
-                    </a>
+                    </button>
                   )}
                 </div>
               ))}
@@ -762,8 +804,8 @@ export function DeclarationForm({
           )}
         </div>
 
-        {/* Proof Upload Form (allowed for own declaration) */}
-        {!readOnly && (
+        {/* Proof Upload Form (allowed for own declaration, until the cutoff) */}
+        {!frozen && (
           <div className="rounded-md border border-dashed border-border/80 bg-muted/20 p-3 space-y-3">
             <h4 className="text-xs font-semibold text-foreground flex items-center gap-1">
               <UploadCloud className="h-3.5 w-3.5 text-primary" /> Attach New
@@ -828,7 +870,7 @@ export function DeclarationForm({
               type="button"
               variant="secondary"
               size="sm"
-              disabled={isUploadingProof || !uploadFileName || !uploadFileUrl}
+              disabled={isUploadingProof || !uploadFileName || !uploadFile}
               onClick={handleUploadProof}
               className="text-xs h-8"
             >
@@ -885,7 +927,7 @@ export function DeclarationForm({
                 >
                   <span>{label} Verified:</span>
                   <span className="text-muted-foreground font-normal">
-                    Decl: ₹{Number(form[key] || 0).toLocaleString("en-IN")}
+                    Decl: ₹{formatNumberIn(Number(form[key] || 0))}
                   </span>
                 </Label>
                 <Input
@@ -907,9 +949,7 @@ export function DeclarationForm({
                 <span>Rent Verified:</span>
                 <span className="text-muted-foreground font-normal">
                   Decl: ₹
-                  {Number(form["annual_rent_paid"] || 0).toLocaleString(
-                    "en-IN",
-                  )}
+                  {formatNumberIn(Number(form["annual_rent_paid"] || 0))}
                 </span>
               </Label>
               <Input
@@ -980,7 +1020,18 @@ export function DeclarationForm({
           {error}
         </p>
       )}
-      {!readOnly && (
+      {locked && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <Clock className="h-4 w-4 shrink-0" />
+          This declaration is locked. Changes closed on{" "}
+          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something needs to
+          change.
+        </p>
+      )}
+      {!frozen && (
         <Button type="submit" disabled={saving}>
           {saving ? "Saving..." : "Save declaration"}
         </Button>

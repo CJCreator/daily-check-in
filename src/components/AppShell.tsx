@@ -2,7 +2,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import logoMark from "@/assets/logo-mark-cropped.png";
 import { isArchivedStatus } from "@/lib/fnf";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarCheck,
@@ -56,18 +56,39 @@ import {
   scopedRequestsQuery,
 } from "@/lib/data";
 import { clearPendingRecords } from "@/lib/pending-store";
-import { roleLabelFor } from "@/lib/roles";
-import { getManageHubs, getPrimaryNav } from "@/lib/nav";
+import {
+  findNavRoute,
+  getContentLayout,
+  getLauncherLabel,
+  getManageHubs,
+  getMobileBarNav,
+  getPageTitle,
+  getPrimaryNav,
+} from "@/lib/nav";
 import {
   HR_ADMIN_IDLE_TIMEOUT_MS,
   MANAGER_IDLE_TIMEOUT_MS,
 } from "@/lib/security";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
+import { hasRole } from "@/lib/roles";
 import { getTodayInIst } from "@/lib/timezone";
 import { currentMonthKey } from "@/lib/month";
 import { myWorkSessionQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
+
+/** Employees are signed out after 8 idle hours (HR and managers have shorter timeouts in security.ts). */
+const EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
+
+const BAR_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  "/home": Home,
+  "/mark": CalendarCheck,
+  "/requests": FileText,
+  "/approvals": CheckSquare,
+  "/my-payslips": Wallet,
+  "/my-documents": FileText,
+  "/profile": User,
+};
 
 function NavLink({
   to,
@@ -114,31 +135,36 @@ export function AppShell({
     (profile?.display_aliases as Record<string, string> | undefined) ?? null;
 
   const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
-  const primaryRoleBadge = isSettledAlumni
-    ? "Alumni"
-    : roleLabelFor(roles, aliases);
   const { data: skipLevelOverride = false } = useQuery(
     isSkipLevelOverriderQuery(me?.employee?.id),
   );
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  // New IA (Ticket 05): 5 primary daily destinations + Manage launcher hubs
-  const primaryNav = getPrimaryNav(roles, {
-    skipLevelOverride,
-    isSettledAlumni,
-  });
-  const manageHubs = getManageHubs(roles);
-  const canApprove =
-    holdsAtLeast(roles, "request.approve", "team") || skipLevelOverride;
+  // One menu list drives the header, the mobile bar, the headings and the page width.
+  const navOpts = { skipLevelOverride, isSettledAlumni };
+  const primaryNav = getPrimaryNav(roles, navOpts);
+  const mobileBarNav = getMobileBarNav(roles, navOpts);
+  const manageHubs = getManageHubs(roles, navOpts);
+  const launcherLabel = getLauncherLabel(manageHubs);
+  // The menu decides the heading and the width; a page the menu does not list keeps what it passed.
+  const pageTitle = getPageTitle(pathname, navOpts) ?? title;
+  const isWide = findNavRoute(pathname)
+    ? getContentLayout(pathname) === "wide"
+    : Boolean(wide);
 
   const isHr = holdsAtLeast(roles, "people.edit", "org");
   const isManagerOrLead =
     roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
     roleGrantsAtLeast(roles, "team_lead", "request.approve", "team");
-  const timeoutMs = isHr
-    ? HR_ADMIN_IDLE_TIMEOUT_MS
-    : isManagerOrLead
-      ? MANAGER_IDLE_TIMEOUT_MS
-      : null;
+  // HR and Admin share the HR timeout (owner decision); managers keep theirs; everyone else
+  // (employees) is signed out after 8 idle hours.
+  const isAdmin = hasRole(roles, "admin");
+  const timeoutMs =
+    isHr || isAdmin
+      ? HR_ADMIN_IDLE_TIMEOUT_MS
+      : isManagerOrLead
+        ? MANAGER_IDLE_TIMEOUT_MS
+        : EMPLOYEE_IDLE_TIMEOUT_MS;
   const today = getTodayInIst();
   const currentMonth = currentMonthKey();
   const employeeId = me?.employee?.id;
@@ -289,9 +315,11 @@ export function AppShell({
         clearInterval(checkInterval);
         setCountdownSeconds(null);
         const minutes = Math.round(timeoutMs / 60000);
-        toast.error(
-          `Session timed out after ${minutes} minutes of inactivity.`,
-        );
+        const span =
+          minutes >= 60 && minutes % 60 === 0
+            ? `${minutes / 60} hours`
+            : `${minutes} minutes`;
+        toast.error(`Session timed out after ${span} of inactivity.`);
         signOutRef.current();
       } else if (remainingMs <= WARNING_WINDOW_MS) {
         setCountdownSeconds(Math.ceil(remainingMs / 1000));
@@ -380,10 +408,10 @@ export function AppShell({
                   <DropdownMenuTrigger asChild>
                     <button
                       className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label="Open management launcher"
+                      aria-label={`Open ${launcherLabel.toLowerCase()} menu`}
                     >
                       <LayoutGrid className="size-3.5 text-primary" />
-                      <span>Manage</span>
+                      <span>{launcherLabel}</span>
                       <ChevronDown className="size-3 opacity-60" />
                     </button>
                   </DropdownMenuTrigger>
@@ -392,7 +420,7 @@ export function AppShell({
                     className="w-80 p-3 shadow-sm border bg-popover"
                   >
                     <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 pb-2 border-b">
-                      Management Hubs
+                      {launcherLabel === "Manage" ? "Management Hubs" : "More"}
                     </div>
                     <div className="grid grid-cols-2 gap-3 pt-2">
                       {manageHubs.map((hub) => (
@@ -512,7 +540,7 @@ export function AppShell({
                 {manageHubs.length > 0 && (
                   <div className="pt-2">
                     <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Management Hubs
+                      {launcherLabel === "Manage" ? "Management Hubs" : "More"}
                     </div>
                     {manageHubs.map((hub) => (
                       <div key={hub.id} className="py-1">
@@ -557,22 +585,15 @@ export function AppShell({
         tabIndex={-1}
         className={cn(
           "mx-auto px-4 pt-6 pb-20 lg:pb-6 outline-none",
-          wide ? "max-w-[1600px]" : "max-w-3xl",
+          isWide ? "max-w-[1600px]" : "max-w-3xl",
         )}
       >
-        {(title || actions) && (
+        {(pageTitle || actions) && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            {title && (
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight">
-                  {title}
-                </h1>
-                {primaryRoleBadge && (
-                  <span className="rounded border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider select-none">
-                    [{primaryRoleBadge}]
-                  </span>
-                )}
-              </div>
+            {pageTitle && (
+              <h1 className="text-base font-semibold tracking-tight">
+                {pageTitle}
+              </h1>
             )}
             {actions}
           </div>
@@ -587,59 +608,26 @@ export function AppShell({
         </ErrorBoundary>
       </main>
 
-      {/* Mobile 5-Item Bottom Bar (Ticket 05) */}
+      {/* Mobile bottom bar: the role-aware tabs from getMobileBarNav, then Manage or More */}
       <nav
         aria-label="Mobile primary navigation"
         className="fixed bottom-0 left-0 right-0 z-40 flex h-14 items-center justify-around border-t border-border bg-background/95 backdrop-blur px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <Link
-          to={"/home" as any}
-          onMouseEnter={() => handlePrefetch("/home")}
-          className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          activeProps={{ className: "text-primary font-semibold" }}
-        >
-          <Home className="size-4" />
-          <span>Home</span>
-        </Link>
-        <Link
-          to={"/mark" as any}
-          onMouseEnter={() => handlePrefetch("/mark")}
-          className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          activeProps={{ className: "text-primary font-semibold" }}
-        >
-          <CalendarCheck className="size-4" />
-          <span>Attendance</span>
-        </Link>
-        <Link
-          to={"/requests" as any}
-          onMouseEnter={() => handlePrefetch("/requests")}
-          className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          activeProps={{ className: "text-primary font-semibold" }}
-        >
-          <FileText className="size-4" />
-          <span>Requests</span>
-        </Link>
-        {canApprove ? (
-          <Link
-            to={"/approvals" as any}
-            onMouseEnter={() => handlePrefetch("/approvals")}
-            className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            activeProps={{ className: "text-primary font-semibold" }}
-          >
-            <CheckSquare className="size-4" />
-            <span>Approvals</span>
-          </Link>
-        ) : (
-          <Link
-            to={"/my-payslips" as any}
-            onMouseEnter={() => handlePrefetch("/my-payslips")}
-            className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            activeProps={{ className: "text-primary font-semibold" }}
-          >
-            <Wallet className="size-4" />
-            <span>Payslips</span>
-          </Link>
-        )}
+        {mobileBarNav.map((item) => {
+          const Icon = BAR_ICONS[item.to] ?? LayoutGrid;
+          return (
+            <Link
+              key={item.to}
+              to={item.to as any}
+              onMouseEnter={() => handlePrefetch(item.to)}
+              className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              activeProps={{ className: "text-primary font-semibold" }}
+            >
+              <Icon className="size-4" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
         <button
           type="button"
           onClick={() => setMobileOpen(!mobileOpen)}
@@ -653,7 +641,7 @@ export function AppShell({
           aria-expanded={mobileOpen}
         >
           <LayoutGrid className="size-4" />
-          <span>{manageHubs.length > 0 ? "Manage" : "More"}</span>
+          <span>{launcherLabel}</span>
         </button>
       </nav>
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from "bun:test";
 import fs from "fs";
 import path from "path";
 
-import { hasCoverageConflict, countMonthlyCodeRequests } from "@/lib/approval";
+import { hasCoverageConflict } from "@/lib/approval";
 
 describe("Approvals Render & Query Performance (Ticket 17)", () => {
   it("enforces static guard: approvals.tsx must not perform un-memoized full-list scans in render path", () => {

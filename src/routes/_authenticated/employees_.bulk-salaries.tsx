@@ -1,12 +1,11 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
+import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
 import { BulkUploadFlow } from "@/components/BulkUploadFlow";
-import { Button } from "@/components/ui/button";
 import { SALARY_BULK_SPEC, SALARY_TEMPLATE_NOTES } from "@/lib/bulk-salaries";
 import {
   commitSalaryBatch,
@@ -72,11 +71,7 @@ function BulkSalariesPage() {
       wide
       title="Bulk salary update"
       actions={
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/employees">
-            <ArrowLeft className="mr-1.5 size-4" /> Employees
-          </Link>
-        </Button>
+        <BackLink to="/employees" label="Employees" />
       }
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">

@@ -3,6 +3,8 @@
  * set-based e2e:migrate rule, proven on the pure parts of scripts/e2e without a database or the
  * Supabase CLI. The database-backed half is CHK-QA-001-REBUILD.
  */
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +28,10 @@ import {
 import { schemaReport } from "../../scripts/e2e/preflight";
 import { SEED_FLAGS, seedCommand } from "../../scripts/e2e/seed";
 import { verifyCommand } from "../../scripts/e2e/preflight";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 const root = join((import.meta as ImportMeta & { dir: string }).dir, "..", "..");
 

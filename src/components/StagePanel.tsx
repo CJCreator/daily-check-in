@@ -1,3 +1,4 @@
+import { formatDateTimeIst } from "@/lib/format";
 import { StatusChip } from "@/components/StatusChip";
 import { EVENT_ACTION_LABEL } from "@/lib/approval";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -65,7 +66,7 @@ export function StagePanel({
                     : event.action === "auto_approved"
                       ? " by System (timeout)"
                       : ""}{" "}
-                  — {new Date(event.created_at).toLocaleString()}
+                  — {formatDateTimeIst(event.created_at)}
                   {event.comment ? ` — ${event.comment}` : ""}
                 </div>
               ))}

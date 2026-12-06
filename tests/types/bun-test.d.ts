@@ -35,4 +35,10 @@ declare module "bun:test" {
   export const mock: any;
   export const spyOn: any;
   export const jest: any;
+  export const setDefaultTimeout: (ms: number) => void;
+}
+
+// Bun adds the running file's folder to import.meta.
+interface ImportMeta {
+  readonly dir: string;
 }

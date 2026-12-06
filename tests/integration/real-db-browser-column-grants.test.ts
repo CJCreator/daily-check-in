@@ -21,6 +21,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Table = "employees" | "company_profile";
 const TABLES: readonly Table[] = ["employees", "company_profile"];
@@ -65,12 +66,22 @@ const NEVER_READABLE: Record<Table, readonly string[]> = {
 const root = join((import.meta as ImportMeta & { dir: string }).dir, "..", "..");
 const relPath = (file: string) => relative(root, file).split(sep).join("/");
 
-/** Everything under src except server-only modules (*.server.ts) and the generated types. */
+/**
+ * Server-only modules (*.server.ts) that hold caller-JWT reads moved out of a *.functions.ts file
+ * (the handler body now lives in a Core function taking `{ supabase }` from the server context).
+ */
+const CALLER_JWT_SERVER_MODULES = new Set(["src/lib/payroll.server.ts"]);
+
+/** Everything under src except other server-only modules (*.server.ts) and the generated types. */
 const sourceFiles: string[] = (function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return walk(path);
-    return /\.tsx?$/.test(name) && !/\.server\.tsx?$/.test(name) ? [path] : [];
+    return /\.tsx?$/.test(name) &&
+      (!/\.server\.tsx?$/.test(name) ||
+        CALLER_JWT_SERVER_MODULES.has(relative(root, path).split(sep).join("/")))
+      ? [path]
+      : [];
   });
 })(join(root, "src")).filter(
   (file) => relPath(file) !== "src/integrations/supabase/types.ts",
@@ -411,12 +422,12 @@ const isDenialProbe = (read: Read) =>
 const MUST_FIND: readonly { file: string; table: Table; columns: string[] }[] = [
   // UIS-01: companyProfileQuery
   {
-    file: "src/lib/data.ts",
+    file: "src/lib/employees.queries.ts",
     table: "company_profile",
     columns: ["logo_pdf_url", "display_aliases"],
   },
   // meQuery / employeesQuery through the EMPLOYEE_COLUMNS constant
-  { file: "src/lib/data.ts", table: "employees", columns: ["location_id", "user_id"] },
+  { file: "src/lib/employees.queries.ts", table: "employees", columns: ["location_id", "user_id"] },
   // UIS-02: getHrReportsFn (`const db = context.supabase`), filtered on deleted_at
   {
     file: "src/lib/hr-reports.functions.ts",
@@ -430,15 +441,9 @@ const MUST_FIND: readonly { file: string; table: Table; columns: string[] }[] = 
   },
   // payslipDownloadUrl
   {
-    file: "src/lib/payroll.functions.ts",
+    file: "src/lib/payroll.server.ts",
     table: "employees",
     columns: ["alumni_access_until"],
-  },
-  // embedded resource inside a template-literal constant
-  {
-    file: "src/lib/reimbursements.functions.ts",
-    table: "employees",
-    columns: ["employee_code"],
   },
   // listProbation
   {
@@ -473,6 +478,19 @@ function columnList(read: Read, table: Table): string {
 describe("source scan of browser and caller-JWT reads (UIS-21)", () => {
   test("every read on the two tables has a select list the scan can resolve", () => {
     expect(scan.unresolved).toEqual([]);
+  });
+
+  // The claims read goes through a helper (readClaims) that takes the caller's client and a column
+  // string built at run time, so the scan cannot resolve it. Pin the embedded employees columns
+  // here; employee_code is browser-granted (it is in EMPLOYEE_COLUMNS, covered above).
+  test("reimbursement claims embed granted employees columns, read with the caller's client", () => {
+    const text = sourceText(join(root, "src/lib/reimbursements.functions.ts"));
+    expect(text).toContain(
+      "employees!reimbursement_claims_employee_id_fkey(id, name, employee_code)",
+    );
+    const calls = [...text.matchAll(/await readClaims\(([^,]*),/g)].map((m) => m[1]);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c === "context.supabase")).toBe(true);
   });
 
   for (const expected of MUST_FIND) {
@@ -540,7 +558,7 @@ function columnAccess(): Promise<Map<string, ColumnAccess>> {
   return accessPromise;
 }
 
-describe.skipIf(!testDbUrl)("real Postgres: browser column grants (0113)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: browser column grants (0113)", () => {
   for (const table of TABLES) {
     for (const column of GRANTED_BY_0099[table]) {
       test(`authenticated can read ${table}.${column}`, async () => {

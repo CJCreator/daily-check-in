@@ -212,7 +212,9 @@ export async function notify(db: Db, rows: NotifyRow[]) {
       const title =
         alert.type === "payroll_ready"
           ? "Payroll Ready"
-          : "Leave Approval Needed";
+          : alert.entityType === "leave_request"
+            ? "Leave Approval Needed"
+            : "Approval Needed";
       return sendZohoCliqEvent(event, title, db);
     }),
   );

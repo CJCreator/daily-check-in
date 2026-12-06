@@ -25,10 +25,19 @@ export type LeaveDecisionCommand = {
   action: "approve" | "reject";
   comment: string | null;
   convertToLwp?: boolean | undefined;
+  /**
+   * Resolve on Behalf: HR decides the whole request in place of a stuck
+   * approver. Org-wide approval authority and a written reason are required
+   * for both outcomes; an approval completes every remaining step, and the
+   * decision is audited.
+   */
+  onBehalf?: boolean | undefined;
 };
 
 export type LeaveDecisionActor = {
   employeeId: string;
+  /** The session's auth user id, written as the actor of audit entries. */
+  userId?: string | null;
   name?: string | null;
   roles: Role[];
   /**
@@ -63,19 +72,49 @@ export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
   return primaryRole(roles) ?? fallbackRole;
 }
 
-async function resolveCodeWeight(db: Db, codeId: string): Promise<number> {
+/**
+ * Days of balance a request costs: the code's weight for a full day, 0.5 for a
+ * half-day slot (Half-Day Leave). Same rule as leave_code_weight(code, slot).
+ */
+async function resolveCodeWeight(
+  db: Db,
+  codeId: string,
+  slot?: string | null,
+): Promise<number> {
   const { data: codeRow } = await db
     .from("attendance_codes")
     .select("short_code")
     .eq("id", codeId)
     .maybeSingle();
   const { weightOf } = await import("@/lib/attendance");
-  return weightOf(codeRow?.short_code ?? "");
+  const { leaveSlotWeight } = await import("@/lib/leave-balance.server");
+  return leaveSlotWeight(weightOf(codeRow?.short_code ?? ""), slot);
+}
+
+/**
+ * Marks a draft payroll run covering this date as needing recalculation, after
+ * a leave decision changed attendance on it. Never breaks the decision: before
+ * migration 0134 (or on any error) it does nothing.
+ */
+async function flagDraftRunsForRecalc(db: Db, date: string): Promise<void> {
+  try {
+    const { markDraftRunsNeedRecalc } =
+      await import("@/lib/attendance-correction.server");
+    await markDraftRunsNeedRecalc(db, [date]);
+  } catch {
+    // The flag is a hint for HR; the decision has already landed.
+  }
 }
 
 export async function restoreApprovedLeaveBalance(
   db: Db,
-  request: { employee_id: string; date: string; code_id: string },
+  request: {
+    id?: string | null;
+    employee_id: string;
+    date: string;
+    code_id: string;
+    slot?: string | null;
+  },
 ): Promise<void> {
   const { data: codeRow } = await db
     .from("attendance_codes")
@@ -86,8 +125,19 @@ export async function restoreApprovedLeaveBalance(
     // Unpaid Loss of Pay has no leave balance pool to restore
     return;
   }
+  // A half-day leave gives back 0.5. Callers that don't carry the slot pass the
+  // request id, so read it here rather than assume a full day.
+  let slot = request.slot;
+  if (slot === undefined && request.id) {
+    const { data: slotRow } = await db
+      .from("leave_requests")
+      .select("slot")
+      .eq("id", request.id)
+      .maybeSingle();
+    slot = slotRow?.slot ?? null;
+  }
   const year = parseInt(request.date.slice(0, 4), 10);
-  const weight = await resolveCodeWeight(db, request.code_id);
+  const weight = await resolveCodeWeight(db, request.code_id, slot);
   const { restoreLeaveConsumption } =
     await import("@/lib/leave-balance.server");
   await restoreLeaveConsumption(
@@ -155,6 +205,48 @@ async function debitBalanceChecked(
   );
 }
 
+/**
+ * Refuse a decision the caller may not make, before anything is written. Same rules as
+ * transition_request: the request must be pending; with no current stage only an org-wide approver
+ * (HR) may resolve it, and the resolution is forced; otherwise the caller must be able to act on the
+ * current stage (canEmployeeActOnStage, the same scope the SQL function applies). The function
+ * re-checks all of this. This check exists so the service-role writes in decide() (balance row
+ * initialisation, the LWP conversion) never run for a caller who is not an approver of the request.
+ */
+async function assertCanDecide(
+  db: Db,
+  request: {
+    employee_id: string;
+    status?: string | null;
+    chain_id: string | null;
+  },
+  stage: ChainStage | null,
+  actor: LeaveDecisionActor,
+): Promise<void> {
+  if (request.status && request.status !== "pending") {
+    throw new Error("This request is already resolved.");
+  }
+  if (!stage) {
+    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+      throw new Error(
+        request.chain_id
+          ? "This request's approval step no longer exists."
+          : "This request has no approval chain.",
+      );
+    }
+    return;
+  }
+  const { canEmployeeActOnStage } =
+    await import("@/lib/approval-authority.server");
+  const allowed = await canEmployeeActOnStage(
+    db,
+    stage,
+    { employeeId: actor.employeeId, roles: actor.roles },
+    request.employee_id,
+  );
+  if (!allowed) throw new Error("You can't act on this step.");
+}
+
 export async function decide(
   db: Db,
   flowFns: FlowFns,
@@ -162,14 +254,23 @@ export async function decide(
   actor: LeaveDecisionActor,
 ): Promise<LeaveDecisionResult> {
   const { requestId, action, comment } = command;
+  const onBehalf = command.onBehalf === true;
   assertRejectionReason(action, comment);
+  if (onBehalf) {
+    if (!comment || !comment.trim()) {
+      throw new Error("A reason is required to resolve a request on behalf.");
+    }
+    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+      throw new Error("Only HR Admins can resolve requests on behalf.");
+    }
+  }
 
   const { loadStages, callTransition, notifyAfterTransition } = flowFns;
 
   const { data: request } = await db
     .from("leave_requests")
     .select(
-      "id, employee_id, date, chain_id, current_stage, request_kind, code_id, note",
+      "id, employee_id, date, slot, status, chain_id, current_stage, request_kind, code_id, note",
     )
     .eq("id", requestId)
     .maybeSingle();
@@ -179,10 +280,28 @@ export async function decide(
     throw new Error("You cannot approve or reject your own request.");
   }
 
+  let stages: ChainStage[] = [];
+  let currentStage: ChainStage | null = null;
+  if (request.chain_id) {
+    stages = await loadStages(db, request.chain_id);
+    currentStage =
+      stages.find((s) => s.stage_order === request.current_stage) ?? null;
+  }
+  const hasStage = currentStage !== null;
+
+  // Authority first: nothing below (balance reads that may create a row, the LWP conversion) runs
+  // for a caller who could not make this decision.
+  await assertCanDecide(db, request, currentStage, actor);
+
+  // Undo for the LWP conversion, run if the transition then fails (payroll lock, a concurrent
+  // decision, or the function's own authority check), so no half-converted request is left behind.
+  let undoConversion: (() => Promise<void>) | null = null;
+  let conversionAudit: (() => Promise<void>) | null = null;
+
   // Shortfall check and discretionary conversion to LWP (Ticket 07)
   if (action === "approve" && request.request_kind !== "regularization") {
     const yr = parseInt(request.date.slice(0, 4), 10);
-    const weight = await resolveCodeWeight(db, request.code_id);
+    const weight = await resolveCodeWeight(db, request.code_id, request.slot);
     const { getOrInitializeLeaveBalance } =
       await import("@/lib/leave-balance.server");
     const bal = await getOrInitializeLeaveBalance(
@@ -200,40 +319,77 @@ export async function decide(
           .eq("short_code", "LWP")
           .maybeSingle();
         if (lwpCode) {
+          // The transition refuses a locked payroll month anyway, so refuse before converting.
+          await assertPayrollOpenForApproval(db, request);
+
+          const original = {
+            code_id: request.code_id as string,
+            note: (request.note ?? null) as string | null,
+          };
           const lwpNote =
             (request.note ? `${request.note} ` : "") +
             "[Converted to LWP due to balance shortfall]";
-          await db
+          const { data: converted, error: convertErr } = await db
             .from("leave_requests")
             .update({
               code_id: lwpCode.id,
               note: lwpNote,
             })
-            .eq("id", requestId);
+            .eq("id", requestId)
+            .eq("status", "pending")
+            .select("id");
+          if (convertErr)
+            throw dbError(convertErr, "Could not convert leave to LWP.");
+          if (!converted || converted.length === 0) {
+            throw new Error(
+              "Concurrent modification: this request was already decided or advanced by another user.",
+            );
+          }
 
-          await db
+          const restore = async () => {
+            await db
+              .from("leave_requests")
+              .update(original)
+              .eq("id", requestId)
+              .eq("status", "pending")
+              .eq("code_id", lwpCode.id);
+            await db
+              .from("attendance_entries")
+              .update(original)
+              .eq("leave_request_id", requestId)
+              .eq("code_id", lwpCode.id);
+          };
+          undoConversion = restore;
+
+          const { error: entryErr } = await db
             .from("attendance_entries")
             .update({
               code_id: lwpCode.id,
               note: lwpNote,
             })
             .eq("leave_request_id", requestId);
+          if (entryErr) {
+            await restore();
+            throw dbError(entryErr, "Could not convert leave to LWP.");
+          }
 
           request.code_id = lwpCode.id;
 
-          const { recordAuditLog } = await import("@/lib/security");
-          await recordAuditLog(db, {
-            actorUserId: actor.employeeId,
-            action: "convert_leave_shortfall_to_lwp",
-            entityType: "leave_requests",
-            entityId: requestId,
-            metadata: {
-              requestId,
-              employeeId: request.employee_id,
-              date: request.date,
-              convertedTo: "LWP",
-            },
-          });
+          conversionAudit = async () => {
+            const { recordAuditLog } = await import("@/lib/security");
+            await recordAuditLog(db, {
+              actorUserId: actor.employeeId,
+              action: "convert_leave_shortfall_to_lwp",
+              entityType: "leave_requests",
+              entityId: requestId,
+              metadata: {
+                requestId,
+                employeeId: request.employee_id,
+                date: request.date,
+                convertedTo: "LWP",
+              },
+            });
+          };
         }
       } else {
         const { data: emp } = await db
@@ -260,35 +416,64 @@ export async function decide(
     }
   }
 
-  let stages: ChainStage[] = [];
-  let hasStage = false;
-  if (request.chain_id) {
-    stages = await loadStages(db, request.chain_id);
-    hasStage = stages.some((s) => s.stage_order === request.current_stage);
-  }
-
-  // With no current stage, only HR / Admin can resolve the request, and the
+  // With no current stage, only HR / Admin can resolve the request (checked above), and the
   // resolution is forced. The function rechecks both rules.
+  // Resolve on Behalf on a request that still has a step: an approval completes every remaining
+  // step (approve_complete, HR only in the function); a rejection rejects the current step.
   let rpcAction: string = action;
   let forced = false;
   if (!hasStage) {
-    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
-      throw new Error(
-        request.chain_id
-          ? "This request's approval step no longer exists."
-          : "This request has no approval chain.",
-      );
-    }
     forced = true;
     rpcAction = action === "approve" ? "force_approve" : "force_reject";
+  } else if (onBehalf) {
+    forced = true;
+    if (action === "approve") rpcAction = "approve_complete";
   }
 
-  const result = await callTransition(
-    actor.client ?? db,
-    requestId,
-    rpcAction,
-    comment,
-  );
+  let result;
+  try {
+    result = await callTransition(
+      actor.client ?? db,
+      requestId,
+      rpcAction,
+      comment,
+    );
+  } catch (err) {
+    if (undoConversion) {
+      try {
+        await undoConversion();
+      } catch {
+        // Keep the transition's error: it is the one the caller needs to see.
+      }
+    }
+    throw err;
+  }
+  if (conversionAudit) await conversionAudit();
+  if (result?.status === "approved") {
+    await flagDraftRunsForRecalc(db, request.date);
+  }
+  if (onBehalf) {
+    const { recordAuditLog } = await import("@/lib/security");
+    await recordAuditLog(db, {
+      actorUserId: actor.userId ?? actor.employeeId,
+      action:
+        action === "approve"
+          ? "resolve_on_behalf_approve"
+          : "resolve_on_behalf_reject",
+      entityType: "leave_requests",
+      entityId: requestId,
+      metadata: {
+        requestId,
+        employeeId: request.employee_id,
+        date: request.date,
+        actorEmployeeId: actor.employeeId,
+        stuckStage: request.current_stage ?? null,
+        transition: rpcAction,
+        reason: comment,
+        outcome: result.status,
+      },
+    });
+  }
   await notifyAfterTransition(db, request, stages, rpcAction, result, {
     forced,
     comment,
@@ -520,6 +705,7 @@ export async function decideCancellation(
     },
   ]);
   if (cancelled) {
+    await flagDraftRunsForRecalc(db, request.date);
     await notifyRunsReady(db, request as { employee_id: string; date: string });
   }
   return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
@@ -557,7 +743,12 @@ async function assertPayrollOpenForApproval(
  */
 async function balanceGateForApproval(
   db: Db,
-  request: { employee_id: string; date: string; code_id: string },
+  request: {
+    employee_id: string;
+    date: string;
+    code_id: string;
+    slot?: string | null;
+  },
   teamId: string | null,
 ): Promise<{ weight: number; enforce: boolean }> {
   const { data: leaveRules } = await db
@@ -571,7 +762,7 @@ async function balanceGateForApproval(
     .select("short_code, payroll_treatment")
     .eq("id", request.code_id)
     .maybeSingle();
-  const weight = await resolveCodeWeight(db, request.code_id);
+  const weight = await resolveCodeWeight(db, request.code_id, request.slot);
   const shortCode = String(codeRow?.short_code ?? "");
 
   if (!rule) {
@@ -589,6 +780,36 @@ async function balanceGateForApproval(
   };
 }
 
+/**
+ * A skip-level manager who has left (inactive, or past their exit or last working day in IST) can
+ * no longer override. The actor comes from the session, so the row normally exists; when it is
+ * found and shows the person has left, the override is refused before anything is written.
+ */
+async function assertSkipLevelManagerActive(
+  db: Db,
+  employeeId: string,
+): Promise<void> {
+  const { data: me } = await db
+    .from("employees")
+    .select("id, status, active, exit_date, last_working_day")
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (!me) return;
+  const todayIst = new Date(Date.now() + 330 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const leftOn = (me.last_working_day ?? me.exit_date ?? null) as string | null;
+  const hasLeft =
+    me.active === false ||
+    (typeof me.status === "string" && me.status !== "active") ||
+    (leftOn !== null && String(leftOn).slice(0, 10) < todayIst);
+  if (hasLeft) {
+    throw new Error(
+      "Your employee record is no longer active, so you can't act as skip-level manager.",
+    );
+  }
+}
+
 export async function override(
   db: Db,
   flowFns: FlowFns,
@@ -602,7 +823,7 @@ export async function override(
 
   const { data: request } = await db
     .from("leave_requests")
-    .select("id, employee_id, date, code_id, status, request_kind")
+    .select("id, employee_id, date, slot, code_id, status, request_kind")
     .eq("id", requestId)
     .maybeSingle();
   if (!request) throw new Error("Request not found.");
@@ -628,6 +849,7 @@ export async function override(
   if (!target || target.skip_level_manager_id !== actor.employeeId) {
     throw new Error("You are not the skip-level manager for this person.");
   }
+  await assertSkipLevelManagerActive(db, actor.employeeId);
 
   let leadEmployeeId: string | null = null;
   if (target.team_id) {
@@ -730,5 +952,6 @@ export async function override(
   }
 
   await notify(db, notifications);
+  if (approving) await flagDraftRunsForRecalc(db, request.date);
   await notifyRunsReady(db, request as { employee_id: string; date: string });
 }

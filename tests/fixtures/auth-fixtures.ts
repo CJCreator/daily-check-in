@@ -23,7 +23,16 @@
 import { TEST_IDS } from "./seed";
 import type { TestUserSession } from "./test-db";
 
-function createMockJwt(sub: string, role: string, email: string): string {
+/**
+ * HR and Admin sessions carry `aal: "aal2"`: migration 0141 refuses HR/Admin RPCs on a
+ * password-only (aal1) token. Everyone else stays aal1, like a real employee sign-in.
+ */
+function createMockJwt(
+  sub: string,
+  role: string,
+  email: string,
+  aal: "aal1" | "aal2" = "aal1",
+): string {
   const header = Buffer.from(
     JSON.stringify({ alg: "HS256", typ: "JWT" }),
   ).toString("base64url");
@@ -32,6 +41,7 @@ function createMockJwt(sub: string, role: string, email: string): string {
       sub,
       role,
       email,
+      aal,
       exp: Math.floor(Date.now() / 1000) + 3600 * 24 * 7, // 7 days
       iat: Math.floor(Date.now() / 1000),
       iss: "supabase",
@@ -113,6 +123,7 @@ export const AUTH_FIXTURES: Record<
       TEST_IDS.users.hrAdmin,
       "hr_admin",
       "kiran.hr@company.test",
+      "aal2",
     ),
   },
   dualRole: {

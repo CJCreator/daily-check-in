@@ -217,3 +217,31 @@ export function roleGrantsAtLeast(
   const granted = ROLE_PERMISSIONS[role][perm];
   return granted !== undefined && SCOPE_RANK[granted] >= SCOPE_RANK[scope];
 }
+
+/**
+ * How a person may use a maker-checker screen (CONTEXT.md, Owner Override):
+ * "full" prepares and edits, "confirm" only confirms or publishes what someone else prepared
+ * (Admin, spec 4.3), "none" cannot open it. The UI uses this to hide edit controls; the server
+ * and database refuse edits on their own.
+ */
+export type ScreenAccess = "full" | "confirm" | "none";
+
+/** /payroll-runs: payroll.run edits, payroll.publish alone is confirm-only. */
+export function payrollScreenAccess(roles: readonly RoleKey[]): ScreenAccess {
+  if (holdsAtLeast(roles, "payroll.run", "org")) return "full";
+  if (holdsAtLeast(roles, "payroll.publish", "org")) return "confirm";
+  return "none";
+}
+
+/** /employees/offboarding: HR runs offboarding; fnf.settle alone is confirm-only. */
+export function offboardingScreenAccess(
+  roles: readonly RoleKey[],
+): ScreenAccess {
+  if (
+    holdsAtLeast(roles, "people.offboard", "org") &&
+    holdsAtLeast(roles, "people.edit", "org")
+  )
+    return "full";
+  if (holdsAtLeast(roles, "fnf.settle", "org")) return "confirm";
+  return "none";
+}

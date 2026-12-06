@@ -702,6 +702,81 @@ export function computeOvertimeAndNightHours(
   };
 }
 
+/** Overtime hours a work day produced, waiting for (or holding) a manager's decision. */
+export type DailyOvertime = {
+  /** The day the hours belong to (the session's attribution date, IST). */
+  date: string;
+  /** Overtime hours on this day: daily excess plus any weekly excess that fell on this day. */
+  hours: number;
+  /** Net worked minutes on this day after rounding, from sessions that count. */
+  workedMinutes: number;
+};
+
+/** The Monday (ISO date) of the week a date falls in. */
+export function weekStartOf(dateStr: string): string {
+  const d = new Date(dateStr + "T00:00:00Z");
+  const dayOfWeek = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dayOfWeek);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Overtime Allowance candidates, one per day (CONTEXT.md: only manager-approved hours are paid).
+ *
+ * - Sessions that were checked out automatically never produce overtime, and they do not count
+ *   towards the weekly total either. Open sessions (no check-out yet) are ignored.
+ * - Daily excess: worked hours above the daily threshold on that day.
+ * - Weekly excess: the regular (non-daily-overtime) hours of a Monday-to-Sunday week are added up
+ *   day by day in date order; the hours that take the running total above the weekly threshold
+ *   are overtime on the day they were worked. A day's figure therefore only depends on that day
+ *   and earlier days of the same week, so pass the sessions from the Monday of the first week.
+ *
+ * The total over a whole set of sessions equals `computeOvertimeAndNightHours(...).overtimeHours`
+ * for the same sessions with the automatic check-outs removed.
+ */
+export function overtimeByDay(
+  sessions: WorkSession[],
+  rule?: Partial<RuleParams>,
+): DailyOvertime[] {
+  const dailyThreshold = rule?.ot_daily_threshold_hours ?? 9.0;
+  const weeklyThreshold = rule?.ot_weekly_threshold_hours ?? 48.0;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  const sessionsByDate = new Map<string, WorkSession[]>();
+  for (const s of sessions) {
+    if (s.auto_checked_out === true) continue;
+    if (!s.check_out_at) continue;
+    const targetDate = attributionDateForSession(s);
+    const list = sessionsByDate.get(targetDate) ?? [];
+    list.push(s);
+    sessionsByDate.set(targetDate, list);
+  }
+
+  const out: DailyOvertime[] = [];
+  const weeklyRegular = new Map<string, number>();
+  for (const date of Array.from(sessionsByDate.keys()).sort()) {
+    const roundedMinutes = computeDailyWorkedMinutes(
+      sessionsByDate.get(date) ?? [],
+      rule,
+    );
+    const dayHours = r2(roundedMinutes / 60);
+    const regular = Math.min(dayHours, dailyThreshold);
+    const dailyOt = Math.max(0, dayHours - dailyThreshold);
+
+    const week = weekStartOf(date);
+    const before = weeklyRegular.get(week) ?? 0;
+    const after = before + regular;
+    weeklyRegular.set(week, after);
+    const weeklyOt =
+      Math.max(0, after - weeklyThreshold) -
+      Math.max(0, before - weeklyThreshold);
+
+    const hours = r2(dailyOt + weeklyOt);
+    if (hours > 0) out.push({ date, hours, workedMinutes: roundedMinutes });
+  }
+  return out;
+}
+
 /**
  * Flags discrepancies between hour-level work sessions and day-level attendance entries.
  */

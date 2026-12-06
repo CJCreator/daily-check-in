@@ -14,6 +14,10 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
+  ListCard,
+  ResponsiveList,
+} from "@/components/ui/responsive-list";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -330,6 +334,109 @@ function RequestsPage() {
 
       <QueryState query={requestsQueryState}>
         {() => (
+          <ResponsiveList
+            cards={
+              groups.length === 0 ? (
+                <ListCard className="py-8 text-center text-xs text-muted-foreground">
+                  No leave requests submitted yet. Use the "Apply for Leave"
+                  button above to request planned time off.
+                </ListCard>
+              ) : (
+                groups.map((group) => {
+                  const request = group.requests[0]!;
+                  const range = formatDateRange(group.startDate, group.endDate);
+                  const code = codeById.get(request.code_id);
+                  const visible = resolveVisibleStatus(
+                    request.status,
+                    request.events,
+                  );
+                  const stageSummary = getStageSummary(
+                    request.events,
+                    request.status,
+                    {
+                      nameOf: (id) =>
+                        id ? (nameById.get(id) ?? "Someone") : "System",
+                    },
+                  );
+                  return (
+                    <ListCard key={group.key}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium tabular-nums text-foreground">
+                          {range}
+                          {group.days > 1 && (
+                            <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                              {group.days} days
+                            </span>
+                          )}
+                        </span>
+                        {code && (
+                          <StatusChip
+                            code={code.short_code}
+                            status={code.short_code}
+                          />
+                        )}
+                      </div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {code?.label}
+                      </div>
+                      <div className="mt-2 flex items-center gap-1.5 text-xs">
+                        <StatusChip status={visible} />
+                        <span className="font-semibold text-foreground">
+                          {request.status === "pending"
+                            ? stageSummary
+                              ? `Pending: ${stageSummary}`
+                              : "Pending Review"
+                            : request.status === "approved"
+                              ? "Approved"
+                              : request.status === "rejected"
+                                ? "Rejected"
+                                : request.status}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-[44px] gap-1 text-xs"
+                          onClick={() =>
+                            setActiveHistory({
+                              id: group.key,
+                              date: range,
+                              events: request.events,
+                            })
+                          }
+                        >
+                          <History className="size-3.5" />
+                          View history
+                        </Button>
+                        {pendingWithdrawals.has(group.key) ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="min-h-[44px] gap-1 border-amber-500/40 text-xs text-amber-800 dark:text-amber-400"
+                            onClick={() =>
+                              pendingWithdrawals.get(group.key)?.cancelFn()
+                            }
+                          >
+                            <Undo2 className="size-3" /> Undo Withdrawal
+                          </Button>
+                        ) : request.status === "pending" ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="min-h-[44px] text-xs"
+                            onClick={() => handleWithdrawWithUndo(group)}
+                          >
+                            Withdraw request
+                          </Button>
+                        ) : null}
+                      </div>
+                    </ListCard>
+                  );
+                })
+              )
+            }
+            table={
           <DataTableFrame className="rounded-md border bg-card text-card-foreground">
             <div ref={tableContainerRef} className="max-h-[70vh] overflow-auto">
               <table className="w-full text-xs">
@@ -509,6 +616,8 @@ function RequestsPage() {
               </table>
             </div>
           </DataTableFrame>
+            }
+          />
         )}
       </QueryState>
 

@@ -162,7 +162,9 @@ test("chain-flow: callTransition turns a database error into a thrown Error", as
   await assert.rejects(
     () => callTransition(client, REQ, "approve", null),
     (err: unknown) =>
-      err instanceof Error && err.message === "not your stage to decide",
+      // REM-035: raw database text is logged server-side and replaced with a fixed message.
+      err instanceof Error &&
+      err.message === "Could not process approval chain stages.",
   );
 });
 
@@ -668,7 +670,11 @@ test("chain-flow: a failed timeout step is logged and the sweep carries on", asy
   }
 
   assert.equal(advanced, 0);
-  assert.equal(logged.length, 1);
-  assert.match(String(logged[0][0]), /Failed to process timed-out request/);
+  // dbError (REM-035) also logs the raw database text; count only the sweep's own log line.
+  const sweepLogs = logged.filter(
+    (args) => !String(args[0]).startsWith("[dbError]"),
+  );
+  assert.equal(sweepLogs.length, 1);
+  assert.match(String(sweepLogs[0][0]), /Failed to process timed-out request/);
   assert.equal(db.tables.notifications.length, 0);
 });

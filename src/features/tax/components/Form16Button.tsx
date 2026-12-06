@@ -22,7 +22,7 @@ export function Form16Button({ financialYear, employeeId, label }: Props) {
       className="h-7 cursor-pointer gap-1 text-xs"
     >
       <Download className="size-3" />
-      {busy ? "Preparing..." : (label ?? `Form 16 (${financialYear})`)}
+      {busy ? "Preparing..." : (label ?? `Form 16 working paper (${financialYear})`)}
     </Button>
   );
 }

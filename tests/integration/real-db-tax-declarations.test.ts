@@ -13,6 +13,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 async function plant(tx: any, f: Fixture) {
   for (const id of [f.employeeId, f.colleagueEmployeeId]) {
@@ -64,7 +65,7 @@ async function refused(
   }
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: tax declaration permissions",
   () => {
     for (const table of TABLES) {

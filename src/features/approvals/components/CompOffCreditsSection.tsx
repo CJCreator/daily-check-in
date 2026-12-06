@@ -1,3 +1,4 @@
+import { getTodayInIst } from "@/lib/format";
 import { Inbox } from "lucide-react";
 
 import { QueryState } from "@/components/QueryState";
@@ -18,8 +19,8 @@ export function CompOffCreditsSection({
   nameById,
   approveCreditAct,
 }: CompOffCreditsSectionProps) {
-  // Local calendar date, for the comp-off expiry check.
-  const todayIso = new Date().toLocaleDateString("en-CA");
+  // Today in India time (IST), for the comp-off expiry check.
+  const todayIso = getTodayInIst();
 
   return (
     <>

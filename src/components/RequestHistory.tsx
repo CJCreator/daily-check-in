@@ -1,3 +1,4 @@
+import { formatDateTimeIst } from "@/lib/format";
 import { EVENT_ACTION_LABEL, type RequestEvent } from "@/lib/approval";
 import { ROLE_LABEL } from "@/lib/roles";
 
@@ -27,7 +28,7 @@ export function RequestHistory({
             {nameOf(e.actor_employee_id)}
           </span>
           <span className="text-muted-foreground">
-            {new Date(e.created_at).toLocaleString()}
+            {formatDateTimeIst(e.created_at)}
           </span>
           {e.comment && (
             <span className="w-full text-muted-foreground">“{e.comment}”</span>

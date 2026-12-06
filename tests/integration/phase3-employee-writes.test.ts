@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Persona } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 async function setShiftOnColleague(persona: Persona): Promise<string> {
   try {
@@ -27,7 +28,7 @@ async function setShiftOnColleague(persona: Persona): Promise<string> {
   }
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: employee record writes (0098)",
   () => {
     for (const persona of [

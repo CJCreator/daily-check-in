@@ -144,8 +144,9 @@ describe("leave rollover", () => {
       insert: failingInsert("XX000", "disk full"),
     });
 
+    // REM-035: raw database text is logged server-side and replaced with a fixed message.
     await expect(rolloverAnnualBalances(client, 2025, 2026)).rejects.toThrow(
-      "disk full",
+      "Could not save leave balances.",
     );
   });
 
@@ -218,8 +219,9 @@ describe("monthly accrual guards", () => {
       error: { message: "log unavailable" },
     }));
 
+    // REM-035: raw database text is logged server-side and replaced with a fixed message.
     await expect(accrueMonthlyLeaveBalances(client, 2026, 6)).rejects.toThrow(
-      "log unavailable",
+      "Could not process leave rules.",
     );
     expect(
       db.tables.leave_balances.every((b: any) => b.accrued_days === 0),
@@ -413,7 +415,8 @@ describe("comp-off credit: week-off resolution from salary rules", () => {
         date: SUNDAY,
         codeShortCode: "P",
       }),
-    ).rejects.toThrow("claim failed");
+      // REM-035: raw database text is logged server-side and replaced with a fixed message.
+    ).rejects.toThrow("Could not save comp off credits.");
     expect(db.tables.leave_balances.length).toBe(0);
   });
 });
@@ -508,7 +511,9 @@ describe("comp-off credit: approval, minimum hours and expiry (WP 4.7)", () => {
         creditId: raised.creditId as string,
         approverUserId: "hr-user",
       }),
-    ).rejects.toThrow(/Only a pending comp-off credit/);
+      // REM-035: the database refusal ("Only a pending comp-off credit ...") is logged
+      // server-side; the caller gets the fixed message. The balance check below is the money guard.
+    ).rejects.toThrow("Could not process comp off credits.");
     const bal = await getOrInitializeLeaveBalance(client, "e1", 2026, "ccl");
     expect(bal.accrued_days).toBe(1);
   });

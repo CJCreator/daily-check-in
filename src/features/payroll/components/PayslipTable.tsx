@@ -1,3 +1,4 @@
+import { formatRupees } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
@@ -11,10 +12,41 @@ import { financialYearOf } from "@/lib/tax-declarations";
 import {
   formatMoney,
   PAYSLIP_DAY_COLUMNS,
+  payslipSettlementLines,
   type PayrollRun,
   type Payslip,
 } from "@/lib/payroll";
 import type { PayslipTotals } from "../helpers";
+
+/** Separation-slip earnings (0127) shown under Gross, only when non-zero. */
+function SettlementEarningsNote({ payslip }: { payslip: Payslip }) {
+  const s = payslipSettlementLines(payslip);
+  if (s.leaveEncashment <= 0 && s.gratuity <= 0) return null;
+  return (
+    <div className="text-[11px] font-normal text-muted-foreground">
+      {s.leaveEncashment > 0 && (
+        <div>+ Leave encashment {formatMoney(s.leaveEncashment)}</div>
+      )}
+      {s.gratuity > 0 && <div>+ Gratuity {formatMoney(s.gratuity)}</div>}
+    </div>
+  );
+}
+
+/** Separation-slip recoveries (0127) shown under Deductions, only when non-zero. */
+function SettlementRecoveriesNote({ payslip }: { payslip: Payslip }) {
+  const s = payslipSettlementLines(payslip);
+  if (s.noticeRecovery <= 0 && s.assetRecovery <= 0) return null;
+  return (
+    <div className="text-[11px] font-normal text-muted-foreground">
+      {s.noticeRecovery > 0 && (
+        <div>incl. Notice recovery {formatMoney(s.noticeRecovery)}</div>
+      )}
+      {s.assetRecovery > 0 && (
+        <div>incl. Asset recovery {formatMoney(s.assetRecovery)}</div>
+      )}
+    </div>
+  );
+}
 
 interface Props {
   selected: PayrollRun;
@@ -229,7 +261,7 @@ export function PayslipTable({
                       title={(payslip.manual_deductions as any).sub_periods
                         .map(
                           (sp: any) =>
-                            `${sp.startDate} to ${sp.endDate}: ₹${formatMoney(Number(sp.baseSalary))} (₹${Number(sp.dailyRate).toFixed(2)}/day) => ₹${formatMoney(Number(sp.grossPay))}`,
+                            `${sp.startDate} to ${sp.endDate}: ${formatRupees(Number(sp.baseSalary), { decimals: 2 })} (${formatRupees(Number(sp.dailyRate), { decimals: 2 })}/day) => ${formatRupees(Number(sp.grossPay), { decimals: 2 })}`,
                         )
                         .join("\n")}
                     >
@@ -241,6 +273,7 @@ export function PayslipTable({
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums">
                   {formatMoney(payslip.gross_pay)}
+                  <SettlementEarningsNote payslip={payslip} />
                 </td>
                 {viewMode === "detailed" && (
                   <>
@@ -322,6 +355,7 @@ export function PayslipTable({
                       )}
                     </div>
                   )}
+                  <SettlementRecoveriesNote payslip={payslip} />
                 </td>
                 <td className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {formatMoney(payslip.net_pay)}
@@ -499,6 +533,7 @@ export function PayslipTable({
                     <span className="font-medium tabular-nums">
                       {formatMoney(payslip.gross_pay)}
                     </span>
+                    <SettlementEarningsNote payslip={payslip} />
                   </div>
                   <div>
                     <span className="text-[11px] text-muted-foreground block">
@@ -550,6 +585,7 @@ export function PayslipTable({
                         )}
                       </div>
                     )}
+                    <SettlementRecoveriesNote payslip={payslip} />
                   </div>
                 </div>
 

@@ -11,6 +11,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const daysAgo = (n: number) =>
   new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -63,7 +64,7 @@ const exists = async (tx: any, table: string, id: string) =>
   (await tx.unsafe(`SELECT 1 FROM public.${table} WHERE id = $1`, [id]))
     .length === 1;
 
-describe.skipIf(!testDbUrl)("real Postgres: data retention", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: data retention", () => {
   describe("who can read the policies and runs", () => {
     const read = (persona: Persona) =>
       asRole(

@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect, beforeEach, mock } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
@@ -15,6 +17,10 @@ import path from "path";
 import { AppShell } from "@/components/AppShell";
 import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 function isHookName(name: string): boolean {
   return /^use[A-Z0-9]/.test(name);

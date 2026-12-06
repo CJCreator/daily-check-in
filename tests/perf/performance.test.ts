@@ -183,7 +183,7 @@ test("Performance: Home screen load time under 2s for each role with realistic s
     const start = performance.now();
 
     // Home screen queries data: employee info, today's attendance, pending approvals / requests, announcements
-    const [empRes, attRes, reqRes] = await Promise.all([
+    const [empRes] = await Promise.all([
       client
         .from("employees")
         .select("*")

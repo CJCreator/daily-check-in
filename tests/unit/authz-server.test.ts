@@ -10,8 +10,9 @@ describe("grantedFrom", () => {
   });
 
   test("throws on a database error instead of treating it as allowed", () => {
+    // REM-035: the raw database text is logged on the server and replaced with a fixed message.
     expect(() => grantedFrom(true, { message: "permission denied" })).toThrow(
-      "permission denied",
+      "Could not granted from.",
     );
   });
 });

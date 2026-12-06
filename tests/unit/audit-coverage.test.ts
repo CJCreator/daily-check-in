@@ -196,13 +196,15 @@ const PATHS: Path[] = [
     critical: true,
   },
   {
-    file: "fnf.functions.ts",
+    // The finalize handler in fnf.functions.ts delegates to this core in fnf.server.ts.
+    file: "fnf.server.ts",
     fn: "finalizeAndSettleFnfCore",
     action: "fnf_prepared",
     critical: true,
   },
   {
-    file: "fnf.functions.ts",
+    // The finalize handler in fnf.functions.ts delegates to this core in fnf.server.ts.
+    file: "fnf.server.ts",
     fn: "finalizeAndSettleFnfCore",
     action: "finalize_fnf_settlement",
     critical: true,

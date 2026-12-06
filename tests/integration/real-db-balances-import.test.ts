@@ -20,6 +20,7 @@ import {
   type RawImportRow,
   type ValidationContext,
 } from "@/lib/balances-import";
+import { skipWithoutDb } from "./skip-guard";
 
 const YEAR = new Date().getFullYear();
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
@@ -177,7 +178,7 @@ const auditRows = async (tx: any, entityId: string) =>
      WHERE entity_type = 'leave_balance' AND entity_id = ${entityId}
      ORDER BY created_at, id`;
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: adjustLeaveBalance (audited path)",
   () => {
     test("creates a missing balance row and writes a critical-style audit row with before and after", async () => {
@@ -230,7 +231,7 @@ describe.skipIf(!testDbUrl)(
     });
 
     test("puts the old values back when the audit row cannot be written", async () => {
-      await inTx({ seedAccrued: 3 }, async (tx, db, s) => {
+      await inTx({ seedAccrued: 3 }, async (tx, _db, s) => {
         // An audit table that refuses the insert.
         const failing = adapter(tx, { refuseAudit: true });
         // Caught explicitly: bun's expect(promise).rejects never settled with this thenable
@@ -258,7 +259,7 @@ describe.skipIf(!testDbUrl)(
   },
 );
 
-describe.skipIf(!testDbUrl)("real Postgres: opening balance import", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: opening balance import", () => {
   function deps(tx: any): ImportDeps {
     return {
       loadContext: async (_db, rows) => {

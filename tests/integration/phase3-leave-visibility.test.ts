@@ -11,6 +11,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 // Sign-up stores an `employee` user_roles row for every employee. The fixture's employee persona has
 // none, so seed it, or the employee-persona cases are not testing a real signed-in employee.
@@ -41,7 +42,7 @@ async function visibleRequestCount(
   );
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: leave request visibility (0069)",
   () => {
     test("an employee sees their own leave requests", async () => {

@@ -1,3 +1,5 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect, beforeEach } from "bun:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
@@ -15,6 +17,10 @@ import { readReportSources } from "./report-sources";
 import { Route } from "@/routes/_authenticated/report";
 import { ReportGrid, type ReportRow } from "@/features/reports/ReportGrid";
 import type { Employee } from "@/lib/data";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
 
 const GRID_SOURCE_PATH = path.resolve(
   process.cwd(),

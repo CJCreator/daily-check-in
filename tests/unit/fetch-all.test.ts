@@ -46,5 +46,9 @@ test("F35: fetchAll returns an empty array for an empty source", async () => {
 test("F35: fetchAll surfaces a query error", async () => {
   const failing = () =>
     Promise.resolve({ data: null, error: { message: "boom" } });
-  await assert.rejects(() => fetchAll(failing, 1000), /boom/);
+  // REM-035: the raw database text is logged server-side and replaced with a fixed message.
+  await assert.rejects(
+    () => fetchAll(failing, 1000),
+    /Could not load attendance entry\./,
+  );
 });

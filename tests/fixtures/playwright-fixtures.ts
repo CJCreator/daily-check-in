@@ -1,6 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { AUTH_FIXTURES } from "./auth-fixtures";
-import type { Role } from "@/lib/roles";
 
 export async function authenticateAs(
   page: Page,

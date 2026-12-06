@@ -24,6 +24,7 @@ import {
   tableDigests,
 } from "../../scripts/dr-drill";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /** One row of a raw SQL result; callers narrow the fields they read. */
 type Row = Record<string, unknown>;
@@ -32,9 +33,11 @@ const drillSourceUrl = process.env["DRILL_SOURCE_DB_URL"];
 const drillTargetUrl = process.env["DRILL_TARGET_DB_URL"];
 
 /** Tables deliberately left out of backups. Add here only with a reason. */
-const NOT_BACKED_UP: Record<string, string> = {};
+const NOT_BACKED_UP: Record<string, string> = {
+  cron_secrets: "scheduler tokens are re-created from environment settings after a restore",
+};
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: backup and restore cover every table",
   () => {
     const publicTables = () =>
@@ -195,6 +198,9 @@ describe("restore: exclusions and canonical content (pure)", () => {
   });
 });
 
+// Intentionally NOT guarded by the CI skip-guard (tests/integration/skip-guard.ts). The drill needs
+// two separate loopback databases (a source and a restore target), which CI does not provision, so
+// on CI it skips quietly instead of failing the run. Run it locally with both drill URLs set.
 describe.skipIf(!drillSourceUrl || !drillTargetUrl)(
   "real Postgres: restore drill (REM-010)",
   () => {

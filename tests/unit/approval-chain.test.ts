@@ -11,11 +11,8 @@ import {
   policyWarningAdvisory,
   resolveVisibleStatus,
   validateChain,
-  isFinalizingRole,
   isSkipLevelOverrider,
   type ChainStage,
-  type RequestStatus,
-  type RequestEvent,
 } from "../../src/lib/approval";
 import { isSkipLevelOverriderQuery } from "../../src/lib/data";
 import { findActionableStage } from "../../src/lib/chain-flow.server";

@@ -10,6 +10,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const employeeRole = async (tx: any, f: Fixture) => {
   await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'employee')`;
@@ -43,7 +44,7 @@ const seedColleagueEntry = async (tx: any, f: Fixture) => {
     SELECT ${f.colleagueEmployeeId}, '2026-09-04', ${f.attendanceCodeId}`;
 };
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: attendance visibility (0070)",
   () => {
     test("an employee sees their own attendance entries", async () => {

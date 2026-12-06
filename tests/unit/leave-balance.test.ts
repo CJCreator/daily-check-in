@@ -302,9 +302,6 @@ test("Leave Balance: re-running rollover does not overwrite an already-rolled-ov
 
 test("Leave Balance Property 2: Non-negative balance invariant (fast-check)", () => {
   // A ledger model simulating arbitrary sequences of accrual and consumption
-  type Event =
-    { type: "accrue"; amount: number } | { type: "consume"; amount: number };
-
   fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 10 }), // initial opening / carry-forward
@@ -604,7 +601,8 @@ test("Leave Balance: an adjustment surfaces a lock failure and leaves the balanc
           usedDays: 0,
         },
       ),
-    /lock timeout/,
+    // REM-035: the raw database text is logged server-side and replaced with a fixed message.
+    /Could not process leave balances\./,
   );
   assert.equal(db.tables.leave_balances[0].used_days, 1);
 });

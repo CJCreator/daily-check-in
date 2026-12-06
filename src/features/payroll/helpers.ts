@@ -1,5 +1,11 @@
 import { downloadWorkbook } from "@/lib/bulk-upload";
 import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
+import {
+  oneTimeTotalsByEmployee,
+  REGISTER_ONE_TIME_HEADERS,
+  registerOneTimeCells,
+  type OneTimeEmployeeTotals,
+} from "@/lib/payroll-reports";
 
 export const PAGE_SIZE = 50;
 
@@ -82,8 +88,15 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
   return { gross, net, basic, hra, overtime, special, pf, esi, pt, tds, other };
 }
 
-/** Builds header and data rows for the payroll register export. */
-export function buildPayrollRegisterGrid(payslips: Payslip[]): {
+/**
+ * Builds header and data rows for the payroll register export. `oneTime` holds each employee's
+ * One-Time Earning totals for the run (from oneTimeTotalsByEmployee); the three one-time columns
+ * sit just before Net Pay, which already includes them.
+ */
+export function buildPayrollRegisterGrid(
+  payslips: Payslip[],
+  oneTime?: Map<string, OneTimeEmployeeTotals>,
+): {
   header: string[];
   dataRows: (string | number)[][];
 } {
@@ -113,9 +126,14 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
     "PT",
     "TDS",
     "Other Deductions",
+    "Leave Encashment",
+    "Gratuity",
+    "Notice Recovery",
+    "Asset Recovery",
     "Total Deductions",
     "Reimbursements (non-taxable)",
     "Reimbursement Details",
+    ...REGISTER_ONE_TIME_HEADERS,
     "Net Pay",
   ];
   const dataRows = payslips.map((p) => [
@@ -144,11 +162,16 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
     p.deduction_pt ?? 0,
     p.deduction_tds ?? 0,
     p.deduction_other ?? 0,
+    Number(p.leave_encashment ?? 0),
+    Number(p.gratuity ?? 0),
+    Number(p.notice_recovery ?? 0),
+    Number(p.asset_recovery ?? 0),
     p.total_deductions ?? p.deductions,
     p.reimbursements ?? 0,
     (p.reimbursement_items ?? [])
       .map((i) => `${i.category} ${i.expense_date}: ${i.amount}`)
       .join("; "),
+    ...registerOneTimeCells(oneTime?.get(p.employee_id)),
     p.net_pay,
   ]);
   return { header, dataRows };
@@ -158,8 +181,16 @@ export function buildPayrollRegisterGrid(payslips: Payslip[]): {
 export async function exportPayrollRegister(
   payslips: Payslip[],
   period: string,
+  runId?: string,
 ) {
-  const { header, dataRows } = buildPayrollRegisterGrid(payslips);
+  let oneTime: Map<string, OneTimeEmployeeTotals> | undefined;
+  if (runId) {
+    const { listRunOneTimeLinesFn } =
+      await import("./one-time-earnings.functions");
+    const res = await listRunOneTimeLinesFn({ data: { runId } });
+    oneTime = oneTimeTotalsByEmployee(res.lines);
+  }
+  const { header, dataRows } = buildPayrollRegisterGrid(payslips, oneTime);
   const { exportPayrollRegisterXlsxFn } =
     await import("@/lib/exportPayrollXlsx.functions");
   const filename = `payroll_register_${period}.xlsx`;
@@ -176,41 +207,52 @@ export function filterDisbursablePayslips(payslips: Payslip[]): Payslip[] {
   );
 }
 
-/** Download the bank payout batch for a run as an .xlsx workbook. */
-export async function exportBankPayoutBatch(
-  payslips: Payslip[],
-  statById: Map<string, any>,
-  period: string,
-) {
-  const header = [
-    "Employee Name",
-    "Beneficiary Account Holder",
-    "Bank Name",
-    "Account Number",
-    "IFSC Code",
-    "Disbursable Net Amount (INR)",
-    "Payment Narration",
-  ];
-  const eligiblePayslips = filterDisbursablePayslips(payslips);
-  const dataRows = eligiblePayslips.map((p) => {
-    const stat = statById.get(p.employee_id);
-    return [
-      p.employee_name,
-      stat?.bank_account_holder_name || p.employee_name,
-      stat?.bank_name || "N/A",
-      stat?.bank_account_number || "N/A",
-      stat?.bank_ifsc || "N/A",
-      p.net_pay,
-      `Salary for ${period}`,
-    ];
-  });
+/**
+ * Download the bank sheet for a run as an .xlsx workbook. The server records it as a
+ * Payment Batch and refuses a second one while an earlier batch is still active.
+ */
+export async function exportBankPayoutBatch(runId: string) {
   const { exportBankPayoutBatchXlsxFn } =
     await import("@/lib/exportPayrollXlsx.functions");
-  const filename = `bank_payout_${period}.xlsx`;
-  const res = await exportBankPayoutBatchXlsxFn({
-    data: { header, dataRows, filename },
-  });
+  const res = await exportBankPayoutBatchXlsxFn({ data: { runId } });
   await downloadWorkbook(res.base64, res.filename);
+  return res;
+}
+
+/** Cache key for a run's One-Time Earning lines. */
+export function oneTimeLinesQueryKey(runId: string) {
+  return ["payroll", "one-time-lines", runId] as const;
+}
+
+/** Cache key for a run's payment batches. */
+export function paymentBatchesQueryKey(runId: string) {
+  return ["payroll", "payment-batches", runId] as const;
+}
+
+/** Money as INR in en-IN format, for example "₹1,23,456.00". */
+export function formatInr(amount: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount ?? 0));
+}
+
+/** A timestamp as an IST date and time, for example "1 Dec 2026, 3:45 pm IST". */
+export function formatIstDateTime(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return `${new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d)} IST`;
 }
 
 /** Optimistic update of a payslip's deductions in the cached run payslips. */
@@ -237,9 +279,14 @@ export function applyDeductionToPayslips(
     } else if (value !== undefined) {
       deductionValue = Math.max(0, Number(value) || 0);
     }
+    // Shift the stored net by the change in deductions, so one-time lines and reimbursements
+    // already in net_pay stay counted. The server recomputes the exact value.
+    const previousDeductions = Number(p.deductions ?? p.total_deductions ?? 0);
     const net = Math.max(
       0,
-      Math.round(p.gross_pay - deductionValue + Number(p.reimbursements ?? 0)),
+      Math.round(
+        (Number(p.net_pay ?? 0) - (deductionValue - previousDeductions)) * 100,
+      ) / 100,
     );
     return {
       ...p,

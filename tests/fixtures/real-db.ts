@@ -67,7 +67,7 @@ export async function asRole<T>(
         await tx`SET LOCAL session_replication_role = origin`;
         // PostgREST sets both; some Supabase images' auth.uid() reads only the legacy
         // `request.jwt.claim.sub`, and a NULL uid would make every RLS check pass vacuously.
-        await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: fixture.userId, role })}, true)`;
+        await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: fixture.userId, role, aal: "aal2" })}, true)`;
         await tx`SELECT set_config('request.jwt.claim.sub', ${fixture.userId}, true)`;
         if (role !== "owner") await tx.unsafe(`SET LOCAL ROLE ${role}`);
         result = await fn(tx, fixture);

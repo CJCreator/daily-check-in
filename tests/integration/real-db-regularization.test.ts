@@ -11,7 +11,8 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
-import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
@@ -90,7 +91,7 @@ async function addManager(
 
 /** Switch the signed-in identity for the rest of this transaction. The role stays authenticated. */
 async function becomeUser(tx: any, userId: string) {
-  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`;
+  await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated", aal: "aal2" })}, true)`;
   await tx`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
 }
 
@@ -195,7 +196,7 @@ async function regularizationCount(tx: any, employeeId: string) {
   });
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: attendance regularization (WP 4.3)",
   () => {
     test("an employee files for a past day inside the window; the day stays unmarked until approved", async () => {

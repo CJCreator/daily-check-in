@@ -1,9 +1,32 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useRouterState,
+} from "@tanstack/react-router";
+import { useEffect } from "react";
+import { toast } from "sonner";
 
 import { HealthGate } from "@/components/HealthGate";
+import { supabase } from "@/integrations/supabase/client";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
+import { decideTwoStep } from "@/lib/mfa";
 import { LEGACY_REDIRECTS, resolveGuardRedirect } from "@/lib/nav";
+import {
+  ACCESS_DENIED_NOTICE,
+  flagAccessDenied,
+  rememberReturnPath,
+  safeReturnPath,
+  takeAccessDeniedNotice,
+  takeReturnPath,
+} from "@/lib/session-return";
+
+/** A blocked page sends the person Home and leaves a one-time notice for the layout to show. */
+function redirectBlocked(to: string, pathname: string) {
+  if (to === "/home" && pathname !== "/home") flagAccessDenied();
+  return redirect({ to: to as any });
+}
 
 // Note on ssr: false:
 // Supabase auth sessions in this app are stored client-side in localStorage,
@@ -26,10 +49,39 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: LEGACY_REDIRECTS[location.pathname] as any });
     }
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (!me) throw redirect({ to: "/auth" });
+    if (!me) {
+      // Carry the page they were after through sign-in (same-origin paths only).
+      const back = safeReturnPath(location.href);
+      throw redirect({
+        to: "/auth",
+        search: back ? { redirect: back } : {},
+      });
+    }
 
     const roles = me.roles;
     const employee = me.employee;
+
+    // Two-Step Sign-In: checked before every other branch (alumni included) so no
+    // signed-in page opens for HR or Admin until the session has passed the
+    // authenticator code check (aal2). Read fresh on every navigation, never from
+    // the query cache, so the level is the one in the session's current token.
+    // A failed lookup leaves the levels unknown, which sends HR and Admin to /mfa.
+    const { data: aal, error: aalError } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const twoStep = decideTwoStep({
+      roles,
+      currentLevel: aalError ? null : aal?.currentLevel,
+      nextLevel: aalError ? null : aal?.nextLevel,
+    });
+    // Remember the page across the /mfa hop; the code check sends people to Home, where it is
+    // picked up below.
+    if (twoStep !== "allow") rememberReturnPath(location.href);
+    if (twoStep !== "allow") throw redirect({ to: "/mfa" });
+    if (location.pathname === "/home") {
+      const back = takeReturnPath();
+      if (back && back !== "/home") throw redirect({ to: back as any });
+    }
+
     const isSettledAlumni = isArchivedStatus(employee?.offboarding_status);
 
     // Settled alumni open only the alumni nav (ALUMNI_PATHS in nav.ts): Alumni Vault, payslips,
@@ -38,7 +90,7 @@ export const Route = createFileRoute("/_authenticated")({
       const to = resolveGuardRedirect(roles, location.pathname, {
         isSettledAlumni,
       });
-      if (to) throw redirect({ to });
+      if (to) throw redirectBlocked(to, location.pathname);
       return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
     }
 
@@ -51,7 +103,7 @@ export const Route = createFileRoute("/_authenticated")({
     const to = resolveGuardRedirect(roles, location.pathname, {
       skipLevelOverride,
     });
-    if (to) throw redirect({ to });
+    if (to) throw redirectBlocked(to, location.pathname);
 
     return { user: { id: me.userId, email: me.email }, roles, isSettledAlumni };
   },
@@ -59,6 +111,11 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
+  // Show the "no access" notice once, on whichever page the redirect landed.
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  useEffect(() => {
+    if (takeAccessDeniedNotice()) toast.error(ACCESS_DENIED_NOTICE);
+  }, [pathname]);
   return (
     <HealthGate>
       <Outlet />

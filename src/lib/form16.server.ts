@@ -9,6 +9,15 @@ import {
   financialYearBounds,
 } from "@/lib/tax-declarations";
 import { dbError } from "@/lib/server-utils.server";
+import { creditsByRunAndEmployee } from "@/lib/payroll-reports";
+import { supabaseOneTimeLineStore } from "@/lib/payroll-lines.server";
+import {
+  employerNpsMonthlyFor,
+  loadPreviousEmployerIncome,
+  loadSeparationSlips,
+  taxableClaimsByRunAndEmployee,
+  withSeparationIncome,
+} from "@/lib/tax-payroll.server";
 import type { Tables } from "@/integrations/supabase/types";
 
 type PublishedPayslip = Pick<
@@ -25,7 +34,12 @@ type PublishedPayslip = Pick<
 
 type Db = any;
 
-/** Published payslips of an employee in a financial year, oldest first. */
+/**
+ * Published payslips of an employee in a financial year, oldest first. Each payslip's gross_pay
+ * includes the One-Time Earnings credits paid in that run (taxable salary paid outside gross_pay),
+ * the same way the TDS engine counts them. Recoveries do not reduce it. Before migration 0122 there
+ * are no lines and gross_pay is used as is.
+ */
 export async function publishedPayslipsForYear(
   db: Db,
   employeeId: string,
@@ -40,17 +54,51 @@ export async function publishedPayslipsForYear(
     .lte("period_end", end);
   if (runError) throw dbError(runError, "Could not load payroll runs.");
   const runIds = ((runs ?? []) as { id: string }[]).map((r) => r.id);
-  if (runIds.length === 0) return [];
-  const { data, error } = await db
-    .from("payslips")
-    .select(
-      "period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+  let runRows: (PublishedPayslip & {
+    id?: string;
+    employee_id?: string;
+    payroll_run_id: string | null;
+  })[] = [];
+  if (runIds.length > 0) {
+    const { data, error } = await db
+      .from("payslips")
+      .select(
+        "id, employee_id, payroll_run_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+      )
+      .eq("employee_id", employeeId)
+      .in("payroll_run_id", runIds)
+      .order("period_end");
+    if (error) throw dbError(error, "Could not load payslips.");
+    runRows = (data ?? []) as typeof runRows;
+  }
+  // Settlement income (bug 5): taxable leave encashment and gratuity on the separation payslip,
+  // and an off-cycle separation payslip that belongs to no run.
+  const rows = (
+    await withSeparationIncome(
+      db,
+      runRows,
+      await loadSeparationSlips(db, [employeeId], start, { through: end }),
+      runIds,
     )
-    .eq("employee_id", employeeId)
-    .in("payroll_run_id", runIds)
-    .order("period_end");
-  if (error) throw dbError(error, "Could not load payslips.");
-  return (data ?? []) as PublishedPayslip[];
+  ).sort((a, b) => String(a.period_end).localeCompare(String(b.period_end)));
+  if (rows.length === 0) return [];
+
+  const credits = creditsByRunAndEmployee(
+    await supabaseOneTimeLineStore(db).listForRuns(runIds),
+  );
+  // Taxable reimbursement claims (0136) paid in the run are taxable salary too (bug 8).
+  const claims = await taxableClaimsByRunAndEmployee(db, runIds, [employeeId]);
+  return rows.map(({ payroll_run_id, id: _id, employee_id: _e, ...slip }) => {
+    const key = `${payroll_run_id}|${employeeId}`;
+    const extra = (credits.get(key) ?? 0) + (claims.get(key) ?? 0);
+    return extra
+      ? {
+          ...slip,
+          gross_pay:
+            Math.round((Number(slip.gross_pay ?? 0) + extra) * 100) / 100,
+        }
+      : slip;
+  }) as PublishedPayslip[];
 }
 
 export async function renderForm16(
@@ -68,8 +116,12 @@ export async function renderForm16(
       `There are no published payslips for ${financialYear}, so there is no Form 16 to download.`,
     );
 
-  const [{ data: employee }, { data: profile }, { data: declaration }] =
-    await Promise.all([
+  const [
+    { data: employee },
+    { data: profile },
+    { data: declaration },
+    previousByEmployee,
+  ] = await Promise.all([
       db
         .from("employees")
         .select("name, pan, employee_code")
@@ -82,6 +134,8 @@ export async function renderForm16(
         .eq("employee_id", employeeId)
         .eq("financial_year", financialYear)
         .maybeSingle(),
+      // Missing table (before migration 0126) means no previous employer income.
+      loadPreviousEmployerIncome(db, [employeeId], financialYear),
     ]);
   if (!employee) throw new Error("Employee not found.");
 
@@ -123,9 +177,34 @@ export async function renderForm16(
           annual_rent_paid: Number(declaration.annual_rent_paid),
           metro_city: Boolean(declaration.metro_city),
           other_exemptions: Number(declaration.other_exemptions),
+          // Verified amounts: after the proof cutoff only these count, as in the TDS engine.
+          section_80c_verified: Number(declaration.section_80c_verified ?? 0),
+          section_80d_verified: Number(declaration.section_80d_verified ?? 0),
+          section_80ccd_1b_verified: Number(
+            declaration.section_80ccd_1b_verified ?? 0,
+          ),
+          section_80e_verified: Number(declaration.section_80e_verified ?? 0),
+          section_80g_verified: Number(declaration.section_80g_verified ?? 0),
+          section_80tta_verified: Number(
+            declaration.section_80tta_verified ?? 0,
+          ),
+          section_24b_verified: Number(declaration.section_24b_verified ?? 0),
+          annual_rent_paid_verified: Number(
+            declaration.annual_rent_paid_verified ?? 0,
+          ),
+          other_exemptions_verified: Number(
+            declaration.other_exemptions_verified ?? 0,
+          ),
         }
       : undefined,
     payslips,
+    cutoffDate:
+      (profile?.tax_verification_cutoff_date as string | null) || "02-15",
+    previousEmployer: previousByEmployee.get(employeeId) ?? null,
+    // Section 80CCD(2): the monthly employer NPS over the months actually paid (0 today).
+    employerNpsForYear:
+      employerNpsMonthlyFor({ id: employeeId }) *
+      new Set(payslips.map((p) => p.period_end.slice(0, 7))).size,
   };
   const result = buildForm16(input);
   const professionalTax = payslips.reduce(

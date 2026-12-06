@@ -19,6 +19,7 @@ import {
   useClaimMutations,
   useOpenReceipt,
 } from "@/features/reimbursements/hooks/useReimbursements";
+import { ClaimFlags } from "@/features/reimbursements/components/ClaimsTable";
 import { formatClaimAmount } from "@/lib/reimbursements";
 import type { ClaimRow } from "@/lib/reimbursements.functions";
 
@@ -105,6 +106,7 @@ export function ReimbursementSection() {
                 <p className="mt-2 text-sm text-muted-foreground">
                   {claim.description}
                 </p>
+                <ClaimFlags claim={claim} />
               </div>
             ))
           }

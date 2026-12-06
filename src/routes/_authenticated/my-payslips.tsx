@@ -10,10 +10,20 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { QueryState } from "@/components/QueryState";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  ListCard,
+  ListCardRow,
+  ResponsiveList,
+} from "@/components/ui/responsive-list";
+import { formatDateIst, formatRupees } from "@/lib/format";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
-import { formatMoney, type Payslip } from "@/lib/payroll";
+import {
+  formatMoney,
+  payslipSettlementLines,
+  type Payslip,
+} from "@/lib/payroll";
 import { payslipDownloadUrl } from "@/lib/payroll.functions";
 import { Form16Button } from "@/features/tax/components/Form16Button";
 import { financialYearOf } from "@/lib/tax-declarations";
@@ -184,6 +194,87 @@ function MyPayslipsPage() {
 
               {/* Itemized Payslips Table */}
               {payslips.length > 0 && (
+                <ResponsiveList
+                  cards={payslips.map((payslip) => (
+                    <ListCard key={payslip.id}>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          {monthLabel(payslip.period_start.slice(0, 7))}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy === payslip.id}
+                          onClick={() => download(payslip)}
+                          className="min-h-[44px] gap-1 text-xs"
+                        >
+                          <Download className="size-3" />
+                          {busy === payslip.id ? "Opening…" : "PDF"}
+                        </Button>
+                      </div>
+                      <div className="space-y-1">
+                        <ListCardRow label="Period">
+                          {formatDateIst(payslip.period_start)} to{" "}
+                          {formatDateIst(payslip.period_end)}
+                        </ListCardRow>
+                        <ListCardRow label="Payable days">
+                          {formatDays(Number(payslip.payable_days))}
+                        </ListCardRow>
+                        <ListCardRow label="Gross">
+                          {formatRupees(payslip.gross_pay, { decimals: 2 })}
+                        </ListCardRow>
+                        {(() => {
+                          const s = payslipSettlementLines(payslip);
+                          return (
+                            <>
+                              {s.leaveEncashment > 0 && (
+                                <ListCardRow label="Leave encashment">
+                                  {formatRupees(s.leaveEncashment, {
+                                    decimals: 2,
+                                  })}
+                                </ListCardRow>
+                              )}
+                              {s.gratuity > 0 && (
+                                <ListCardRow label="Gratuity">
+                                  {formatRupees(s.gratuity, { decimals: 2 })}
+                                </ListCardRow>
+                              )}
+                            </>
+                          );
+                        })()}
+                        <ListCardRow label="Deductions">
+                          {formatRupees(payslip.deductions, { decimals: 2 })}
+                        </ListCardRow>
+                        {(() => {
+                          const s = payslipSettlementLines(payslip);
+                          return (
+                            <>
+                              {s.noticeRecovery > 0 && (
+                                <ListCardRow label="Notice recovery">
+                                  {formatRupees(s.noticeRecovery, {
+                                    decimals: 2,
+                                  })}
+                                </ListCardRow>
+                              )}
+                              {s.assetRecovery > 0 && (
+                                <ListCardRow label="Asset recovery">
+                                  {formatRupees(s.assetRecovery, {
+                                    decimals: 2,
+                                  })}
+                                </ListCardRow>
+                              )}
+                            </>
+                          );
+                        })()}
+                        <ListCardRow label="Net pay">
+                          <span className="font-bold">
+                            {formatRupees(payslip.net_pay, { decimals: 2 })}
+                          </span>
+                        </ListCardRow>
+                      </div>
+                    </ListCard>
+                  ))}
+                  table={
                 <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
                   <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -238,9 +329,46 @@ function MyPayslipsPage() {
                           </td>
                           <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
                             {formatMoney(payslip.gross_pay)}
+                            {(() => {
+                              const s = payslipSettlementLines(payslip);
+                              return (
+                                <>
+                                  {s.leaveEncashment > 0 && (
+                                    <div className="text-[11px]">
+                                      + Leave encashment{" "}
+                                      {formatMoney(s.leaveEncashment)}
+                                    </div>
+                                  )}
+                                  {s.gratuity > 0 && (
+                                    <div className="text-[11px]">
+                                      + Gratuity {formatMoney(s.gratuity)}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
                             {formatMoney(payslip.deductions)}
+                            {(() => {
+                              const s = payslipSettlementLines(payslip);
+                              return (
+                                <>
+                                  {s.noticeRecovery > 0 && (
+                                    <div className="text-[11px]">
+                                      incl. Notice recovery{" "}
+                                      {formatMoney(s.noticeRecovery)}
+                                    </div>
+                                  )}
+                                  {s.assetRecovery > 0 && (
+                                    <div className="text-[11px]">
+                                      incl. Asset recovery{" "}
+                                      {formatMoney(s.assetRecovery)}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-foreground">
                             {formatMoney(payslip.net_pay)}
@@ -262,6 +390,8 @@ function MyPayslipsPage() {
                     </tbody>
                   </table>
                 </DataTableFrame>
+                  }
+                />
               )}
             </>
           )}

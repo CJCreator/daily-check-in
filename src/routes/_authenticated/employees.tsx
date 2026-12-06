@@ -13,9 +13,9 @@ import { EmployeeEditDialog } from "@/features/employees/EmployeeEditDialog";
 import { EmployeeFilterBar } from "@/features/employees/EmployeeFilterBar";
 import { EmployeesTable } from "@/features/employees/EmployeesTable";
 import {
-  SalaryDialog,
+  SalaryRevisionDialog,
   type SalaryDraft,
-} from "@/features/employees/SalaryDialog";
+} from "@/features/employees/SalaryRevisionDialog";
 import { TeamsSection } from "@/features/employees/TeamsSection";
 import {
   filterAndSortEmployees,
@@ -210,7 +210,7 @@ function EmployeesPage() {
   }, [employees, nameById]);
 
   const {
-    saveSalary,
+    reviseSalary,
     saveEmployee,
     addTeam,
     updateTeamDepartment,
@@ -390,10 +390,10 @@ function EmployeesPage() {
         isSoleActiveAdmin={isSoleActiveAdmin}
       />
 
-      <SalaryDialog
+      <SalaryRevisionDialog
         salaryDraft={salaryDraft}
         setSalaryDraft={setSalaryDraft}
-        saveSalary={saveSalary}
+        reviseSalary={reviseSalary}
       />
 
       <NotifyDialog

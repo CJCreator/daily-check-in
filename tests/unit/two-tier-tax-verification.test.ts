@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import {
-  calculateAnnualIncomeTax,
   calculateProjectedMonthlyTds,
   type TaxDeclarations,
 } from "@/lib/tax";
@@ -289,7 +288,7 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
         financialYear: "2026-27",
         section: "section_80d",
         fileName: "health_insurance.pdf",
-        fileUrl: "https://storage.test/health.pdf",
+        fileUrl: "emp-101/tax-proof-health.pdf",
         amount: 25000,
       });
 
@@ -313,7 +312,7 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
         financialYear: "2026-27",
         section: "section_80c",
         fileName: "elss_statement.pdf",
-        fileUrl: "https://storage.test/elss.pdf",
+        fileUrl: "emp-202/tax-proof-elss.pdf",
         amount: 50000,
       });
 

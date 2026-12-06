@@ -2,15 +2,12 @@ import { describe, it, expect, beforeEach } from "bun:test";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { TEST_IDS } from "../fixtures/seed";
 import { canReachPath } from "@/lib/nav";
-import { resendInvitation } from "@/lib/employee.functions";
 
 describe("Batch 4: LOWs and Cleanup", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
 
     db.tables.employees = [
       {

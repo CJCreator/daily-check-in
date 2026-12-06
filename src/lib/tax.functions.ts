@@ -29,6 +29,10 @@ export type TaxDeclarationView = {
   /** False when the employee has not filed one for the year. */
   filed: boolean;
   status: string | null;
+  /** True after the cutoff: regime, declarations and proofs can no longer change. */
+  locked: boolean;
+  /** Company tax verification cutoff (MM-DD), default 15 Feb. */
+  cutoff: string;
   updatedAt: string | null;
   declaration: DeclarationFields;
 };
@@ -75,6 +79,124 @@ async function myEmployee(
   return data as { id: string; name: string };
 }
 
+/* ------------------------------------------------------- regime lock and proofs */
+
+/** Default cutoff (MM-DD) when Company Profile has no tax verification cutoff date. */
+export const DEFAULT_TAX_CUTOFF = "02-15";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A valid MM-DD cutoff, else the 15 Feb default. Same setting Form 16 uses. */
+export function normalizeCutoff(cutoff: string | null | undefined): string {
+  const value = String(cutoff ?? "").trim();
+  const m = /^(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return DEFAULT_TAX_CUTOFF;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return DEFAULT_TAX_CUTOFF;
+  return value;
+}
+
+/**
+ * Last day (IST) to change a year's regime, declarations or proofs: the company's tax verification
+ * cutoff (MM-DD, default 15 Feb) inside that financial year (Jan-Mar fall in its closing year).
+ */
+export function proofCutoffDate(financialYear: string, cutoff?: string | null): string {
+  const mmdd = normalizeCutoff(cutoff);
+  const startYear = Number(financialYear.slice(0, 4));
+  const year = Number(mmdd.slice(0, 2)) >= 4 ? startYear : startYear + 1;
+  return `${year}-${mmdd}`;
+}
+
+/** True once today (an IST date, YYYY-MM-DD) is after the cutoff. The cutoff day itself is still open. */
+export function isDeclarationLocked(
+  financialYear: string,
+  todayIst: string,
+  cutoff?: string | null,
+): boolean {
+  return todayIst > proofCutoffDate(financialYear, cutoff);
+}
+
+export function cutoffLabel(financialYear: string, cutoff?: string | null): string {
+  const date = proofCutoffDate(financialYear, cutoff);
+  return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
+}
+
+/** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
+export async function loadTaxCutoff(db: any): Promise<string> {
+  try {
+    const { data } = await db
+      .from("company_profile")
+      .select("tax_verification_cutoff_date")
+      .eq("id", 1)
+      .maybeSingle();
+    return normalizeCutoff((data as any)?.tax_verification_cutoff_date);
+  } catch {
+    return DEFAULT_TAX_CUTOFF;
+  }
+}
+
+/** The current and next financial year, decided on the IST date. */
+export function openFinancialYears(todayIst: string): [string, string] {
+  const current = financialYearOf(todayIst);
+  const next = financialYearOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
+  return [current, next];
+}
+
+/** Refuses years other than current or next, and anything after the cutoff (default 15 Feb). */
+export function assertDeclarationEditable(
+  financialYear: string,
+  todayIst: string,
+  cutoff?: string | null,
+): void {
+  const [current, next] = openFinancialYears(todayIst);
+  if (financialYear !== current && financialYear !== next)
+    throw new Error(
+      `You can declare for ${current} or ${next}. Other years are closed.`,
+    );
+  if (isDeclarationLocked(financialYear, todayIst, cutoff))
+    throw new Error(
+      `Tax declarations for ${financialYear} closed on ${cutoffLabel(financialYear, cutoff)}. Ask HR if something needs to change.`,
+    );
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A proof must point at a document we store: a document id, or a storage path inside the
+ * employee's own folder. Web links, data: URLs and path tricks are refused.
+ */
+export function assertStoredDocumentRef(
+  ref: string,
+  employeeId: string,
+): void {
+  const value = ref.trim();
+  const bad = () =>
+    new Error(
+      "Attach the proof by uploading the file. Links to other websites are not accepted.",
+    );
+  if (!value || value !== ref) throw bad();
+  if (UUID_RE.test(value)) return;
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(value) ||
+    value.startsWith("/") ||
+    value.includes("//") ||
+    value.includes("\\") ||
+    value.includes("..") ||
+    /[?#%\s]/.test(value)
+  )
+    throw bad();
+  if (!value.startsWith(`${employeeId}/`)) throw bad();
+}
+
+const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+const PROOF_TYPES: Record<string, string> = {
+  "application/pdf": ".pdf",
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+};
+
 function validateYear(input: unknown): string {
   const fy = (input as { financialYear?: unknown } | null)?.financialYear;
   if (!isFinancialYear(fy)) throw new Error("Choose a valid financial year.");
@@ -115,6 +237,7 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
     if (!employee) throw new Error("Employee not found.");
+    const cutoff = await loadTaxCutoff(db);
 
     if (!isSelf) {
       const { recordAuditLog } = await import("@/lib/security");
@@ -133,6 +256,12 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
       readOnly: !isSelf,
       filed: Boolean(row),
       status: (row as any)?.status ?? null,
+      locked: isDeclarationLocked(
+        data.financialYear,
+        (await import("@/lib/timezone")).getTodayInIst(),
+        cutoff,
+      ),
+      cutoff,
       updatedAt: (row as any)?.updated_at ?? null,
       declaration: row ? rowToDeclaration(row) : { ...DEFAULT_DECLARATION },
     };
@@ -148,14 +277,13 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
     const { getTodayInIst } = await import("@/lib/timezone");
-    const current = financialYearOf(getTodayInIst());
-    const next = financialYearOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
-    if (data.financialYear !== current && data.financialYear !== next)
-      throw new Error(
-        `You can declare for ${current} or ${next}. Other years are closed.`,
-      );
-
     const db = await admin();
+    assertDeclarationEditable(
+      data.financialYear,
+      getTodayInIst(),
+      await loadTaxCutoff(db),
+    );
+
     const d = data.declaration;
     const { error } = await db.from("employee_tax_declarations").upsert(
       {
@@ -271,7 +399,7 @@ export const downloadForm16 = createServerFn({ method: "POST" })
     for (let i = 0; i < bytes.length; i += 0x8000)
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return {
-      fileName: `Form16-${data.financialYear}-${employeeName.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
+      fileName: `Form16-working-paper-${data.financialYear}-${employeeName.replace(/[^A-Za-z0-9]+/g, "_")}.pdf`,
       base64: btoa(binary),
     };
   });
@@ -286,7 +414,12 @@ export async function handleUploadTaxProof(
     fileUrl: string;
     amount?: number;
   },
+  todayIst?: string,
 ) {
+  const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
+  assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
+  assertStoredDocumentRef(data.fileUrl, employeeId);
+
   const { data: decl } = await db
     .from("employee_tax_declarations")
     .select("id, proof_documents")
@@ -356,6 +489,13 @@ export async function handleVerifyTaxDeclaration(
     note?: string | null;
   },
 ) {
+  // Separation of duties: nobody verifies their own declaration. Checked before any write.
+  if (verifierEmployeeId === data.employeeId) {
+    throw new Error(
+      "You can't verify your own tax declaration. Ask another HR person.",
+    );
+  }
+
   const now = new Date().toISOString();
 
   const { error } = await db
@@ -504,4 +644,78 @@ export const verifyTaxDeclaration = createServerFn({ method: "POST" })
     const db = await admin();
     const me = await myEmployee(context.supabase, context.userId);
     return handleVerifyTaxDeclaration(db, me.id, context.userId, data);
+  });
+
+/** Stores a proof file in our own document storage and returns the reference to attach. */
+export const storeTaxProofFile = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    (input: {
+      financialYear: string;
+      fileName: string;
+      contentType: string;
+      base64: string;
+    }) => {
+      if (!PROOF_TYPES[String(input?.contentType)])
+        throw new Error("Upload a PDF, PNG or JPG file.");
+      const base64 = String(input?.base64 ?? "");
+      if (!base64) throw new Error("Proof document file is required.");
+      if (base64.length > Math.ceil((PROOF_MAX_BYTES * 4) / 3) + 8)
+        throw new Error("The file is too large. Keep it under 5 MB.");
+      return {
+        financialYear: validateYear(input),
+        fileName: String(input.fileName ?? "proof").slice(0, 120),
+        contentType: String(input.contentType),
+        base64,
+      };
+    },
+  )
+  .handler(async ({ data, context }) => {
+    const me = await myEmployee(context.supabase, context.userId);
+    const { getTodayInIst } = await import("@/lib/timezone");
+    const db = await admin();
+    assertDeclarationEditable(
+      data.financialYear,
+      getTodayInIst(),
+      await loadTaxCutoff(db),
+    );
+    const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
+    if (bytes.byteLength > PROOF_MAX_BYTES)
+      throw new Error("The file is too large. Keep it under 5 MB.");
+    const ext = PROOF_TYPES[data.contentType];
+    const safeName =
+      data.fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_") ||
+      "proof";
+    const path = `${me.id}/tax-proof-${crypto.randomUUID()}-${safeName}${ext}`;
+    const { error } = await db.storage
+      .from("employee-documents")
+      .upload(path, bytes, { contentType: data.contentType, upsert: false });
+    if (error) throw new Error("Could not store the file. Please try again.");
+    return { path };
+  });
+
+/** A short-lived link to open a stored proof. The owner, or HR (salary.view), may open it. */
+export const getTaxProofLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { employeeId?: string | null; path: string }) => ({
+    employeeId: input?.employeeId ? String(input.employeeId) : null,
+    path: String(input?.path ?? ""),
+  }))
+  .handler(async ({ data, context }) => {
+    const me = await myEmployee(context.supabase, context.userId);
+    const targetId = data.employeeId ?? me.id;
+    if (targetId !== me.id)
+      await requireOrgPermission(
+        context.supabase,
+        "salary.view",
+        "Only HR can open another employee's proof.",
+      );
+    assertStoredDocumentRef(data.path, targetId);
+    if (UUID_RE.test(data.path)) throw new Error("This proof has no file.");
+    const db = await admin();
+    const { data: signed, error } = await db.storage
+      .from("employee-documents")
+      .createSignedUrl(data.path, 120);
+    if (error || !signed) throw new Error("Could not open the proof.");
+    return { url: signed.signedUrl };
   });

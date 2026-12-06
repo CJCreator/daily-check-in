@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { announce } from "@/components/LiveAnnouncer";
 
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
@@ -227,9 +228,11 @@ function MarkPage() {
         queryClient.setQueryData(context.queryKey, context.previous);
       }
       toast.error(e.message);
+      announce(e.message, "assertive");
     },
     onSuccess: () => {
       toast.success("Attendance saved");
+      announce("Attendance saved");
     },
     onSettled: () => {
       refresh();
@@ -246,10 +249,14 @@ function MarkPage() {
       toast.success(
         "Correction requested. The day stays unmarked until your approver decides.",
       );
+      announce("Correction requested");
       setCorrectionDay(null);
       refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      toast.error(err.message);
+      announce(err.message, "assertive");
+    },
   });
 
   const clear = useMutation({

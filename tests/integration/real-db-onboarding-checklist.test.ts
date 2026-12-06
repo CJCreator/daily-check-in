@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 const run = async (q: any) => {
   await q;
@@ -36,7 +37,7 @@ const withSeed = (keep: (ids: Ids) => void) => async (tx: any, f: Fixture) => {
   keep(await seedTasks(tx, f));
 };
 
-describe.skipIf(!testDbUrl)("real Postgres: onboarding checklist", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: onboarding checklist", () => {
   describe("seed and defaults", () => {
     test("the default checklist has seven active templates with valid owners", async () => {
       const rows = await asRole<Array<{ key: string; owner: string }>>(

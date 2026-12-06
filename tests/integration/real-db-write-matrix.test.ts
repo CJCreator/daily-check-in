@@ -15,6 +15,7 @@ import {
   type Fixture,
   type Persona,
 } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 type Row = Record<string, unknown>;
 
@@ -151,7 +152,7 @@ async function attempt(persona: Persona, attack: Attack): Promise<Outcome> {
 
 const PERSONAS: Persona[] = ["employee", "team_lead", "manager"];
 
-describe.skipIf(!testDbUrl)("real Postgres: hostile writes are refused", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: hostile writes are refused", () => {
   for (const attack of ATTACKS) {
     for (const persona of PERSONAS) {
       const expected: Outcome = attack.allowed?.includes(persona)
@@ -169,7 +170,7 @@ describe.skipIf(!testDbUrl)("real Postgres: hostile writes are refused", () => {
  * directly (notifications.read_at, src/lib/notifications.ts); every other write goes through a server function
  * with the service role. If a later migration grants another write, this test names it.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: the write grant matrix is pinned",
   () => {
     test("anon and authenticated hold no INSERT/UPDATE/DELETE except notifications.read_at", async () => {
@@ -220,7 +221,7 @@ describe.skipIf(!testDbUrl)(
  * REM-041 (DB-18): the employees DELETE guard. A hard delete is refused while a history row still points at the
  * employee, and allowed when nothing does.
  */
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: deleting an employee keeps history",
   () => {
     test("an employee with payroll history cannot be hard-deleted, even by the service role", async () => {

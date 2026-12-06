@@ -46,7 +46,7 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { validateChain } from "../src/lib/approval";
 import { buildDocumentPath } from "../src/lib/documents";
 import {
@@ -3168,7 +3168,7 @@ export function generateSqlScript(
     sql.push(
       `INSERT INTO public.attendance_entries (id, employee_id, date, code_id, approval_state, note, leave_request_id)`,
       `VALUES ('${att.id}', '${att.employee_id}', '${att.date}', '${att.code_id}', '${att.approval_state}', ${escapeStr(att.note)}, ${att.leave_request_id ? `'${att.leave_request_id}'` : "NULL"})`,
-      `ON CONFLICT (employee_id, date) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;`,
+      `ON CONFLICT (employee_id, date, slot) DO UPDATE SET code_id = EXCLUDED.code_id, approval_state = EXCLUDED.approval_state, note = EXCLUDED.note, leave_request_id = EXCLUDED.leave_request_id;`,
     );
   }
 
@@ -3446,7 +3446,7 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
       sqlInsertRow(
         "attendance_entries",
         a,
-        `ON CONFLICT (employee_id, date) DO NOTHING`,
+        `ON CONFLICT (employee_id, date, slot) DO NOTHING`,
         { where: sessionExists(data.workSessions[i]!.id) },
       ),
     );
@@ -3556,7 +3556,8 @@ export function applyPhase6InMemory(db: any, data: Phase6SeedData): Phase6SeedDa
   t.onboarding_tasks = byId(t.onboarding_tasks, data.onboardingTasks);
   t.work_sessions = byId(t.work_sessions, data.workSessions);
   t.work_breaks = byId(t.work_breaks, data.workBreaks);
-  // attendance_entries is unique per (employee_id, date) and the seed inserts with DO NOTHING:
+  // attendance_entries is unique per (employee_id, date, slot); seeded rows are all "full_day"
+  // (the default), so in effect one per day, and the seed inserts with DO NOTHING:
   // an entry that already exists for the day wins.
   const dayKey = (a: { employee_id: string; date: string }) => `${a.employee_id}|${a.date}`;
   const seededIds = new Set(data.sessionAttendance.map((a) => a.id));
@@ -3668,7 +3669,8 @@ export const UPSERT_CONFLICT_TARGETS: Record<string, string> = {
   leave_balances: "employee_id,code_id,year",
   leave_requests: "id",
   leave_request_events: "id",
-  attendance_entries: "employee_id,date",
+  // unique per (employee_id, date, slot) since 0110; seeded rows take the "full_day" default
+  attendance_entries: "employee_id,date,slot",
   fnf_settings: "id",
   clearance_checkpoints_catalog: "id",
   fnf_settlements: "id",
@@ -4001,12 +4003,80 @@ export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
   };
 }
 
+/** RFC 6238 TOTP code (SHA-1, 6 digits, 30 s) for a base32 secret. */
+export function totpCode(base32Secret: string, now: number = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const clean = base32Secret.replace(/=+$/g, "").replace(/\s+/g, "").toUpperCase();
+  let bits = "";
+  for (const ch of clean) {
+    const v = alphabet.indexOf(ch);
+    if (v < 0) throw new Error("[Seed] Authenticator secret is not base32.");
+    bits += v.toString(2).padStart(5, "0");
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 1000 / 30)));
+  const mac = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  const bin =
+    ((mac[offset]! & 0x7f) << 24) |
+    (mac[offset + 1]! << 16) |
+    (mac[offset + 2]! << 8) |
+    mac[offset + 3]!;
+  return String(bin % 1_000_000).padStart(6, "0");
+}
+
+/**
+ * Migration 0141: finalize/publish refuse an HR or Admin session that has not passed Two-Step
+ * Sign-In (token aal must be 'aal2'). The seed does a real step-up instead of bypassing the check:
+ * it enrols a throwaway authenticator factor, answers its challenge with a computed code (giving
+ * an aal2 token), then removes the factor so the persona signs in exactly as before. The aal2
+ * token stays valid until it expires, which covers the transition calls. Nothing in the database
+ * or the app is relaxed. Fails with a plain message when the persona already has its own
+ * authenticator app (the seed cannot know that code): finish the run by hand in that case.
+ */
+async function stepUpToTwoStep(
+  authClient: any,
+): Promise<{ accessToken: string } | { error: string }> {
+  const fail = (what: string, err: unknown) => ({
+    error: `Two-Step Sign-In step-up failed (${what}): ${
+      (err as { message?: string } | null)?.message ?? String(err)
+    }. If this persona already has an authenticator app, finalize/publish the demo run by hand.`,
+  });
+  const { data: enrolled, error: enrolErr } = await authClient.auth.mfa.enroll({
+    factorType: "totp",
+    friendlyName: `seed-step-up-${Date.now()}`,
+  });
+  if (enrolErr || !enrolled) return fail("enrol", enrolErr);
+  const factorId: string = enrolled.id;
+  const { data: challenge, error: chErr } = await authClient.auth.mfa.challenge({ factorId });
+  if (chErr || !challenge) return fail("challenge", chErr);
+  const { data: verified, error: vErr } = await authClient.auth.mfa.verify({
+    factorId,
+    challengeId: challenge.id,
+    code: totpCode(enrolled.totp.secret),
+  });
+  if (vErr || !verified?.access_token) return fail("verify", vErr);
+  const accessToken: string = verified.access_token;
+  // Remove the throwaway factor so the persona's normal sign-in is unchanged.
+  const { error: unErr } = await authClient.auth.mfa.unenroll({ factorId });
+  if (unErr) {
+    console.warn(
+      `[Seed] Could not remove the temporary authenticator factor: ${unErr.message}. ` +
+        "Remove it from Supabase Studio (Auth > Users) before using this persona.",
+    );
+  }
+  return { accessToken };
+}
+
 /** Sign in as a persona and return a client bound to that user's session (never logs the password). */
 async function signInPersonaClient(
   supabaseUrl: string,
   apiKey: string,
   email: string,
   password: string,
+  options: { stepUpToTwoStep?: boolean } = {},
 ): Promise<{ client: any; userId: string } | { error: string }> {
   const authClient = createClient(supabaseUrl, apiKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -4018,7 +4088,12 @@ async function signInPersonaClient(
   if (error || !data.session) {
     return { error: error?.message ?? "no session returned" };
   }
-  const token = data.session.access_token;
+  let token = data.session.access_token;
+  if (options.stepUpToTwoStep) {
+    const stepped = await stepUpToTwoStep(authClient);
+    if ("error" in stepped) return stepped;
+    token = stepped.accessToken;
+  }
   const client = createClient(supabaseUrl, apiKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
@@ -4453,11 +4528,17 @@ export async function seedWithSupabaseClient(
         if (!options.supabaseUrl || !options.signInKey) {
           return { error: "SUPABASE_URL / API key not available for sign-in" };
         }
+        const persona = employees.find((e) => e.email === email);
         return signInPersonaClient(
           options.supabaseUrl,
           options.signInKey,
           email,
           demoPassword,
+          {
+            // 0141: HR and Admin need an aal2 session for finalize/publish.
+            stepUpToTwoStep:
+              persona?.role === "hr_admin" || persona?.role === "admin",
+          },
         );
       });
     await applyPayrollTransitionsViaApi(

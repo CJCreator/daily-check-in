@@ -1,9 +1,16 @@
+import { setDefaultTimeout } from "bun:test";
+
 import { describe, it, expect, beforeEach, afterEach, spyOn } from "bun:test";
 
 import { dbError, toUserMessage } from "../../src/lib/user-message";
 import * as serverUtils from "../../src/lib/server-utils.server";
 import { fetchAll } from "../../src/lib/fetch-all";
 import { Linter } from "eslint";
+
+// This file reads many source files (or runs a linter); on a busy machine that can take
+// longer than the default 5 s per test.
+setDefaultTimeout(30_000);
+
 // eslint.config.js is plain JS with no declaration file, so importing it by a literal path fails typecheck.
 // A variable specifier keeps TypeScript from resolving it; the module is still loaded at runtime.
 const eslintConfigPath = "../../eslint.config.js";
@@ -270,6 +277,11 @@ describe("server-utils.server (REM-035, SRV-36)", () => {
   });
 });
 
+// The rule is at error level (severity 2) now that every src/lib call site uses dbError; see
+// eslint.config.js. The first Linter run loads the whole config and can take well over the default
+// 5 s on a busy machine, so these tests get a longer timeout.
+const LINT_TIMEOUT_MS = 60_000;
+
 describe("eslint REM-035 rule (SRV-33)", () => {
   const lint = (code: string) =>
     new Linter({ configType: "flat" }).verify(
@@ -278,26 +290,26 @@ describe("eslint REM-035 rule (SRV-33)", () => {
       "src/lib/rem035-probe.ts",
     );
 
-  it("warns on throw new Error(error.message) in src/lib", () => {
+  it("errors on throw new Error(error.message) in src/lib", () => {
     const messages = lint(
       "export function f(error: any) {\n  throw new Error(error.message);\n}\n",
     );
     const hit = messages.find((m) => m.ruleId === "no-restricted-syntax");
     expect(hit).toBeDefined();
-    expect(hit?.severity).toBe(1);
+    expect(hit?.severity).toBe(2);
     expect(hit?.message).toContain("dbError");
-  });
+  }, LINT_TIMEOUT_MS);
 
-  it("warns on rethrowing a PostgREST error object in src/lib", () => {
+  it("errors on rethrowing a PostgREST error object in src/lib", () => {
     const messages = lint(
       "export function f(error: any) {\n  if (error) throw error;\n}\n",
     );
     expect(
       messages.some(
-        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 1,
+        (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
       ),
     ).toBe(true);
-  });
+  }, LINT_TIMEOUT_MS);
 
   it("does not warn on throw dbError(...)", () => {
     const messages = lint(
@@ -306,5 +318,5 @@ describe("eslint REM-035 rule (SRV-33)", () => {
     expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toEqual(
       [],
     );
-  });
+  }, LINT_TIMEOUT_MS);
 });

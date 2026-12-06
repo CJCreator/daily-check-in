@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/select";
 import type { RuleParams, WeekOffPattern } from "@/lib/payroll";
 
+import { PtStateRulesSection } from "./PtStateRulesSection";
+
 const WEEKDAY_LABELS = [
   { value: 0, label: "Sun" },
   { value: 1, label: "Mon" },
@@ -269,7 +271,11 @@ export function RuleFields({
 
         <div className="space-y-1.5 sm:col-span-3 border-t pt-3">
           <div className="flex items-center justify-between">
-            <Label>Professional Tax (PT) Slabs</Label>
+            <Label>
+              {isOrg
+                ? "Company default PT slabs (used when a person's work state is not set up)"
+                : "Default PT slabs for this team (used when a person's work state is not set up)"}
+            </Label>
             <Button
               type="button"
               variant="outline"
@@ -496,6 +502,12 @@ export function RuleFields({
 
       {isOrg && (
         <div className="border-t pt-4">
+          <PtStateRulesSection />
+        </div>
+      )}
+
+      {isOrg && (
+        <div className="border-t pt-4">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
             Statutory Rates & Thresholds (Org-Wide Only)
           </h3>
@@ -532,6 +544,14 @@ export function RuleFields({
                   })
                 }
               />
+              <p
+                id={`${idPrefix}-pf-cap-hint`}
+                className="text-xs text-muted-foreground"
+              >
+                ₹15,000 or ₹25,000 follows the law for each pay month
+                (₹25,000 from 17 September 2026). 0 means PF on full basic.
+                Pension (EPS) wages never go above the legal limit.
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`${idPrefix}-esi-rate`}>ESI Rate (%)</Label>

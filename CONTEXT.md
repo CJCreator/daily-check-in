@@ -27,11 +27,11 @@ A centrally designated non-working day granted org-wide that automatically count
 _Avoid_: Public holiday, official leave, bank holiday
 
 **Optional Holiday**:
-A designated floating holiday from a central roster that an employee can choose to observe, subject to quota and approval.
+A designated floating holiday from a central roster that an employee can choose to observe, subject to quota and approval; a claim draws only on the attendance code HR has designated for optional holidays, and cannot be made until one is designated.
 _Avoid_: Restricted holiday, elective holiday
 
 **Approval Sweep**:
-The daily scheduled background job that inspects pending leave requests and advances or auto-approves those exceeding their stage timeout.
+The daily scheduled background job that inspects pending leave requests and advances or auto-approves those exceeding their stage timeout; a request stuck at its final stage, or waiting on an approver who has left, is escalated to HR Admin instead of being auto-approved.
 _Avoid_: Timeout cron, escalation job, auto-tick
 
 **Operational Timezone**:
@@ -63,7 +63,7 @@ The operational restriction limiting employee self-attendance logging strictly t
 _Avoid_: Backdated entry, retrospective check-in
 
 **Work Session**:
-A contiguous attendance interval opened by a check-in and closed by a check-out, with its own breaks and derived gross, break and net minutes; an employee may have several in a day for split shifts.
+A contiguous attendance interval opened by a check-in and closed by a check-out, with its own breaks and derived gross, break and net minutes; an employee has at most one per day (split shifts are not supported).
 _Avoid_: Time log, timesheet row, punch aggregate
 
 **Week-Off Pattern**:
@@ -75,12 +75,28 @@ The automated evaluation during payroll calculation that treats any unmarked dat
 _Avoid_: Weekend auto-punch, auto-credit cron
 
 **Manager Attendance Override**:
-The privileged workflow enabling Managers and HR Admins to adjust or record attendance for past un-marked dates prior to payroll generation.
+The privileged workflow enabling Managers and HR Admins to adjust or record attendance for past dates until the covering payroll run is finalised; an override made while that run is still a draft marks the draft as needing recalculation.
 _Avoid_: Late entry approval, manual punch
+
+**Unconfirmed Day**:
+A day whose Work Session was closed automatically because the employee forgot to check out; it is neither paid nor docked until the manager confirms how it counts, which must happen before payroll is finalised.
+_Avoid_: Auto-checkout day, incomplete day, missing punch penalty
+
+**Half-Day Leave**:
+Leave covering one half of a working day; it costs 0.5 day of leave balance and counts as 0.5 day in payroll.
+_Avoid_: Partial leave, short leave
+
+**Leave Collision**:
+A check-in on a date already covered by approved leave; the employee must confirm, after which the leave for that date is cancelled and its balance restored. Leave can never cover dates before the employee's join date.
+_Avoid_: Working on leave, double-booked day
 
 **Unmarked Loss of Pay**:
 The automated conversion of any past un-marked working day lacking an approved leave record into a payable day deduction during payroll run generation.
 _Avoid_: Absent deduction, unexcused absence penalty
+
+**Attention Strip**:
+The HR and Admin home-screen summary of items needing action: payroll runs awaiting a step, settlements near or past their Final Dues Deadline, escalated approvals and Unconfirmed Days, and joiners with missing master data.
+_Avoid_: HR dashboard, alerts panel, to-do widget
 
 **Payroll Treatment**:
 The wage classification assigned to an attendance status code (e.g. paid working, paid non-working, unpaid loss of pay, or leave deduction) that dictates how the calculation engine evaluates payable days and deductions without developer intervention.
@@ -91,7 +107,7 @@ The configuration pattern where team-level salary rule overrides store nullable 
 _Avoid_: Partial override, setting copy, cascade rule
 
 **Holiday Payroll Guardrail**:
-The validation lock preventing deletion or modification of company holidays falling within calendar periods covered by finalized or actively computed payroll runs.
+The validation lock preventing deletion or modification of company holidays falling within calendar periods covered by finalized or actively computed payroll runs. Adding a holiday on a date with already-approved leave never changes balances by itself; HR is shown the affected leave and resolves each one.
 _Avoid_: Holiday lock, calendar freeze
 
 **Auto-Scaffolded Approval Chain**:
@@ -152,6 +168,34 @@ _Avoid_: Separation status, exit flag
 The dedicated, off-cycle financial calculation and disbursement process that reconciles a departing employee's prorated monthly salary, unavailed leave encashment, statutory gratuity, notice period shortfall, and asset deductions independently of the company-wide monthly payroll run.
 _Avoid_: Exit pay, final salary batch, clearance payout
 
+**Final Dues Deadline**:
+The date by which a Full & Final Settlement must be paid: the Exit Date plus two working days. A settlement unpaid after this date is overdue and flagged to HR; nothing is blocked.
+_Avoid_: F&F SLA, settlement target date
+
+**Encashable Leave Type**:
+A leave type marked as payable in cash at exit; only balances of encashable types (typically earned or privilege leave) enter the Full & Final Settlement.
+_Avoid_: Paid-out leave, convertible leave
+
+**Death or Disability Exit**:
+An exit reason under which statutory gratuity is payable regardless of length of service, paid to the recorded nominee or legal heir rather than the employee.
+_Avoid_: Tenure waiver, special exit
+
+**Relieving Letter**:
+A neutral letter stating only the employee's joining and relieving dates; it declares "no outstanding liabilities" only when the settlement shows nothing owed and no clearance was waived.
+_Avoid_: Experience certificate, release letter
+
+**Resignation Withdrawal**:
+The cancellation of a pending exit before its Full & Final Settlement is finalised, returning the employee to active service with no settlement produced.
+_Avoid_: Exit reversal, undo offboarding
+
+**Rehire**:
+The return of a former employee on their original employee record, keeping all prior history, restoring sign-in, and starting a new period of service.
+_Avoid_: Re-onboarding, duplicate employee, reactivation
+
+**Notice Buyout**:
+An approved early exit in which the shortfall in the Contractual Notice Period is recovered from the employee in the Full & Final Settlement.
+_Avoid_: Notice waiver, short notice, notice pay
+
 **Departmental Clearance Checkpoint**:
 An itemized sign-off item (e.g. IT Hardware, Company Finance, Admin/Security Badge, KT) required from organizational teams before final settlement funds are locked and disbursed.
 _Avoid_: No dues check, asset return flag
@@ -159,6 +203,50 @@ _Avoid_: No dues check, asset return flag
 **Alumni Vault**:
 The restricted 90-day read-only portal view granting departed employees secure access to download past payslips, F&F settlement sheets, and relieving certificates while prohibiting any operational access or directory browsing.
 _Avoid_: Ex-employee view, archive portal
+
+**Secure Document Link**:
+A one-time download link HR issues on request so a former employee can retrieve their own records after the Alumni Vault window has closed.
+_Avoid_: Emailed payslip, shared file, alumni extension
+
+**Bank Detail Change**:
+A change to an employee's salary bank account, which requires salary permission and takes effect only after a second authorised person approves it.
+_Avoid_: Profile edit, account update
+
+**Statutory Retention Period**:
+How long wage, attendance and payroll records must be kept under applicable Indian law; after it ends for a former employee, their personal data is anonymised rather than kept.
+_Avoid_: Data purge, archive window
+
+**Data Request**:
+A logged request from an employee or former employee to see, correct or erase their personal data, as required by the DPDP Act 2023.
+_Avoid_: Privacy ticket, GDPR request
+
+**Complete Backup**:
+A nightly automated copy of the database, stored files (payslips, documents) and sign-in accounts, sufficient on its own to restore the system; proven by a test restore each quarter.
+_Avoid_: DB dump, snapshot, export
+
+**Two-Step Sign-In**:
+Sign-in requiring a password plus a code from an authenticator app; mandatory for HR and Admin roles, optional for others.
+_Avoid_: 2FA, OTP login, MFA
+
+**Scheduled Job**:
+A recurring background task (accrual, rollover, approval sweep, expiries, retention and similar) started only by the database's own timer; a manual "run now" exists for recovery but is never a second schedule.
+_Avoid_: Cron, workflow, background task
+
+**Overdue Job**:
+A Scheduled Job that has not completed successfully within its own expected interval; every Scheduled Job is watched, and a rejected or misconfigured run counts as a failure, not as "never ran".
+_Avoid_: Stale cron, missed heartbeat
+
+**Reimbursement Claim**:
+An employee's request to be repaid a business expense, backed by a receipt and optionally a bill number and vendor GSTIN; claims above a set amount need one extra approval, and once approved it is paid through the next payroll run.
+_Avoid_: Expense, bill, refund
+
+**Claim Category**:
+A type of reimbursable expense carrying its own per-claim cap (claims above it are refused) and a taxable flag deciding whether approved amounts are tax-free or treated as taxable pay.
+_Avoid_: Expense head, claim type
+
+**Possible Duplicate Claim**:
+A claim matching an earlier claim by the same employee on amount, date and category, or on bill number; it is flagged to the approver but not blocked.
+_Avoid_: Double claim, repeat bill
 
 **Recovery Demand Notice**:
 A formal demand document generated when total separation recoveries and notice shortfalls exceed an employee's total earnings, detailing the net deficit payable back to the company by the departing employee.
@@ -242,6 +330,14 @@ _Avoid_: Payroll dump, salary sheet, wage report
 A corrective credit or deduction applied within a subsequent payroll run to rectify attendance or earnings discrepancies from a previously published immutable run.
 _Avoid_: Retroactive edit, salary fix, retraction
 
+**Payment Batch**:
+The recorded hand-off of one payroll run's net pay to the bank; at most one live batch exists per run, and a run cannot produce a batch while any included employee lacks bank details.
+_Avoid_: Bank file, salary sheet download, payout export
+
+**Owner Override**:
+The audited exception that lets a designated owner publish a payroll run they also prepared, used only when no second approver exists. Normally the second approver is an Admin, who can open payroll and settlement screens only to confirm or publish, never to edit.
+_Avoid_: Self-approval, admin bypass, single sign-off
+
 **Statutory Deductions**:
 Legally mandated employee withholdings comprising Provident Fund (PF), Employee State Insurance (ESI), Professional Tax (PT), and Tax Deducted at Source (TDS).
 _Avoid_: Government taxes, mandatory cuts
@@ -259,11 +355,15 @@ The mandatory social security retirement deduction calculated as a percentage of
 _Avoid_: EPF, pension fund
 
 **Employee State Insurance**:
-The statutory healthcare benefit deduction applied to employees whose monthly gross remuneration falls within the statutory wage threshold.
+The statutory healthcare benefit deduction applied to employees whose contractual monthly wage falls within the statutory wage threshold at the start of an ESI Contribution Period.
 _Avoid_: Medical insurance deduction
 
+**ESI Contribution Period**:
+A fixed half-year (April–September or October–March) during which an employee's ESI coverage, once decided from their contractual monthly wage, does not change even if earnings in a month dip or rise.
+_Avoid_: ESI month, ESI eligibility check
+
 **Professional Tax**:
-A state-level employment tax levied as a flat or slab-based monthly deduction.
+A state-level employment tax levied as a flat or slab-based monthly deduction, governed by the state of the employee's work location and returned separately per state.
 _Avoid_: State tax, occupation tax
 
 **Tax Deducted at Source**:
@@ -275,12 +375,24 @@ The intentionally fixed operational currency (Indian Rupee, INR, ₹) and locale
 _Avoid_: Multi-currency switch, floating locale
 
 **Overtime Allowance**:
-A statutory earnings component calculated from verified working hours exceeding daily or weekly policy thresholds, added to gross remuneration at the designated overtime multiplier.
+A statutory earnings component calculated from manager-approved working hours exceeding daily or weekly policy thresholds, added to gross remuneration at the designated overtime multiplier. Hours clocked beyond the threshold but not approved are never paid.
 _Avoid_: Extra hours pay, OT bonus, comp cash
+
+**Statutory Working Paper**:
+An app-generated summary of PF, ESI, PT or TDS figures that the company's CA or the government portal uses to prepare the actual filing; it is never itself the filing and never contains placeholder identifiers.
+_Avoid_: Official return, upload file, challan
 
 **Split-Period Proration**:
 The payroll calculation mechanism that evaluates attendance and daily rates across multiple distinct compensation intervals when an employee's base salary changes mid-period.
 _Avoid_: Salary hike adjustment, mid-month blend, dual-rate slip
+
+**Salary Revision**:
+A dated change to an employee's base salary with a recorded reason; a revision effective in an already-paid month produces arrears as a One-Time Earning in the next run.
+_Avoid_: Salary edit, hike, increment overwrite
+
+**Resolve on Behalf**:
+HR's audited decision on an escalated leave request in place of the stuck approver, requiring a written reason.
+_Avoid_: Force approve, override approval
 
 **Parameter-Driven Professional Tax**:
 Statutory professional tax calculation supporting localized month-specific surcharges (such as Maharashtra February rate adjustments) and demographic exemptions parameterized directly within salary rules.
@@ -289,6 +401,18 @@ _Avoid_: Hardcoded state tax, manual PT override, slab tweak
 **Two-Tier Tax Investment Verification**:
 The dual-phase tax declaration process transitioning from provisional employee self-declarations (April–December) to HR-audited documentary proof amounts (January–March) for statutory Section 192 TDS withholdings.
 _Avoid_: Ad-hoc proof review, single-number tax form, provisional tax trap
+
+**Tax Regime Lock**:
+The point (the annual proof cutoff, 15 February) after which an employee can no longer switch between the old and new tax regimes or edit declarations for that financial year.
+_Avoid_: Regime freeze, declaration close
+
+**Previous Employer Income**:
+Salary and TDS a mid-year joiner received from earlier employers in the same financial year (Form 12B), counted in year-to-date figures when projecting annual tax.
+_Avoid_: Prior salary, carried income
+
+**One-Time Earning**:
+A non-recurring taxable earnings line (bonus, arrears, incentive, or the credit side of a Payroll Adjustment) added to a single payroll run and included in TDS projection.
+_Avoid_: Ad-hoc pay, extra credit, manual addition
 
 ## Design System & UX Conventions
 

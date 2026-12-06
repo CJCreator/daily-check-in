@@ -97,6 +97,7 @@ export async function checkInWorkSessionCore(
   mode: "office" | "wfh" = "office",
   today = getTodayInIst(),
   checkInAt = new Date().toISOString(),
+  confirmCancelLeave = false,
 ) {
   if (
     isArchivedStatus(employee.offboarding_status) ||
@@ -134,14 +135,27 @@ export async function checkInWorkSessionCore(
     );
   }
 
-  const { data: existingEntry } = await db
+  // Approved leave today uses the same confirm-and-cancel flow as Start Day.
+  // A half-day leave on the other half does not collide.
+  const { resolveWorkClockLeaveCollision } =
+    await import("@/lib/approvals.functions");
+  await resolveWorkClockLeaveCollision(
+    db,
+    employee.id,
+    today,
+    confirmCancelLeave,
+  );
+
+  // A day can hold two half-day rows, so read a list: one row via
+  // maybeSingle() errors on two and would look like "no entry".
+  const { data: existingEntries } = await db
     .from("attendance_entries")
-    .select("id, code_id")
+    .select("id, code_id, slot")
     .eq("employee_id", employee.id)
     .eq("date", today)
-    .maybeSingle();
+    .limit(2);
 
-  if (!existingEntry) {
+  if (!existingEntries || existingEntries.length === 0) {
     const targetShortCode = mode === "wfh" ? "WFH" : "P";
     const { data: code } = await db
       .from("attendance_codes")
@@ -356,9 +370,9 @@ export async function checkOutWorkSessionCore(
 /** Check-in / Start Shift from work clock or mark screen */
 export const checkInWorkSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input?: { mode?: "office" | "wfh" }) => {
+  .validator((input?: { mode?: "office" | "wfh"; confirmCancelLeave?: boolean }) => {
     const mode: "office" | "wfh" = input?.mode === "wfh" ? "wfh" : "office";
-    return { mode };
+    return { mode, confirmCancelLeave: Boolean(input?.confirmCancelLeave) };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -368,7 +382,14 @@ export const checkInWorkSession = createServerFn({ method: "POST" })
     }
 
     const db = await admin(supabase);
-    return await checkInWorkSessionCore(db, employee, data.mode);
+    return await checkInWorkSessionCore(
+      db,
+      employee,
+      data.mode,
+      getTodayInIst(),
+      new Date().toISOString(),
+      data.confirmCancelLeave,
+    );
   });
 
 /** Start a break or lunch */

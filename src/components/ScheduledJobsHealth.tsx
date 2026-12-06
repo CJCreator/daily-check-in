@@ -1,3 +1,4 @@
+import { formatDateTimeIst } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 
 import { StatusChip, type StatusIntent } from "@/components/StatusChip";
@@ -25,7 +26,7 @@ function chipFor(h: JobHealth): { intent: StatusIntent; label: string } {
 }
 
 function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString() : "—";
+  return iso ? formatDateTimeIst(iso) : "—";
 }
 
 /**

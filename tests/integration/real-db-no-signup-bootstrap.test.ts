@@ -19,6 +19,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { asRole, testDbUrl } from "../fixtures/real-db";
+import { skipWithoutDb } from "./skip-guard";
 
 /**
  * Empties user_roles inside the fixture transaction, whatever the database holds. extraSeed runs
@@ -34,7 +35,7 @@ function uniqueEmail(label: string): string {
   return `${label}-${crypto.randomUUID()}@example.test`;
 }
 
-describe.skipIf(!testDbUrl)(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: no sign-up bootstrap (migration 0115)",
   () => {
     test("on an empty user_roles, the first auth user with an employee record is linked and gains no role", async () => {

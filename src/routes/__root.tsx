@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -11,13 +15,22 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { AppShell } from "@/components/AppShell";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { meQuery } from "@/lib/data";
 import { Toaster } from "@/components/ui/sonner";
+import { LiveAnnouncer } from "@/components/LiveAnnouncer";
 import { supabase } from "@/integrations/supabase/client";
 
-function NotFoundComponent() {
+function NotFoundBody({ inShell }: { inShell: boolean }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div
+      className={
+        inShell
+          ? "flex items-center justify-center px-4 py-16"
+          : "flex min-h-screen items-center justify-center bg-background px-4"
+      }
+    >
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">
@@ -28,7 +41,7 @@ function NotFoundComponent() {
         </p>
         <div className="mt-6">
           <Link
-            to="/"
+            to="/home"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Go home
@@ -37,6 +50,19 @@ function NotFoundComponent() {
       </div>
     </div>
   );
+}
+
+/** Signed-in people see the 404 inside the app shell (menu and bottom bar); visitors see it bare. */
+function NotFoundComponent() {
+  const { data: me } = useQuery(meQuery);
+  if (me) {
+    return (
+      <AppShell>
+        <NotFoundBody inShell />
+      </AppShell>
+    );
+  }
+  return <NotFoundBody inShell={false} />;
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -84,6 +110,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { title: "CheckInDaily" },
         { name: "robots", content: "noindex,nofollow" },
         { name: "color-scheme", content: "light dark" },
+        { name: "theme-color", content: "#ffffff" },
         {
           name: "description",
           content:
@@ -103,7 +130,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           href: appCss,
         },
         { rel: "icon", href: "/favicon.png", type: "image/png" },
-        { rel: "apple-touch-icon", href: "/favicon.png" },
+        { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
+        { rel: "manifest", href: "/manifest.webmanifest" },
         {
           rel: "preload",
           href: "/fonts/inter-latin-var.woff2",
@@ -177,6 +205,7 @@ function RootComponent() {
         <Outlet />
       </ErrorBoundary>
       <Toaster />
+      <LiveAnnouncer />
     </QueryClientProvider>
   );
 }
