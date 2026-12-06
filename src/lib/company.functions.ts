@@ -91,10 +91,10 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
     }
     return {
       ...data,
-      logo_pdf_url: (data as any).logo_pdf_url ?? null,
+      logo_pdf_url: data.logo_pdf_url ?? null,
       display_aliases: (data.display_aliases as Record<string, string>) ?? {},
       tax_verification_cutoff_date:
-        (data as any).tax_verification_cutoff_date ?? "02-15",
+        data.tax_verification_cutoff_date ?? "02-15",
     } as CompanyProfile;
   });
 
@@ -153,9 +153,12 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
     const db = await admin();
     // F104: saveCompanyProfile explicitly ignores any client-supplied logo_url
     // or logo_pdf_url to prevent pointing the app at arbitrary external URLs.
-    const { ...profilePayload } = data;
-    delete (profilePayload as any).logo_url;
-    delete (profilePayload as any).logo_pdf_url;
+    // Client-supplied logo fields are dropped; the validator never copies them, so this is a guard.
+    const {
+      logo_url: _clientLogoUrl,
+      logo_pdf_url: _clientLogoPdfUrl,
+      ...profilePayload
+    }: typeof data & { logo_url?: unknown; logo_pdf_url?: unknown } = data;
 
     const { error } = await db.from("company_profile").upsert({
       id: 1,
@@ -336,10 +339,8 @@ export const removeCompanyLogo = createServerFn({ method: "POST" })
           .catch(() => {});
       }
     }
-    if ((existing as any)?.logo_pdf_url) {
-      const matchPdf = /\/branding\/([^/?#]+)/.exec(
-        (existing as any).logo_pdf_url,
-      );
+    if (existing?.logo_pdf_url) {
+      const matchPdf = /\/branding\/([^/?#]+)/.exec(existing.logo_pdf_url);
       if (matchPdf?.[1]) {
         await db.storage
           .from("branding")

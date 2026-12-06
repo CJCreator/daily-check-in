@@ -135,7 +135,7 @@ export async function authenticateAs(
         });
       }
 
-      const mockAttendanceEntries: any[] = [];
+      const mockAttendanceEntries: unknown[] = [];
 
       if (url.includes("/rest/v1/attendance_codes")) {
         return route.fulfill({

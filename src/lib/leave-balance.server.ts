@@ -109,6 +109,13 @@ export function carryAllowedIntoYear(
   return year - 1 >= floorYear;
 }
 
+/** Employee columns read by the carry-over rules. service_start_date and rehired_at arrive with migration 0130, so the generated types may lack them. */
+type EmployeeCarryFields = {
+  team_id?: string | null;
+  service_start_date?: string | null;
+  rehired_at?: string | null;
+};
+
 /** team_id and service_start_date for one employee. select("*") so it works before 0130. */
 async function carryContext(
   db: Db,
@@ -123,10 +130,11 @@ async function carryContext(
     .select("*")
     .eq("id", employeeId)
     .maybeSingle();
+  const row: EmployeeCarryFields | null = employee;
   return {
-    teamId: (employee as any)?.team_id ?? null,
-    serviceStartDate: (employee as any)?.service_start_date ?? null,
-    rehiredAt: (employee as any)?.rehired_at ?? null,
+    teamId: row?.team_id ?? null,
+    serviceStartDate: row?.service_start_date ?? null,
+    rehiredAt: row?.rehired_at ?? null,
   };
 }
 
@@ -424,9 +432,8 @@ async function notifyHrCarryForwardChanged(
         .eq("id", change.codeId)
         .maybeSingle(),
     ]);
-    const employeeName = (emp as any)?.name ?? "An employee";
-    const leaveType =
-      (code as any)?.label ?? (code as any)?.short_code ?? "leave";
+    const employeeName = emp?.name ?? "An employee";
+    const leaveType = code?.label ?? code?.short_code ?? "leave";
     const fmt = (n: number) =>
       n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
     const { notify, usersWithRole } = await import("@/lib/notify.server");
@@ -558,11 +565,12 @@ export async function rolloverAnnualBalances(
   if (empError) throw dbError(empError, "Could not load employee details.");
 
   let count = 0;
-  for (const emp of (activeEmployees ?? []) as any[]) {
+  for (const emp of activeEmployees ?? []) {
+    const carryFields: EmployeeCarryFields = emp;
     const carryAllowed = carryAllowedIntoYear(
       toYear,
-      emp.service_start_date ?? null,
-      emp.rehired_at ?? null,
+      carryFields.service_start_date ?? null,
+      carryFields.rehired_at ?? null,
     );
     const { data: prevRows, error: prevError } = await db
       .from("leave_balances")
@@ -571,7 +579,7 @@ export async function rolloverAnnualBalances(
       .eq("year", fromYear);
     if (prevError) throw dbError(prevError, "Could not load leave balances.");
 
-    for (const prev of (prevRows ?? []) as any[]) {
+    for (const prev of prevRows ?? []) {
       if (!prev.code_id) continue; // pre-migration stray row; nothing to roll forward by code
 
       // F16: skip if this (employee, code, toYear) row already exists —
@@ -610,7 +618,7 @@ export async function rolloverAnnualBalances(
       });
       // A unique-violation here means a concurrent rollover run beat us to
       // it — that's fine, the row exists either way.
-      if (insertError && (insertError as any).code !== "23505") {
+      if (insertError && insertError.code !== "23505") {
         throw dbError(insertError, "Could not save leave balances.");
       }
       count += 1;
@@ -633,8 +641,20 @@ export type ResolvedLeaveRule = {
  * Resolve effective leave rule for an attendance code and team,
  * falling back to org-wide rule (team_id === null).
  */
+/** The leave_rules columns that resolveLeaveRule reads. */
+export type LeaveRuleInput = {
+  code_id: string;
+  team_id: string | null;
+  monthly_allowance?: number | string | null;
+  annual_quota?: number | string | null;
+  max_carry_forward?: number | string | null;
+  requires_balance_check?: boolean | null;
+  policy_warning_threshold?: number | string | null;
+  sandwich_rule_enabled?: boolean | null;
+};
+
 export function resolveLeaveRule(
-  rules: any[],
+  rules: readonly LeaveRuleInput[] | null,
   codeId: string,
   teamId?: string | null,
 ): ResolvedLeaveRule | null {
@@ -734,9 +754,7 @@ export async function accrueMonthlyLeaveBalances(
   };
 
   if (leaveRules.length > 0) {
-    const codeIds = [
-      ...new Set(leaveRules.map((r: any) => r.code_id as string)),
-    ];
+    const codeIds = [...new Set(leaveRules.map((r) => r.code_id))];
     for (const emp of activeEmployees) {
       for (const codeId of codeIds) {
         const resolved = resolveLeaveRule(leaveRules, codeId, emp.team_id);
@@ -839,7 +857,7 @@ export async function resetLeaveBalancesForRehire(
   const lastMonth = Math.max(today.month, startMonth);
 
   const { data: rules } = await db.from("leave_rules").select("*");
-  const leaveRules = (rules ?? []) as any[];
+  const leaveRules = rules ?? [];
   const { data: emp } = await db
     .from("employees")
     .select("team_id")
@@ -1025,7 +1043,7 @@ export async function creditCompOffIfEligible(
     .eq("employee_id", params.employeeId)
     .eq("date", params.date);
 
-  const sessionList = (sessions ?? []) as any[];
+  const sessionList = sessions ?? [];
   if (!evaluationDate) {
     for (const s of sessionList) {
       if (s.check_in_at && s.check_out_at) {
@@ -1051,7 +1069,7 @@ export async function creditCompOffIfEligible(
     .eq("date", evaluationDate)
     .eq("is_optional", false);
   const holiday = holidaysForEmployee(
-    (holidayRows ?? []) as any[],
+    holidayRows ?? [],
     emp?.location_id ?? null,
   )[0];
 
@@ -1062,7 +1080,7 @@ export async function creditCompOffIfEligible(
     const { data: rules } = await db.from("salary_rules").select("*");
     const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
     const snapshot = buildSnapshot(
-      ((rules ?? []) as any[]).map((r) => ({
+      (rules ?? []).map((r) => ({
         id: r.id,
         team_id: r.team_id,
         standard_days_per_period: r.standard_days_per_period,
@@ -1130,7 +1148,7 @@ export async function creditCompOffIfEligible(
       .select("worked_minutes")
       .eq("employee_id", params.employeeId)
       .eq("date", evaluationDate);
-    workedMinutes = ((evalSessions ?? []) as any[]).reduce(
+    workedMinutes = (evalSessions ?? []).reduce(
       (sum, s) => sum + Number(s.worked_minutes ?? 0),
       0,
     );
@@ -1152,7 +1170,7 @@ export async function creditCompOffIfEligible(
     expires_on: addDaysToIsoDate(evaluationDate, COMP_OFF_EXPIRY_DAYS),
   });
   if (claimError) {
-    if ((claimError as any).code === "23505") {
+    if (claimError.code === "23505") {
       return { credited: false, reason: "already_credited" };
     }
     throw dbError(claimError, "Could not save comp off credits.");

@@ -10,6 +10,7 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
@@ -17,6 +18,9 @@ const YEAR = 2026;
 const suffix = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
 class Rollback extends Error {}
+
+/** The postgres.js transaction handle the helpers run SQL through. */
+type Tx = postgres.TransactionSql;
 
 type Seeded = { employeeId: string; codeId: string };
 
@@ -27,14 +31,14 @@ type Seeded = { employeeId: string; codeId: string };
  */
 async function inTx<S extends Seeded = Seeded>(
   role: "owner" | "service_role" | "authenticated" | "anon",
-  seed: (tx: any) => Promise<S>,
-  fn: (tx: any, s: S) => Promise<void>,
+  seed: (tx: Tx) => Promise<S>,
+  fn: (tx: Tx, s: S) => Promise<void>,
 ): Promise<void> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(testDbUrl!, { max: 1, onnotice: () => {} });
   try {
     await sql
-      .begin(async (tx: any) => {
+      .begin(async (tx: Tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         const s = await seed(tx);
         await tx`SET LOCAL session_replication_role = origin`;
@@ -51,7 +55,7 @@ async function inTx<S extends Seeded = Seeded>(
 }
 
 /** An employee, a leave code, a balance row for YEAR, and an approver id. */
-async function seedBalance(tx: any, accrued: number): Promise<Seeded> {
+async function seedBalance(tx: Tx, accrued: number): Promise<Seeded> {
   const [{ employee_id }] = await tx`
     INSERT INTO public.employees (name, email, active)
     VALUES ('Balance Fixture', ${`bal-${suffix()}@example.test`}, true)
@@ -66,7 +70,7 @@ async function seedBalance(tx: any, accrued: number): Promise<Seeded> {
   return { employeeId: employee_id, codeId: code_id };
 }
 
-async function balanceOf(tx: any, s: Seeded): Promise<number> {
+async function balanceOf(tx: Tx, s: Seeded): Promise<number> {
   const [row] = await tx`
     SELECT accrued_days FROM public.leave_balances
     WHERE employee_id = ${s.employeeId} AND code_id = ${s.codeId} AND year = ${YEAR}`;
@@ -74,7 +78,7 @@ async function balanceOf(tx: any, s: Seeded): Promise<number> {
 }
 
 async function accrue(
-  tx: any,
+  tx: Tx,
   s: Seeded,
   month: number,
   amount: number,
@@ -133,8 +137,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           let failure = "";
           try {
             await accrue(tx, s, 6, 1, null);
-          } catch (err: any) {
-            failure = String(err.message);
+          } catch (err: unknown) {
+            failure = err instanceof Error ? err.message : String(err);
           }
           await tx.unsafe("ROLLBACK TO SAVEPOINT claim_attempt");
           expect(failure).toMatch(/leave balance row missing/);
@@ -158,8 +162,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             let failure = "";
             try {
               await accrue(tx, s, 6, 1, null);
-            } catch (err: any) {
-              failure = String(err.message);
+            } catch (err: unknown) {
+              failure = err instanceof Error ? err.message : String(err);
             }
             await tx.unsafe("ROLLBACK TO SAVEPOINT role_attempt");
             expect(failure).toMatch(/permission denied/);
@@ -174,7 +178,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "real Postgres: approve_comp_off_credit (WP 4.7)",
   () => {
     async function seedCredit(
-      tx: any,
+      tx: Tx,
       opts: { status?: string; expiresOn: string },
     ): Promise<Seeded & { creditId: string }> {
       const s = await seedBalance(tx, 0);
@@ -217,8 +221,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           let failure = "";
           try {
             await tx`SELECT public.approve_comp_off_credit(${s.creditId}::uuid, ${approverId}::uuid)`;
-          } catch (err: any) {
-            failure = String(err.message);
+          } catch (err: unknown) {
+            failure = err instanceof Error ? err.message : String(err);
           }
           await tx.unsafe("ROLLBACK TO SAVEPOINT already_approved");
           expect(failure).toMatch(/Only a pending comp-off credit/);
@@ -237,8 +241,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           let failure = "";
           try {
             await tx`SELECT public.approve_comp_off_credit(${s.creditId}::uuid, ${approverId}::uuid)`;
-          } catch (err: any) {
-            failure = String(err.message);
+          } catch (err: unknown) {
+            failure = err instanceof Error ? err.message : String(err);
           }
           await tx.unsafe("ROLLBACK TO SAVEPOINT expired_credit");
           expect(failure).toMatch(/expired/);
@@ -257,8 +261,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             let failure = "";
             try {
               await tx`SELECT public.approve_comp_off_credit(${s.creditId}::uuid, ${"00000000-0000-0000-0000-0000000000a1"}::uuid)`;
-            } catch (err: any) {
-              failure = String(err.message);
+            } catch (err: unknown) {
+              failure = err instanceof Error ? err.message : String(err);
             }
             await tx.unsafe("ROLLBACK TO SAVEPOINT role_approve");
             expect(failure).toMatch(/permission denied/);

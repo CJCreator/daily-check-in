@@ -100,9 +100,10 @@ export function usePayrollExports(
         );
         toast.success("Downloaded the run summary.");
       }
-    } catch (err: any) {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
       toast.error(
-        `Could not download the ${EXPORT_NAMES[type]}. ${err?.message ?? "Try again."}`,
+        `Could not download the ${EXPORT_NAMES[type]}. ${message ?? "Try again."}`,
       );
     } finally {
       setIsExportingReport(false);
@@ -124,8 +125,10 @@ export function usePayrollExports(
       setIsExportingBank(true);
       await exportBankPayoutBatch(selected.id);
       toast.success("Bank payout batch file generated");
-    } catch (err: any) {
-      toast.error(`Could not export bank payout: ${err.message}`);
+    } catch (err) {
+      toast.error(
+        `Could not export bank payout: ${err instanceof Error ? err.message : "Unknown error."}`,
+      );
     } finally {
       setIsExportingBank(false);
     }

@@ -17,8 +17,25 @@ const deps = {
   userIdsWithOrgPermission: async () => ["hr-user"],
 } as unknown as ExpiryDeps;
 
-const sendDocumentExpiryReminders = (db: any, today: string) =>
-  runJob(db, today, deps);
+/** The fake is not a full Supabase client: the job only uses the builder that fakeDb provides. */
+const sendDocumentExpiryReminders = (
+  db: ReturnType<typeof fakeDb>,
+  today: string,
+) => runJob(db as unknown as Parameters<typeof runJob>[0], today, deps);
+
+type FakeQuery = {
+  select: () => FakeQuery;
+  is: () => FakeQuery;
+  not: () => FakeQuery;
+  gte: () => FakeQuery;
+  lte: () => Promise<{ data: unknown[]; error: null }>;
+};
+
+type NoticeUpsert = {
+  document_id: string;
+  window_days: number;
+  expires_on: string;
+};
 
 /** Just enough of the Supabase builder for the job, with a real primary key on the notices. */
 function fakeDb(docs: unknown[]) {
@@ -27,7 +44,7 @@ function fakeDb(docs: unknown[]) {
     notices,
     from(table: string) {
       if (table === "employee_documents") {
-        const q: any = {
+        const q: FakeQuery = {
           select: () => q,
           is: () => q,
           not: () => q,
@@ -37,7 +54,7 @@ function fakeDb(docs: unknown[]) {
         return q;
       }
       return {
-        upsert: (row: any) => ({
+        upsert: (row: NoticeUpsert) => ({
           select: () => {
             const key = `${row.document_id}|${row.window_days}|${row.expires_on}`;
             if (notices.has(key))
@@ -54,7 +71,7 @@ function fakeDb(docs: unknown[]) {
         }),
       };
     },
-  } as any;
+  };
 }
 
 const doc = (id: string, expires_on: string) => ({

@@ -18,6 +18,7 @@
  * never visible to other sessions and the seeded data is left untouched.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
@@ -26,7 +27,7 @@ import { skipWithoutDb } from "./skip-guard";
  * with triggers off, so the last-HR-admin guard does not refuse the delete; the transaction rolls
  * back at the end of the test.
  */
-async function emptyUserRoles(tx: any): Promise<void> {
+async function emptyUserRoles(tx: postgres.TransactionSql): Promise<void> {
   await tx`DELETE FROM public.user_roles`;
 }
 
@@ -59,7 +60,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           return {
             before,
             linked: emp.user_id === id,
-            roles: own.map((r: any) => r.role),
+            roles: own.map((r: { role: string }) => r["role"]),
             after,
           };
         },
@@ -95,7 +96,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         (tx) => tx`SELECT public.signup_open() AS open`,
         { extraSeed: emptyUserRoles },
       );
-      expect((rows as any[]).map((r: any) => r.open)).toEqual([false]);
+      expect((rows as { open: boolean }[]).map((r) => r.open)).toEqual([false]);
     });
 
     test("a new auth user is linked to an existing employee record by email, case-insensitively, and gains no role", async () => {

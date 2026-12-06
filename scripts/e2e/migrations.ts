@@ -111,7 +111,10 @@ export function describeMigration(
 type Sql = {
   unsafe: (query: string) => Promise<unknown>;
   end: () => Promise<void>;
-} & ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<any>);
+} & ((
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Promise<Record<string, unknown>[]>);
 
 export async function connect(databaseUrl: string): Promise<Sql> {
   const { default: postgres } = await import("postgres");
@@ -137,7 +140,9 @@ export async function ensureLedger(sql: Sql): Promise<void> {
 /** Names in the ledger. Returns [] when the ledger schema does not exist yet (fresh reset). */
 export async function readLedger(sql: Sql): Promise<string[]> {
   const [{ exists }] =
-    await sql`SELECT to_regclass(${`${LEDGER_SCHEMA}.${LEDGER_TABLE}`}) IS NOT NULL AS exists`;
+    (await sql`SELECT to_regclass(${`${LEDGER_SCHEMA}.${LEDGER_TABLE}`}) IS NOT NULL AS exists`) as [
+      { exists: boolean },
+    ];
   if (!exists) return [];
   const rows = await sql.unsafe(
     `SELECT name FROM ${LEDGER_SCHEMA}.${LEDGER_TABLE} ORDER BY name`,

@@ -12,7 +12,11 @@ import { dbError } from "@/lib/user-message";
 
 const DENIED = "Only an Admin can manage data retention.";
 
-async function admin(): Promise<any> {
+type AdminClient = Awaited<
+  typeof import("@/integrations/supabase/client.server")
+>["supabaseAdmin"];
+
+async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
@@ -22,7 +26,7 @@ export const getRetentionOverview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await requireOrgPermission(context.supabase, "settings.manage", DENIED);
-    const db = context.supabase as any;
+    const db = context.supabase;
     const [policies, runs] = await Promise.all([
       db.from("retention_policies").select("*").order("record_type"),
       db

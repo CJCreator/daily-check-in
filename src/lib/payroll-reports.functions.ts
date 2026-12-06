@@ -86,7 +86,18 @@ export type StatutorySlip = {
   employee_name?: string | null;
   payroll_run_id?: string | null;
   disbursement_channel?: string | null;
-  [column: string]: any;
+  gross_pay?: number | string | null;
+  basic_wage?: number | string | null;
+  hra?: number | string | null;
+  special_allowance?: number | string | null;
+  net_pay?: number | string | null;
+  reimbursements?: number | string | null;
+  deduction_pf?: number | string | null;
+  deduction_esi?: number | string | null;
+  deduction_pt?: number | string | null;
+  deduction_tds?: number | string | null;
+  deduction_other?: number | string | null;
+  [column: string]: unknown;
 };
 
 /** The employee fields the working papers read. */
@@ -184,8 +195,8 @@ export async function loadPayslipsForRunAndStatutoryReports(
   if (oErr) throw new Error("Failed to load F&F payslips.");
 
   return mergeStatutorySlips(
-    runPayslips as any[],
-    (offCycleSlips ?? []) as any[],
+    runPayslips as unknown as StatutorySlip[],
+    (offCycleSlips ?? []) as unknown as StatutorySlip[],
     runId,
   );
 }
@@ -556,7 +567,10 @@ async function runRuleLookup(
     .is("team_id", null)
     .maybeSingle();
   if (error) throw new Error("Could not load the salary rules.");
-  const fallback: RuleSnapshot = { org: (orgRule ?? {}) as any, teams: {} };
+  const fallback: RuleSnapshot = {
+    org: (orgRule ?? {}) as RuleParams,
+    teams: {},
+  };
   return () => ruleFor(fallback, null);
 }
 
@@ -607,7 +621,11 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
     const { lines } = await supabaseOneTimeLineStore(db).listForRun(data.runId);
     const oneTime = oneTimeTotalsByEmployee(lines);
     const counted = new Set<string>();
-    const oneTimeFor = (p: any) => {
+    const oneTimeFor = (p: {
+      employee_id?: string | null;
+      payroll_run_id?: string | null;
+      disbursement_channel?: string | null;
+    }) => {
       if (
         !p.employee_id ||
         p.payroll_run_id !== data.runId ||
@@ -634,7 +652,7 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
           hra: Number(p.hra || 0),
           special_allowance: Number(p.special_allowance || 0),
           net_pay: Number(p.net_pay || 0),
-          reimbursements: Number((p as any).reimbursements || 0),
+          reimbursements: Number(p.reimbursements || 0),
           deduction_pf: Number(p.deduction_pf || 0),
           deduction_esi: Number(p.deduction_esi || 0),
           deduction_pt: Number(p.deduction_pt || 0),
@@ -694,15 +712,15 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
           .from("employees")
           .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
           .in("id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ECR working paper.");
     const employees = new Map<string, StatutoryEmployee>(
-      ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
+      (emps ?? []).map((e) => [e.id, e] as const),
     );
     const ruleOf = await runRuleLookup(
       db,
-      (run as any).rule_snapshot as RuleSnapshot | null,
+      run.rule_snapshot as RuleSnapshot | null,
     );
 
     const { records, missingUan } = buildEcrWorkingPaper({
@@ -713,8 +731,7 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
       periodStart: run.period_start,
       periodEnd: run.period_end,
       pfCeilingByDate:
-        ((run as any).rule_snapshot as RuleSnapshot | null)?.pfCeilingByDate ===
-        true,
+        (run.rule_snapshot as RuleSnapshot | null)?.pfCeilingByDate === true,
     });
     if (missingUan.length > 0)
       throw new Error(missingIdentifierMessage("UAN", missingUan));
@@ -772,11 +789,11 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
             "id, name, esi_number, is_esi_eligible, team_id, join_date, base_salary",
           )
           .in("id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ESIC working paper.");
     const employees = new Map<string, StatutoryEmployee>(
-      ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
+      (emps ?? []).map((e) => [e.id, e] as const),
     );
 
     const { data: historyRows, error: histErr } = empIds.length
@@ -784,7 +801,7 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
           .from("employee_salary_history")
           .select("employee_id, base_salary, effective_from")
           .in("employee_id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (histErr)
       throw new Error(
         "Could not load salary history for the ESIC working paper.",
@@ -793,7 +810,7 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
       string,
       { effective_from: string; base_salary: number }[]
     >();
-    for (const row of (historyRows ?? []) as any[]) {
+    for (const row of historyRows ?? []) {
       const item = {
         effective_from: String(row.effective_from),
         base_salary: Number(row.base_salary),
@@ -804,7 +821,7 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
     }
     const ruleOf = await runRuleLookup(
       db,
-      (run as any).rule_snapshot as RuleSnapshot | null,
+      run.rule_snapshot as RuleSnapshot | null,
     );
 
     const { records, missingIp } = buildEsicWorkingPaper({
@@ -872,28 +889,26 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
           .from("employees")
           .select("id, name, location_id")
           .in("id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the PT working paper.");
     const locationIds = [
       ...new Set(
-        ((emps ?? []) as any[])
-          .map((e) => e.location_id)
-          .filter(Boolean) as string[],
+        (emps ?? []).map((e) => e.location_id).filter(Boolean) as string[],
       ),
     ];
     const { data: locs, error: locErr } = locationIds.length
       ? await db.from("locations").select("id, state").in("id", locationIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (locErr)
       throw new Error(
         "Could not load work locations for the PT working paper.",
       );
     const stateByLocation = new Map<string, string | null>(
-      ((locs ?? []) as any[]).map((l) => [l.id as string, l.state ?? null]),
+      (locs ?? []).map((l) => [l.id, l.state ?? null] as const),
     );
     const employees = new Map<string, PtReturnEmployee>();
-    for (const e of (emps ?? []) as any[]) {
+    for (const e of emps ?? []) {
       employees.set(e.id, {
         name: e.name ?? null,
         location: e.location_id
@@ -904,7 +919,8 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
 
     // State slabs as frozen in the run; runs created before 0125 fall back to today's settings.
     let ptStateRules = parsePtStateRules(
-      (run as any).rule_snapshot?.org?.pt_state_rules,
+      (run.rule_snapshot as { org?: { pt_state_rules?: unknown } } | null)?.org
+        ?.pt_state_rules,
     );
     if (!ptStateRules) {
       const { data: orgRule } = await db
@@ -912,7 +928,10 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
         .select("*")
         .is("team_id", null)
         .maybeSingle();
-      ptStateRules = parsePtStateRules((orgRule as any)?.pt_state_rules);
+      ptStateRules = parsePtStateRules(
+        (orgRule as (typeof orgRule & { pt_state_rules?: unknown }) | null)
+          ?.pt_state_rules,
+      );
     }
 
     const monthStr = run.period_end.slice(0, 7);
@@ -985,11 +1004,11 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
       ? await db.from("employees").select("id, name, pan").in("id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the 24Q working paper.");
     const employees = new Map<string, StatutoryEmployee>(
-      ((emps ?? []) as any[]).map((e) => [e.id as string, e]),
+      (emps ?? []).map((e) => [e.id, e] as const),
     );
 
     // Same financial-year key as the tax declarations and Form 12B tables ("2026-27").
@@ -1002,14 +1021,14 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
           .select("employee_id, regime")
           .eq("financial_year", financialYear)
           .in("employee_id", empIds)
-      : { data: [] as any[], error: null };
+      : { data: [], error: null };
     if (declErr)
       throw new Error(
         "Could not load tax declarations for the 24Q working paper.",
       );
     const regimeByEmployee = new Map<string, TaxRegime>(
-      ((declRows ?? []) as any[]).map((r) => [
-        r.employee_id as string,
+      (declRows ?? []).map((r) => [
+        r.employee_id,
         r.regime === "old" ? "old" : "new",
       ]),
     );
@@ -1035,10 +1054,8 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     // or off-cycle). Re-read with select("*") so the 0127 columns are used when present.
     const settlementTaxableByEmployee = new Map<string, number>();
     const separationIds = payslips
-      .filter(
-        (p: any) => p.disbursement_channel === "off_cycle_settlement" && p.id,
-      )
-      .map((p: any) => String(p.id));
+      .filter((p) => p.disbursement_channel === "off_cycle_settlement" && p.id)
+      .map((p) => String(p.id));
     if (separationIds.length > 0) {
       const { data: sepRows, error: sepErr } = await db
         .from("payslips")
@@ -1052,7 +1069,7 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
         await import("@/lib/tax-payroll.server");
       for (const [slip, amount] of await separationTaxableBySlip(
         db,
-        (sepRows ?? []) as any[],
+        sepRows ?? [],
       )) {
         const id = String(slip.employee_id);
         settlementTaxableByEmployee.set(

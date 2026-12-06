@@ -735,7 +735,7 @@ export const setTeamLead = createServerFn({ method: "POST" })
         .update({ lead_employee_id: null })
         .in(
           "id",
-          otherLeadTeams.map((t: any) => t.id),
+          otherLeadTeams.map((t) => t.id),
         );
     }
 
@@ -754,7 +754,7 @@ export const setTeamLead = createServerFn({ method: "POST" })
       metadata: {
         teamId: data.teamId,
         employeeId: data.employeeId,
-        clearedFromTeams: (otherLeadTeams ?? []).map((t: any) => t.id),
+        clearedFromTeams: (otherLeadTeams ?? []).map((t) => t.id),
       },
     });
 
@@ -879,7 +879,8 @@ export const createTeam = createServerFn({ method: "POST" })
       throw new Error(`A team named "${trimmedName}" already exists.`);
     }
 
-    const { data: newTeam, error } = await (db.from("teams") as any)
+    const { data: newTeam, error } = await db
+      .from("teams")
       .insert({
         name: trimmedName,
         department: data.department?.trim() || null,
@@ -926,7 +927,8 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await (db.from("teams") as any)
+    const { data: team } = await db
+      .from("teams")
       .select("id, name, department")
       .eq("id", data.teamId)
       .maybeSingle();
@@ -934,7 +936,8 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
     if (!team) throw new Error("Team not found.");
 
     const newDept = data.department?.trim() || null;
-    const { error } = await (db.from("teams") as any)
+    const { error } = await db
+      .from("teams")
       .update({ department: newDept })
       .eq("id", data.teamId);
 
@@ -1073,7 +1076,7 @@ export const resendInvitation = createServerFn({ method: "POST" })
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
-      const managedIds = (mgrTeams ?? []).map((t: any) => t.team_id);
+      const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(
           "You can only resend invitations for employees in teams you manage.",
@@ -1160,7 +1163,7 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
-      const managedIds = (mgrTeams ?? []).map((t: any) => t.team_id);
+      const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(
           "You can only send reset links for employees in teams you manage.",
@@ -1542,7 +1545,13 @@ export async function recordSalaryRevisionCore(
         console.error(`[salary-revision] could not cancel arrears line ${id}`);
       }
     }
-    throw error;
+    // Application errors pass through unchanged; anything else is treated as a raw database error.
+    throw error instanceof Error
+      ? error
+      : dbError(
+          error as Parameters<typeof dbError>[0],
+          "Could not save employee salary history.",
+        );
   }
 
   await deps.recordCriticalAudit({
@@ -1605,7 +1614,7 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
         .eq("id", employeeId)
         .maybeSingle();
       if (error) throw dbError(error, "Could not load the employee.");
-      return (data as any) ?? null;
+      return data ?? null;
     },
     loadHistory: async (employeeId) => {
       const { data, error } = await db

@@ -9,11 +9,12 @@
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
  */
 import { describe, expect, test } from "bun:test";
+import type postgres from "postgres";
 import { asRole, testDbUrl } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 /** Run a statement that must fail, inside a savepoint so the transaction stays usable. */
-async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
+async function failsWith(tx: Tx, fn: () => Promise<unknown>, pattern: RegExp) {
   let message = "";
   try {
     await tx.savepoint(async () => {
@@ -25,12 +26,15 @@ async function failsWith(tx: any, fn: () => Promise<unknown>, pattern: RegExp) {
   expect(message).toMatch(pattern);
 }
 
-async function newLocation(tx: any, code: string, active = true) {
+async function newLocation(tx: Tx, code: string, active = true) {
   const [row] = await tx`
     INSERT INTO public.locations (name, code, active)
     VALUES (${`Office ${code}`}, ${code}, ${active}) RETURNING id`;
   return row.id as string;
 }
+
+/** The postgres.js transaction handle the helpers run SQL through. */
+type Tx = postgres.TransactionSql;
 
 const HOLIDAY_DATE = "2099-03-03";
 
@@ -259,7 +263,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     describe("holiday uniqueness", () => {
-      const holiday = (tx: any, loc: string | null, name = "H") =>
+      const holiday = (tx: Tx, loc: string | null, name = "H") =>
         tx`INSERT INTO public.company_holidays (date, name, year, location_id)
          VALUES (${HOLIDAY_DATE}, ${name}, 2099, ${loc}::uuid)`;
 
@@ -277,7 +281,10 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           await holiday(tx, a, "Only A");
           const rows = await tx`
           SELECT name FROM public.company_holidays WHERE date = ${HOLIDAY_DATE} ORDER BY name`;
-          expect(rows.map((r: any) => r.name)).toEqual(["Everyone", "Only A"]);
+          expect(rows.map((r: { name: string }) => r["name"])).toEqual([
+            "Everyone",
+            "Only A",
+          ]);
         });
       });
 
@@ -321,7 +328,10 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           WHERE h.date = ${HOLIDAY_DATE}
             AND (h.location_id IS NULL OR h.location_id = e.location_id)
           ORDER BY h.name`;
-          expect(rows.map((r: any) => r.name)).toEqual(["Everyone", "Only A"]);
+          expect(rows.map((r: { name: string }) => r["name"])).toEqual([
+            "Everyone",
+            "Only A",
+          ]);
         });
       });
     });

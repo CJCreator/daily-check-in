@@ -28,8 +28,33 @@
 
 import { isArchivedStatus } from "@/lib/fnf";
 import { dbError } from "@/lib/server-utils.server";
+import type { UserClient } from "@/lib/authz.server";
 
+// Typed as any until src/integrations/supabase/types.ts includes migration 0131+ (secure_document_links, pii_anonymised_employees).
 type Db = any;
+
+/** A payslip as read for a link: only the columns the link resolves from. */
+type PayslipLinkRow = {
+  id: string;
+  employee_id: string;
+  pdf_url: string | null;
+  period_start: string;
+};
+
+/** The document an issued letter points at (embedded via employee_documents). */
+type LetterDocumentRef = {
+  storage_path: string | null;
+  employee_id: string | null;
+};
+
+type LetterLinkRow = {
+  id: string;
+  employee_id: string;
+  letter_number: string | null;
+  document: LetterDocumentRef | LetterDocumentRef[] | null;
+};
+
+type LetterLink = LetterLinkRow & { storage_path: string | null };
 
 export const LINK_TABLE = "secure_document_links";
 export const DEFAULT_LINK_DAYS = 7;
@@ -130,15 +155,17 @@ export function normaliseLinkDocuments(input: unknown): LinkDocument[] {
   const seen = new Set<string>();
   const out: LinkDocument[] = [];
   for (const raw of input) {
-    const kind = (raw as any)?.kind;
+    const fields: { kind?: unknown; id?: unknown; financialYear?: unknown } =
+      typeof raw === "object" && raw !== null ? raw : {};
+    const kind = fields.kind;
     let doc: LinkDocument;
     if (kind === "payslip" || kind === "letter") {
-      const id = String((raw as any)?.id ?? "");
+      const id = String(fields.id ?? "");
       if (!UUID_RE.test(id))
         throw new Error("One of the chosen documents is not valid.");
       doc = { kind, id: id.toLowerCase() };
     } else if (kind === "form16") {
-      const fy = String((raw as any)?.financialYear ?? "").trim();
+      const fy = String(fields.financialYear ?? "").trim();
       if (!isValidFinancialYear(fy))
         throw new Error("Form 16 needs a financial year such as 2025-26.");
       doc = { kind, financialYear: fy };
@@ -186,7 +213,7 @@ const ANONYMISED_TABLE = "pii_anonymised_employees";
  * means nobody has been anonymised. Any other lookup failure is "unknown", and callers refuse.
  */
 export async function anonymisedState(
-  db: any,
+  db: Db,
   employeeId: string,
 ): Promise<"anonymised" | "not_anonymised" | "unknown"> {
   const { data, error } = await db
@@ -264,19 +291,19 @@ async function resolveDocuments(
     d.kind === "letter" ? [d.id] : [],
   );
 
-  const payslips = new Map<string, any>();
+  const payslips = new Map<string, PayslipLinkRow>();
   if (payslipIds.length > 0) {
     const { data, error } = await db
       .from("payslips")
       .select("id, employee_id, pdf_url, period_start")
       .in("id", payslipIds);
     if (error) throw dbError(error, "Could not load payslips.");
-    for (const p of (data ?? []) as any[])
+    for (const p of (data ?? []) as PayslipLinkRow[])
       if (p.employee_id === employeeId && p.pdf_url)
         payslips.set(String(p.id), p);
   }
 
-  const letters = new Map<string, any>();
+  const letters = new Map<string, LetterLink>();
   if (letterIds.length > 0) {
     const { data, error } = await db
       .from("issued_letters")
@@ -285,7 +312,7 @@ async function resolveDocuments(
       )
       .in("id", letterIds);
     if (error) throw dbError(error, "Could not load letters.");
-    for (const l of (data ?? []) as any[]) {
+    for (const l of (data ?? []) as LetterLinkRow[]) {
       const doc = Array.isArray(l.document) ? l.document[0] : l.document;
       if (
         l.employee_id === employeeId &&
@@ -542,6 +569,17 @@ export type LinkSummary = {
   revokedAt: string | null;
 };
 
+/** A row of the links list read (the columns listSecureDocumentLinks maps). */
+type LinkRow = {
+  id: string;
+  issued_at: string;
+  issued_by: string;
+  expires_at: string;
+  documents: unknown[] | null;
+  revoked_at: string | null;
+  consumed_at: string | null;
+};
+
 /** Links issued for one employee, newest first, for HR. Never returns the hash. */
 export async function listSecureDocumentLinks(
   db: Db,
@@ -562,7 +600,7 @@ export async function listSecureDocumentLinks(
   const nowIso = now.toISOString();
   return {
     available: true,
-    links: ((data ?? []) as any[]).map((r) => ({
+    links: ((data ?? []) as LinkRow[]).map((r) => ({
       id: String(r.id),
       issuedAt: r.issued_at,
       issuedBy: r.issued_by,
@@ -751,7 +789,7 @@ export async function redeemSecureDocumentLink(
 /* ------------------------------------------------- HR entry points (session) */
 
 /** The signed-in caller, as a server function sees it: their own client and their user id. */
-export type HrSession = { supabase: any; userId: string };
+export type HrSession = { supabase: unknown; userId: string };
 
 export const LINK_HR_ONLY = "Only HR can manage Secure Document Links.";
 
@@ -769,7 +807,11 @@ type SessionDeps = {
 async function hrDb(session: HrSession, deps: SessionDeps): Promise<Db> {
   if (!session?.userId) throw new Error("Sign in to manage document links.");
   const { requireOrgPermission } = await import("@/lib/authz.server");
-  await requireOrgPermission(session.supabase, "people.offboard", LINK_HR_ONLY);
+  await requireOrgPermission(
+    session.supabase as UserClient,
+    "people.offboard",
+    LINK_HR_ONLY,
+  );
   if (deps.db) return deps.db;
   const { admin } = await import("@/lib/server-utils.server");
   return admin();

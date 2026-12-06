@@ -12,6 +12,9 @@ import {
   upsertOffboardingSettlementCore,
 } from "@/lib/fnf.server";
 
+/** The in-memory fixture stands in for the service-role client these cores take. */
+type TestClient = Parameters<typeof calculateFnfDraftCore>[0];
+
 /**
  * F46: editing an fnf_clearances row after the draft was saved used to have
  * no effect on finalize — the stored draft numbers were trusted as-is, so a
@@ -21,7 +24,7 @@ import {
  */
 describe("F46: finalize recomputes and refuses a stale settlement", () => {
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   const JUNE_DAYS = Array.from(
     { length: 15 },
@@ -30,7 +33,7 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
 
   beforeEach(() => {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as TestClient;
     db.tables.user_roles = [
       { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
       { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
@@ -117,23 +120,23 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     await expect(
       finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
     ).resolves.toEqual(expect.objectContaining({ stage: "prepared" }));
-    expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
-    ).toBe("clearance_pending");
+    expect(db.tables.fnf_settlements.find((s) => s.id === "set-1").status).toBe(
+      "clearance_pending",
+    );
 
     // A different HR or Admin user confirms and settles.
     await expect(
       finalizeAndSettleFnfCore(client, "set-1", "usr-hr-confirmer"),
     ).resolves.toEqual(expect.objectContaining({ ok: true, stage: "settled" }));
 
-    expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
-    ).toBe("settled");
+    expect(db.tables.fnf_settlements.find((s) => s.id === "set-1").status).toBe(
+      "settled",
+    );
     // D6: settling opens the alumni window; the login is banned later by the
     // alumni-expiry job, not here.
     expect(db.bannedUserIds?.has(TEST_IDS.users.employee)).toBeFalsy();
     const emp = db.tables.employees.find(
-      (e: any) => e.id === TEST_IDS.employees.employee,
+      (e) => e.id === TEST_IDS.employees.employee,
     );
     expect(emp.offboarding_status).toBe("alumni");
     expect(Date.parse(emp.alumni_access_until)).toBeGreaterThan(Date.now());
@@ -156,9 +159,9 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     ).rejects.toThrow(/no longer matches what current inputs compute/);
 
     // Refused, so nothing was locked or archived.
-    expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
-    ).toBe("clearance_pending");
+    expect(db.tables.fnf_settlements.find((s) => s.id === "set-1").status).toBe(
+      "clearance_pending",
+    );
   });
 
   it("refuses to confirm by the same user who prepared it", async () => {
@@ -173,9 +176,9 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
     await expect(
       finalizeAndSettleFnfCore(client, "set-1", TEST_IDS.users.hrAdmin),
     ).rejects.toThrow(/cannot confirm it. A different HR or Admin user/);
-    expect(
-      db.tables.fnf_settlements.find((s: any) => s.id === "set-1").status,
-    ).toBe("clearance_pending");
+    expect(db.tables.fnf_settlements.find((s) => s.id === "set-1").status).toBe(
+      "clearance_pending",
+    );
   });
 
   it("refuses to prepare without a signed-in user", async () => {
@@ -199,7 +202,7 @@ describe("F46: finalize recomputes and refuses a stale settlement", () => {
 describe("REM-019: F&F money fixes", () => {
   const EMP = TEST_IDS.employees.employee;
   let db: InMemoryTestDatabase;
-  let client: any;
+  let client: TestClient;
 
   // Exit month June 2026, last working day Monday 15 June. Weekends 6-7 and 13-14.
   const JUNE_WEEKDAYS_TO_LWD = [
@@ -221,7 +224,7 @@ describe("REM-019: F&F money fixes", () => {
     employeeOverrides: Record<string, unknown> = {},
   ) {
     db = new InMemoryTestDatabase();
-    client = db.createClient();
+    client = db.createClient() as unknown as TestClient;
     db.tables.user_roles = [
       { id: "ur-hr", user_id: TEST_IDS.users.hrAdmin, role: "hr_admin" },
       { id: "ur-hr2", user_id: "usr-hr-confirmer", role: "hr_admin" },
@@ -446,9 +449,7 @@ describe("REM-019: F&F money fixes", () => {
       exit_reason: null,
       notice_period_days: 60,
     });
-    const row = db.tables.fnf_settlements.find(
-      (s: any) => s.employee_id === EMP,
-    );
+    const row = db.tables.fnf_settlements.find((s) => s.employee_id === EMP);
     expect(row.last_working_day).toBe("2026-06-20");
     expect(row.prepared_by_user_id).toBeNull();
   });
