@@ -71,7 +71,7 @@ type Db = { from(table: string): unknown };
 /** The same client, with the query builder typed for the calls this file makes. */
 type LooseDb = { from(table: string): OneTimeQuery };
 
-export const ONE_TIME_LINES_TABLE = "payroll_one_time_lines";
+const ONE_TIME_LINES_TABLE = "payroll_one_time_lines";
 
 export const ONE_TIME_LINES_UNAVAILABLE =
   "One-time earnings are switched off until the database update for them (migration 0122) is applied. Ask your administrator to apply it.";
@@ -81,8 +81,8 @@ export const ONE_TIME_LINE_LOCKED =
   "This line belongs to a finalized or published run and cannot be removed.";
 export const ONE_TIME_NOT_IN_RUN =
   "This employee has no payslip in this run. Calculate the run first, then add the line.";
-export const ONE_TIME_LINE_NOT_FOUND = "This line no longer exists.";
-export const ONE_TIME_DENIED = "Only HR / Admin can do this.";
+const ONE_TIME_LINE_NOT_FOUND = "This line no longer exists.";
+const ONE_TIME_DENIED = "Only HR / Admin can do this.";
 
 const COLUMNS =
   "id, employee_id, kind, direction, amount, reason, payroll_run_id, source_run_id, claimed_at, created_by, created_at";
@@ -325,7 +325,7 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
 
 /* -------------------------------------------------- run calculation */
 
-export type RunOneTimeLines = {
+type RunOneTimeLines = {
   /** False before migration 0122. */
   available: boolean;
   lines: OneTimeLine[];
@@ -334,7 +334,7 @@ export type RunOneTimeLines = {
   fingerprint: string;
 };
 
-export function groupByEmployee(
+function groupByEmployee(
   lines: readonly OneTimeLine[],
 ): Map<string, OneTimeLine[]> {
   const out = new Map<string, OneTimeLine[]>();
@@ -546,7 +546,7 @@ async function requirePayrollRun(context: AuthedCtx) {
   await requirePermission(context.supabase, "payroll.run", ONE_TIME_DENIED);
 }
 
-export type OneTimeLineView = OneTimeLine & { kindLabel: string };
+type OneTimeLineView = OneTimeLine & { kindLabel: string };
 
 function view(line: OneTimeLine): OneTimeLineView {
   return { ...line, kindLabel: ONE_TIME_KIND_LABELS[line.kind] ?? line.kind };

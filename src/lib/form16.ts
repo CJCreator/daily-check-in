@@ -29,9 +29,9 @@ import {
 } from "@/lib/tax-declarations";
 import type { PdfLine } from "@/lib/pdf.server";
 
-export type Form16Payslip = YtdPayslip & { period_end: string };
+type Form16Payslip = YtdPayslip & { period_end: string };
 
-export type Form16PreviousEmployer = {
+type Form16PreviousEmployer = {
   previousGross: number;
   previousTds: number;
   employerName?: string | null;
@@ -62,13 +62,13 @@ export type Form16Input = {
   employerNpsForYear?: number;
 };
 
-export type Form16MonthRow = {
+type Form16MonthRow = {
   month: string; // yyyy-mm
   gross: number;
   tds: number;
 };
 
-export type Form16Result = {
+type Form16Result = {
   document: Form16Document;
   months: Form16MonthRow[];
   monthsPaid: number;

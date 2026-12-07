@@ -71,7 +71,7 @@ export async function fetchCompanyHolidays(
 type CompanyHolidayRow =
   Database["public"]["Tables"]["company_holidays"]["Row"];
 
-export function toCompanyHolidayRow(r: CompanyHolidayRow): CompanyHoliday {
+function toCompanyHolidayRow(r: CompanyHolidayRow): CompanyHoliday {
   return {
     id: r.id,
     date: r.date,
@@ -118,7 +118,7 @@ export async function assertHolidayNotInLockedPayroll(
 }
 
 /** One approved leave day that falls on a date HR has just made a holiday. */
-export type ApprovedLeaveOnHoliday = {
+type ApprovedLeaveOnHoliday = {
   employeeName: string;
   date: string;
 };

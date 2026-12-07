@@ -136,14 +136,6 @@ export function resolveVisibleStatus(
   return overridden ? "approved" : "applied";
 }
 
-export const VISIBLE_STATUS_LABEL: Record<VisibleStatus, string> = {
-  applied: "Applied",
-  approved: "Approved",
-  rejected: "Rejected",
-  withdrawn: "Withdrawn",
-  cancelled: "Cancelled",
-};
-
 export const EVENT_ACTION_LABEL: Record<string, string> = {
   submitted: "Submitted",
   approved: "Approved",
@@ -244,7 +236,7 @@ export function requestsAwaiting<T extends AwaitableRequest>(
   return result;
 }
 
-export type CoverageConflictContext = {
+type CoverageConflictContext = {
   employeeTeamMap?: Map<string, string | null> | Record<string, string | null>;
   pendingRequests: { id: string; employee_id: string; date: string }[];
   approvedLeaves?: { employee_id: string; date: string }[];

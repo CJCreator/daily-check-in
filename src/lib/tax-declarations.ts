@@ -81,7 +81,7 @@ const AMOUNT_LIMITS: {
 ];
 
 /** Rent above this a year needs the landlord's PAN (Rule 2A). */
-export const RENT_PAN_THRESHOLD = 100000;
+const RENT_PAN_THRESHOLD = 100000;
 
 /**
  * Validates what an employee typed. Throws a message the screen can show. Amounts are rupees with 2
@@ -177,7 +177,7 @@ export function sumYtd(payslips: YtdPayslip[]): YtdTotals {
 /* --------------------------------------------------------- TDS resolution */
 
 /** Where this month's TDS for an employee comes from. */
-export type TdsSource = "hr_override" | "declaration" | "default_new_regime";
+type TdsSource = "hr_override" | "declaration" | "default_new_regime";
 
 export type ResolvedTds = {
   source: TdsSource;

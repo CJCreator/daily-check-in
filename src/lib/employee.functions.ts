@@ -23,9 +23,9 @@ import { dayCount, round2 } from "@/lib/payroll";
 
 // Same PAN shape tax-declarations.ts checks for a landlord PAN (it is written inline there and
 // not exported, so it is repeated here).
-export const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-export const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-export const ACCOUNT_NUMBER_PATTERN = /^[0-9]{9,18}$/;
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_NUMBER_PATTERN = /^[0-9]{9,18}$/;
 
 export const PAN_MESSAGE = "PAN must look like ABCDE1234F.";
 export const IFSC_MESSAGE =
@@ -35,7 +35,7 @@ export const ACCOUNT_NUMBER_MESSAGE =
 export const ARCHIVED_EMPLOYEE_MESSAGE =
   "This employee is archived (alumni), so their details can't be edited.";
 
-export type StatutoryErrors = Partial<
+type StatutoryErrors = Partial<
   Record<"pan" | "bank_ifsc" | "bank_account_number", string>
 >;
 
@@ -1200,13 +1200,13 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
 
 export const SALARY_REASON_MESSAGE =
   "Give a reason of 5 to 500 characters for this salary revision.";
-export const SALARY_AMOUNT_MESSAGE =
+const SALARY_AMOUNT_MESSAGE =
   "Enter the new monthly base salary in rupees, more than zero.";
 export const SALARY_SAME_MESSAGE =
   "The new salary is the same as the current one, so there is nothing to revise.";
 export const SALARY_NEEDS_JOIN_DATE_MESSAGE =
   "Add this employee's joining date first, so their starting salary can be recorded before the revision.";
-export const SALARY_NO_PREVIOUS_MESSAGE =
+const SALARY_NO_PREVIOUS_MESSAGE =
   "This employee had no salary on record for the months already paid. Pick an effective date after the last paid month.";
 
 const STARTING_SALARY_REASON =
@@ -1259,7 +1259,7 @@ export type SalaryRevisionPaidRun = {
   period_end: string;
 };
 
-export type SalaryArrearsLine = {
+type SalaryArrearsLine = {
   sourceRunId: string;
   direction: "credit" | "deduction";
   amount: number;
@@ -1268,7 +1268,7 @@ export type SalaryArrearsLine = {
   reason: string;
 };
 
-export type SalaryRevisionPlan = {
+type SalaryRevisionPlan = {
   previousSalary: number | null;
   /** Written first when the employee has no salary history yet. */
   startingRow: {

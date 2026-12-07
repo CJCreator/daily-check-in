@@ -9,7 +9,7 @@ import type { Role } from "@/lib/roles";
 
 type Db = any;
 
-export type NotifyRow = {
+type NotifyRow = {
   userId: string | null | undefined;
   type: string;
   entityType?: string | null;
@@ -29,7 +29,7 @@ export function _resetBlockerScanCache(): void {
  * always one of the fixed strings below: it never includes employee names,
  * dates, reasons, notes or any other free text (S10).
  */
-export type CliqEvent =
+type CliqEvent =
   "approval_waiting" | "payroll_ready" | "announcement" | "generic";
 
 const CLIQ_EVENT_TEXT: Record<CliqEvent, string> = {
@@ -53,7 +53,7 @@ const CLIQ_EVENT_BY_TITLE: Record<string, CliqEvent> = {
  * Upper bound on how long a Cliq webhook call may hold up its caller. A timeout
  * is reported as a failed delivery (returns false and logs), never as success.
  */
-export const CLIQ_WEBHOOK_TIMEOUT_MS = 3000;
+const CLIQ_WEBHOOK_TIMEOUT_MS = 3000;
 
 export async function sendZohoCliqEvent(
   event: CliqEvent,

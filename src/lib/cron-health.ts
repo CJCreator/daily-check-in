@@ -42,7 +42,7 @@ export type JobRun = {
   error_message?: string | null;
 };
 
-export type JobHealthState = "healthy" | "failing" | "overdue" | "never_run";
+type JobHealthState = "healthy" | "failing" | "overdue" | "never_run";
 
 export type JobHealth = {
   job: ScheduledJob;

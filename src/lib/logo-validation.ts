@@ -4,7 +4,7 @@
  * Enforces size <= 1 MB and dimensions 64px - 1024px.
  */
 
-export interface LogoValidationResult {
+interface LogoValidationResult {
   format: "png" | "jpeg";
   width: number;
   height: number;

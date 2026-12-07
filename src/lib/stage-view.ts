@@ -7,7 +7,7 @@
 import type { ChainStage, RequestEvent } from "@/lib/approval";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
-export type StageState = "done" | "current" | "upcoming";
+type StageState = "done" | "current" | "upcoming";
 
 export type StageView = {
   stage: ChainStage;
