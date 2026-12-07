@@ -122,7 +122,6 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-export type ShiftStandardsInput = z.infer<typeof standardsSchema>;
 
 /**
  * Organization shift standards (`work_shift_settings`, row 1). Checks `policies.manage` first,

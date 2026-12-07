@@ -9,7 +9,7 @@ import {
 
 export type ReadinessStatus = "pass" | "warn" | "fail" | "not_checked";
 
-export type ReadinessArea =
+type ReadinessArea =
   "access" | "people" | "company" | "calendar" | "operations" | "safety";
 
 export const AREA_ORDER: ReadinessArea[] = [
@@ -46,7 +46,7 @@ export type ReadinessCheck = {
 
 export type Banner = "ready" | "ready_with_warnings" | "not_ready";
 
-export const MAX_EXAMPLES = 10;
+const MAX_EXAMPLES = 10;
 
 /** Cron secrets the code expects, in the same order as check C04 in scripts/verify-production.sql. */
 export const EXPECTED_CRON_SECRETS = [

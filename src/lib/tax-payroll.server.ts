@@ -158,7 +158,7 @@ interface DeclarationRow {
   other_exemptions_verified?: unknown;
 }
 
-export type EmployeeTaxInput = {
+type EmployeeTaxInput = {
   employeeId: string;
   employeeName: string;
   declaration: DeclarationFields | null;
@@ -167,7 +167,7 @@ export type EmployeeTaxInput = {
   resolved: ResolvedTds;
 };
 
-export type RunTaxInputs = {
+type RunTaxInputs = {
   financialYear: string;
   byEmployee: Map<string, EmployeeTaxInput>;
   /** Employees taxed under the new regime only because they have no declaration. */
@@ -178,7 +178,7 @@ export type RunTaxInputs = {
 /* ------------------------------------------------- Settlement lump sums (separation payslips) */
 
 /** disbursement_channel of the Synthesized Separation Payslip. */
-export const SEPARATION_CHANNEL = "off_cycle_settlement";
+const SEPARATION_CHANNEL = "off_cycle_settlement";
 
 const SLIP_MONEY_FIELDS = [
   "gross_pay",
@@ -207,7 +207,7 @@ export function separationTaxableIncome(args: {
 }
 
 /** The separation payslip fields the settlement tax reads (0127 columns may be absent). */
-export type SeparationSlipFields = {
+type SeparationSlipFields = {
   employee_id?: string | null;
   fnf_settlement_id?: string | null;
   leave_encashment?: number | string | null;
@@ -457,7 +457,7 @@ export function employerNpsMonthlyFor(_employee: { id: string }): number {
 
 export const PREVIOUS_EMPLOYER_TABLE = "employee_previous_employer_income";
 
-export type PreviousEmployerIncome = {
+type PreviousEmployerIncome = {
   employeeId: string;
   financialYear: string;
   previousGross: number;

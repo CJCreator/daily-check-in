@@ -207,7 +207,7 @@ export function getAllowedActionsForRoles(
   return actions.filter((act) => !isDestructiveAction(act.label));
 }
 
-export type ScopedSearchParams = {
+type ScopedSearchParams = {
   query: string;
   roles: Role[];
   people?: ScopedPerson[];

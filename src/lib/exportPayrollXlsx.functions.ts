@@ -6,7 +6,7 @@ type PaymentBatch = import("@/lib/payment-batch.server").PaymentBatch;
 type PaymentBatchStore = import("@/lib/payment-batch.server").PaymentBatchStore;
 type UserClient = import("@/lib/authz.server").UserClient;
 
-export interface ExportGridPayload {
+interface ExportGridPayload {
   header: string[];
   dataRows: (string | number)[][];
   filename: string;
@@ -21,11 +21,11 @@ export const BANK_SHEET_NOTHING_TO_PAY_MESSAGE =
   "No one in this run has pay to transfer, so there is no bank sheet to download.";
 
 /** The refusal shown when some employees have no bank account number or IFSC code. */
-export function missingBankDetailsMessage(names: string[]): string {
+function missingBankDetailsMessage(names: string[]): string {
   return `The bank sheet was not made because ${names.length === 1 ? "this employee has" : "these employees have"} no bank account number or IFSC code: ${names.join(", ")}. Add their bank details, then download again.`;
 }
 
-export const BANK_PAYOUT_HEADER = [
+const BANK_PAYOUT_HEADER = [
   "Employee Name",
   "Beneficiary Account Holder",
   "Bank Name",
@@ -80,7 +80,7 @@ function usable(value: string | null | undefined): string | null {
  * when any included employee has no bank account number or IFSC code. The refusal
  * names those employees. A row is never written with "N/A" in it.
  */
-export async function buildBankPayoutRowsFromRun(
+async function buildBankPayoutRowsFromRun(
   db: BankFileDb,
   runId: string,
 ): Promise<{

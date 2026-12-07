@@ -39,7 +39,7 @@ async function loadOrgRule(db: AdminClient) {
   return data as ({ id: string; pt_state_rules?: unknown } & object) | null;
 }
 
-export type PtStateSettings = {
+type PtStateSettings = {
   /** False until migration 0125 is applied. */
   available: boolean;
   rules: PtStateRules;

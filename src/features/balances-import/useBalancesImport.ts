@@ -12,8 +12,7 @@ import {
   type ValidatedRow,
 } from "@/lib/balances-import";
 
-export type ImportPhase =
-  "choose" | "checking" | "preview" | "committing" | "done";
+type ImportPhase = "choose" | "checking" | "preview" | "committing" | "done";
 
 type PreviewFn = (args: {
   data: { rows: ParsedImportFile["rows"] };
@@ -32,7 +31,7 @@ type FinishFn = (args: {
   };
 }) => Promise<{ written: number }>;
 
-export type BalancesImportFns = {
+type BalancesImportFns = {
   preview: PreviewFn;
   commit: CommitFn;
   finish: FinishFn;

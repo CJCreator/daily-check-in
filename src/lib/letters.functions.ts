@@ -24,7 +24,7 @@ export type LetterTemplateRow = {
   updated_at: string;
 };
 
-export type IssuedLetterRow = {
+type IssuedLetterRow = {
   id: string;
   employee_id: string;
   employee_name: string;

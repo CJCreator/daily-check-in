@@ -49,7 +49,7 @@ import {
 } from "@/lib/holidays";
 import { dbError } from "@/lib/server-utils.server";
 
-export type PayrollContext = { supabase: UserClient; userId: string };
+type PayrollContext = { supabase: UserClient; userId: string };
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -1974,7 +1974,7 @@ export async function deletePayrollRunCore(
 /* ------------------------------------------------------------- publish */
 
 /** Splits text into lines of at most `width` characters at spaces (the PDF writer does not wrap). */
-export function wrapPdfText(text: string, width: number): string[] {
+function wrapPdfText(text: string, width: number): string[] {
   const words = String(text ?? "")
     .replace(/\s+/g, " ")
     .trim()
@@ -2469,14 +2469,13 @@ export const OWNER_OVERRIDE_NOT_SELF =
   "Publishing as owner is only for a run you prepared yourself. Use the normal Publish button.";
 export const OWNER_OVERRIDE_REASON_SHORT =
   "Explain why no second approver can confirm this run (at least 10 characters).";
-export const OWNER_OVERRIDE_REFUSED =
+const OWNER_OVERRIDE_REFUSED =
   "The database refused to publish this run as owner. Check that you are still the payroll owner, then try again.";
-export const OWNER_SET_ADMIN_ONLY =
-  "Only an Admin can choose the payroll owner.";
-export const OWNER_SET_REASON_SHORT = "Give a reason for this change.";
+const OWNER_SET_ADMIN_ONLY = "Only an Admin can choose the payroll owner.";
+const OWNER_SET_REASON_SHORT = "Give a reason for this change.";
 
-export const OWNER_OVERRIDE_MIN_REASON = 10;
-export const OWNER_SET_MIN_REASON = 5;
+const OWNER_OVERRIDE_MIN_REASON = 10;
+const OWNER_SET_MIN_REASON = 5;
 
 /** True when the error means migration 0123 (table or RPC) has not been applied yet. */
 export function isOwnerOverrideMissing(error: unknown): boolean {
@@ -2528,7 +2527,7 @@ export function publishPath(input: {
 }
 
 /** Reads the owner flag. `null` means migration 0123 is not applied yet. */
-export async function readPayrollOwnerFlag(
+async function readPayrollOwnerFlag(
   db: any,
   userId: string,
 ): Promise<boolean | null> {
@@ -2631,7 +2630,7 @@ export async function setPayrollOwnerCore(
 
 /* ------------------------------------------------- admin confirm-only */
 
-export type ConfirmRunSummary = {
+type ConfirmRunSummary = {
   id: string;
   period_start: string;
   period_end: string;

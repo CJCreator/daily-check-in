@@ -12,16 +12,14 @@
 import { hasRole, type Role } from "@/lib/roles";
 
 /** Roles that may not open any signed-in page without Two-Step Sign-In. */
-export const TWO_STEP_REQUIRED_ROLES: readonly Role[] = ["hr_admin", "admin"];
-
-export type AssuranceLevel = "aal1" | "aal2";
+const TWO_STEP_REQUIRED_ROLES: readonly Role[] = ["hr_admin", "admin"];
 
 /**
  * - `allow`: the session may open signed-in pages.
  * - `enrol`: the person must set up an authenticator app first (HR and Admin only).
  * - `challenge`: the person has an authenticator app and must enter its code.
  */
-export type TwoStepDecision = "allow" | "enrol" | "challenge";
+type TwoStepDecision = "allow" | "enrol" | "challenge";
 
 export function requiresTwoStep(roles: readonly string[]): boolean {
   return TWO_STEP_REQUIRED_ROLES.some((role) =>
