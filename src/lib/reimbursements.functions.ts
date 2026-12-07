@@ -675,7 +675,7 @@ export const withdrawClaim = createServerFn({ method: "POST" })
   });
 
 // ------------------------------------------------------------------ claim rules (HR)
-export type ClaimRulesCategory = {
+type ClaimRulesCategory = {
   id: string;
   label: string;
   active: boolean;

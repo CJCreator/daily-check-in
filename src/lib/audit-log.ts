@@ -31,7 +31,7 @@ export const EMPTY_AUDIT_FILTERS: AuditFilters = {
   to: "",
 };
 
-export type AuditCursor = { createdAt: string; id: string };
+type AuditCursor = { createdAt: string; id: string };
 
 export type AuditRow = {
   id: string;

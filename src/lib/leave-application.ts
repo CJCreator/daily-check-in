@@ -70,7 +70,7 @@ export function calculateLeaveWorkingDays(
   return dates.filter((d) => d >= firstWorking && d <= lastWorking).length;
 }
 
-export type ProjectedBalanceResult = {
+type ProjectedBalanceResult = {
   currentBalance: number;
   requestedDays: number;
   projectedBalance: number;
@@ -93,7 +93,7 @@ export function calculateProjectedBalance(
   };
 }
 
-export type LeaveValidationParams = {
+type LeaveValidationParams = {
   startDate: string;
   endDate: string;
   codeId?: string | null;
@@ -105,7 +105,7 @@ export type LeaveValidationParams = {
   sandwichRuleEnabled?: boolean;
 };
 
-export type LeaveValidationResult = {
+type LeaveValidationResult = {
   valid: boolean;
   errors: {
     dates?: string;

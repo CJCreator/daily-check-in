@@ -21,7 +21,7 @@ import {
 } from "@/lib/worktime";
 import type { RuleParams } from "@/lib/payroll";
 
-export type OvertimeStatus = "pending" | "approved" | "rejected";
+type OvertimeStatus = "pending" | "approved" | "rejected";
 
 export type OvertimeRow = {
   id: string;
@@ -57,7 +57,7 @@ function addDays(dateStr: string, days: number): string {
 
 /* ------------------------------------------------------------------ pure rules */
 
-export type OvertimeSyncPlan = {
+type OvertimeSyncPlan = {
   inserts: {
     employee_id: string;
     work_date: string;
@@ -313,7 +313,7 @@ async function loadSessions(
  * Brings the pending overtime rows for these employees and dates in line with their sessions and
  * returns what the sessions show now, per employee and day. `available` is false before 0124.
  */
-export async function syncOvertimeRequests(
+async function syncOvertimeRequests(
   db: Db,
   params: {
     employees: { id: string; team_id: string | null }[];
@@ -380,7 +380,7 @@ export async function syncOvertimeRequests(
   return { available: fresh.available, rows: fresh.rows, computed };
 }
 
-export type RunOvertime = {
+type RunOvertime = {
   available: boolean;
   /** Approved, payable hours per employee (0 when nothing is approved). */
   approvedHoursByEmployee: Map<string, number>;
@@ -465,7 +465,7 @@ export function pendingOvertimeFinalizeError(
 
 /* ------------------------------------------------------------------ approvals inbox */
 
-export type OvertimeContext = { supabase: UserClient; userId: string };
+type OvertimeContext = { supabase: UserClient; userId: string };
 
 export type OvertimeToApprove = {
   id: string;
@@ -477,7 +477,7 @@ export type OvertimeToApprove = {
 };
 
 /** How far back the inbox looks for overtime that has not been decided yet. */
-export const OVERTIME_LOOKBACK_DAYS = 45;
+const OVERTIME_LOOKBACK_DAYS = 45;
 
 async function admin(): Promise<Db> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;

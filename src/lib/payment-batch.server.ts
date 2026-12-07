@@ -69,7 +69,7 @@ function batchTable(db: Db): BatchQuery {
   return db.from(PAYMENT_BATCH_TABLE) as BatchQuery;
 }
 
-export const PAYMENT_BATCH_TABLE = "payment_batches";
+const PAYMENT_BATCH_TABLE = "payment_batches";
 
 export const PAYMENT_BATCH_EXISTS_MESSAGE =
   "A payment batch already exists for this run. Cancel it with a reason before downloading again.";
@@ -79,13 +79,13 @@ export const PAYMENT_BATCH_NOT_ACTIVE_MESSAGE =
   "This payment batch is not active any more. It may already have been cancelled.";
 export const PAYMENT_BATCH_REASON_MESSAGE =
   "Give a reason for cancelling this payment batch (at least 5 characters).";
-export const PAYMENT_BATCH_REASON_TOO_LONG_MESSAGE =
+const PAYMENT_BATCH_REASON_TOO_LONG_MESSAGE =
   "Keep the reason under 500 characters.";
 
-export const PAYMENT_BATCH_REASON_MIN = 5;
-export const PAYMENT_BATCH_REASON_MAX = 500;
+const PAYMENT_BATCH_REASON_MIN = 5;
+const PAYMENT_BATCH_REASON_MAX = 500;
 
-export type PaymentBatchStatus = "active" | "cancelled";
+type PaymentBatchStatus = "active" | "cancelled";
 
 export interface PaymentBatch {
   id: string;
@@ -120,7 +120,7 @@ export interface PaymentBatchStore {
 }
 
 /** True when an error says the payment_batches table doesn't exist (migration 0121 not applied). */
-export function isPaymentBatchTableMissing(error: unknown): boolean {
+function isPaymentBatchTableMissing(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
   if (e.code === "42P01" || e.code === "PGRST205") return true;
@@ -132,7 +132,7 @@ export function isPaymentBatchTableMissing(error: unknown): boolean {
 }
 
 /** True when an insert hit the "one active batch per run" unique index. */
-export function isUniqueViolation(error: unknown): boolean {
+function isUniqueViolation(error: unknown): boolean {
   return (
     !!error &&
     typeof error === "object" &&

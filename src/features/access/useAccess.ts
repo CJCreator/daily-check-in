@@ -57,7 +57,7 @@ export const grantHistoryQuery = (page: number, employeeId: string | null) =>
 const fail = (e: unknown) =>
   toast.error(e instanceof Error ? e.message : "That did not work.");
 
-export type RoleChange = {
+type RoleChange = {
   employeeId: string;
   role: Role;
   action: "grant" | "revoke";

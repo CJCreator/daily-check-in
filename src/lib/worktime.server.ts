@@ -92,7 +92,7 @@ export function isWorkSessionStale(
   return now.getTime() >= end.getTime() + checkoutGraceMinutes * 60_000;
 }
 
-export type WorkSweepResult = {
+type WorkSweepResult = {
   date: string;
   checkinReminders: number;
   checkoutReminders: number;
@@ -168,7 +168,7 @@ async function autoCheckOutSession(
 
 /* ------------------------------------------------------------------ Unconfirmed Day */
 
-export type UnconfirmedOutcome = "worked" | "absent";
+type UnconfirmedOutcome = "worked" | "absent";
 
 export type UnconfirmedDay = {
   sessionId: string;
@@ -179,7 +179,7 @@ export type UnconfirmedDay = {
   checkOutAt: string | null;
 };
 
-export type ConfirmUnconfirmedDayInput = {
+type ConfirmUnconfirmedDayInput = {
   sessionId: string;
   outcome: UnconfirmedOutcome;
   /** HH:MM in IST. Only for "worked"; defaults to the recorded check-in. */

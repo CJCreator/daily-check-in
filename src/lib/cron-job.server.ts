@@ -4,17 +4,17 @@ import { SCHEDULED_JOBS } from "@/lib/cron-health";
 import { recordCronRun } from "@/lib/cron-runs.server";
 import { safeCompareTokens } from "@/lib/security";
 
-export type CronJobResult = {
+type CronJobResult = {
   itemsProcessed: number;
   body?: Record<string, unknown>;
 };
 
-export type CronFailureAlert = {
+type CronFailureAlert = {
   entityId: string;
   label: string;
 };
 
-export type CronJob = {
+type CronJob = {
   name: string;
   handler: (client: AdminClient) => Promise<CronJobResult>;
   heartbeat?: boolean;
@@ -22,7 +22,7 @@ export type CronJob = {
   completedAtKey?: string;
 };
 
-export type CronJobDependencies = {
+type CronJobDependencies = {
   client?: unknown;
   authenticate?: (request: Request) => Promise<Response | null>;
   notifyHrOfFailure?: (

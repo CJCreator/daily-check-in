@@ -416,7 +416,7 @@ export const REHIRE_NOT_FORMER =
   "Only a former employee whose Full & Final Settlement is finalised can be rehired.";
 export const REHIRE_ANONYMISED =
   "This former employee's record has been anonymised, so it can't be rehired. Onboard them as a new employee instead.";
-export const REHIRE_DELETED =
+const REHIRE_DELETED =
   "This employee record has been deleted, so it can't be rehired.";
 
 /** Long auth ban used when a former employee's sign-in is closed (matches expireAlumniAccess). */
@@ -453,7 +453,7 @@ export function currentServiceStartDate(employee: {
   return employee.service_start_date || employee.join_date || null;
 }
 
-export type RehireInput = {
+type RehireInput = {
   employeeId: string;
   /** First day of the new period of service, YYYY-MM-DD (IST calendar date). */
   serviceStartDate: string;

@@ -2,7 +2,7 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { friendlyError } from "@/lib/friendly-error";
 
-export interface QueryErrorStateProps {
+interface QueryErrorStateProps {
   error: unknown;
   refetch: () => unknown;
   className?: string | undefined;

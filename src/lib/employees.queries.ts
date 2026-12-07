@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
 import { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
-import { holdsElevatedRole, type Role } from "@/lib/roles";
+import type { Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/user-message";
 
@@ -65,10 +65,6 @@ export type Me = {
   employee: Employee | null;
   roles: Role[];
 };
-
-export function canSeeReport(roles: Role[]) {
-  return holdsElevatedRole(roles);
-}
 
 export function canManage(roles: Role[]) {
   return (
