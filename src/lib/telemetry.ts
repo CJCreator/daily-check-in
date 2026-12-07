@@ -16,7 +16,7 @@ export interface RouteTransitionMetric {
   timestamp: number; // epoch ms
 }
 
-export interface WebVitalMetric {
+interface WebVitalMetric {
   id: string;
   name: "LCP" | "INP" | "CLS" | "FID";
   value: number; // ms for LCP/INP/FID, unitless score for CLS
@@ -25,7 +25,7 @@ export interface WebVitalMetric {
   timestamp: number;
 }
 
-export interface ServerFunctionMetric {
+interface ServerFunctionMetric {
   id: string;
   functionName: string;
   durationMs: number;
@@ -183,7 +183,7 @@ export function loadTelemetryStore(): TelemetryStore {
   }
 }
 
-export function saveTelemetryStore(store: TelemetryStore): void {
+function saveTelemetryStore(store: TelemetryStore): void {
   memoryStore = store;
   try {
     if (typeof window !== "undefined" && window.localStorage) {
@@ -253,30 +253,6 @@ export function recordWebVital(
   store.webVitals.push(metric);
   if (store.webVitals.length > MAX_SAMPLES_PER_CATEGORY) {
     store.webVitals.shift();
-  }
-  saveTelemetryStore(store);
-}
-
-/** Records a server function execution measurement. */
-export function recordServerFunction(
-  functionName: string,
-  durationMs: number,
-  queryCount: number,
-  success: boolean,
-): void {
-  const metric: ServerFunctionMetric = {
-    id: `sf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    functionName,
-    durationMs: Math.round(durationMs),
-    queryCount,
-    success,
-    timestamp: Date.now(),
-  };
-
-  const store = loadTelemetryStore();
-  store.serverFunctions.push(metric);
-  if (store.serverFunctions.length > MAX_SAMPLES_PER_CATEGORY) {
-    store.serverFunctions.shift();
   }
   saveTelemetryStore(store);
 }

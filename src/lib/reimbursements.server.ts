@@ -40,7 +40,7 @@ const PAYABLE_COLUMNS =
  * `taxableTotal` (the part from taxable Claim Categories). Payroll must add `taxableTotal` to the
  * month's taxable pay so TDS applies to it.
  */
-export type RunReimbursements = {
+type RunReimbursements = {
   byEmployee: Map<
     string,
     { items: ReimbursementItem[]; total: number; taxableTotal: number }

@@ -38,7 +38,7 @@ export type PayrollRunSummaryReport = {
 /* ----------------------------------------------- one-time earnings */
 
 /** A One-Time Earning line as the reports need it (payroll_one_time_lines, migration 0122). */
-export type OneTimeReportLine = {
+type OneTimeReportLine = {
   employee_id: string;
   payroll_run_id?: string | null;
   kind: string;
@@ -124,7 +124,7 @@ export function registerOneTimeCells(
   return [totals?.credits ?? 0, totals?.deductions ?? 0, totals?.details ?? ""];
 }
 
-export type PayrollVarianceAnalysis = {
+type PayrollVarianceAnalysis = {
   currentPeriod: string;
   priorPeriod: string;
   grossPayVariance: number;

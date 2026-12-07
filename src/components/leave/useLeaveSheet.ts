@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 /** Optional prefill when opening the leave sheet (e.g. a future day clicked on Attendance). */
-export type OpenLeaveSheetOptions = {
+type OpenLeaveSheetOptions = {
   /** ISO date (YYYY-MM-DD). */
   startDate?: string;
   /** ISO date (YYYY-MM-DD). Defaults to startDate. */
@@ -12,7 +12,7 @@ export type OpenLeaveSheetOptions = {
   onSuccess?: () => void;
 };
 
-export type LeaveSheetState = { open: boolean } & OpenLeaveSheetOptions;
+type LeaveSheetState = { open: boolean } & OpenLeaveSheetOptions;
 
 let state: LeaveSheetState = { open: false };
 const listeners = new Set<() => void>();

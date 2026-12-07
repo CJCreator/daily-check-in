@@ -345,7 +345,7 @@ export async function finishBalancesImport(
   return { written };
 }
 
-export type TemplateData = {
+type TemplateData = {
   year: number;
   employees: { employee_code: string | null; email: string; name: string }[];
   codes: { short_code: string; label: string }[];

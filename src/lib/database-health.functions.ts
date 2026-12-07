@@ -2,9 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requirePermission } from "@/lib/authz.server";
 
-export type HealthStatus = "pass" | "fail" | "warn";
+type HealthStatus = "pass" | "fail" | "warn";
 
-export interface HealthCheckItem {
+interface HealthCheckItem {
   id: string;
   category: "tables" | "columns" | "constraints" | "triggers" | "rls";
   categoryLabel: string;

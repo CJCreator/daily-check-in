@@ -56,13 +56,13 @@ type LetterLinkRow = {
 
 type LetterLink = LetterLinkRow & { storage_path: string | null };
 
-export const LINK_TABLE = "secure_document_links";
+const LINK_TABLE = "secure_document_links";
 export const DEFAULT_LINK_DAYS = 7;
-export const MAX_LINK_DAYS = 30;
-export const MAX_LINK_DOCUMENTS = 50;
+const MAX_LINK_DAYS = 30;
+const MAX_LINK_DOCUMENTS = 50;
 /** How long each signed download URL handed out by a link stays valid. */
-export const SIGNED_URL_SECONDS = 600;
-export const PUBLIC_LINK_PATH = "/api/public/document-link";
+const SIGNED_URL_SECONDS = 600;
+const PUBLIC_LINK_PATH = "/api/public/document-link";
 
 export const LINK_UNAVAILABLE = "This link has expired or was already used.";
 export const LINK_NEEDS_MIGRATION =
@@ -71,13 +71,13 @@ export const LINK_ANONYMISED =
   "This former employee's record has been anonymised, so no documents can be shared from it.";
 export const LINK_NOT_FORMER =
   "Secure Document Links are only for former employees. A current employee can download their documents from their own account.";
-export const LINK_NO_DOCUMENTS = "Choose at least one document to share.";
-export const LINK_TOO_MANY_DOCUMENTS = `Choose at most ${MAX_LINK_DOCUMENTS} documents for one link.`;
+const LINK_NO_DOCUMENTS = "Choose at least one document to share.";
+const LINK_TOO_MANY_DOCUMENTS = `Choose at most ${MAX_LINK_DOCUMENTS} documents for one link.`;
 export const LINK_BAD_EXPIRY = `A link can stay open for 1 to ${MAX_LINK_DAYS} days.`;
 export const LINK_ALREADY_CLOSED =
   "This link was already used, revoked or has expired, so there is nothing to revoke.";
 
-export type LinkDocument =
+type LinkDocument =
   | { kind: "payslip"; id: string }
   | { kind: "letter"; id: string }
   | { kind: "form16"; financialYear: string };
@@ -194,7 +194,7 @@ export function normaliseLinkDays(input: unknown): number {
 }
 
 /** True when an error says the links table (migration 0131) does not exist yet. */
-export function isMissingLinkTable(error: unknown): boolean {
+function isMissingLinkTable(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
   if (e.code === "42P01" || e.code === "PGRST205") return true;
@@ -212,7 +212,7 @@ const ANONYMISED_TABLE = "pii_anonymised_employees";
  * public.employees has no anonymised_at column). Before 0137 the table is missing, which simply
  * means nobody has been anonymised. Any other lookup failure is "unknown", and callers refuse.
  */
-export async function anonymisedState(
+async function anonymisedState(
   db: Db,
   employeeId: string,
 ): Promise<"anonymised" | "not_anonymised" | "unknown"> {
@@ -375,14 +375,14 @@ async function resolveDocuments(
 
 /* ------------------------------------------------------------------ issue */
 
-export type IssueLinkInput = {
+type IssueLinkInput = {
   employeeId: string;
   documents: unknown;
   expiresInDays?: unknown;
   actorUserId: string;
 };
 
-export type IssueLinkResult = {
+type IssueLinkResult = {
   ok: true;
   linkId: string;
   /** Shown to HR once. It is not stored anywhere and cannot be shown again. */
@@ -558,7 +558,7 @@ export async function revokeSecureDocumentLink(
 
 /* ------------------------------------------------------------------- list */
 
-export type LinkSummary = {
+type LinkSummary = {
   id: string;
   issuedAt: string;
   issuedBy: string;
@@ -621,11 +621,11 @@ export async function listSecureDocumentLinks(
 
 /* ----------------------------------------------------------------- redeem */
 
-export type RedeemedFile =
+type RedeemedFile =
   | { label: string; fileName: string; url: string }
   | { label: string; fileName: string; base64: string; contentType: string };
 
-export type RedeemResult =
+type RedeemResult =
   | {
       ok: true;
       files: RedeemedFile[];
@@ -636,7 +636,7 @@ export type RedeemResult =
 
 const REFUSED: RedeemResult = { ok: false, message: LINK_UNAVAILABLE };
 
-export type RedeemDeps = {
+type RedeemDeps = {
   audit?: CriticalAuditFn;
   now?: () => Date;
   renderForm16?: (
@@ -789,7 +789,7 @@ export async function redeemSecureDocumentLink(
 /* ------------------------------------------------- HR entry points (session) */
 
 /** The signed-in caller, as a server function sees it: their own client and their user id. */
-export type HrSession = { supabase: unknown; userId: string };
+type HrSession = { supabase: unknown; userId: string };
 
 export const LINK_HR_ONLY = "Only HR can manage Secure Document Links.";
 

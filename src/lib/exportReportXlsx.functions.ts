@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { BulkSpec } from "@/lib/bulk-upload";
 
-export interface ExportReportPayload {
+interface ExportReportPayload {
   header: string[];
   dataRows: (string | number)[][];
   filename: string;

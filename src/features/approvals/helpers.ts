@@ -12,17 +12,6 @@ export const REJECTION_PRESET_REASONS = [
   "Other",
 ] as const;
 
-export interface DeferredCommit {
-  requestId: string;
-  isOverride: boolean;
-  requestData: RequestWithEvents;
-  empName: string;
-  date: string;
-  comment?: string | null | undefined;
-  convertToLwp?: boolean | undefined;
-  timeoutId: ReturnType<typeof setTimeout>;
-}
-
 export type Setter<T> = React.Dispatch<React.SetStateAction<T>>;
 
 export type WaitingItem = ReturnType<
