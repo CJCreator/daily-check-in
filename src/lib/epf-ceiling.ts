@@ -13,9 +13,9 @@
  */
 
 /** The ceiling before 17 September 2026. */
-export const EPF_CEILING_BEFORE_2026 = 15_000;
+const EPF_CEILING_BEFORE_2026 = 15_000;
 /** The ceiling from 17 September 2026 (S.O. 5109(E)). */
-export const EPF_CEILING_FROM_2026 = 25_000;
+const EPF_CEILING_FROM_2026 = 25_000;
 /** First day the ₹25,000 ceiling applies. */
 export const EPF_CEILING_2026_EFFECTIVE = "2026-09-17";
 
@@ -24,7 +24,7 @@ export const EPF_CEILING_2026_EFFECTIVE = "2026-09-17";
  * the old default (15,000) and the new statutory figure (25,000). Anything else (except 0, which
  * means no EPF ceiling) is a deliberate company choice and is honoured for EPF wages.
  */
-export const STATUTORY_CEILING_MARKERS: readonly number[] = [
+const STATUTORY_CEILING_MARKERS: readonly number[] = [
   EPF_CEILING_BEFORE_2026,
   EPF_CEILING_FROM_2026,
 ];
@@ -79,7 +79,7 @@ export function followsStatutoryCeiling(
   return STATUTORY_CEILING_MARKERS.includes(n);
 }
 
-export type ResolvedPfCeiling = {
+type ResolvedPfCeiling = {
   /** Ceiling on EPF wages (the 12% employee and employer PF). Infinity = no ceiling. */
   epf: number;
   /** Ceiling on EPS and EDLI wages, never above the statutory ceiling for the period. */

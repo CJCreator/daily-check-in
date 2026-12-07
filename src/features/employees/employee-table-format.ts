@@ -8,7 +8,7 @@ import { hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
 
 import { ASSIGNEE_ROLES } from "./types";
 
-export type DirectorySummary = {
+type DirectorySummary = {
   /** Active people in the directory. */
   members: number;
   /** Distinct existing teams that at least one active person belongs to. */

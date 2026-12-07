@@ -17,7 +17,7 @@ type AdminClient = Awaited<
 
 export const DOCUMENT_BUCKET = "employee-documents";
 
-export type StoreEmployeeDocumentInput = {
+type StoreEmployeeDocumentInput = {
   employeeId: string;
   /** A document_types.key such as "offer_letter" or "id_proof". */
   typeKey: string;
@@ -36,7 +36,7 @@ export type StoreEmployeeDocumentInput = {
   db?: AdminClient;
 };
 
-export type StoredEmployeeDocument = { id: string; storagePath: string };
+type StoredEmployeeDocument = { id: string; storagePath: string };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 

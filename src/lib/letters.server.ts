@@ -29,7 +29,7 @@ type AdminClient = Awaited<
 export const PREVIEW_LETTER_NUMBER = "(assigned on issue)";
 const MAX_DESIGNATION = 120;
 
-export type LetterInput = {
+type LetterInput = {
   employeeId: string;
   type: LetterType;
   designation: string;
@@ -50,7 +50,7 @@ type CompanyRow = {
   logo_pdf_url: string | null;
 };
 
-export type PreparedLetter = {
+type PreparedLetter = {
   employee: { id: string; name: string };
   body: string;
   variables: LetterVariables;
@@ -242,7 +242,7 @@ async function removeStoredDocument(
   await db.storage.from("employee-documents").remove([storagePath]);
 }
 
-export type IssuedLetterResult = {
+type IssuedLetterResult = {
   id: string;
   letterNumber: string;
   documentId: string;

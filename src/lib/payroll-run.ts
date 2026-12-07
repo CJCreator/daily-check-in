@@ -8,7 +8,7 @@ export type PayrollRunLike = {
   calculated_at?: string | null;
 };
 
-export type PayrollRunAction =
+type PayrollRunAction =
   | "calculate"
   | "set_deduction"
   | "override_blocker"

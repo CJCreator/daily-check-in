@@ -8,7 +8,7 @@ import type { Tables } from "@/integrations/supabase/types";
 
 type Db = any;
 
-export type ScopedEmployee = {
+type ScopedEmployee = {
   id: string;
   name: string;
   team_id: string | null;

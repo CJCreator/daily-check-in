@@ -102,9 +102,9 @@ export function isMissingColumnError(error: unknown, column: string): boolean {
 }
 
 /** Settlement column added by migration 0128. Before it runs the deadline is computed, not stored. */
-export const FINAL_DUES_DEADLINE_COLUMN = "final_dues_deadline";
+const FINAL_DUES_DEADLINE_COLUMN = "final_dues_deadline";
 
-export const FNF_SECOND_EXIT_NEEDS_UPDATE =
+const FNF_SECOND_EXIT_NEEDS_UPDATE =
   "This person already has a finalised settlement from an earlier exit. Offboarding them again needs a database update (0128) that has not been applied yet.";
 
 /**
@@ -112,7 +112,7 @@ export const FNF_SECOND_EXIT_NEEDS_UPDATE =
  * employee's week-offs (their team's salary rule) and the company holidays that apply to their
  * location. Dates are IST calendar dates.
  */
-export async function finalDuesDeadlineFor(
+async function finalDuesDeadlineFor(
   db: AdminClient,
   employee: { team_id?: string | null; location_id?: string | null },
   exitDate: string,
@@ -242,7 +242,7 @@ export async function upsertOffboardingSettlementCore(
  * Figures the HR user has just entered on the draft form. They take effect in the
  * computation, not only in the saved row (REM-019, SRV-01/SRV-02).
  */
-export type FnfDraftOverrides = {
+type FnfDraftOverrides = {
   noticeWaived?: boolean | undefined;
   gratuityWaived?: boolean | undefined;
   settlementTds?: number | undefined;
@@ -821,7 +821,7 @@ export async function calculateFnfDraftCore(
 
 /* ------------------------------------------------ one-time lines of a leaver */
 
-export type LeaverOneTimeLine = {
+type LeaverOneTimeLine = {
   id: string;
   payroll_run_id: string;
   kind: string;
@@ -851,7 +851,7 @@ async function draftRunIdsCovering(
  * leaver drops out of the run they go back to pending, as they do for anyone leaving a run's scope.
  * Before migration 0122 there are none.
  */
-export async function leaverOneTimeLines(
+async function leaverOneTimeLines(
   db: AdminClient,
   employeeId: string,
   lastWorkingDay: string,
@@ -897,7 +897,7 @@ export async function leaverOneTimeLines(
  * in that run, so leaving them would count them twice in the year's income and in run reports.
  * Safe to repeat; a no-op before migration 0122 or when there are none.
  */
-export async function removeLeaverOneTimeLines(
+async function removeLeaverOneTimeLines(
   db: AdminClient,
   settlement: { id: string; employee_id: string; last_working_day: string },
   actorUserId: string,
@@ -1093,7 +1093,7 @@ async function settlementTdsFromEngine(
  * preview. `settlement_tds` is NOT NULL in the schema, so the stored figure is
  * always a number and is read back as the override the draft was saved with.
  */
-export function tdsOverrideFromRow(stored: unknown): number | undefined {
+function tdsOverrideFromRow(stored: unknown): number | undefined {
   if (stored === null || stored === undefined) return undefined;
   const value = Number(stored);
   return Number.isFinite(value) ? value : undefined;
@@ -1171,7 +1171,7 @@ export const DRAFT_FIGURES = [
 type FnfDraft = Awaited<ReturnType<typeof calculateFnfDraftCore>>;
 
 /** The settlement figures the Synthesized Separation Payslip is built from. */
-export type SeparationPayslipDraft = Pick<
+type SeparationPayslipDraft = Pick<
   FnfDraft,
   | "last_working_day"
   | "exit_month_payslip"
@@ -1188,7 +1188,7 @@ export type SeparationPayslipDraft = Pick<
   Partial<Pick<FnfDraft, "one_time_credits" | "one_time_deductions">>;
 
 /** Payslip columns added by migration 0127. Before it runs they do not exist. */
-export const SEPARATION_PAYSLIP_0127_COLUMNS = [
+const SEPARATION_PAYSLIP_0127_COLUMNS = [
   "leave_encashment",
   "gratuity",
   "notice_recovery",
@@ -1312,7 +1312,7 @@ export function buildSeparationPayslip(args: {
   };
 }
 
-export type SeparationPayslip = ReturnType<typeof buildSeparationPayslip>;
+type SeparationPayslip = ReturnType<typeof buildSeparationPayslip>;
 
 /**
  * Before migration 0127: the exit-month slip as it was written before, without the settlement
@@ -1340,7 +1340,7 @@ const FINALIZE_RPC = "finalize_fnf_settlement";
 
 export const FNF_PREPARE_HR_ONLY =
   "Only HR can prepare a full and final settlement. An Admin can confirm one that HR has prepared.";
-export const FNF_SELF_CONFIRM_REFUSED =
+const FNF_SELF_CONFIRM_REFUSED =
   "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm.";
 export const FNF_SELF_CONFIRM_NEEDS_UPDATE =
   "The person who prepared this settlement cannot confirm it. A different HR or Admin user must confirm. (Confirming as the payroll owner needs a database update that has not been applied yet.)";
@@ -2045,7 +2045,7 @@ async function finalizeStepByStep(
 /* ------------------------------------------------ pending attendance and the deadline alert */
 
 /** Plain-English refusal listing exit-month days still awaiting approval. */
-export function fnfPendingAttendanceMessage(
+function fnfPendingAttendanceMessage(
   days: { date: string; code: string }[],
 ): string {
   const list = days
@@ -2079,7 +2079,7 @@ export function formatIstDay(iso: string): string {
 
 export const FNF_OVERDUE_NOTIFICATION = "fnf_overdue";
 
-export type OverdueSettlement = {
+type OverdueSettlement = {
   settlementId: string;
   employeeId: string;
   employeeName: string;

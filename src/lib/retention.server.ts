@@ -11,7 +11,7 @@ import { dbError } from "@/lib/server-utils.server";
 
 type Db = SupabaseClient<Database>;
 
-export type RetentionRunResult = {
+type RetentionRunResult = {
   runId: string;
   mode: RetentionMode;
   counts: Record<string, number>;

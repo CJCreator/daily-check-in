@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { toast } from "sonner";
 
-export interface FriendlyError {
+interface FriendlyError {
   /** One plain-English line that is safe to show to anyone. */
   message: string;
   /** The raw technical text, for the "details" toggle. Empty when there is nothing extra. */

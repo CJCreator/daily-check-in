@@ -3,7 +3,7 @@ import * as React from "react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-export interface FormFieldProps {
+interface FormFieldProps {
   id: string;
   label: React.ReactNode;
   /** Error text. When set, the control is marked invalid and linked to this text. */
@@ -19,7 +19,7 @@ export interface FormFieldProps {
 }
 
 /** Label + control + hint + error, wired together for screen readers. */
-export function FormField({
+function FormField({
   id,
   label,
   error,
