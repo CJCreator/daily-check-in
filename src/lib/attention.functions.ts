@@ -16,8 +16,7 @@ export type AttentionItem = {
   detail?: string;
 };
 
-type AttentionGroupKey =
-  "payroll" | "settlements" | "approvals" | "joiners";
+type AttentionGroupKey = "payroll" | "settlements" | "approvals" | "joiners";
 
 type AttentionGroup = {
   key: AttentionGroupKey;

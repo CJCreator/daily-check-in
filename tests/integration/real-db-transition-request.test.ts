@@ -908,7 +908,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(out.r.skipped_stage_orders ?? []).toEqual([]);
       expect(out.state.status).toBe("pending");
       expect(out.used).toBe(0);
-      expect(out.attendance.map((a) => a.approval_state)).not.toEqual(["approved"]);
+      expect(out.attendance.map((a) => a.approval_state)).not.toEqual([
+        "approved",
+      ]);
     });
 
     test("a stage timeout is refused on the final stage by the database (L6)", async () => {

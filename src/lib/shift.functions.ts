@@ -122,7 +122,6 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-
 /**
  * Organization shift standards (`work_shift_settings`, row 1). Checks `policies.manage` first,
  * then validates, writes, and records a critical audit row. If the audit row cannot be written
