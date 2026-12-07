@@ -12,7 +12,7 @@ import { sanitizeCsvField } from "@/lib/csv";
 export const DEFAULT_REASON = "Opening balance, migration to CheckInDaily";
 export const COMMIT_CHUNK_SIZE = 50;
 export const MAX_IMPORT_ROWS = 5000;
-export const MAX_DAYS = 366;
+const MAX_DAYS = 366;
 export const MAX_REASON_LENGTH = 500;
 
 /** One data row as read from the file: everything is still text. */
@@ -238,7 +238,7 @@ export type ValidationContext = {
   currentYear: number;
 };
 
-export type BalanceSnapshot = {
+type BalanceSnapshot = {
   exists: boolean;
   accrued: number;
   carriedForward: number;
@@ -246,7 +246,7 @@ export type BalanceSnapshot = {
   closing: number;
 };
 
-export type RowStatus = "change" | "no_change" | "error";
+type RowStatus = "change" | "no_change" | "error";
 
 export type ValidatedRow = {
   line: number;
@@ -560,7 +560,7 @@ export function chunkRows<T>(items: T[], size = COMMIT_CHUNK_SIZE): T[][] {
 // Commit results and CSV output
 
 /** What the client saw in the preview for a row; the commit refuses the row if it moved. */
-export type ExpectedCurrent = {
+type ExpectedCurrent = {
   exists: boolean;
   accrued: number;
   carriedForward: number;
@@ -568,7 +568,7 @@ export type ExpectedCurrent = {
 
 export type CommitInputRow = RawImportRow & { expected: ExpectedCurrent };
 
-export type CommitOutcome = "written" | "skipped" | "failed" | "changed";
+type CommitOutcome = "written" | "skipped" | "failed" | "changed";
 
 export type CommitRowResult = {
   line: number;

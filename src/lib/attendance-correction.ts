@@ -6,12 +6,12 @@ export type AttendanceCorrectionActor = {
   roles: Role[];
 };
 
-export type AttendanceCorrectionTarget = {
+type AttendanceCorrectionTarget = {
   teamId: string | null;
   skipLevelManagerId?: string | null;
 };
 
-export type AttendanceCorrectionTopology = {
+type AttendanceCorrectionTopology = {
   managedTeamIds: readonly string[];
   leadTeamIds: readonly string[];
 };

@@ -6,9 +6,7 @@ export interface PendingStore<T extends { id: string }> {
   remove(id: string): void;
 }
 
-export interface PendingStoreRoot<
-  T extends { id: string },
-> extends PendingStore<T> {
+interface PendingStoreRoot<T extends { id: string }> extends PendingStore<T> {
   /**
    * The store for one user's records. Without a user id it neither reads nor
    * writes, so a record can never replay for someone else.

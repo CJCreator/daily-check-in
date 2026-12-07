@@ -114,7 +114,7 @@ export interface EmployeeDayRecord {
   shiftEnd: string;
 }
 
-export interface TeamRollup {
+interface TeamRollup {
   teamId: string | null;
   teamName: string;
   leadEmployee: Employee | null;

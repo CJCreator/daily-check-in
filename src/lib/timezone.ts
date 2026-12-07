@@ -41,11 +41,6 @@ export function getCurrentYearInIst(): number {
   return Number(formatter.format(new Date()));
 }
 
-/** Checks whether an ISO date string (YYYY-MM-DD) is in the future in Asia/Kolkata. */
-export function isFutureDateInIst(dateStr: string): boolean {
-  return dateStr > getTodayInIst();
-}
-
 /**
  * F16: Returns the current month (1-12) in Asia/Kolkata. Used alongside
  * `getCurrentYearInIst` so the monthly accrual sweep credits the month IST

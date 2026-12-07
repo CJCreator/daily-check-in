@@ -1,4 +1,3 @@
-import { recordAuditLog } from "./security";
 import { holdsAtLeast, ROLE_KEYS, type RoleKey } from "./permissions";
 
 function isRoleKey(value: string): value is RoleKey {
@@ -12,10 +11,10 @@ function isRoleKey(value: string): value is RoleKey {
  * plain boolean condition; no scores or probabilities are produced.
  */
 
-export type OverrideRuleTag =
+type OverrideRuleTag =
   "self_edit" | "older_than_60_days" | "during_draft_run" | "non_hr_override";
 
-export type OverrideRuleParams = {
+type OverrideRuleParams = {
   actorUserId: string;
   actorEmployeeId: string;
   actorRoles: string[];
@@ -75,32 +74,4 @@ export function overrideRuleTags(
   }
 
   return tags;
-}
-
-/**
- * Computes the override rule tags and, when any apply, writes them to the
- * audit log as an `override_rule_tags` row. Returns the tags.
- */
-export async function recordOverrideRuleTags(
-  db: any,
-  params: OverrideRuleParams,
-): Promise<OverrideRuleTag[]> {
-  const rules = overrideRuleTags(params);
-
-  if (rules.length > 0) {
-    await recordAuditLog(db, {
-      actorUserId: params.actorUserId,
-      action: "override_rule_tags",
-      entityType: "attendance_entries",
-      entityId: `${params.targetEmployeeId}:${params.date}`,
-      metadata: {
-        rules,
-        actorRoles: params.actorRoles,
-        date: params.date,
-        codeShort: params.codeShort,
-      },
-    });
-  }
-
-  return rules;
 }

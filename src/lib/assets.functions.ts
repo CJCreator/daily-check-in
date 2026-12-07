@@ -65,7 +65,7 @@ export type AssetRow = {
   } | null;
 };
 
-export type AssignmentRow = {
+type AssignmentRow = {
   id: string;
   asset_id: string;
   asset_name: string;

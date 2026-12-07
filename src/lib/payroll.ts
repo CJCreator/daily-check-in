@@ -173,7 +173,7 @@ export const DEFAULT_RULE: RuleParams = {
 };
 
 /** F23: attendance-code Payroll Treatment, snapshotted at run creation. */
-export type SnapshotCodeTreatment = {
+type SnapshotCodeTreatment = {
   codeId: string;
   shortCode: string;
   treatment: string;
@@ -181,7 +181,7 @@ export type SnapshotCodeTreatment = {
 };
 
 /** F23: the `leave_rules` row shape needed to reproduce a run's leave math. */
-export type SnapshotLeaveRule = {
+type SnapshotLeaveRule = {
   codeId: string;
   teamId: string | null;
   monthlyAllowance: number;
@@ -194,7 +194,7 @@ export type SnapshotLeaveRule = {
  * creation so a later Settings edit (e.g. a relabeled deduction) never
  * changes an already-created run's payslips.
  */
-export type SnapshotCompanyProfile = {
+type SnapshotCompanyProfile = {
   legal_name: string | null;
   address_line1: string | null;
   address_line2: string | null;
@@ -597,7 +597,7 @@ export function capDeductionsInOrder(
   return { pf, esi, pt, tds, other };
 }
 
-export type SubPeriodProration = {
+type SubPeriodProration = {
   startDate: string;
   endDate: string;
   baseSalary: number;
@@ -611,7 +611,7 @@ export type SubPeriodProration = {
   grossPay: number;
 };
 
-export type SalarySubPeriod = {
+type SalarySubPeriod = {
   startDate: string;
   endDate: string;
   baseSalary: number;
@@ -678,7 +678,7 @@ export const ONE_TIME_KIND_LABELS: Record<OneTimeLineKind, string> = {
 
 export const ONE_TIME_REASON_MIN = 5;
 export const ONE_TIME_REASON_MAX = 500;
-export const ONE_TIME_AMOUNT_MAX = 100_000_000;
+const ONE_TIME_AMOUNT_MAX = 100_000_000;
 
 /** One line as stored in payroll_one_time_lines (migration 0122). */
 export type OneTimeLine = {
@@ -876,7 +876,7 @@ export type CustomDeductionItem = {
   amount: number;
 };
 
-export type DeductionsOverride = {
+type DeductionsOverride = {
   pf?: number;
   esi?: number;
   pt?: number;
@@ -1736,12 +1736,6 @@ export const PAYSLIP_DAY_COLUMNS: {
   { key: "loss_of_pay_days", label: "Loss of Pay" },
   { key: "payable_days", label: "Payable Days" },
 ];
-
-export const RUN_STATUS_LABEL: Record<PayrollRun["status"], string> = {
-  draft: "Draft",
-  finalized: "Finalized",
-  published: "Published",
-};
 
 export function formatMoney(value: number): string {
   return new Intl.NumberFormat("en-IN", {

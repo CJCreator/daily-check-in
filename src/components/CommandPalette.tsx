@@ -25,7 +25,7 @@ import { getTodayInIst } from "@/lib/timezone";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { myWorkSessionQuery } from "@/lib/worktime";
 
-export type CommandPaletteProps = {
+type CommandPaletteProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectPerson?: (personId: string) => void;

@@ -37,7 +37,7 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   fnf_overdue: "/employees/offboarding",
 };
 
-export interface NotificationDestination {
+interface NotificationDestination {
   to: string;
   search?: Record<string, string>;
   href: string;
@@ -149,7 +149,7 @@ export const notificationsQuery = queryOptions({
 });
 
 /** Full history for the /notifications page (the bell keeps the latest 30). */
-export const NOTIFICATION_HISTORY_LIMIT = 500;
+const NOTIFICATION_HISTORY_LIMIT = 500;
 
 export const notificationsHistoryQuery = queryOptions({
   queryKey: ["notifications", "history"],
