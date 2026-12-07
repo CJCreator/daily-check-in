@@ -27,6 +27,7 @@
  */
 
 import { isArchivedStatus } from "@/lib/fnf";
+import { defaultCriticalAudit } from "@/lib/offboarding.server";
 import { dbError } from "@/lib/server-utils.server";
 import type { UserClient } from "@/lib/authz.server";
 
@@ -93,14 +94,6 @@ export type CriticalAuditFn = (
   db: Db,
   entry: CriticalAuditEntry,
 ) => Promise<void>;
-
-export async function defaultCriticalAudit(
-  db: Db,
-  entry: CriticalAuditEntry,
-): Promise<void> {
-  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
-  await recordCriticalAudit(db, entry);
-}
 
 /* ------------------------------------------------------------------ token */
 

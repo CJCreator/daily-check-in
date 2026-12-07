@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { round2 } from "@/lib/payroll";
+import { round2 } from "@/lib/fnf";
 
 export { computePeriodForMonth } from "@/lib/payroll";
 

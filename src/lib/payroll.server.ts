@@ -8,6 +8,7 @@ import {
   alumniWindowOpen,
   DEFAULT_FNF_SETTINGS,
   isArchivedStatus,
+  round2,
 } from "@/lib/fnf";
 import {
   buildCodeTreatmentsSnapshot,
@@ -19,7 +20,6 @@ import {
   esiContractualWageFor,
   isWeekOff,
   resolveSalarySubPeriods,
-  round2,
   salaryRuleFromRow,
   ruleFor,
   sumOneTimeLines,
@@ -2012,7 +2012,7 @@ export async function renderPayslipPdf(
   }[],
 ) {
   const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
-  const { formatMoney, PAYSLIP_DAY_COLUMNS, round2, payslipSettlementLines } =
+  const { formatMoney, PAYSLIP_DAY_COLUMNS, payslipSettlementLines } =
     await import("@/lib/payroll");
   const period = `${payslip.period_start} to ${payslip.period_end}`;
 

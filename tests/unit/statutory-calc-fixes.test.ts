@@ -15,11 +15,11 @@ import {
   esiContractualWageFor,
   esiContributionPeriodStart,
   matchPtSlab,
-  round2,
   salaryRuleFromRow,
   type PtSlab,
   type RuleParams,
 } from "@/lib/payroll";
+import { round2 } from "@/lib/fnf";
 import {
   calculateAnnualIncomeTax,
   employerNpsCapRate,

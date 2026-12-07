@@ -41,6 +41,7 @@ import {
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
 import type { Json, Tables } from "@/integrations/supabase/types";
+import { round2 } from "@/lib/fnf";
 import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
 import {
   computeProfessionalTax,
@@ -864,10 +865,6 @@ export function resolveSalarySubPeriods(args: {
   }
 
   return subPeriods;
-}
-
-export function round2(value: number): number {
-  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
 }
 
 export type CustomDeductionItem = {

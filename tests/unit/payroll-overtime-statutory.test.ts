@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import {
   computePayslip,
   DEFAULT_RULE,
-  round2,
   type RuleParams,
   type Payslip,
 } from "../../src/lib/payroll";
+import { round2 } from "../../src/lib/fnf";
 import { type WorkSession } from "../../src/lib/worktime";
 import { renderPayslipPdf } from "../../src/lib/payroll.server";
 import { extractPdfText } from "../../src/lib/pdf.server";

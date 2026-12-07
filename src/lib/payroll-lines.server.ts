@@ -18,9 +18,9 @@
  *
  * `db` is typed loosely because the new table isn't in the generated Supabase types yet.
  */
+import { round2 } from "@/lib/fnf";
 import {
   ONE_TIME_KIND_LABELS,
-  round2,
   sumOneTimeLines,
   validateOneTimeLineInput,
   type OneTimeLine,

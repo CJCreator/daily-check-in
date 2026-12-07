@@ -25,11 +25,11 @@ import {
   normaliseBillNumber,
   normaliseGstin,
   possibleDuplicates,
-  round2,
   type CategoryRules,
   type DecisionOutcome,
   type DuplicateCandidate,
 } from "@/lib/reimbursements";
+import { round2 } from "@/lib/fnf";
 import { getTodayInIst } from "@/lib/timezone";
 import { dbError } from "@/lib/user-message";
 

@@ -8,12 +8,12 @@
  */
 
 import { sanitizeCsvField } from "@/lib/csv";
+import { MAX_REASON_LENGTH } from "@/lib/role-grants";
 
 export const DEFAULT_REASON = "Opening balance, migration to CheckInDaily";
 export const COMMIT_CHUNK_SIZE = 50;
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_DAYS = 366;
-export const MAX_REASON_LENGTH = 500;
 
 /** One data row as read from the file: everything is still text. */
 export type RawImportRow = {

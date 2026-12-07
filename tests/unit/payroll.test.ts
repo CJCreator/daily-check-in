@@ -6,7 +6,6 @@ import {
   computePayslip,
   computeAvailableLeaveBalance,
   computePeriodForMonth,
-  round2,
   DEFAULT_RULE,
   ruleFor,
   isWeekOff,
@@ -19,6 +18,7 @@ import {
   type PtSlab,
   type CustomDeductionItem,
 } from "../../src/lib/payroll";
+import { round2 } from "../../src/lib/fnf";
 
 test("Payroll: Full attendance with 22P, 4WO, 2PH, 2CL (with 2 allowance)", () => {
   const codes = [

@@ -2,49 +2,7 @@
  * Reads the current process's CSV for pilot reconciliation. Pure: text in, rows and problems out.
  */
 
-/** Splits CSV text into records. Handles a BOM, CRLF or LF, quoted commas, quoted newlines and "" escapes. */
-export function parseCsvText(input: string): string[][] {
-  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  const records: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      field = "";
-      records.push(row);
-      row = [];
-    } else {
-      field += ch;
-    }
-  }
-  if (field !== "" || row.length > 0) {
-    row.push(field);
-    records.push(row);
-  }
-  return records;
-}
+import { parseCsvText } from "@/lib/balances-import";
 
 export type ProcessFileRow = {
   /** 1-based record number in the file; the header is record 1. */

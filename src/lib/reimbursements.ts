@@ -5,6 +5,8 @@
  * reimbursements.functions.ts and payroll.server.ts call these.
  */
 
+import { round2 } from "@/lib/fnf";
+
 export const CLAIM_STATUSES = [
   "pending",
   "approved",
@@ -23,10 +25,6 @@ export const CLAIM_STATUS_LABEL: Record<ClaimStatus, string> = {
 };
 
 export const MAX_CLAIM_AMOUNT = 10_000_000;
-
-export function round2(value: number): number {
-  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
-}
 
 type ClaimInput = {
   categoryId: string;
