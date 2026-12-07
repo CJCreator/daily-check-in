@@ -1,7 +1,7 @@
 import { holdsAtLeast, roleGrantsAtLeast, type Scope } from "@/lib/permissions";
 import { hasRole, type Role } from "@/lib/roles";
 
-export type AuthorityStage = {
+type AuthorityStage = {
   approver_role: Role;
 };
 

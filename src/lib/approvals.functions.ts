@@ -1115,7 +1115,7 @@ function overrideCodeRef(
   };
 }
 
-export interface AggregatedBalanceDelta {
+interface AggregatedBalanceDelta {
   employeeId: string;
   year: number;
   codeId: string;
@@ -1197,7 +1197,7 @@ async function applyOverrideBalance(
 }
 
 /** One stored attendance row for a day, as an override sees it. */
-export type PriorDayRow = {
+type PriorDayRow = {
   code_id: string | null;
   leave_request_id: string | null;
   slot?: string | null;

@@ -326,7 +326,7 @@ export const updateRetentionYears = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-export type AnonymiseResult = {
+type AnonymiseResult = {
   done: string[];
   failed: { employeeId: string; reason: string }[];
 };

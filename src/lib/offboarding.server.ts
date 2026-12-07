@@ -181,7 +181,7 @@ export const NOTICE_BUYOUT_NOT_APPROVED =
   "This settlement recovers a Notice Buyout, which needs an approval (who approved, when and why) before it can be finalised.";
 export const NOTICE_BUYOUT_APPROVAL_STALE =
   "The Notice Buyout amount changed after it was approved. Approve the new amount before finalising.";
-export const NOTICE_BUYOUT_SETTLED =
+const NOTICE_BUYOUT_SETTLED =
   "This settlement is already finalised, so its Notice Buyout can't be changed.";
 
 function money(v: unknown): number {
@@ -190,7 +190,7 @@ function money(v: unknown): number {
 }
 
 /** True when the settlement recovers a notice shortfall (a Notice Buyout) that has not been waived. */
-export function hasNoticeBuyout(settlement: SettlementRow): boolean {
+function hasNoticeBuyout(settlement: SettlementRow): boolean {
   return (
     money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived
   );
@@ -317,7 +317,7 @@ export async function recordNoticeBuyoutApproval(
 /* ------------------------------------------------------ Resignation Withdrawal */
 
 /** Offboarding statuses of an exit that has started but whose settlement is not yet finalised. */
-export const PENDING_EXIT_STATUSES = [
+const PENDING_EXIT_STATUSES = [
   "notice_period",
   "clearance_pending",
   "settlement_drafted",

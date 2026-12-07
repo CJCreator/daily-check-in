@@ -15,7 +15,7 @@ export type OverrideCodeRef = {
   requiresApproval: boolean;
 };
 
-export type BalanceMove = { codeId: string; days: number };
+type BalanceMove = { codeId: string; days: number };
 
 export type OverrideBalanceDelta = {
   restore: BalanceMove | null;

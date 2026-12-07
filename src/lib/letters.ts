@@ -91,7 +91,7 @@ function isKnown(name: string): name is PlaceholderKey {
   return Object.prototype.hasOwnProperty.call(LETTER_PLACEHOLDERS, name);
 }
 
-export type TemplateCheck =
+type TemplateCheck =
   | { ok: true; placeholders: PlaceholderKey[]; usesSalary: boolean }
   | { ok: false; error: string; unknown: string[] };
 
@@ -131,7 +131,7 @@ export type LetterVariables = Partial<
   Record<PlaceholderKey, string | null | undefined>
 >;
 
-export type RenderOptions = { canViewSalary: boolean };
+type RenderOptions = { canViewSalary: boolean };
 
 /**
  * Fills a template. Throws an Error with a message safe to show when the template is invalid, a

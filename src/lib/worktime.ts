@@ -35,31 +35,6 @@ export type WorkSession = {
   exception_resolved?: boolean;
 };
 
-export type WorkSessionCorrection = {
-  id: string;
-  session_id: string;
-  requested_check_in: string | null;
-  requested_check_out: string | null;
-  requested_break_minutes: number | null;
-  reason: string;
-  requested_by: string;
-  approver_id: string | null;
-  status: "pending" | "approved" | "rejected";
-  created_at: string;
-  resolved_at: string | null;
-};
-
-export type WorkPattern = {
-  id: string;
-  employee_id: string;
-  pattern_type:
-    "standard" | "compressed_4x10" | "compressed_9_80" | "flex_core" | "custom";
-  config: Record<string, unknown>;
-  effective_from: string;
-  effective_to: string | null;
-  created_at: string;
-};
-
 export type BreakKind = "break" | "lunch";
 
 export type WorkBreak = {
@@ -150,7 +125,7 @@ export function cappedWorkedMinutes(
   return Math.min(net, Math.round(maxDailyHours * 60));
 }
 
-export type DerivedWorkSession = {
+type DerivedWorkSession = {
   grossMinutes: number;
   breakMinutes: number;
   netMinutes: number;
@@ -282,7 +257,7 @@ export function getMajorityDateForSession(
  * Returns the calendar date to which a work session belongs for reporting,
  * overtime and comp-off evaluation.
  */
-export function attributionDateForSession(session: {
+function attributionDateForSession(session: {
   date: string;
   check_in_at: string | Date;
   check_out_at?: string | Date | null;
@@ -851,7 +826,7 @@ export function reconcileWorkSessionsAndAttendance(
   return mismatches;
 }
 
-export type TimekeepingSummary = {
+type TimekeepingSummary = {
   attendanceSummary?: ReturnType<typeof summarize>;
   approvedCodes: string[];
   regularHours: number;

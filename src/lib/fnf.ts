@@ -3,14 +3,6 @@
  * Implements ADR 0022, 0023, 0024, and 0025.
  */
 
-export type OffboardingStatus =
-  | "active"
-  | "notice_period"
-  | "clearance_pending"
-  | "settlement_drafted"
-  | "alumni"
-  | "settled_and_archived";
-
 /**
  * Employees past their final settlement. `alumni` is the 90-day self-service
  * window (D6); `settled_and_archived` is the state after that window closes.
@@ -30,9 +22,9 @@ export function alumniAccessUntil(
   ).toISOString();
 }
 
-export type FnfStatus = "draft" | "settled";
+type FnfStatus = "draft" | "settled";
 
-export type EncashmentWageBasis = "basic_only" | "gross_salary";
+type EncashmentWageBasis = "basic_only" | "gross_salary";
 export type EncashmentDivisor =
   "standard_days" | "calendar_days" | "fixed_30_days";
 
@@ -238,18 +230,9 @@ export function computeGratuity({
 /** CONTEXT.md: Death or Disability Exit. Every other exit has no cause recorded (null). */
 export type ExitCause = "death" | "disability";
 
-export const EXIT_CAUSES: readonly ExitCause[] = ["death", "disability"];
-
 /** Reads the recorded exit cause; anything else (including before migration 0129) is null. */
 export function exitCauseOf(value: unknown): ExitCause | null {
   return value === "death" || value === "disability" ? value : null;
-}
-
-/** Plain-English label for an exit cause. */
-export function exitCauseLabel(cause: ExitCause | null | undefined): string {
-  if (cause === "death") return "Death";
-  if (cause === "disability") return "Disability";
-  return "Any other exit";
 }
 
 /**
@@ -281,7 +264,7 @@ export function gratuityPaidUnderAct(args: {
 }
 
 /** Shortest reason accepted for a waiver or an owner self-confirm. */
-export const MIN_REASON_LENGTH = 5;
+const MIN_REASON_LENGTH = 5;
 
 /** A trimmed reason, or null when it is blank or too short to explain anything. */
 export function cleanReason(value: unknown): string | null {
@@ -403,9 +386,9 @@ export function isEncashableCode(code: {
 }
 
 /** Section 10(10AA)(ii) ceiling on tax-free leave encashment at exit (non-government), INR. */
-export const LEAVE_ENCASHMENT_EXEMPTION_LIMIT = 2500000;
+const LEAVE_ENCASHMENT_EXEMPTION_LIMIT = 2500000;
 /** Section 10(10)(ii) ceiling on tax-free gratuity, INR. */
-export const GRATUITY_EXEMPTION_LIMIT = 2000000;
+const GRATUITY_EXEMPTION_LIMIT = 2000000;
 
 /**
  * The taxable part of the settlement's lump sums, for the settlement TDS.

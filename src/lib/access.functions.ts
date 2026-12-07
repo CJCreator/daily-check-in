@@ -151,7 +151,7 @@ export const listAccessPeople = createServerFn({ method: "GET" })
 
 /* ------------------------------------------------------------ role changes */
 
-export type ChangeRoleResult = {
+type ChangeRoleResult = {
   changed: boolean;
   warnings: string[];
   roles: Role[];
@@ -197,14 +197,14 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
 
 /* ------------------------------------------------------------ manager teams */
 
-export type ManagerRow = {
+type ManagerRow = {
   employeeId: string;
   name: string;
   email: string;
   eligible: boolean;
   teamIds: string[];
 };
-export type ManagerTeamsData = {
+type ManagerTeamsData = {
   managers: ManagerRow[];
   teams: { id: string; name: string }[];
 };
@@ -298,7 +298,7 @@ export type GrantHistoryRow = {
   previousRoles: Role[] | null;
   reason: string | null;
 };
-export type GrantHistoryPage = {
+type GrantHistoryPage = {
   rows: GrantHistoryRow[];
   total: number;
   page: number;
@@ -409,7 +409,7 @@ export const listGrantHistory = createServerFn({ method: "GET" })
 
 /* ---------------------------------------------------------- permission grants */
 
-export type PermissionGrant = {
+type PermissionGrant = {
   role_key: string;
   permission_key: string;
   scope: string;

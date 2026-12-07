@@ -11,9 +11,9 @@ export type WeekOffRuleRow = {
   custom_week_off_days?: number[] | null;
 };
 
-export type WeekOffRuleSource = "team" | "company_default" | "built_in_default";
+type WeekOffRuleSource = "team" | "company_default" | "built_in_default";
 
-export type ResolvedWeekOffRule = {
+type ResolvedWeekOffRule = {
   pattern: WeekOffPattern;
   customDays: number[];
   source: WeekOffRuleSource;

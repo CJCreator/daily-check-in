@@ -14,7 +14,7 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-export type NotificationTemplate = {
+type NotificationTemplate = {
   id: string;
   title: string;
   template_type: "welcome" | "announcement";
