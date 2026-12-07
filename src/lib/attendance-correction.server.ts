@@ -21,7 +21,7 @@ type FlowFns = {
   ) => Promise<unknown>;
 };
 
-export type PayrollLockState = {
+type PayrollLockState = {
   hasLockedRun: boolean;
   locked: boolean;
 };

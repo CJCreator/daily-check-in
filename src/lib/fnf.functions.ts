@@ -241,7 +241,7 @@ export const getFnfSettings = createServerFn({ method: "GET" })
  * REM-019 review 2: a notice period typed as blank or as text is not a real
  * value. It becomes the 60-day default; an explicit 0 is kept (SRV-07).
  */
-export function noticeDaysInput(value: unknown): number {
+function noticeDaysInput(value: unknown): number {
   const DEFAULT_NOTICE_DAYS = 60;
   if (value === null || value === undefined) return DEFAULT_NOTICE_DAYS;
   if (typeof value === "string" && value.trim() === "") {
@@ -731,7 +731,7 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
  * Wave 4 item 3: the inputs of a settlement draft. A waiver needs a reason, and a Death or
  * Disability Exit needs the nominee or legal heir who receives the gratuity.
  */
-export function normalizeSaveFnfDraftInput(input: {
+function normalizeSaveFnfDraftInput(input: {
   settlement_id: string;
   notice_waived?: boolean;
   notice_waiver_reason?: string | null;
@@ -755,7 +755,7 @@ export function normalizeSaveFnfDraftInput(input: {
   };
 }
 
-export const FNF_DEATH_DISABILITY_NEEDS_UPDATE =
+const FNF_DEATH_DISABILITY_NEEDS_UPDATE =
   "A death or disability exit cannot be recorded yet: it needs a database update (0129) that has not been applied. Ask the payroll owner to apply it.";
 
 export const saveFnfDraft = createServerFn({ method: "POST" })

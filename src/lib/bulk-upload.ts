@@ -4,7 +4,7 @@
  * a BulkSpec and reuses BulkUploadFlow + these helpers.
  */
 
-export type BulkColumn = {
+type BulkColumn = {
   key: string;
   label: string;
   required?: boolean;
@@ -28,8 +28,6 @@ export type BulkRowResult = {
   errors: Record<string, string>;
   committed_employee_id?: string | null;
 };
-
-export type ValidationResult = { batchId: string; rows: BulkRowResult[] };
 
 /** Caps shared by the browser pre-check and the server reader (REM-017, FE-54). */
 export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
@@ -106,7 +104,7 @@ function normalise(label: string) {
 export const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-export function base64ToUint8Array(base64: string): Uint8Array {
+function base64ToUint8Array(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -115,7 +113,7 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-export function downloadBase64Workbook(base64: string, fileName: string) {
+function downloadBase64Workbook(base64: string, fileName: string) {
   const bytes = base64ToUint8Array(base64);
   const url = URL.createObjectURL(
     new Blob([bytes.buffer as ArrayBuffer], { type: XLSX_MIME }),

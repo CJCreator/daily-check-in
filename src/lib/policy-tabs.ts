@@ -8,7 +8,7 @@ import type { Role } from "@/lib/roles";
 
 export type PolicyTabId = "shifts" | "leave-rules" | "exit" | "balances";
 
-export type PolicyTab = {
+type PolicyTab = {
   id: PolicyTabId;
   label: string;
   permission: PermissionKey;

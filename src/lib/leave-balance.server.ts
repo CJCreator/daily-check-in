@@ -15,7 +15,7 @@ type AdminClient = Awaited<
 >["supabaseAdmin"];
 type Db = AdminClient;
 
-export type LeaveBalanceRecord = {
+type LeaveBalanceRecord = {
   id: string;
   employee_id: string;
   year: number;
@@ -259,10 +259,8 @@ function toBalanceRecord(row: {
   };
 }
 
-export type LeaveSlot = "full_day" | "first_half" | "second_half";
-
 /** True for the first or second half of a day (a Half-Day Leave slot). */
-export function isHalfDaySlot(slot: string | null | undefined): boolean {
+function isHalfDaySlot(slot: string | null | undefined): boolean {
   return slot === "first_half" || slot === "second_half";
 }
 
@@ -280,7 +278,7 @@ export function leaveSlotWeight(
 }
 
 /** Two slots on the same day overlap unless they are different halves. */
-export function slotsOverlap(
+function slotsOverlap(
   a: string | null | undefined,
   b: string | null | undefined,
 ): boolean {
@@ -628,7 +626,7 @@ export async function rolloverAnnualBalances(
   return { processed: count };
 }
 
-export type ResolvedLeaveRule = {
+type ResolvedLeaveRule = {
   monthly_allowance: number;
   annual_quota: number | null;
   max_carry_forward: number;

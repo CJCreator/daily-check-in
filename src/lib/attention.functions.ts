@@ -16,10 +16,10 @@ export type AttentionItem = {
   detail?: string;
 };
 
-export type AttentionGroupKey =
+type AttentionGroupKey =
   "payroll" | "settlements" | "approvals" | "joiners";
 
-export type AttentionGroup = {
+type AttentionGroup = {
   key: AttentionGroupKey;
   title: string;
   /** Page the group links to. */
@@ -29,7 +29,7 @@ export type AttentionGroup = {
   items: AttentionItem[];
 };
 
-export type AttentionData = { groups: AttentionGroup[] };
+type AttentionData = { groups: AttentionGroup[] };
 
 /** Row shapes read from Supabase for the attention queries (only the selected columns). */
 type SettlementDbRow = {
@@ -42,7 +42,7 @@ type NameDbRow = { id: string; name: string | null };
 type PendingRequestDbRow = { id: string; employee_id: string };
 type OpenSessionDbRow = { id: string; date: string };
 
-export const ATTENTION_GROUP_META: Record<
+const ATTENTION_GROUP_META: Record<
   AttentionGroupKey,
   { title: string; href: string }
 > = {
@@ -61,7 +61,7 @@ export const ATTENTION_GROUP_META: Record<
   },
 };
 
-export const NEAR_DEADLINE_DAYS = 2;
+const NEAR_DEADLINE_DAYS = 2;
 
 export type RunRow = {
   id: string;
@@ -130,7 +130,7 @@ export function settlementAttention(
   return out;
 }
 
-export type JoinerRow = {
+type JoinerRow = {
   id: string;
   name?: string | null;
   reporting_manager_id?: string | null;
@@ -144,7 +144,7 @@ export type JoinerRow = {
 };
 
 /** Joiners are people whose (current) service started within this many days. Owner decision. */
-export const JOINER_WINDOW_DAYS = 60;
+const JOINER_WINDOW_DAYS = 60;
 
 function daysBefore(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);

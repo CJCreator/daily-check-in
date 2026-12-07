@@ -2,7 +2,7 @@
 
 export type EmailTemplateKey = "welcome" | "announcement";
 
-export type EmailVars = {
+type EmailVars = {
   name: string;
   subject?: string;
   body?: string;

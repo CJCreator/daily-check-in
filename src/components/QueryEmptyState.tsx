@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { LucideIcon } from "lucide-react";
 
-export interface QueryEmptyStateProps {
+interface QueryEmptyStateProps {
   empty: {
     icon?: LucideIcon;
     heading: string;

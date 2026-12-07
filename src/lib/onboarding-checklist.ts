@@ -13,11 +13,7 @@ export type TaskOwner = (typeof TASK_OWNERS)[number];
 export const TASK_STATUSES = ["pending", "done", "waived"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-export const PROBATION_STATUSES = [
-  "on_probation",
-  "confirmed",
-  "extended",
-] as const;
+const PROBATION_STATUSES = ["on_probation", "confirmed", "extended"] as const;
 export type ProbationStatus = (typeof PROBATION_STATUSES)[number];
 
 export const OWNER_LABELS: Record<TaskOwner, string> = {
@@ -141,7 +137,7 @@ export function isTaskStatus(value: unknown): value is TaskStatus {
   return (TASK_STATUSES as readonly string[]).includes(value as string);
 }
 
-export type ProbationDecision =
+type ProbationDecision =
   | { action: "confirm"; confirmedOn: string }
   | { action: "extend"; newEndDate: string };
 

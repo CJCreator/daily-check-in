@@ -1,7 +1,7 @@
 import type { Scope } from "@/lib/permissions";
 import { ALL_ROLES, type Role } from "@/lib/roles";
 
-export type CatalogueRow = { key: string; description: string };
+type CatalogueRow = { key: string; description: string };
 export type GrantRow = {
   role_key: string;
   permission_key: string;

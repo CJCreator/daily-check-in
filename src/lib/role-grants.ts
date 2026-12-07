@@ -35,7 +35,7 @@ export type RoleChangeCode =
  */
 export type RoleChangeWarning = "last_hr_admin";
 
-export type RoleChangeVerdict =
+type RoleChangeVerdict =
   | { ok: true; warnings: RoleChangeWarning[] }
   | { ok: false; code: RoleChangeCode; error: string };
 
@@ -90,7 +90,7 @@ export function canChangeRole({
   return rolesAssign || actorPermissions.includes("teams.manage");
 }
 
-export type RoleChangeInput = {
+type RoleChangeInput = {
   action: GrantAction;
   actorPermissions: ActorPermissions;
   actorUserId: string;
@@ -196,7 +196,7 @@ export function cleanReason(reason: string | null | undefined): string | null {
 
 /* ------------------------------------------------------------- manager teams */
 
-export type ManagerTeamVerdict = { ok: true } | { ok: false; error: string };
+type ManagerTeamVerdict = { ok: true } | { ok: false; error: string };
 
 /** Assigning or removing a manager's team needs `teams.manage` at org scope, and a Manager target. */
 export function canAssignManagerTeam({
