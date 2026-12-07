@@ -5,7 +5,7 @@
 
 export type TaxRegime = "old" | "new";
 
-export type TaxSlab = {
+type TaxSlab = {
   min: number;
   max: number | null;
   rate: number; // percentage (e.g. 5, 10, 15)
@@ -93,7 +93,7 @@ export type TaxComputationResult = {
   totalAnnualTax: number;
 };
 
-export type ProjectedTdsResult = {
+type ProjectedTdsResult = {
   monthlyTds: number;
   projectedAnnualGross: number;
   annualTaxResult: TaxComputationResult;
@@ -211,7 +211,7 @@ export function employerNpsCapRate(regime: TaxRegime): number {
 }
 
 /** Employer NPS allowed under section 80CCD(2): the contribution, capped at the regime's share of basic + DA. */
-export function cappedEmployerNpsDeduction(
+function cappedEmployerNpsDeduction(
   regime: TaxRegime,
   annualBasicWage: number,
   employerNps: number,
@@ -226,7 +226,7 @@ export function cappedEmployerNpsDeduction(
 }
 
 /** Constitutional ceiling on Professional Tax per year (Article 276(2)). */
-export const PROFESSIONAL_TAX_ANNUAL_LIMIT = 2500;
+const PROFESSIONAL_TAX_ANNUAL_LIMIT = 2500;
 
 /**
  * Professional Tax allowed under section 16(iii): the tax actually paid, capped at Rs 2,500, in the
@@ -526,7 +526,7 @@ export type Form16EmployerDetails = {
   signatoryDesignation: string;
 };
 
-export type Form16EmployeeDetails = {
+type Form16EmployeeDetails = {
   name: string;
   pan: string;
   employeeCode: string;

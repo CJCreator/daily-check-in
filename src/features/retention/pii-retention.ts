@@ -179,7 +179,7 @@ export function isDataRequestOverdue(
   return todayIst(now) > request.due_on;
 }
 
-export type NewDataRequestInput = {
+type NewDataRequestInput = {
   employeeId: string | null;
   requesterName: string;
   requesterContact: string | null;

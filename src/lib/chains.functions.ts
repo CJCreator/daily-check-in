@@ -7,7 +7,6 @@
  * 3. Editing chains in ways that invalidate active requests without impact preview.
  */
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
@@ -23,13 +22,6 @@ async function admin(): Promise<AdminClient> {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
-
-const APPROVER_ROLES: Role[] = ["team_lead", "manager", "hr_admin"];
-
-export const stageInputSchema = z.object({
-  approver_role: z.enum(APPROVER_ROLES as [string, ...string[]]),
-  timeout_days: z.number().int().min(1).max(30).nullable(),
-});
 
 export const previewChainImpact = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

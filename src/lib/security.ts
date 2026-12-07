@@ -59,8 +59,6 @@ export function validatePasswordComplexity(password: string): {
   return { valid: true };
 }
 
-export type PiiField = "pan" | "uan" | "esi_number" | "base_salary";
-
 // F5: logPiiAccess/getRecentPiiAccessLogs used to buffer PII-access records
 // in a plain in-memory array. On a serverless/edge runtime that array is
 // discarded between invocations (or never shared across instances), and

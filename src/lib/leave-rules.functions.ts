@@ -14,7 +14,7 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-export type LeaveRule = {
+type LeaveRule = {
   id: string;
   code_id: string;
   team_id: string | null;

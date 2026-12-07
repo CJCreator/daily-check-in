@@ -80,7 +80,7 @@ const EMPLOYER_ESI_RATE = 3.25;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** A payslip row as read for the working papers. Columns vary by paper. */
-export type StatutorySlip = {
+type StatutorySlip = {
   id?: string | null;
   employee_id?: string | null;
   employee_name?: string | null;
@@ -397,7 +397,7 @@ export function buildEsicWorkingPaper(args: {
 
 /* ------------------------------------------------------------------- 24Q */
 
-export type Form24QWorkingRow = {
+type Form24QWorkingRow = {
   pan: string;
   employeeName: string;
   regime: TaxRegime;

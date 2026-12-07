@@ -36,7 +36,7 @@ import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
 import type { AttendanceSlot } from "@/lib/attendance";
 
-export type LeaveRequestSheetProps = {
+type LeaveRequestSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialStartDate?: string | undefined;

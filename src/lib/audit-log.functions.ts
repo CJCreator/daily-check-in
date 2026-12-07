@@ -97,7 +97,7 @@ function validatePage(input: Partial<PageInput>): PageInput {
   };
 }
 
-export type AuditPage = { rows: AuditRow[]; nextCursor: string | null };
+type AuditPage = { rows: AuditRow[]; nextCursor: string | null };
 
 /** One page, newest first, 50 rows. Needs `audit.view` at org scope. */
 export const listAuditLogs = createServerFn({ method: "POST" })
@@ -138,7 +138,7 @@ export const listAuditLogs = createServerFn({ method: "POST" })
     };
   });
 
-export type AuditExport = {
+type AuditExport = {
   csv: string;
   filename: string;
   rowCount: number;

@@ -24,21 +24,21 @@ export type HrEmployeeRow = {
 
 export type HrTeamRow = { id: string; name: string };
 
-export type HrLeaveCodeRow = {
+type HrLeaveCodeRow = {
   id: string;
   short_code: string;
   label: string;
   day_weight: number | null;
 };
 
-export type HrLeaveRequestRow = {
+type HrLeaveRequestRow = {
   employee_id: string;
   code_id: string;
   date: string;
   status: string;
 };
 
-export type HrLeaveBalanceRow = {
+type HrLeaveBalanceRow = {
   employee_id: string;
   code_id: string;
   year: number;
@@ -55,14 +55,14 @@ export type HrAttendanceEntryRow = {
   approval_state: string;
 };
 
-export type HrWorkSessionRow = {
+type HrWorkSessionRow = {
   employee_id: string;
   date: string;
   check_in_at: string;
   check_out_at: string | null;
 };
 
-export type HrHolidayRow = {
+type HrHolidayRow = {
   date: string;
   is_optional: boolean;
   /** Null: a holiday for every location. */
@@ -127,7 +127,7 @@ function round2(n: number): number {
 
 // ---------- 1. headcount ----------
 
-export type HeadcountReport = {
+type HeadcountReport = {
   month: string;
   total: number;
   byTeam: { team: string; count: number }[];
@@ -180,7 +180,7 @@ export function headcountTable(r: HeadcountReport): ReportTable {
 
 // ---------- 2. joiners and leavers ----------
 
-export type MovementRow = {
+type MovementRow = {
   employeeId: string;
   name: string;
   employeeCode: string;
@@ -230,7 +230,7 @@ export function movementTable(rows: MovementRow[]): ReportTable {
 
 // ---------- 3. attrition ----------
 
-export type AttritionReport = {
+type AttritionReport = {
   month: string;
   headcountStart: number;
   headcountEnd: number;
@@ -335,7 +335,7 @@ export function attritionTable(r: AttritionReport): ReportTable {
 
 // ---------- 4. leave utilization ----------
 
-export type LeaveUtilizationRow = {
+type LeaveUtilizationRow = {
   team: string;
   code: string;
   label: string;
@@ -432,7 +432,7 @@ export function leaveUtilizationTable(
 
 // ---------- 5. attendance exceptions ----------
 
-export type AttendanceExceptionRow = {
+type AttendanceExceptionRow = {
   employeeId: string;
   name: string;
   employeeCode: string;

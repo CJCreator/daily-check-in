@@ -21,7 +21,7 @@ import { isFinancialYear } from "@/lib/tax-declarations";
 
 export const PREVIOUS_EMPLOYER_UNAVAILABLE =
   "Previous employer income cannot be saved until the database update for it (migration 0126) is applied. Ask your administrator to apply it.";
-export const PREVIOUS_EMPLOYER_VIEW_DENIED =
+const PREVIOUS_EMPLOYER_VIEW_DENIED =
   "Only HR can view previous employer income.";
 export const PREVIOUS_EMPLOYER_EDIT_DENIED =
   "Only HR can record previous employer income.";
@@ -56,7 +56,7 @@ type PreviousEmployerRow = {
 const MAX_AMOUNT = 1_000_000_000;
 const MAX_NAME = 200;
 
-export type PreviousEmployerRecord = {
+type PreviousEmployerRecord = {
   previousGross: number;
   previousTds: number;
   employerName: string | null;
@@ -74,7 +74,7 @@ export type PreviousEmployerView = {
   record: PreviousEmployerRecord;
 };
 
-export type SavePreviousEmployerInput = {
+type SavePreviousEmployerInput = {
   employeeId: string;
   financialYear: string;
   previousGross: number;

@@ -40,7 +40,7 @@ type AdminClient = Awaited<
 export type Actor = { userId: string; permissions: ActorPermissions };
 export type Target = { userId: string; employeeId: string };
 
-export type RoleChangeResult = {
+type RoleChangeResult = {
   /** False when the person already held (or already lacked) the role. */
   changed: boolean;
   warnings: RoleChangeWarning[];
@@ -123,8 +123,8 @@ export type RoleRowStore = {
   activeHolderCount(role: Role): Promise<number>;
 };
 
-export const LAST_ADMIN_MESSAGE = "last_active_admin";
-export const LAST_HR_ADMIN_MESSAGE = "last_active_hr_admin";
+const LAST_ADMIN_MESSAGE = "last_active_admin";
+const LAST_HR_ADMIN_MESSAGE = "last_active_hr_admin";
 
 export function supabaseRoleStore(db: AdminClient): RoleRowStore {
   return {
@@ -418,7 +418,7 @@ export async function revokeRole(
 
 /* ------------------------------------------------------------ manager teams */
 
-export type ManagerTeamChange = { managerEmployeeId: string; teamId: string };
+type ManagerTeamChange = { managerEmployeeId: string; teamId: string };
 
 async function loadManagerContext(db: AdminClient, input: ManagerTeamChange) {
   const { data: emp, error } = await db
